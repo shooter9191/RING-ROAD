@@ -11,11 +11,11 @@
 
 | 项 | 值 |
 |---|---|
-| 仓库 URL | **https://github.com/shooter9191/RING-ROAD**（private） |
+| 仓库 URL | **https://github.com/shooter9191/RING-ROAD**（private，已验证可访问） |
 | Git 托管（GitHub / GitLab / 其他） | GitHub |
 | 默认分支 | `main` |
 | 可见性 | private |
-| 已邀请账号 | 待确认（约定 GitHub 用户名 `ZYX-UG`，权限 Write） |
+| 已邀请账号 | **ZYX-UG（已确认为 Write 协作者）** |
 | 邀请权限 | Write |
 | main 是否允许直接 push | 约定 **是**（需关闭分支保护） |
 | main 是否要求 PR | 约定 **否** |
