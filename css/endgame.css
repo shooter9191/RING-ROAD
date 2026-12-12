@@ -1,0 +1,131 @@
+/* =========================================================
+   季后赛 / 交易 / 结算
+   ========================================================= */
+
+/* ---------- 季后赛 ---------- */
+.playoffs{max-width:1400px;margin:0 auto;padding:clamp(14px,2.4vh,28px) clamp(14px,3vw,32px) 80px}
+.po-head{margin-bottom:clamp(16px,3vh,30px)}
+.po-head h1{font-size:clamp(28px,3.6vw,42px);letter-spacing:-.01em;line-height:1.06}
+.po-head .sub{color:var(--dim);font-size:13px;margin-top:8px}
+
+.bracket{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(10px,1.6vw,20px);align-items:start}
+.br-col{display:flex;flex-direction:column;gap:8px}
+.br-col h4{font-family:var(--f-mono);font-size:10px;letter-spacing:.2em;color:var(--dim2);text-transform:uppercase;margin-bottom:2px}
+.br-col.is-now h4{color:var(--amber)}
+.br-col.is-done{opacity:.62}
+.br-empty{font-size:11px;color:var(--dim2);border:1px dashed var(--line);border-radius:7px;padding:16px;text-align:center}
+
+.series{
+  border:1px solid var(--line);border-radius:8px;overflow:hidden;
+  background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008));
+}
+.series.is-live{border-color:color-mix(in srgb, var(--amber) 45%, transparent);box-shadow:0 0 0 1px color-mix(in srgb, var(--amber) 18%, transparent), 0 16px 34px -26px color-mix(in srgb, var(--amber) 60%, transparent)}
+.series.is-done .serie-row b{opacity:.75}
+.serie-row{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:12px;border-bottom:1px solid rgba(255,255,255,.05)}
+.serie-row:last-child{border-bottom:0}
+.serie-row i{width:5px;height:13px;border-radius:1px;flex:none;display:block}
+.serie-row span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
+.serie-row b{font-family:var(--f-mono);font-size:12px;color:var(--dim2)}
+.serie-row.is-me span{color:var(--amber2);font-weight:600}
+.serie-row.is-me b{color:var(--amber2)}
+.serie-row.is-won span{color:var(--text)}
+.serie-row.is-won b{color:var(--text)}
+
+.po-action{
+  margin-top:18px;padding:clamp(14px,2vw,22px);border-radius:12px;
+  border:1px solid color-mix(in srgb, var(--amber) 28%, transparent);background:linear-gradient(180deg,color-mix(in srgb, var(--amber) 8%, transparent),color-mix(in srgb, var(--amber) 2%, transparent));
+}
+.poa-line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.poa-round{font-family:var(--f-mono);font-size:10px;letter-spacing:.18em;color:var(--amber);text-transform:uppercase}
+.poa-line b{font-size:15px}
+.poa-home{font-family:var(--f-mono);font-size:10px;color:var(--dim2);border:1px solid var(--line2);padding:2px 6px;border-radius:3px}
+.poa-sub{font-size:12.5px;color:var(--dim);margin-top:8px}
+.poa-sub b{color:var(--amber2);font-family:var(--f-mono)}
+.poa-actions{display:flex;gap:9px;margin-top:14px;flex-wrap:wrap}
+
+/* ---------- 交易 ---------- */
+.trade{max-width:1180px;margin:0 auto;padding:clamp(14px,2.4vh,28px) clamp(14px,3vw,32px) 80px}
+.tr-head h1{font-size:clamp(26px,3.4vw,38px);letter-spacing:-.01em}
+.tr-head .sub{color:var(--dim);font-size:13px;margin-top:8px;max-width:60ch;line-height:1.7}
+.offers{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;margin-top:10px}
+.offer{
+  border:1px solid var(--line);border-radius:11px;padding:14px;
+  background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.008));
+  display:flex;flex-direction:column;gap:11px;
+}
+.of-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.of-team{font-size:12.5px;color:var(--dim);display:flex;align-items:center;gap:7px}
+.of-team::before{content:"";width:6px;height:14px;border-radius:2px;background:var(--from);display:block}
+.of-delta{font-family:var(--f-mono);font-size:10.5px}
+.of-delta.pos{color:var(--green)}
+.of-delta.neg{color:#ff9a86}
+.of-swap{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
+.of-arrow{font-size:16px;color:var(--dim2)}
+.pmini{display:flex;flex-direction:column;gap:2px;padding:9px 10px;border-radius:7px;border:1px solid var(--line);background:rgba(255,255,255,.02);min-width:0}
+.pmini.in{border-color:rgba(67,196,137,.3);background:rgba(67,196,137,.06)}
+.pmini.out{border-color:rgba(255,255,255,.09)}
+.pm-label{font-family:var(--f-mono);font-size:8.5px;letter-spacing:.16em;color:var(--dim2);text-transform:uppercase}
+.pm-pos{font-family:var(--f-mono);font-size:8.5px;color:var(--amber);letter-spacing:.1em}
+.pmini b{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pm-meta{font-family:var(--f-mono);font-size:9.5px;color:var(--dim2)}
+.of-cmp{font-size:11.5px;color:var(--dim2);font-family:var(--f-mono)}
+.of-cmp b{color:var(--amber2)}
+
+.tr-buyout{margin-top:28px}
+.buyout-row{display:flex;gap:10px;flex-wrap:wrap}
+.buyout-card{
+  flex:1 1 240px;display:flex;align-items:center;gap:10px;padding:11px 13px;border-radius:8px;
+  border:1px dashed var(--line2);background:rgba(255,255,255,.02);
+}
+.bo-pos{font-family:var(--f-mono);font-size:9px;color:var(--amber);letter-spacing:.1em}
+.buyout-card b{font-size:12.5px}
+.bo-meta{font-family:var(--f-mono);font-size:10px;color:var(--dim2);margin-left:auto}
+.buyout-card .btn{flex:none}
+
+.tr-done{text-align:center;padding:50px 20px;border:1px solid var(--line);border-radius:12px;margin-top:20px}
+.tr-done h3{font-size:18px;margin-bottom:8px}
+.tr-done p{color:var(--dim);font-size:13px;margin-bottom:18px}
+
+/* ---------- 结算 ---------- */
+.result{max-width:900px;margin:0 auto;padding:clamp(20px,4vh,50px) clamp(16px,3vw,32px) 70px;text-align:center}
+.ring-stage{position:relative;height:clamp(180px,26vh,240px);display:grid;place-items:center;margin-bottom:8px}
+.ring-glow{
+  position:absolute;width:320px;height:320px;border-radius:50%;
+  background:radial-gradient(circle, rgba(255,205,120,.28), rgba(255,170,60,.06) 45%, transparent 70%);
+  filter:blur(6px);animation:pulse 4.5s ease-in-out infinite;
+}
+@keyframes pulse{0%,100%{transform:scale(1);opacity:.85}50%{transform:scale(1.08);opacity:1}}
+.ring-svg{width:clamp(150px,20vh,190px);height:auto;position:relative;z-index:1;filter:drop-shadow(0 18px 40px color-mix(in srgb, var(--amber) 35%, transparent))}
+.result h1{font-size:clamp(40px,7vw,76px);line-height:1;letter-spacing:-.03em;margin:6px 0 12px}
+.result.is-champ h1{
+  background:linear-gradient(178deg,#ffeab0 10%,var(--amber) 60%,#a9761b 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.res-sub{color:var(--dim);font-size:14px;line-height:1.85;max-width:52ch;margin:0 auto}
+.res-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:28px 0 24px}
+.res-cell{padding:12px 8px;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,.025)}
+.res-cell span{display:block;font-family:var(--f-mono);font-size:9px;letter-spacing:.16em;color:var(--dim2);text-transform:uppercase}
+.res-cell b{display:block;font-size:15px;margin-top:5px;color:var(--text)}
+.res-roster{text-align:left;margin-top:26px}
+.res-roster h3{font-family:var(--f-mono);font-size:10px;letter-spacing:.2em;color:var(--dim2);text-transform:uppercase;margin-bottom:10px}
+.res-cards{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+.res-card{padding:9px 7px;border-radius:6px;border:1px solid var(--line);background:rgba(255,255,255,.02);text-align:center}
+.res-card span{display:block;font-family:var(--f-mono);font-size:8px;letter-spacing:.14em;color:var(--amber)}
+.res-card b{display:block;font-size:10.5px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.res-card em{display:block;font-style:normal;font-family:var(--f-mono);font-size:8.5px;color:var(--dim2);margin-top:2px}
+.res-actions{display:flex;gap:10px;justify-content:center;margin-top:30px;flex-wrap:wrap}
+
+@media (max-width:900px){
+  .bracket{grid-template-columns:1fr}
+  .br-col{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .br-col h4{grid-column:1 / -1}
+  .res-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .res-cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media (max-width:680px){
+  .of-swap{grid-template-columns:1fr;gap:6px}
+  .of-arrow{transform:rotate(90deg);text-align:center}
+  .res-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .res-cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .playoffs,.trade{padding:12px 12px 50px}
+}

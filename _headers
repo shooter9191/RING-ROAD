@@ -1,0 +1,21 @@
+# Cloudflare Pages 缓存策略
+# 注意：`/` 会被当成全局前缀，和 /js/* 同时命中并把 Cache-Control 拼成两个 max-age，
+# 所以根路径不用 `/`，只写 /index.html；其他规则逐条列出，不用 /* 兜底。
+
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+/js/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+/css/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+/assets/*
+  Cache-Control: public, max-age=604800
+
+/share.jpg
+  Cache-Control: public, max-age=86400
+
+/_headers
+  Cache-Control: public, max-age=0

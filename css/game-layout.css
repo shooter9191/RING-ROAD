@@ -1,0 +1,12 @@
+/* 比赛页的纵向节奏：让战报吃掉面板上方的空白 */
+.gamewrap{
+  display:flex;flex-direction:column;
+  min-height:calc(100vh - 60px);
+  max-width:1260px;margin:0 auto;
+  padding:clamp(12px,2vh,22px) clamp(12px,2.6vw,28px) 150px;
+}
+.feed{flex:1 1 auto;max-height:none;min-height:150px}
+@media (max-width:680px){
+  .gamewrap{padding-bottom:190px;min-height:calc(100vh - 110px)}
+  .feed{min-height:120px}
+}

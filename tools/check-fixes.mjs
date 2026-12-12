@@ -1,0 +1,173 @@
+// 回归检查：把这一轮修的几条纯逻辑盯住，防止以后又改坏。
+// 用法：node tools/check-fixes.mjs
+import { POOL } from '../js/data/players.js';
+import { LEGEND_TEAMS } from '../js/data/league.js';
+import {
+  newRun, simulateStandings, autoLineup, dealHand, pickCard, slotRole, ROSTER_SIZE,
+} from '../js/state.js';
+import { makeOpponent, createGame, simulateFull, winner } from '../js/sim/engine.js';
+import { teamProfile } from '../js/sim/ratings.js';
+import { ensureBracket, currentSeries, simOthers } from '../js/screens/bracket.js';
+import { buildOffers } from '../js/screens/trade.js';
+
+let failed = 0;
+function ok(name, cond, extra = '') {
+  if (cond) console.log(`  ✓ ${name}`);
+  else { failed++; console.log(`  ✗ ${name} ${extra}`); }
+}
+
+console.log('选秀按位置走');
+{
+  const positions = new Set();
+  let bad = 0;
+  for (let t = 0; t < 40; t++) {
+    const run = newRun({ seed: 900 + t * 13 });
+    run.system = ['twin-towers', 'run-gun', 'grit', 'pace-space', 'iso', 'motion', 'system'][t % 7];
+    run.phase = 'draft';
+    let guard = 0;
+    while (run.roster.length < ROSTER_SIZE && guard++ < 40) {
+      if (!run.draft.hand.length) dealHand(run, POOL);
+      // 每次挑最便宜的，保证 40 局都不会因为工资帽卡死
+      const idx = run.draft.hand
+        .map((c, i) => ({ c, i }))
+        .sort((a, b) => a.c.price - b.c.price)[0].i;
+      const res = pickCard(run, POOL, idx);
+      if (!res.ok) break;
+    }
+    if (run.roster.length !== ROSTER_SIZE) { bad++; continue; }
+    const starters = run.roster.filter((p) => p.slotIndex < 5).map((p) => p.pos).sort().join(',');
+    if (starters !== 'C,PF,PG,SF,SG') bad++;
+    for (const p of run.roster) positions.add(p.slot);
+  }
+  ok('40 局都能签满 8 人', bad === 0, `bad=${bad}`);
+  ok('首发永远是 PG/SG/SF/PF/C 各一', bad === 0);
+  ok('替补只可能是内线/锋线/后卫', [...positions].every((x) => ['PG', 'SG', 'SF', 'PF', 'C', 'F', 'G'].includes(x)), [...positions].join(','));
+}
+
+console.log('体系决定核心位');
+{
+  const run = newRun({ seed: 1 });
+  run.system = 'twin-towers';
+  const roles = [0, 1, 2, 3, 4].map((i) => slotRole(run, i));
+  ok('双塔：前两签 + PF/C 是核心', roles.join(',') === 'core,core,green,core,core', roles.join(','));
+  run.system = 'run-gun';
+  const roles2 = [0, 1, 2, 3, 4].map((i) => slotRole(run, i));
+  ok('跑轰：前两签 + SG 是核心', roles2.join(',') === 'core,core,green,green,green', roles2.join(','));
+  ok('最后三签都是板凳', [5, 6, 7].every((i) => slotRole(run, i) === 'bench'));
+}
+
+
+console.log('对手名单回退');
+{
+  const fake = { id: 'x', name: '测试队', abbr: 'TST', color: '#888', off: 88, def: 88, pace: 98, style: '磨', five: ['Nobody One', 'Nobody Two', 'Nobody Three'] };
+  const opp = makeOpponent(fake, POOL, 7);
+  ok('名字里不出现英文', opp.players.every((p) => !/[A-Za-z]/.test(p.cn)), opp.players.map((p) => p.cn).join(','));
+  ok('对不上号的用同位置真人补，不再叫「角色球员 N」', opp.players.filter((p) => p.cn.startsWith('角色球员')).length === 0, opp.players.map((p) => p.cn).join(','));
+  ok('八个人不重复', new Set(opp.players.map((p) => p.cn)).size === opp.players.length);
+  // 榜上写的攻防，应该在首发身上打出来
+  const starters = opp.players.slice(0, 5);
+  const avgOff = starters.reduce((s, p) => s + p.r.off, 0) / 5;
+  const avgDef = starters.reduce((s, p) => s + p.r.def, 0) / 5;
+  ok('首发平均攻防≈球队标称（±2）', Math.abs(avgOff - fake.off) <= 2 && Math.abs(avgDef - fake.def) <= 2, `off ${avgOff.toFixed(1)} def ${avgDef.toFixed(1)}`);
+}
+
+console.log('交易报价不重复送人');
+{
+  const run = newRun({ seed: 424242 });
+  for (let i = 0; i < 8; i++) run.roster.push({ ...POOL[i * 3], price: POOL[i * 3].salary });
+  const offers = buildOffers(run);
+  const outs = offers.map((o) => o.giveId);
+  ok('三笔报价都有内容', offers.length === 3, `got ${offers.length}`);
+  ok('送出球员互不相同', new Set(outs).size === outs.length, outs.join(','));
+  const gets = offers.map((o) => o.getPid);
+  ok('得到球员互不相同', new Set(gets).size === gets.length, gets.join(','));
+}
+
+console.log('季后赛主场分配');
+{
+  const run = newRun({ seed: 99 });
+  run.season.record = { w: 4, l: 6 };
+  run.season.idx = 10;
+  run.season.standings = simulateStandings(run);
+  const b = ensureBracket(run);
+  const s = b.rounds[0].series[0];
+  s.a = 'me'; s.b = 'chi96'; s.seedA = 8; s.seedB = 1; s.done = false;
+  const homes = [];
+  for (let g = 1; g <= 5; g++) {
+    s.w = { a: g - 1, b: 0 };
+    const inf = currentSeries(run);
+    homes.push(inf ? (inf.home ? 'H' : 'A') : '?');
+  }
+  const bo5 = homes.join('');
+  ok('BO5 低种子主场 = AAHHA', bo5 === 'AAHHA', bo5);
+}
+
+console.log('BO7 走 2-2-1-1-1');
+{
+  const run = newRun({ seed: 1001 });
+  run.season.record = { w: 4, l: 6 };
+  run.season.idx = 10;
+  run.season.standings = simulateStandings(run);
+  const b = ensureBracket(run);
+  b.round = 2;
+  b.rounds[2].series = [{
+    a: 'me', b: 'chi96', seedA: 8, seedB: 1,
+    w: { a: 0, b: 0 }, done: false, winner: null,
+  }];
+  const homes = [];
+  for (let g = 1; g <= 7; g++) {
+    b.rounds[2].series[0].w = { a: g - 1, b: 0 };
+    const inf = currentSeries(run);
+    homes.push(inf.home ? 'H' : 'A');
+  }
+  const pat = homes.join('');
+  ok('BO7 低种子主场 = AAHHAHA', pat === 'AAHHAHA', pat);
+}
+
+console.log('其他系列赛走种子 rng');
+{
+  function runOnce() {
+    const run = newRun({ seed: 20260101 });
+    run.season.record = { w: 6, l: 4 };
+    run.season.idx = 10;
+    run.season.standings = simulateStandings(run);
+    ensureBracket(run);
+    const b = run.bracket;
+    const mine = b.rounds[0].series.find((s) => s.a === 'me' || s.b === 'me');
+    mine.done = true; mine.winner = 'me'; mine.w = { a: 3, b: 1 };
+    simOthers(run);
+    return b.rounds[0].series.filter((s) => s !== mine).map((s) => `${s.w.a}-${s.w.b}`).join(',');
+  }
+  const a = runOnce();
+  const b = runOnce();
+  ok('两次模拟结果一致', a === b, `${a} vs ${b}`);
+}
+
+console.log('引擎冒烟：300 场无 NaN / 无平局');
+{
+  const rnd = (() => { let s = 12345; return () => { s = (s * 1103515245 + 12345) >>> 0; return s / 4294967296; }; })();
+  let bad = 0, ties = 0, totalUs = 0, totalThem = 0;
+  for (let i = 0; i < 300; i++) {
+    const players = POOL.slice().sort(() => rnd() - 0.5).slice(0, 8);
+    const run = newRun({ seed: i * 31 + 7 });
+    run.roster = players.map((p) => ({ ...p, price: p.salary }));
+    autoLineup(run);
+    const profile = teamProfile(run);
+    const team = LEGEND_TEAMS[i % LEGEND_TEAMS.length];
+    const opp = makeOpponent(team, POOL, (i * 7919) ^ 0x1234);
+    const g = createGame({ run, profile, opponent: opp, home: i % 2 === 0, seed: i * 97 + 3 });
+    simulateFull(g);
+    if (!Number.isFinite(g.score.us) || !Number.isFinite(g.score.them)) bad++;
+    if (winner(g) === 'tie') ties++;
+    totalUs += g.score.us; totalThem += g.score.them;
+  }
+  ok('没有 NaN', bad === 0, `bad=${bad}`);
+  ok('没有平局收场', ties === 0, `ties=${ties}`);
+  const avgUs = totalUs / 300, avgThem = totalThem / 300;
+  ok('比分在合理区间', avgUs > 90 && avgUs < 135 && avgThem > 90 && avgThem < 135, `${avgUs.toFixed(1)} - ${avgThem.toFixed(1)}`);
+  console.log(`    场均 ${avgUs.toFixed(1)} - ${avgThem.toFixed(1)}`);
+}
+
+console.log('');
+console.log(failed === 0 ? '全部通过' : `${failed} 项未通过`);
+process.exit(failed === 0 ? 0 : 1);

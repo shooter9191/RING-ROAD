@@ -1,0 +1,402 @@
+// 阵容与构筑：揭晓八个人、排首发、选体系、花训练点。
+import { el, toast, modal, closeModal } from '../ui/dom.js';
+import { jerseySvg, lighten, darken } from '../ui/cards.js';
+import { appBar, money, statBar, sectionTitle } from '../ui/chrome.js';
+import { POS_ORDER, POS_CN, teamProfile, fitFactor } from '../sim/ratings.js';
+import { autoLineup, saveState, buildSchedule } from '../state.js';
+import { seedContracts } from '../dynasty.js';
+
+let pickSlot = null;
+
+export function render(host, app) {
+  const run = app.state;
+  if (!run) { app.go('title'); return; }
+  if (run.phase === 'draft') { app.go('draft'); return; }
+  if (!run.lineup.starters.length) autoLineup(run);
+  pickSlot = null;
+
+  host.innerHTML = '';
+  paint(host, app);
+  if (!run.revealDone && run.mode !== 'free') reveal(host, app);
+}
+
+function paint(host, app) {
+  const run = app.state;
+  host.innerHTML = '';
+  host.append(appBar(run, {
+    step: '阵容与构筑',
+    right: [{ label: '看点提示', onClick: tips }],
+    onExit: () => { saveState(run); app.go('title'); },
+  }));
+
+  const profile = teamProfile(run);
+  const wrap = el('div.lineup');
+  wrap.append(mainColumn(run, profile, host, app));
+  wrap.append(sidePanel(run, profile));
+  host.append(wrap);
+  host.append(bottomBar(run, profile, host, app));
+}
+
+function mainColumn(run, profile, host, app) {
+  const col = el('div.lu-main');
+
+  // 首发
+  const s1 = el('section.lu-sec');
+  s1.append(sectionTitle('首发五人', '点位置格换人。位置不熟会打折，别把中锋放在控卫上。'));
+  const starters = el('div.starters');
+  POS_ORDER.forEach((slot, i) => {
+    const pid = run.lineup.starters[i];
+    const p = run.roster.find((x) => x.id === pid);
+    starters.append(slotCard(run, slot, p, i, host, app));
+  });
+  s1.append(starters);
+
+  // 轮换定位反馈：谁错位了、错位会让哪些维度打折，一眼说清
+  const fitRows = POS_ORDER.map((slot, i) => {
+    const p = run.roster.find((x) => x.id === run.lineup.starters[i]);
+    return { slot, p, fit: p ? fitFactor(p.pos, slot) : 1 };
+  }).filter((r) => r.p);
+  const off = fitRows.filter((r) => r.fit < 0.95);
+  const posCount = {};
+  for (const r of fitRows) posCount[r.p.pos] = (posCount[r.p.pos] || 0) + 1;
+  const dupes = Object.entries(posCount).filter(([, n]) => n > 1);
+  const fitBox = el('div.lu-fit');
+  if (!off.length && !dupes.length) {
+    fitBox.append(el('i', { text: '✓' }));
+    fitBox.append(el('b', { text: '五个人各就各位' }));
+    fitBox.append(el('span', { text: '每个位置都在本位，进攻防守都不打折。' }));
+  } else {
+    fitBox.classList.add('is-warn');
+    fitBox.append(el('i', { text: '!' }));
+    fitBox.append(el('b', { text: `${off.length} 个位置错位${dupes.length ? ` · ${dupes.map(([pos, n]) => `${n} 个 ${pos}`).join('、')} 挤在一起` : ''}` }));
+    const detail = el('span');
+    detail.append(el('em', { text: '错位会让这名球员的全部能力按比例打折（' }));
+    for (const r of off) {
+      detail.append(el('b', { text: `${r.slot}←${r.p.cn} ${Math.round(r.fit * 100)}% ` }));
+    }
+    detail.append(el('em', { text: '）。点位置格可以换人。' }));
+    fitBox.append(detail);
+  }
+  s1.append(fitBox);
+
+  const benchIds = run.lineup.bench;
+  const bench = el('div.bench-strip');
+  bench.append(el('span.bl', { text: '板凳' }));
+  for (const id of benchIds) {
+    const p = run.roster.find((x) => x.id === id);
+    if (!p) continue;
+    const chip = el('button.bench-chip' + (p.locked ? '.is-locked' : '') + (p.injury ? '.is-injured' : ''));
+    chip.style.setProperty('--team', posColor(p.pos));
+    chip.append(el('span', { text: p.pos }));
+    chip.append(el('b', { text: p.cn }));
+    chip.append(el('em', { text: p.injury ? `伤停 ${p.injury} 场` : `$${money(p.price)}M` }));
+    chip.onclick = () => playerDetail(p);
+    bench.append(chip);
+  }
+  if (!benchIds.length) bench.append(el('span.bl', { text: '暂无替补' }));
+
+  // 交易锁定：锁上的人不会被挂到任何交易报价里
+  const lockBar = el('div.lu-locks');
+  lockBar.append(el('span.lk-label', { text: '交易锁定' }));
+  for (const p of run.roster || []) {
+    const b = el('button.lk-chip' + (p.locked ? '.is-on' : ''));
+    b.append(el('i', { text: p.locked ? '🔒' : '🔓' }));
+    b.append(el('b', { text: p.cn }));
+    b.title = p.locked ? '已锁定：交易里不会出现他' : '点一下锁住，防止被交易走';
+    b.onclick = () => {
+      p.locked = !p.locked;
+      saveState(run);
+      paint(host, app);
+      toast(p.locked ? `${p.cn} 已锁定，不会被交易` : `${p.cn} 已解锁`, '');
+    };
+    lockBar.append(b);
+  }
+  s1.append(lockBar);
+  s1.append(bench);
+  col.append(s1);
+
+  // 体系（选秀前就定了，这里只展示）
+  const s2 = el('section.lu-sec');
+  s2.append(sectionTitle('主打体系', '选秀前定的，已经锁定。凑不齐门槛只吃一半效果。'));
+  const sys = profile.system;
+  const card = el('div.sys-card.is-on.is-locked');
+  const top = el('div.sys-top');
+  top.append(el('b', { text: sys.name }));
+  top.append(el('span.tag', { text: sys.tag }));
+  card.append(top);
+  card.append(el('p.sys-desc', { text: sys.desc }));
+  const eff = el('div.sys-effect');
+  for (const [k, v] of Object.entries(sys.effect || {})) {
+    if (!v) continue;
+    const label = { off: '进攻', def: '防守', play: '组织', reb: '篮板', phys: '体能', clutch: '关键', pace: '节奏', chem: '默契' }[k] || k;
+    eff.append(el('span' + (v > 0 ? '.up' : '.down'), { text: `${v > 0 ? '+' : ''}${v} ${label}` }));
+  }
+  card.append(eff);
+  const req = el('div.sys-req' + (profile.gate.ok ? '.ok' : '.bad'));
+  req.innerHTML = sys.req
+    ? `${profile.gate.ok ? '✓' : '✕'} ${sys.req.label}${profile.gate.ok ? '' : `（现在 ${profile.gate.note}）`}`
+    : '✓ 无条件';
+  card.append(req);
+  s2.append(card);
+  col.append(s2);
+
+  // 训练
+  const s3 = el('section.lu-sec');
+  const used = Object.values(run.training).reduce((a, b) => a + b, 0);
+  const left = Math.max(0, 6 - used);
+  s3.append(sectionTitle('训练营', `还剩 ${left} 点。进攻/防守每点约 +1.1 分，体能影响节奏与末节。`));
+  const train = el('div.train');
+  const rows = [
+    { k: 'off', label: '进攻', hint: '得分与出手选择' },
+    { k: 'def', label: '防守', hint: '对位与协防' },
+    { k: 'phys', label: '体能', hint: '节奏与第四节' },
+    { k: 'chem', label: '默契', hint: '战术执行' },
+  ];
+  for (const r of rows) {
+    const v = run.training[r.k] || 0;
+    const row = el('div.train-row');
+    const l = el('div.tr-label');
+    l.append(el('b', { text: r.label }));
+    l.append(el('span', { text: r.hint }));
+    row.append(l);
+    const dots = el('div.dots');
+    for (let i = 0; i < 3; i++) dots.append(el('i' + (i < v ? '.on' : '')));
+    row.append(dots);
+    const minus = el('button.tbtn', { text: '−' });
+    minus.disabled = v <= 0;
+    minus.onclick = () => { run.training[r.k] = v - 1; saveState(run); paint(host, app); };
+    const plus = el('button.tbtn', { text: '+' });
+    plus.disabled = v >= 3 || left <= 0;
+    plus.onclick = () => { run.training[r.k] = v + 1; saveState(run); paint(host, app); };
+    row.append(minus, plus);
+    train.append(row);
+  }
+  s3.append(train);
+  col.append(s3);
+  return col;
+}
+
+function slotCard(run, slot, p, i, host, app) {
+  const card = el('button.slot-card');
+  if (!p) {
+    card.classList.add('is-empty');
+    card.append(el('span.sc-pos', { text: slot }));
+    card.append(el('div.sc-empty', { text: '待安排' }));
+    card.onclick = () => openPicker(run, slot, i, host, app);
+    return card;
+  }
+  const fit = fitFactor(p.pos, slot);
+  card.style.setProperty('--team', posColor(p.pos));
+  card.style.setProperty('--team-lt', lighten(posColor(p.pos), 0.4));
+  card.style.setProperty('--team-dk', darken(posColor(p.pos), 0.4));
+  card.style.setProperty('--team2', lighten(posColor(p.pos), 0.75));
+  card.append(el('span.sc-pos', { text: slot }));
+  const jw = el('div.sc-jersey', { html: jerseySvg(p.num) });
+  card.append(jw);
+  card.append(el('b', { text: p.cn }));
+  const sub = el('span.sc-sub');
+  const fitTxt = fit === 1 ? '<em class="fit-ok">本位</em>' : fit >= 0.95 ? '相邻' : `<em class="fit-bad">错位 ${Math.round(fit * 100)}%</em>`;
+  sub.innerHTML = p.injury ? `<em class="fit-bad">伤停 ${p.injury} 场</em>` : `${p.pos} · ${fitTxt}`;
+  if (p.injury) card.classList.add('is-injured');
+  card.append(sub);
+  card.onclick = () => openPicker(run, slot, i, host, app);
+  return card;
+}
+
+function openPicker(run, slot, i, host, app) {
+  const box = el('div.picker');
+  box.append(el('h3', { html: `谁来打 <b>${slot}</b> · ${POS_CN[slot]}` }));
+  const list = el('div.picker-list');
+  for (const p of run.roster) {
+    const fit = fitFactor(p.pos, slot);
+    const row = el('button.picker-row' + (run.lineup.starters[i] === p.id ? '.is-on' : ''));
+    row.append(el('span.pr-pos', { text: p.pos }));
+    row.append(el('b', { text: p.cn }));
+    row.append(el('span.pr-num', { text: `火力 ${p.r.off} · 防守 ${p.r.def}` }));
+    row.append(el('span.pr-fit' + (fit === 1 ? '.ok' : fit < 0.9 ? '.bad' : ''), { text: `${Math.round(fit * 100)}%` }));
+    row.onclick = () => {
+      assign(run, p.id, i);
+      closeModal();
+      saveState(run);
+      paint(host, app);
+    };
+    list.append(row);
+  }
+  box.append(list);
+  const m = modal({ title: '换人', body: box, actions: [{ label: '取消' }] });
+  m.box.querySelector('h3')?.remove();
+}
+
+function assign(run, pid, slotIdx) {
+  const starters = run.lineup.starters.slice();
+  const bench = run.lineup.bench.slice();
+  const prevStarter = starters[slotIdx];
+
+  const starterAt = starters.indexOf(pid);
+  if (starterAt >= 0) {
+    // 首发内部互换
+    starters[starterAt] = prevStarter;
+    starters[slotIdx] = pid;
+  } else {
+    const bIdx = bench.indexOf(pid);
+    if (bIdx >= 0) bench.splice(bIdx, 1);
+    starters[slotIdx] = pid;
+    if (prevStarter) bench.push(prevStarter);
+  }
+  while (starters.length < 5) starters.push(null);
+  run.lineup = { starters, bench };
+}
+
+function sidePanel(run, profile) {
+  const side = el('aside.lu-side');
+  const card = el('div.profile-card');
+  const head = el('div.pc-head');
+  head.append(el('span', { text: '纸面实力' }));
+  head.append(el('b.big', { text: Math.round(profile.overall) }));
+  card.append(head);
+
+  const bars = el('div.pc-bars');
+  const dims = [['off', '进攻'], ['def', '防守'], ['play', '组织'], ['reb', '篮板'], ['phys', '体能'], ['clutch', '关键球']];
+  for (const [k, label] of dims) bars.append(statBar(label, profile.ratings[k]));
+  card.append(bars);
+
+  const chem = el('div.pc-chem');
+  chem.innerHTML = `默契 <b>${profile.chem >= 0 ? '+' : ''}${profile.chem.toFixed(1)}</b>`;
+  card.append(chem);
+  const notes = el('ul.pc-notes');
+  for (const n of profile.chemDetail.notes.slice(0, 5)) {
+    notes.append(el('li' + (n.kind === 'bad' ? '.bad' : '.good'), { text: n.text }));
+  }
+  if (!profile.chemDetail.notes.length) notes.append(el('li', { text: '这五个人暂时没什么化学反应，也没什么矛盾。' }));
+  card.append(notes);
+
+  const pace = el('div.pc-pace');
+  pace.innerHTML = `节奏 <b>${Math.round(profile.pace)}</b>　体系 <b>${profile.system.name}</b>`;
+  card.append(pace);
+
+  if (!profile.gate.ok) {
+    const warn = el('div.pc-warn', { text: `体系门槛没达标：${profile.gate.note}，效果打 ${Math.round((profile.system.partial ?? 0.5) * 100)}% 折` });
+    card.append(warn);
+  }
+  side.append(card);
+  return side;
+}
+
+function bottomBar(run, profile, host, app) {
+  const bar = el('div.lu-bar');
+  const info = el('div.lu-bar-info');
+  info.innerHTML = `<span>纸面实力</span><b>${Math.round(profile.overall)}</b>
+    <span class="dim">体系 ${profile.system.name} · 默契 ${profile.chem >= 0 ? '+' : ''}${profile.chem.toFixed(1)}</span>`;
+  bar.append(info);
+
+  // 赛季已经开始时，这里只负责回赛季，绝不再重新生成赛程
+  const seasonStarted = (run.season.games || []).length > 0;
+  const btn = el('button.btn.btn-primary.btn-xl', {
+    html: seasonStarted
+      ? '回到常规赛 <svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5l9 7-9 7z" fill="currentColor"/></svg>'
+      : '出征常规赛 <svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5l9 7-9 7z" fill="currentColor"/></svg>',
+  });
+  btn.onclick = () => {
+    const starters = run.lineup.starters.filter(Boolean);
+    if (starters.length < 5) { toast('首发还没排满五人', 'bad'); return; }
+    run.revealDone = true;
+    seedContracts(run);
+    if (!seasonStarted) buildSchedule(run);
+    run.phase = 'season';
+    saveState(run);
+    app.go('season');
+  };
+  bar.append(btn);
+  return bar;
+}
+
+/* ---------- 揭晓 ---------- */
+function reveal(host, app) {
+  const run = app.state;
+  const ov = el('div.reveal');
+  const inner = el('div.reveal-inner');
+  inner.append(el('p.eyebrow', { html: '<i></i>THE REVEAL' }));
+  inner.append(el('h2', { text: '八个名字，一起翻开' }));
+
+  const cards = el('div.reveal-cards');
+  run.roster.forEach((p, i) => {
+    const card = el('div.rc');
+    card.style.animationDelay = `${i * 0.11}s`;
+    card.style.setProperty('--team', posColor(p.pos));
+    card.style.setProperty('--team-lt', lighten(posColor(p.pos), 0.4));
+    card.style.setProperty('--team-dk', darken(posColor(p.pos), 0.4));
+    card.style.setProperty('--team2', lighten(posColor(p.pos), 0.75));
+    const jw = el('div.rc-jersey', { html: jerseySvg(p.num) });
+    card.append(jw);
+    card.append(el('span.rc-pos', { text: p.pos }));
+    card.append(el('b', { text: p.cn }));
+    const d = p.discount || 0;
+    const tag = d > 4.5 ? ['抄底', 'good'] : d < -4.5 ? ['溢价', 'bad'] : ['公道', ''];
+    const meta = el('span.rc-meta');
+    meta.innerHTML = `$${money(p.price)}M <em class="tag ${tag[1]}">${tag[0]}</em>`;
+    card.append(meta);
+    cards.append(card);
+  });
+  inner.append(cards);
+
+  // 汇总：抄到谁、错过什么
+  const best = run.roster.slice().sort((a, b) => (b.discount || 0) - (a.discount || 0))[0];
+  const sum = el('p.reveal-note');
+  sum.innerHTML = `这八个人加起来花了 <b>$${money(run.roster.reduce((s, p) => s + p.price, 0))}M</b>。
+    ${best && best.discount > 3 ? `最赚的一笔是 <b>${best.cn}</b>，真实身价 ${money(best.salary)}M，你花了 ${money(best.price)}M。` : '标价基本对得起实力，没有明显捡漏。'}`;
+  inner.append(sum);
+
+  const go = el('button.btn.btn-primary.btn-xl', { text: '看看这支队' });
+  go.onclick = () => {
+    run.revealDone = true;
+    saveState(run);
+    ov.remove();
+  };
+  inner.append(go);
+  ov.append(inner);
+  host.append(ov);
+}
+
+function playerDetail(p) {
+  const box = el('div.pdetail');
+  const head = el('div.pd-head');
+  head.append(el('span.pd-pos', { text: p.pos }));
+  const t = el('div');
+  t.append(el('b', { text: p.cn }));
+  t.append(el('span', { text: `${p.en} · 巅峰 ${p.peak}` }));
+  head.append(t);
+  box.append(head);
+  const stats = el('div.pd-stats');
+  // 新秀 / 自由球员 / 落选秀没有生涯场均数据，给个占位，别让档案页崩
+  const st = p.stats || {};
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v).toFixed(1) : '0.0');
+  stats.innerHTML = `<span>${num(st.ppg)} 分</span><span>${num(st.rpg)} 篮板</span><span>${num(st.apg)} 助攻</span>`;
+  box.append(stats);
+  const bars = el('div.pd-bars');
+  for (const [k, label] of [['off', '得分'], ['def', '防守'], ['play', '组织'], ['reb', '篮板'], ['phys', '身体'], ['clutch', '关键']]) {
+    bars.append(statBar(label, p.r[k]));
+  }
+  box.append(bars);
+  const traits = el('div.pd-traits');
+  for (const tr of p.traits || []) traits.append(el('span.tag.amber', { text: tr }));
+  traits.append(el('span.tag', { text: `${p.rings} 冠` }));
+  traits.append(el('span.tag', { text: `${p.allstars} 次全明星` }));
+  box.append(traits);
+  box.append(el('p.pd-blurb', { text: p.blurb }));
+  box.append(el('p.pd-money', { html: `身价 <b>$${money(p.salary)}M</b>　你花了 <b>$${money(p.price)}M</b>` }));
+  modal({ title: '球员档案', body: box, actions: [{ label: '关闭', kind: 'btn-primary' }] });
+}
+
+function tips() {
+  modal({
+    title: '建队要点',
+    body: `<p style="margin-bottom:8px"><b style="color:#e9e7e1">位置契合</b>　把球员放在陌生位置，能力打 8-10% 折扣。首发的五个位置尽量各就各位。</p>
+           <p style="margin-bottom:8px"><b style="color:#e9e7e1">默契</b>　同队效力过、同时代、位置不重叠会加分；两个持球大核放一起会抢球权。</p>
+           <p><b style="color:#e9e7e1">体系门槛</b>　比如「跑轰七秒」要求全队平均体能 76，达不到就只吃一半加成。</p>`,
+    actions: [{ label: '明白了', kind: 'btn-primary' }],
+  });
+}
+
+function posColor(pos) {
+  return { PG: '#3f7fd1', SG: '#c0563f', SF: '#c9a03c', PF: '#3f9a72', C: '#8a63c9' }[pos] || '#666';
+}

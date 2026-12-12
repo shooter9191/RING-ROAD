@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>冠军之路 · 分享卡</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{
+    width:1200px;height:630px;overflow:hidden;position:relative;
+    background:
+      radial-gradient(ellipse 68% 60% at 74% 18%, rgba(255,200,120,.22), transparent 62%),
+      radial-gradient(ellipse 50% 40% at 12% 90%, rgba(120,60,20,.28), transparent 70%),
+      linear-gradient(160deg,#0d1116,#07090c 58%,#0a0c10);
+    font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+    color:#eceae4;
+  }
+  .court{position:absolute;inset:0;overflow:hidden}
+  .court::after{
+    content:"";position:absolute;left:-6%;right:-6%;bottom:-16%;height:52%;
+    background:
+      repeating-linear-gradient(90deg, rgba(0,0,0,.22) 0 1.5px, transparent 1.5px 148px),
+      repeating-linear-gradient(180deg, rgba(255,205,150,.035) 0 2px, transparent 2px 9px),
+      linear-gradient(100deg,#3a2718,#4a3320 40%,#33231400 78%);
+    mask-image:linear-gradient(to bottom, transparent, #000 42%);
+  }
+  .arc{position:absolute;left:50%;bottom:-190px;width:1500px;height:900px;transform:translateX(-46%);
+       border:2.5px solid rgba(255,200,130,.12);border-radius:50%}
+  .key{position:absolute;left:50%;bottom:0;width:300px;height:210px;transform:translateX(-50%);
+       border:2.5px solid rgba(255,200,130,.1);border-top:0}
+  .glow{position:absolute;left:56%;top:-14%;width:760px;height:760px;border-radius:50%;
+        background:radial-gradient(circle,rgba(255,206,142,.18),transparent 66%);filter:blur(4px)}
+
+  .wrap{position:relative;z-index:2;padding:64px 70px;height:100%;display:flex;align-items:center;gap:40px}
+  .left{flex:1;min-width:0}
+  .mark{display:flex;align-items:center;gap:12px;margin-bottom:26px}
+  .mark svg{width:40px;height:40px;color:#f2b23c}
+  .mark b{font-size:19px;letter-spacing:.08em}
+  .mark span{display:block;font-size:9px;letter-spacing:.34em;color:#6b7178;margin-top:3px;font-family:ui-monospace,monospace}
+
+  h1{font-size:118px;line-height:.86;letter-spacing:-.03em;font-weight:900;display:flex;flex-direction:column}
+  h1 .gold{background:linear-gradient(178deg,#ffe9b0 8%,#f2b23c 56%,#b3761c 100%);
+           -webkit-background-clip:text;background-clip:text;color:transparent}
+  p.sub{margin-top:26px;font-size:19px;line-height:1.7;color:#9aa0a8;max-width:26em}
+  p.sub b{color:#e9e7e1}
+  .stats{display:flex;gap:30px;margin-top:30px}
+  .stats div{border-left:2px solid rgba(242,178,60,.5);padding-left:12px}
+  .stats dt{font-size:10px;letter-spacing:.18em;color:#6b7178;font-family:ui-monospace,monospace}
+  .stats dd{font-size:20px;font-weight:700;margin-top:3px}
+  .right{width:400px;flex:none;position:relative;height:100%;display:flex;align-items:center;justify-content:center}
+  .ring{width:330px;height:330px;filter:drop-shadow(0 30px 60px rgba(242,178,60,.28))}
+  .url{position:absolute;left:70px;bottom:44px;z-index:3;font-family:ui-monospace,monospace;
+       font-size:15px;letter-spacing:.06em;color:#8a9098;display:flex;align-items:center;gap:10px}
+  .url i{width:26px;height:2px;background:#f2b23c;display:block}
+</style>
+</head>
+<body>
+  <div class="court"></div>
+  <div class="arc"></div>
+  <div class="key"></div>
+  <div class="glow"></div>
+
+  <div class="wrap">
+    <div class="left">
+      <div class="mark">
+        <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M5 20h30M20 5v30M9.5 9.5c7 5 14 5 21 0M9.5 30.5c7-5 14-5 21 0" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".7"/></svg>
+        <div><b>冠军之路</b><span>ROAD TO THE RING</span></div>
+      </div>
+      <h1><span>冠军</span><span class="gold">之路</span></h1>
+      <p class="sub">用 <b>1.4 亿工资帽</b>盲选 8 位历史传奇，<br>组一支扩张新军，从十场常规赛打到总决赛。</p>
+      <dl class="stats">
+        <div><dt>球员池</dt><dd>202 位</dd></div>
+        <div><dt>体系</dt><dd>6 套</dd></div>
+        <div><dt>赛季</dt><dd>10 场 + 3 轮季后赛</dd></div>
+      </dl>
+    </div>
+    <div class="right">
+      <svg class="ring" viewBox="0 0 200 200" aria-hidden="true">
+        <defs>
+          <linearGradient id="rg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffe9a8"/><stop offset=".45" stop-color="#f2b23c"/><stop offset="1" stop-color="#9c6a12"/>
+          </linearGradient>
+        </defs>
+        <circle cx="100" cy="100" r="64" fill="none" stroke="url(#rg)" stroke-width="13"/>
+        <circle cx="100" cy="100" r="64" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
+        <circle cx="100" cy="100" r="52" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1"/>
+        <path d="M100 40 L120 74 L100 108 L80 74 Z" fill="url(#rg)"/>
+        <path d="M100 40 L120 74 L100 108 L80 74 Z" fill="none" stroke="rgba(255,255,255,.4)" stroke-width="1.2"/>
+        <circle cx="100" cy="74" r="5" fill="#fff8e0" opacity=".9"/>
+      </svg>
+    </div>
+  </div>
+  <div class="url"><i></i>ring-road-13k.pages.dev</div>
+</body>
+</html>

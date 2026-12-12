@@ -1,0 +1,234 @@
+// 结算：夺冠或者出局，都收尾一次。
+import { el, toast } from '../ui/dom.js';
+import { teamProfile, overallOf } from '../sim/ratings.js';
+import { saveState, clearSave, pushRecord, newRun, CAP } from '../state.js';
+import { runOffseason } from '../dynasty.js';
+import { buildShareCard, shareCard } from '../ui/share-card.js';
+import { checkAchievements, loadUnlocked, ACHIEVEMENTS } from '../data/achievements.js';
+import { markCleared, loadCleared } from '../data/challenges.js';
+
+const ROUND_CN = ['首轮', '半决赛', '总决赛'];
+
+/** 找出我们最后一个打完的系列赛（用于出局文案） */
+function lastSeries(run) {
+  const b = run.bracket;
+  if (!b) return null;
+  const round = b.rounds[b.round];
+  if (!round) return null;
+  const s = round.series.find((x) => x.a === 'me' || x.b === 'me');
+  if (!s) return null;
+  const myW = s.a === 'me' ? s.w.a : s.w.b;
+  const oppW = s.a === 'me' ? s.w.b : s.w.a;
+  return { series: s, myW, oppW, roundIndex: b.round, oppId: s.a === 'me' ? s.b : s.a };
+}
+
+export function render(host, app) {
+  const run = app.state;
+  if (!run) { app.go('title'); return; }
+  const champion = !!run.champion;
+  const profile = teamProfile(run);
+
+  // 条件链：拿冠军就算通关，记在本机（解锁下一关）
+  if (champion && run.challenge && run.challenge.id && run.challenge.id !== 'standard') {
+    const before = loadCleared().has(run.challenge.id);
+    markCleared(run.challenge.id);
+    if (!before) {
+      toast(`挑战通关：${run.challenge.name}`, 'good');
+      run.challengeCleared = run.challengeCleared || [];
+      if (!run.challengeCleared.includes(run.challenge.id)) run.challengeCleared.push(run.challenge.id);
+      saveState(run);
+    }
+  }
+
+  host.innerHTML = '';
+  const wrap = el('div.result' + (champion ? '.is-champ' : ''));
+  const seasonLabel = run.seasonNo && run.seasonNo > 1 ? `第 ${run.seasonNo} 季 · ` : '';
+  const career = run.career && run.career.seasons > 1
+    ? `<br>王朝 ${run.career.seasons} 季累计 ${run.career.w}-${run.career.l}，${run.career.titles} 座奖杯。`
+    : '';
+
+  if (champion) {
+    const ring = el('div.ring-stage');
+    ring.innerHTML = `
+      <div class="ring-glow"></div>
+      <svg class="ring-svg" viewBox="0 0 200 200" aria-hidden="true">
+        <defs>
+          <linearGradient id="rg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffe9a8"/><stop offset=".45" stop-color="#f2b23c"/><stop offset="1" stop-color="#9c6a12"/>
+          </linearGradient>
+        </defs>
+        <circle cx="100" cy="100" r="64" fill="none" stroke="url(#rg)" stroke-width="13"/>
+        <circle cx="100" cy="100" r="64" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
+        <circle cx="100" cy="100" r="52" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1"/>
+        <path d="M100 40 L120 74 L100 108 L80 74 Z" fill="url(#rg)"/>
+        <path d="M100 40 L120 74 L100 108 L80 74 Z" fill="none" stroke="rgba(255,255,255,.4)" stroke-width="1.2"/>
+        <circle cx="100" cy="74" r="5" fill="#fff8e0" opacity=".9"/>
+      </svg>`;
+    wrap.append(ring);
+    wrap.append(el('p.eyebrow', { html: '<i></i>WORLD CHAMPIONS' }));
+    wrap.append(el('h1', { text: `${seasonLabel}冠军` }));
+    wrap.append(el('p.res-sub', {
+      html: `${run.team.city}${run.team.name} 拿下了这个赛季的总冠军。<br>八个${run.mode === 'free' ? '自选' : '盲选'}的名字，一路打到了最后一场。${career}`,
+    }));
+  } else {
+    const seed = run.season.seed;
+    const missed = typeof seed === 'number' && seed > 8;
+    const series = lastSeries(run);
+    const roundIndex = series ? series.roundIndex : 0;
+
+    wrap.append(el('p.eyebrow', { html: '<i></i>SEASON OVER' }));
+    wrap.append(el('h1', {
+      text: seasonLabel + (missed ? '没能进季后赛' : roundIndex >= 2 ? '总决赛惜败' : `止步${ROUND_CN[roundIndex]}`),
+    }));
+
+    let subHtml;
+    if (missed) {
+      subHtml = `常规赛 ${run.season.record.w} 胜 ${run.season.record.l} 负，排在第 ${seed}。前八名才有票。`;
+    } else if (series) {
+      const score = `${series.myW}-${series.oppW}`;
+      if (roundIndex >= 2) {
+        subHtml = `总决赛打到 ${series.myW + series.oppW} 场，${score}。差一场，或者差一个回合。`;
+      } else if (roundIndex === 1) {
+        subHtml = `半决赛 ${score} 出局。距离总决赛还差一轮。`;
+      } else {
+        subHtml = `八强 ${score} 出局。这个阵容能走到这里，已经比纸面实力多赢了几场。`;
+      }
+    } else {
+      subHtml = '季后赛出局。这个阵容还差一块拼图。';
+    }
+    wrap.append(el('p.res-sub', { html: subHtml }));
+  }
+
+  // 数据摘要
+  const stats = el('div.res-stats');
+  const best = run.roster.slice().sort((a, b) => overallOf(b.r) - overallOf(a.r))[0];
+  const items = [
+    ['常规赛', `${run.season.record.w} - ${run.season.record.l}`],
+    ['纸面实力', Math.round(profile.overall)],
+    ['体系', profile.system.name],
+    ['默契', `${profile.chem >= 0 ? '+' : ''}${profile.chem.toFixed(1)}`],
+    ['队内最强', best ? best.cn : '—'],
+  ];
+  for (const [k, v] of items) {
+    const cell = el('div.res-cell');
+    cell.append(el('span', { text: k }));
+    cell.append(el('b', { text: String(v) }));
+    stats.append(cell);
+  }
+  wrap.append(stats);
+
+  // 阵容回顾
+  const rosterSec = el('section.res-roster');
+  rosterSec.append(el('h3', { text: '这一届的八个人' }));
+  const row = el('div.res-cards');
+  for (const p of run.roster) {
+    const c = el('div.res-card');
+    c.append(el('span', { text: p.pos }));
+    c.append(el('b', { text: p.cn }));
+    c.append(el('em', { text: `$${p.price}M` }));
+    row.append(c);
+  }
+  rosterSec.append(row);
+  wrap.append(rosterSec);
+
+  // 成就
+  const fresh = checkAchievements(run);
+  const all = loadUnlocked();
+  const achSec = el('section.res-ach');
+  const head = el('div.ach-head');
+  head.append(el('h3', { text: '成就' }));
+  head.append(el('span', { text: `${all.length} / ${ACHIEVEMENTS.length}` }));
+  achSec.append(head);
+  if (fresh.length) {
+    achSec.append(el('p.ach-fresh', { text: `本次新解锁 ${fresh.length} 个：${fresh.map((a) => a.name).join('、')}` }));
+  }
+  const achRow = el('div.ach-row');
+  for (const a of ACHIEVEMENTS) {
+    const on = all.includes(a.id);
+    const cell = el('div.ach' + (on ? '.is-on' : ''));
+    cell.append(el('i', { text: a.icon }));
+    cell.append(el('b', { text: a.name }));
+    cell.append(el('span', { text: a.desc }));
+    achRow.append(cell);
+  }
+  achSec.append(achRow);
+  wrap.append(achSec);
+
+  // 行动
+  const actions = el('div.res-actions');
+  // 王朝主线：打完这一季进休赛期，名单和年龄带过去
+  const offseasonBtn = el('button.btn.btn-primary.btn-xl', { text: '进入休赛期' });
+  offseasonBtn.onclick = () => {
+    archive(run, champion);
+    runOffseason(run);
+    saveState(run);
+    app.go('offseason');
+  };
+  actions.append(offseasonBtn);
+
+  const again = el('button.btn.btn-outline', { text: '重开一局' });
+  again.onclick = () => {
+    archive(run, champion);
+    clearSave();
+    app.state = newRun({ mode: run.mode || 'blind' });
+    saveState(app.state);
+    app.go('team');
+  };
+  const share = el('button.btn.btn-outline', { text: '复制战绩' });
+  share.onclick = async () => {
+    const w = run.season.record.w;
+    const l = run.season.record.l;
+    const modeWord = run.mode === 'free' ? '自选' : '盲选';
+    const line = champion
+      ? `我在《冠军之路》用 $${run.baseCap || CAP}M ${modeWord}了一支扩张队，${w} 胜 ${l} 负，最后拿了总冠军。`
+      : `我在《冠军之路》用 $${run.baseCap || CAP}M ${modeWord}了一支扩张队，常规赛 ${w} 胜 ${l} 负${run.season.seed <= 8 ? `，季后赛走到第 ${(run.bracket?.round ?? 0) + 1} 轮` : '，没进季后赛'}。`;
+    const text = `${line}\n八个人全靠${modeWord}，来组你的一支：https://ring-road-13k.pages.dev/`;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('战绩已复制，去发给朋友', 'good');
+    } catch (e) {
+      toast('复制失败，手动选一下吧', 'bad');
+    }
+  };
+  const img = el('button.btn.btn-outline', { text: '保存战绩图' });
+  img.onclick = async () => {
+    img.disabled = true;
+    try {
+      const canvas = buildShareCard(run, champion);
+      await shareCard(canvas, `${run.team.abbr || 'ring'}-road-to-the-ring.png`);
+      toast('战绩图已生成', 'good');
+    } catch (e) {
+      toast('生成失败，换台设备再试', 'bad');
+    }
+    img.disabled = false;
+  };
+
+  const statsBtn = el('button.btn.btn-outline', { text: '查看数据' });
+  statsBtn.onclick = () => { archive(run, champion); app.go('stats'); };
+  const home = el('button.btn.btn-outline', { text: '回标题' });
+  home.onclick = () => { archive(run, champion); app.state = null; app.go('title'); };
+  actions.append(again, img, share, statsBtn, home);
+  wrap.append(actions);
+  host.append(wrap);
+  archive(run, champion);
+}
+
+function archive(run, champion) {
+  if (run.__archived) return;
+  run.__archived = true;
+  pushRecord({
+    title: `${run.team.city}${run.team.name}`,
+    result: champion ? '总冠军' : `常规赛 ${run.season.record.w}-${run.season.record.l}`,
+    date: new Date().toLocaleDateString('zh-CN'),
+    champion: !!champion,
+    spent: Math.round(((run.baseCap || CAP) - run.cap) * 10) / 10,
+    wins: run.season.record.w,
+    losses: run.season.record.l,
+    seed: run.season.seed || null,
+    mode: run.mode,
+    system: run.system,
+    challenge: run.challenge && run.challenge.id !== 'standard' ? run.challenge.name : null,
+    season: run.seasonNo || 1,
+  });
+  saveState(run);
+}

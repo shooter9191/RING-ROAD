@@ -1,0 +1,213 @@
+/* =========================================================
+   THEME LAYER — 体育转播骨架 × 球队配色 × 殿堂复古
+   这一层在最后加载，用来覆盖前面所有界面的「通用暗色后台」感：
+   1) 骨架：硬边、斜切、大写压缩标题、地面网格（不带配色，和任何配色共存）
+   2) 主色：全站强调色 = 球队主色（--amber 由 js/ui/theme.js 改写）
+   3) 殿堂：王朝结算页单独走复古双线 + 网点
+   ========================================================= */
+
+:root{
+  --r-sm:2px; --r:4px; --r-lg:8px;
+  --edge:rgba(255,255,255,.16);
+  --accent-ink:#14100a;
+  --accent-glow:color-mix(in srgb, var(--amber) 50%, transparent);
+}
+
+/* ---------- 1. 骨架：硬边 ---------- */
+.panel,.modal,.appbar,.court-panel,.se-main,.lu-sec,.st-sec,.off-sec,.result .panel{
+  border-radius:var(--r);
+}
+.modal{border-radius:6px}
+.quick-card,.btn,.off-card,.draft-card,.ch-card,.cx-card,.offer,.lg-board,.lb-wrap{
+  border-radius:3px;
+}
+.tag,.ch-tag,.of-pos,.sb-team em,.ng-round,.of-step em{border-radius:2px}
+
+/* 斜切主按钮：转播包装里那种平行四边形 */
+.btn-primary{
+  position:relative;
+  clip-path:polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  border-radius:0;
+  color:var(--accent-ink);
+  background:linear-gradient(180deg,var(--amber2),var(--amber));
+  border-color:transparent;
+  font-weight:700;
+  letter-spacing:.06em;
+}
+.btn-primary:hover{filter:brightness(1.08)}
+.btn-primary:disabled{opacity:.34}
+.btn-outline,.btn-ghost{border-radius:2px;letter-spacing:.04em}
+.btn-outline:hover{border-color:var(--amber)}
+
+/* 标题：压缩大写 + 底部色条 */
+h1,h2,.hero-title,.st-title h2,.lg-head h1{letter-spacing:-.015em}
+.eyebrow,.sec-title span,.sb-q,.of-step span,.lk-label,.cx-label{
+  text-transform:uppercase;letter-spacing:.22em;
+}
+.lg-head h1::after,.st-title h2::after{
+  content:'';display:block;width:44px;height:3px;margin-top:10px;background:var(--amber);
+}
+.sec-title{padding-bottom:8px;border-bottom:1px solid var(--line)}
+
+/* 地面网格：球馆地板上的细网格，给「转播」一点空间感 */
+.arena::after{
+  content:'';position:absolute;inset:0;pointer-events:none;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(255,255,255,.028) 0 1px, transparent 1px 96px),
+    repeating-linear-gradient(180deg, rgba(255,255,255,.022) 0 1px, transparent 1px 96px);
+  mask-image:linear-gradient(to bottom, transparent 0%, #000 55%, #000 100%);
+  opacity:.8;
+}
+/* 氛围光跟着球队色走 */
+.arena-glow{
+  background:
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--amber) 26%, transparent), transparent 62%),
+    radial-gradient(ellipse 70% 40% at 70% 18%, rgba(120,150,255,.05), transparent 70%);
+}
+
+/* ---------- 2. 主色：数值 / 数据条 / 选中态 ---------- */
+.statbar .track{
+  height:8px;border-radius:0;background:rgba(255,255,255,.06);
+  border:1px solid rgba(255,255,255,.07);
+}
+/* 分段硬条：转播包装里那种格子计量 */
+.statbar .track i{
+  border-radius:0;
+  background-color:transparent;
+  background-image:repeating-linear-gradient(
+    90deg,
+    var(--bar, var(--amber)) 0 7px,
+    transparent 7px 10px
+  );
+}
+.statbar .v{color:var(--amber);font-weight:600}
+
+/* 选中态一律走主色 */
+.is-on,.is-now,.is-selected{border-color:var(--amber)!important}
+.btn-primary,.appbar .capbar i,.off-step.is-now{background-color:var(--amber)}
+.sb-us{color:var(--amber)}
+.quick-card:hover{border-color:var(--amber)}
+
+/* ---------- 3. 广播比分牌（钉在顶栏下面，打比赛时一直看得到） ---------- */
+.scoreboard{
+  position:sticky;top:74px;z-index:20;
+  display:grid;grid-template-columns:1fr auto 1fr;
+  gap:0;padding:0;border:2px solid var(--edge);border-radius:3px;
+  background:linear-gradient(180deg,#15181d,#0b0d10);
+  box-shadow:0 18px 40px -26px #000;
+  overflow:hidden;
+}
+/* 比分牌占住顶部之后，toast 往下让一让，别压住比分 */
+body[data-screen="game"] .toast-root{top:196px}
+.sb-team{padding:10px 14px;border-left:4px solid var(--c,var(--amber))}
+.sb-team.us{border-left:0;border-right:4px solid var(--c,var(--amber));justify-content:flex-end;padding-right:16px}
+.sb-team.them{justify-content:flex-start}
+.sb-team b{font-family:var(--f-disp);font-size:clamp(13px,1.5vw,17px);letter-spacing:.06em;text-transform:uppercase}
+.sb-badge{width:clamp(28px,3.2vw,38px);height:clamp(28px,3.2vw,38px);border-radius:3px}
+.sb-scores{
+  display:grid;grid-template-columns:auto auto auto;align-items:center;gap:clamp(8px,1.4vw,16px);
+  padding:6px clamp(12px,2vw,22px);
+  border-left:1px solid var(--edge);border-right:1px solid var(--edge);
+  background:rgba(0,0,0,.35);
+}
+.sb-us,.sb-them{font-size:clamp(34px,5vw,54px);line-height:.9;letter-spacing:-.01em}
+.sb-them{color:var(--text)}
+.sb-mid{gap:0}
+.sb-q{
+  font-size:9px;letter-spacing:.24em;color:#0b0d10;background:var(--amber);
+  padding:1px 6px;border-radius:2px;font-weight:700;
+}
+.sb-clock{font-size:22px;color:var(--text);letter-spacing:.02em}
+.qstrip{margin-top:8px}
+
+/* ---------- 4. 阵容首发卡：位置色带 + 大号码 ---------- */
+.slot-card{
+  border-radius:3px;
+  border-top:4px solid var(--team);
+}
+.slot-card .sc-pos{
+  position:absolute;top:0;right:0;
+  font-family:var(--f-mono);font-size:9px;letter-spacing:.14em;
+  color:#0b0d10;background:var(--team);padding:2px 7px;font-weight:700;
+  border-bottom-left-radius:3px;
+}
+.slot-card .sc-jersey{opacity:.95}
+.slot-card b{letter-spacing:.02em}
+
+/* ---------- 5. 殿堂页（C 方案：复古球馆） ---------- */
+.legacy{
+  --hall-ink:#f2e9d8;
+  --hall-line:rgba(242,233,216,.34);
+  color:var(--hall-ink);
+  position:relative;
+}
+.legacy::before{
+  content:'';position:absolute;inset:0;pointer-events:none;z-index:0;
+  background-image:radial-gradient(rgba(0,0,0,.22) 1px, transparent 1px);
+  background-size:4px 4px;
+  opacity:.55;
+  mask-image:linear-gradient(to bottom,#000,transparent 70%);
+}
+.legacy > *{position:relative;z-index:1}
+.legacy .lg-head h1{color:var(--hall-ink);letter-spacing:-.01em}
+/* 殿堂页不走球队色，走复古墨红 */
+.legacy .lg-head h1::after{background:#c8632f}
+.legacy .btn-primary{background:linear-gradient(180deg,#e8a165,#c8632f);color:#16100a}
+.legacy .lg-score .k{color:#c8632f}
+.legacy .eyebrow{color:#c8632f}
+.legacy .eyebrow i{background:#c8632f}
+/* 双线边框：复古海报/球票那种 */
+.legacy .rafter-jersey{
+  border:1px solid var(--hall-line);border-radius:0;
+  box-shadow:inset 0 0 0 3px rgba(0,0,0,.35), inset 0 0 0 4px var(--hall-line);
+  background:linear-gradient(180deg,rgba(242,233,216,.05),rgba(0,0,0,.2));
+}
+.legacy .lg-score{border:2px solid var(--hall-line);border-radius:0;background:rgba(0,0,0,.32)}
+.legacy .lg-score b{color:#ffd9a0}
+.legacy .lg-board,.legacy .lg-upload{border:1px solid var(--hall-line);border-radius:0}
+
+/* ---------- 6. 桌面端：底部固定条别压住内容 ---------- */
+/* .lu-bar / .st-bar / .off-bar 都是 fixed 84px，桌面端原来只有窄屏给了 padding */
+.lineup,.stats-page,.offseason{padding-bottom:108px}
+@media (max-width:1180px){
+  .lineup,.stats-page,.offseason{padding-bottom:130px}
+}
+/* 纸面实力这种大数字走主色 */
+.ng-team span b,.ng-vs b,.se-paper b{color:var(--amber)}
+
+/* ---------- 8. 季后赛对阵树 ---------- */
+.bracket{
+  --br-gap:clamp(24px,4vw,64px);
+  display:grid;grid-template-columns:1.2fr 1fr .95fr;
+  gap:var(--br-gap);align-items:center;
+}
+.br-col{position:relative;display:flex;flex-direction:column;gap:8px}
+.br-pair{
+  display:flex;flex-direction:column;justify-content:center;
+  gap:clamp(8px,2vh,22px);height:100%;
+}
+/* 每列右侧有一根竖杆连接本列的比赛，再伸出一条横线接到下一列 */
+.br-col:not(:last-child)::before{
+  content:'';position:absolute;right:calc(var(--br-gap) / -2 - 1px);
+  top:14%;bottom:14%;width:2px;background:var(--edge);
+}
+.br-col:not(:last-child)::after{
+  content:'';position:absolute;right:calc(var(--br-gap) / -1);top:50%;
+  width:calc(var(--br-gap) / 2);height:2px;background:var(--edge);
+}
+.series{position:relative;border-radius:3px}
+/* 本队的系列赛：左边一条主色竖条，一眼找到自己在哪 */
+.series:has(.serie-row.is-me){border-left:3px solid var(--amber)}
+.series.is-pending{opacity:.42;border-style:dashed;background:none}
+.series.is-pending .serie-row i{background:var(--dim2)}
+.br-empty{display:none}
+
+/* ---------- 9. 移动端收敛 ---------- */
+@media (max-width:680px){
+  .scoreboard{grid-template-columns:1fr auto 1fr}
+  .sb-team{padding:8px 10px}
+  .sb-scores{padding:4px 10px;gap:6px}
+  .sb-us,.sb-them{font-size:30px}
+  .sb-clock{font-size:18px}
+  .btn-primary{clip-path:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%)}
+}

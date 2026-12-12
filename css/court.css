@@ -1,0 +1,62 @@
+/* =========================================================
+   球场渲染
+   ========================================================= */
+.court-panel{
+  margin-top:14px;border:1px solid var(--line);border-radius:12px;overflow:hidden;
+  background:linear-gradient(180deg,#0f1216,#0a0c10);
+}
+.cp-head{
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  padding:9px 13px;border-bottom:1px solid var(--line);
+  font-size:11px;color:var(--dim2);
+}
+.cp-poss{
+  display:inline-flex;align-items:center;gap:6px;font-family:var(--f-mono);
+  font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--amber);
+}
+.cp-poss::before{
+  content:"";width:0;height:0;border-left:5px solid currentColor;
+  border-top:4px solid transparent;border-bottom:4px solid transparent;
+}
+.cp-note{color:#ffb3a6}
+.cp-note b{color:#ff8a6a;font-family:var(--f-mono)}
+.cp-spacer{margin-left:auto}
+.cp-legend{display:flex;align-items:center;gap:10px;font-family:var(--f-mono);font-size:9px;letter-spacing:.08em}
+.cp-legend i{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:4px;vertical-align:middle}
+.cp-legend .u i{background:var(--us)}
+.cp-legend .t i{background:var(--them)}
+
+.court-svg{display:block;width:100%;height:auto;background:#08090b}
+.court-svg text{user-select:none}
+
+/* 宽屏：球场在左、战报在右；窄屏回落成上下排 */
+.game-mid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+@media (min-width:1080px){
+  .game-mid{grid-template-columns:minmax(0,1fr) 300px;align-items:start}
+  .game-mid .feed{min-height:100%;max-height:none}
+}
+.ctok{transition:transform .42s cubic-bezier(.2,.8,.2,1)}
+.ctok circle{transition:fill .3s ease}
+.court-ball{filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))}
+
+.cp-bench{
+  display:flex;align-items:center;gap:7px;flex-wrap:wrap;
+  padding:8px 12px;border-top:1px solid var(--line);
+  font-size:11px;color:var(--dim2);
+}
+.cp-bench .bl{font-family:var(--f-mono);font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim2)}
+.bench-pill{
+  display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:12px;
+  border:1px solid var(--line);background:rgba(255,255,255,.03);font-size:11px;
+}
+.bench-pill span{font-family:var(--f-mono);font-size:8.5px;color:var(--dim3, #6a7079)}
+.bench-pill em{font-style:normal;font-family:var(--f-mono);font-size:9.5px;color:var(--dim2)}
+.bench-pill.is-tired{border-color:rgba(255,138,106,.4);background:rgba(255,138,106,.08)}
+.bench-pill.is-tired em{color:#ff9a86}
+
+@media (max-width:680px){
+  .cp-head{gap:8px;font-size:10px;padding:7px 10px}
+  .cp-legend{display:none}
+  .cp-bench{padding:6px 10px}
+  .court-panel{margin-top:10px;border-radius:9px}
+}

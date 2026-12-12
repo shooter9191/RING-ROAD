@@ -1,0 +1,93 @@
+// 本地成绩补传：如果某个王朝在本地还有完整数据（当前存档的 legacy，或者历史记录里带 legacy 的），
+// 但没成功上传过，就把它们找出来重新提交。修签名 bug 之前打出的王朝全靠这个捞回来。
+import { loadState, loadRecords } from '../state.js';
+import { submitScore, submitChallenge } from './online.js';
+import { teamLabel, loadNick } from './player.js';
+
+/** 本地所有「已完成但没确认上传」的王朝 */
+export function pendingDynasties() {
+  const out = [];
+  // 1) 当前存档：刚打完还没上传的
+  try {
+    const save = loadState();
+    if (save && save.legacy && !save.legacySubmitted) {
+      out.push({
+        from: 'save',
+        name: teamLabel(save) || `${save.team?.city || ''}${save.team?.name || ''}`,
+        seed: save.seed,
+        legacy: save.legacy,
+        bestSeason: save.bestSeason || null,
+      });
+    }
+  } catch (e) { /* 忽略 */ }
+  // 2) 本地历史记录：存了完整 legacy 且没上传标记的
+  try {
+    for (const r of loadRecords()) {
+      if (!r.legacy || r.uploaded) continue;
+      out.push({ from: 'record', name: r.title || '本地王朝', seed: r.seed || 0, legacy: r.legacy, bestSeason: r.bestSeason || null, id: r.ts });
+    }
+  } catch (e) { /* 忽略 */ }
+  // 同一条别重复列出（按名字+分数+季数去重）
+  const seen = new Set();
+  return out.filter((x) => {
+    const k = `${x.name}|${x.legacy.score}|${x.legacy.seasons}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/** 把一条本地王朝补传上去（成绩 + 最强阵容），返回结果 */
+export async function reupload(row) {
+  const name = row.name || '匿名王朝';
+  const L = row.legacy || {};
+  const res = await submitScore({
+    key: `${row.seed || 0}|${L.seasons || 0}|${name}`,
+    name,
+    score: L.score || 0,
+    seasons: L.seasons || 0,
+    titles: L.titles || 0,
+    jerseys: L.jerseys || 0,
+    best: Math.max(0, Math.min(2000, Math.round(L.best || 0))),
+  });
+  if (res.online && row.bestSeason) {
+    await submitChallenge({
+      key: `${row.seed || 0}|${row.bestSeason.seasonNo}|${name}`,
+      name,
+      seasonNo: row.bestSeason.seasonNo,
+      paper: Math.round(row.bestSeason.paper || 80),
+      w: row.bestSeason.w || 0,
+      l: row.bestSeason.l || 0,
+      champion: !!row.bestSeason.champion,
+      players: row.bestSeason.players || [],
+    });
+  }
+  return res;
+}
+
+/** 把「当前存档已上传」记下来，避免重复补传 */
+export function markSaveUploaded() {
+  try {
+    const save = loadState();
+    if (!save) return;
+    save.legacySubmitted = true;
+    localStorage.setItem('r2r.save', JSON.stringify(save));
+  } catch (e) { /* 忽略 */ }
+}
+
+/** 补传成功后，把本地记录标记为已上传 */
+export function markRecordsUploaded() {
+  try {
+    const raw = localStorage.getItem('r2r.records');
+    const list = raw ? JSON.parse(raw) : [];
+    let changed = false;
+    for (const r of list) {
+      if (r.legacy && !r.uploaded) { r.uploaded = true; changed = true; }
+    }
+    if (changed) localStorage.setItem('r2r.records', JSON.stringify(list));
+  } catch (e) { /* 忽略 */ }
+}
+
+export function nickName() {
+  return loadNick();
+}

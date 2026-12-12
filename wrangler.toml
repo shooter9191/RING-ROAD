@@ -1,0 +1,8 @@
+name = "ring-road"
+compatibility_date = "2025-01-01"
+pages_build_output_dir = "dist"
+
+# 王朝排行榜的 KV
+[[kv_namespaces]]
+binding = "LB"
+id = "cd808baf249849ed809c7c946e69ae49"

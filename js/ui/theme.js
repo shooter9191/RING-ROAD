@@ -1,0 +1,71 @@
+// 队伍配色接管主题：进局后把「琥珀金」这套强调色换成球队主色，回标题恢复金色。
+// 所有界面都读 --amber / --amber2 / --amber-dim，所以只要改这三个变量，按钮、数据条、
+// 选中态、进度条、比分牌会一起跟着变——这就是「这是我的球队」那层视觉。
+import { lighten, darken } from './cards.js';
+
+const GOLD = { main: '#f2b23c', light: '#ffd27a', dim: 'rgba(242,178,60,.16)' };
+
+function hexToRgb(hex) {
+  const h = String(hex || '').replace('#', '');
+  if (h.length !== 6) return null;
+  return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16) };
+}
+
+function lum(hex) {
+  const c = hexToRgb(hex);
+  if (!c) return 0.5;
+  const f = (v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+}
+
+/** 把队色校正成「能在深色底上做强调色」的亮度范围 */
+function normalize(hex) {
+  let c = hexToRgb(hex);
+  if (!c) return GOLD.main;
+  let out = hex;
+  for (let i = 0; i < 8; i++) {
+    const L = lum(out);
+    if (L < 0.18) out = lighten(out, 0.18);        // 太暗（藏青、深红）提亮
+    else if (L > 0.72) out = darken(out, 0.16);    // 太亮（白、浅黄）压暗
+    else break;
+  }
+  return out;
+}
+
+function rgba(hex, a) {
+  const c = hexToRgb(hex);
+  if (!c) return `rgba(242,178,60,${a})`;
+  return `rgba(${c.r},${c.g},${c.b},${a})`;
+}
+
+function setVars(main, light, dim) {
+  const root = document.documentElement;
+  root.style.setProperty('--amber', main);
+  root.style.setProperty('--amber2', light);
+  root.style.setProperty('--amber-dim', dim);
+  // 主色上的文字：亮色底用深字，暗色底用白字
+  root.style.setProperty('--accent-ink', lum(main) > 0.42 ? '#14100a' : '#0d0f12');
+  root.style.setProperty('--accent-glow', rgba(main, 0.5));
+  root.dataset.teamTheme = main === GOLD.main ? 'gold' : 'team';
+}
+
+/** 进局：用球队主色 */
+export function applyTeamTheme(run) {
+  try {
+    const p = run && run.team && run.team.palette;
+    const primary = p && (p.primary || p[0]);
+    if (!primary) { applyGoldTheme(); return; }
+    const main = normalize(primary);
+    setVars(main, lighten(main, 0.42), rgba(main, 0.16));
+  } catch (e) {
+    applyGoldTheme();
+  }
+}
+
+/** 标题页 / 没有局时：恢复品牌金 */
+export function applyGoldTheme() {
+  setVars(GOLD.main, GOLD.light, GOLD.dim);
+}

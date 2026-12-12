@@ -1,0 +1,39 @@
+/* 手感补丁：比分跳动 + 成就墙 */
+
+/* 比分变化时闪一下 */
+.sb-us.is-bump,
+.sb-them.is-bump { animation: scoreBump .36s cubic-bezier(.2,.8,.2,1); }
+@keyframes scoreBump {
+  0% { transform: scale(1); }
+  28% { transform: scale(1.14); color: var(--amber2); text-shadow: 0 0 26px color-mix(in srgb, var(--amber) 65%, transparent); }
+  100% { transform: scale(1); }
+}
+
+/* 成就墙 */
+.ach-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.ach {
+  padding: 9px 7px; border-radius: 7px; text-align: center;
+  border: 1px solid var(--line); background: rgba(255,255,255,.015);
+  opacity: .38; transition: .2s ease;
+}
+.ach.is-on {
+  opacity: 1; border-color: color-mix(in srgb, var(--amber) 36%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--amber) 11%, transparent), color-mix(in srgb, var(--amber) 3%, transparent));
+  box-shadow: 0 10px 26px -22px color-mix(in srgb, var(--amber) 90%, transparent);
+}
+.ach i { display: block; font-style: normal; font-size: 15px; color: var(--amber2); margin-bottom: 3px; }
+.ach b { display: block; font-size: 11px; font-weight: 600; }
+.ach span { display: block; font-size: 9px; color: var(--dim2); line-height: 1.35; margin-top: 2px; }
+.res-ach { margin-top: 26px; text-align: left; }
+.ach-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 9px; }
+.ach-head h3 { font-family: var(--f-mono); font-size: 10px; letter-spacing: .2em; color: var(--dim2); text-transform: uppercase; }
+.ach-head span { font-family: var(--f-mono); font-size: 10px; color: var(--amber); }
+.ach-fresh { font-size: 12px; color: var(--amber2); margin-bottom: 9px; }
+.rec-runs p { font-size: 12.5px; line-height: 1.8; }
+.rec-ach { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.rec-ach h4 { font-family: var(--f-mono); font-size: 10px; letter-spacing: .16em; color: var(--dim2); text-transform: uppercase; margin-bottom: 6px; }
+
+@media (max-width: 680px) {
+  .ach-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ach span { display: none; }
+}

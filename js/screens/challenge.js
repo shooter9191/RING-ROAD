@@ -1,0 +1,217 @@
+// 挑战王朝：挑一支别人上传的「最强赛季阵容」，用你的阵容打一场表演赛。
+import { el, toast, modal } from '../ui/dom.js';
+import { appBar } from '../ui/chrome.js';
+import { teamProfile } from '../sim/ratings.js';
+import { saveState } from '../state.js';
+import { fetchChallenges, submitChallenge, fetchRecords } from '../ui/online.js';
+import { flushHonors } from '../dynasty.js';
+import { loadNick, teamLabel } from '../ui/player.js';
+
+let pickedLineup = 'current'; // current | 0 | 1 | 2
+let recordMap = null; // teamId → [records]
+
+export function render(host, app) {
+  const run = app.state;
+  host.innerHTML = '';
+  if (run) flushHonors(run);
+
+  const wrap = el('div.challenge');
+  wrap.append(el('p.eyebrow', { html: '<i></i>CHALLENGE THE DYNASTY · 挑战王朝' }));
+  const head = el('div.ch-head');
+  head.append(el('h1', { text: '打一场别人的最强赛季' }));
+  head.append(el('p.sub', {
+    text: '榜单上每一支都来自真实玩家某一季的八人阵容。挑一支、挑一套你自己的阵容，打一场——赢多少分排在前面。',
+  }));
+  wrap.append(head);
+
+  if (!run || !(run.roster || []).length) {
+    const need = el('div.ch-need');
+    need.append(el('b', { text: '先得有一支球队' }));
+    need.append(el('p', { text: '挑战要用你自己的阵容。开一局，或者继续上一局，回来就能打。' }));
+    const go = el('button.btn.btn-primary', { text: '去开一局' });
+    go.onclick = () => app.go('title');
+    need.append(go);
+    wrap.append(need);
+  }
+
+  // 出战阵容：当前 + 历史最强前 3 套
+  const lineupBar = el('div.ch-lineups');
+  if (run) {
+    lineupBar.append(el('span.cl-label', { text: '出战阵容' }));
+    const add = (key, label, meta, best) => {
+      const b = el('button.cl-chip' + (pickedLineup === key ? '.is-on' : ''));
+      b.append(el('b', { text: label }));
+      b.append(el('span', { text: meta }));
+      if (best) b.append(el('em', { text: '最强' }));
+      b.onclick = () => {
+        pickedLineup = key;
+        lineupBar.querySelectorAll('.cl-chip').forEach((x) => x.classList.toggle('is-on', x === b));
+        saveState(run);
+      };
+      return b;
+    };
+    const cur = teamProfile(run);
+    lineupBar.append(add('current', '当前阵容', `纸面 ${cur.overall.toFixed(1)}`));
+    const saved = run.savedLineups || [];
+    saved.forEach((l, i) => {
+      lineupBar.append(add(i, `第 ${l.seasonNo} 季`, `纸面 ${Number(l.paper).toFixed(1)} · ${l.w}-${l.l}`, i === 0));
+    });
+    if (!saved.length) {
+      lineupBar.append(el('span.cl-hint', { text: '打过一个赛季后，这里会自动存下你的最强三套阵容。' }));
+    }
+  }
+  wrap.append(lineupBar);
+
+  const list = el('div.ch-list');
+  const note = el('p.ch-note', { text: '正在拉取榜单…' });
+  wrap.append(list, note);
+
+  const bar = el('div.ch-bar');
+  // 阵容会在王朝结束时自动上传，这里只说明一下认谁的名字
+  const nickWrap = el('div.ch-nick');
+  nickWrap.append(el('span.ch-nick-label', {
+    text: loadNick()
+      ? `你的阵容会在王朝结束时自动进榜，名字用「${loadNick()}的×××猛犸」`
+      : '阵容会在王朝结束时自动进榜；还没取名——去首页取一个，会显示「某某的队名」',
+  }));
+  bar.append(nickWrap);
+  const back = el('button.btn.btn-outline', { text: '返回' });
+  back.onclick = () => app.go(app.state ? 'season' : 'title');
+  bar.append(back);
+  wrap.append(bar);
+  host.append(wrap);
+
+  load(list, note, run, app);
+}
+
+function lineupFor(run) {
+  if (pickedLineup === 'current' || !run) return null;
+  const l = (run.savedLineups || [])[Number(pickedLineup)];
+  if (!l) return null;
+  return {
+    name: `第 ${l.seasonNo} 季阵容`,
+    paper: l.paper,
+    players: l.players,
+  };
+}
+
+function load(list, note, run, app) {
+  Promise.all([fetchChallenges(), fetchRecords()]).then(([ch, rec]) => {
+    const { top, online } = ch;
+    recordMap = {};
+    for (const r of rec.records || []) {
+      (recordMap[r.teamId] = recordMap[r.teamId] || []).push(r);
+    }
+    list.innerHTML = '';
+    if (!online) {
+      note.textContent = '未联网：排行榜现在拉不到。稍后再试。';
+      return;
+    }
+    note.textContent = top.length
+      ? '点「挑战」直接用选好的阵容开打（表演赛，不计入赛季战绩）。赢了按分差进这支队的名下。'
+      : '还没有人上传。你可以做第一个。';
+    if (!top.length) {
+      list.append(el('p.ch-empty', { text: '挑战殿堂还是空的。打完一个王朝，把最强赛季的阵容传上来。' }));
+      return;
+    }
+    for (const [i, entry] of top.entries()) {
+      const row = el('div.ch-row');
+      row.append(el('span.ch-rank', { text: String(i + 1) }));
+      const info = el('div.ch-info');
+      const nameRow = el('div.ch-name');
+      nameRow.append(el('b', { text: entry.name || '匿名王朝' }));
+      if (entry.champion) nameRow.append(el('em.ch-crown', { text: '冠军季' }));
+      info.append(nameRow);
+      info.append(el('span.ch-meta', {
+        text: `第 ${entry.seasonNo || 1} 季 · ${entry.w || 0}-${entry.l || 0} · 纸面 ${entry.paper || '—'} · ${(entry.players || []).length} 人`,
+      }));
+      // 战绩：谁赢过它、赢多少
+      const best = (recordMap[entry.id] || [])[0];
+      if (best) {
+        const line = el('span.ch-record');
+        line.append(el('i', { text: '战绩' }));
+        line.append(el('b', { text: `+${best.margin}` }));
+        line.append(el('span', { text: `${best.by || '匿名玩家'} · ${best.lineName} · ${best.us}-${best.them}` }));
+        info.append(line);
+      }
+      row.append(info);
+
+      const five = (entry.players || []).slice(0, 5);
+      const names = el('div.ch-five');
+      for (const p of five) names.append(el('span', { text: `${p.pos} ${p.cn}` }));
+      row.append(names);
+
+      const line = lineupFor(run);
+      const cmp = el('div.ch-cmp');
+      if (run) {
+        const minePaper = line ? line.paper : teamProfile(run).overall;
+        const d = Math.round((entry.paper || 0) - minePaper);
+        cmp.append(el('span' + (d >= 0 ? '.bad' : '.good'), { text: `${d >= 0 ? '高' : '低'} ${Math.abs(d)}` }));
+      }
+      row.append(cmp);
+
+      const acts = el('div.ch-acts');
+      const recBtn = el('button.btn.btn-ghost.btn-sm', { text: '战绩' });
+      recBtn.onclick = () => showRecords(entry);
+      const go = el('button.btn.btn-outline.btn-sm', { text: '挑战' });
+      go.disabled = !run || !(run.roster || []).length;
+      go.onclick = () => {
+        saveState(run);
+        const payload = { exhibition: { ...entry, myLineup: line } };
+        app.go('game', payload);
+      };
+      acts.append(recBtn, go);
+      row.append(acts);
+      list.append(row);
+    }
+  });
+}
+
+function showRecords(entry) {
+  const rows = recordMap[entry.id] || [];
+  const body = rows.length
+    ? `<div class="rec-list">${rows.map((r, i) => `
+        <div class="rec-row"><span>${i + 1}</span><b>+${r.margin}</b>
+        <span>${r.by || '匿名玩家'}</span><em>${r.lineName} · ${r.us}-${r.them}</em></div>`).join('')}</div>
+       <p style="color:#949aa1;font-size:11.5px;margin-top:10px">按分差排名，同一套阵容只记最好的一次。</p>`
+    : '<p style="color:#949aa1">还没有人赢过这支王朝。第一个就是你。</p>';
+  modal({
+    title: `${entry.name} 的战绩`,
+    body,
+    actions: [{ label: '知道了', kind: 'btn-primary' }],
+  });
+}
+
+async function submitMine(run, app, btn, note) {
+  // 自动上传已接管（王朝结算时提交），这里只留一个兜底：手动触发重新提交
+  if (!run) { toast('先开一局', 'bad'); return; }
+  const best = run.bestSeason;
+  if (!best) { toast('还没有打完过一季，先打一季', 'bad'); return; }
+  // 名字在首页取；没取就用队名
+  const name = teamLabel(run) || run.legacyName || `${run.team.city}${run.team.name}`;
+  btn.disabled = true;
+  note.textContent = '上传中…';
+  const res = await submitChallenge({
+    // 同一个存档、同一个名字只进榜一次（后端按 key 去重）
+    key: `${run.seed}|${best.seasonNo}|${name}`,
+    name,
+    seasonNo: best.seasonNo,
+    paper: Math.round(best.paper),
+    w: best.w,
+    l: best.l,
+    champion: best.champion,
+    players: best.players,
+  });
+  btn.disabled = false;
+  if (!res.online) { note.textContent = '网络不可用，没传上去。'; toast('上传失败', 'bad'); return; }
+  if (res.dup) {
+    note.textContent = res.rank ? `这套阵容已经在榜上了（第 ${res.rank} 名）` : '这套阵容已经在榜上了';
+    toast('同一套阵容不会重复进榜', '');
+  } else {
+    note.textContent = res.rank ? `已上传：第 ${res.rank} 名` : '已上传';
+    toast('最强阵容已经进了挑战殿堂', 'good');
+  }
+  const list = document.querySelector('.ch-list');
+  if (list) load(list, note, run, app);
+}
+

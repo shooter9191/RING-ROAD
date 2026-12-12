@@ -1,0 +1,497 @@
+// 存档与流程：盲选、阵容、赛程、交易、季后赛，全部塞进一个可 JSON 化的对象。
+// 随机数一律走 seeded rng，读档后重开会得到一样的牌。
+
+import { rng, shuffle, clamp, randInt, pick } from './ui/dom.js';
+import { POS_ORDER, scoutLine, identityClue, teamProfile, overallOf } from './sim/ratings.js';
+import { LEGEND_TEAMS, CITIES, NICKNAMES, PALETTES } from './data/league.js';
+import { seasonTeams } from './data/teams.js';
+import { corePositions } from './data/systems.js';
+import { filterPool } from './data/challenges.js';
+
+export const CAP = 140;
+export const ROSTER_SIZE = 8;
+export const MIN_PRICE = 4;
+export const SAVE_KEY = 'r2r.save';
+export const RECORD_KEY = 'r2r.records';
+
+/* ------------------------------------------------------------------ 选秀签位 */
+
+// 八个签位固定顺序：一号位 → 五号位，然后替补内线 / 锋线 / 后卫。
+// 每个签位只出同一个位置的牌，所以不可能再凑出八个分卫。
+export const DRAFT_SLOTS = [
+  { pos: 'PG', label: '控卫', short: '1号位' },
+  { pos: 'SG', label: '分卫', short: '2号位' },
+  { pos: 'SF', label: '小前', short: '3号位' },
+  { pos: 'PF', label: '大前', short: '4号位' },
+  { pos: 'C', label: '中锋', short: '5号位' },
+  { pos: 'C', label: '替补中锋', short: '替补内线' },
+  { pos: 'F', label: '替补前锋', short: '替补锋线' },
+  { pos: 'G', label: '替补后卫', short: '替补后卫' },
+];
+
+// 身价档位：核心贵、绿叶中、板凳便宜（板凳也不能太寒酸，否则轮换一上来就崩）
+export const BANDS = { core: [20, 99], green: [12, 20], bench: [4, 12] };
+export const ROLE_CN = { core: '核心', green: '绿叶', bench: '板凳' };
+
+export function slotAt(i) {
+  return DRAFT_SLOTS[Math.min(i, DRAFT_SLOTS.length - 1)];
+}
+
+/** 这一签是核心、绿叶还是板凳：前两签必是核心，体系的核心位置也按核心开牌 */
+export function slotRole(run, i = (run.draft && run.draft.idx) || 0) {
+  if (i >= 5) return 'bench';
+  if (i <= 1) return 'core';
+  const core = corePositions(run.system);
+  return core.includes(DRAFT_SLOTS[i].pos) ? 'core' : 'green';
+}
+
+/** 位置匹配：替补前锋可以是 PF/SF，替补后卫可以是 PG/SG */
+export function posMatches(playerPos, slotPos) {
+  if (slotPos === 'F') return playerPos === 'PF' || playerPos === 'SF';
+  if (slotPos === 'G') return playerPos === 'PG' || playerPos === 'SG';
+  return playerPos === slotPos;
+}
+
+export function newRun({ mode = 'blind', seed = Date.now() } = {}) {
+  const r = rng(seed);
+  return {
+    v: 1,
+    version: '0.1.0',
+    seed,
+    runId: String(randInt(r, 100000, 999999)),
+    mode,
+    phase: 'system',
+    // 王朝：第几季、每季战绩、生涯累计
+    seasonNo: 1,
+    history: [],
+    career: { w: 0, l: 0, titles: 0, seasons: 0 },
+    offseason: null,
+    baseCap: CAP,
+    cap: CAP,
+    team: {
+      city: CITIES[0].name, cityEn: CITIES[0].en,
+      name: NICKNAMES[0].name, nameEn: NICKNAMES[0].en, abbr: NICKNAMES[0].abbr,
+      palette: PALETTES[0],
+    },
+    roster: [],
+    draft: { idx: 0, round: 0, hand: [], rerolls: 3, used: [], revealed: false },
+    lineup: { starters: [], bench: [] },
+    system: null,
+    systemLocked: false,
+    training: { off: 0, def: 0, phys: 0, chem: 0 },
+    trainingPoints: 6,
+    season: { games: [], idx: 0, record: { w: 0, l: 0 }, log: [] },
+    bracket: null,
+    trades: { done: false, offers: [], bought: [] },
+    modifiers: { starTraining: 0, secondSystem: false },
+    // 每过一轮季后赛拿一次强化，对应原站「晋级后挑一张大牌」
+    perks: { off: 0, def: 0, chem: 0, picked: [] },
+    rewardPending: false,
+    achievements: [],
+    stats: { wins: 0, losses: 0, bestScore: 0, comeback: false, sweep: false },
+    createdAt: Date.now(),
+  };
+}
+
+/* ------------------------------------------------------------------ 盲选 */
+
+/** 从池子里抽一张暗牌：身价带噪声，球探区间与身份线索都按种子生成 */
+export function makeCard(run, pool, r, priceHint) {
+  const p = pick(r, pool);
+  const noise = 0.84 + r() * 0.32; // ±16%
+  let price = Math.round(clamp(p.salary * noise, MIN_PRICE, 52) * 2) / 2;
+  // 指定价格时向下取整，别让四舍五入把「刚好买得起」变成买不起
+  if (priceHint) price = Math.floor(Math.max(MIN_PRICE, priceHint) * 2) / 2;
+  return {
+    pid: p.id,
+    price,
+    noise,
+    scout: scoutLine(p, r),
+    clue: identityClue(p, r),
+  };
+}
+
+/**
+ * 发一手牌：只出当前签位位置的球员，并按「核心 / 绿叶 / 板凳」档位出价。
+ * 手上一定有一张现在买得起、签完还留得下底薪的牌。
+ */
+export function dealHand(run, pool) {
+  const idx = run.draft.idx || 0;
+  const slot = slotAt(idx);
+  const role = slotRole(run, idx);
+  const r = rng((run.seed ^ ((idx + 1) * 2654435761) ^ 0x9e3779b9) >>> 0);
+  // 挑战模式会过滤选秀池（年代 / 无超巨）；已经退役的人也不会再被发到手上
+  const gone = new Set(run.retiredIds || []);
+  const usable = filterPool(run, pool).filter((p) => !gone.has(p.id));
+  const taken = new Set([...run.roster.map((p) => p.id), ...run.draft.hand.map((c) => c.pid)]);
+  const avail = usable.filter((p) => !taken.has(p.id) && posMatches(p.pos, slot.pos));
+  if (!avail.length) { run.draft.hand = []; return []; }
+
+  const slotsLeft = ROSTER_SIZE - run.roster.length;
+  const capLeft = run.cap;
+  const maxSpend = capLeft - (slotsLeft - 1) * MIN_PRICE;
+
+  // 档位筛选，人数不够就往上下放宽（界面上要如实说明，别假装还是核心档）
+  const band = BANDS[role];
+  let cands = avail.filter((p) => p.salary >= band[0] && p.salary < band[1]);
+  run.draft.widened = false;
+  if (cands.length < 6) {
+    cands = avail.filter((p) => p.salary >= band[0] * 0.65 && p.salary < Math.max(band[1], 99));
+    run.draft.widened = true;
+  }
+  if (cands.length < 6) { cands = avail; run.draft.widened = true; }
+
+  const chosen = [];
+  const used = new Set();
+  const push = (p, priceHint) => {
+    chosen.push(makeCard(run, [p], r, priceHint));
+    used.add(p.id);
+  };
+
+  // 1) 先塞一张买得起的，避免一手全是买不起的牌（+0.5 是给四舍五入留的余量）
+  const affordable = cands.filter((p) => p.salary * 1.16 + 0.5 <= maxSpend);
+  if (affordable.length) {
+    push(affordable[Math.floor(r() * affordable.length)]);
+  } else {
+    const cheapest = cands.slice().sort((a, b) => a.salary - b.salary)[0];
+    push(cheapest, Math.max(MIN_PRICE, maxSpend));
+  }
+
+  // 2) 再抽四张
+  for (const p of shuffle(r, cands.filter((x) => !used.has(x.id)))) {
+    if (chosen.length >= 5) break;
+    push(p);
+  }
+  if (chosen.length < 5) {
+    for (const p of shuffle(r, avail.filter((x) => !used.has(x.id)))) {
+      if (chosen.length >= 5) break;
+      push(p);
+    }
+  }
+
+  run.draft.hand = chosen;
+  return chosen;
+}
+
+/** 买下手上第 i 张，记下他占的是第几个签位 */
+export function pickCard(run, pool, i) {
+  const card = run.draft.hand[i];
+  if (!card) return { ok: false, msg: '没有这张牌' };
+  const p = pool.find((x) => x.id === card.pid);
+  if (!p) return { ok: false, msg: '球员不存在' };
+  const idx = run.draft.idx || 0;
+  if (run.cap - card.price < (ROSTER_SIZE - run.roster.length - 1) * MIN_PRICE) {
+    return { ok: false, msg: `买下他只剩 ${Math.round((run.cap - card.price) * 10) / 10}M，填不满剩下 ${ROSTER_SIZE - run.roster.length - 1} 个名额` };
+  }
+  const slot = slotAt(idx);
+  run.cap = Math.round((run.cap - card.price) * 10) / 10;
+  run.roster.push({
+    ...p,
+    price: card.price,
+    discount: Math.round((p.salary - card.price) * 10) / 10,
+    slot: slot.pos,
+    slotIndex: idx,
+    role: slotRole(run, idx),
+    pickRound: idx + 1,
+    // 王朝字段一开始就得齐全，否则非冠军年 teamTitles 一直是 undefined（存档还会丢字段）
+    teamSeasons: 0,
+    teamPts: 0,
+    teamReb: 0,
+    teamAst: 0,
+    teamTitles: 0,
+    peakOvr: Math.round((p.overall || overallOf(p.r)) * 10) / 10,
+    locked: false,
+  });
+  run.draft.used.push(card);
+  run.draft.hand = [];
+  run.draft.idx = idx + 1;
+  run.draft.round = run.draft.idx;
+  if (run.draft.idx < ROSTER_SIZE) {
+    dealHand(run, pool);
+  } else {
+    run.draft.revealed = true;
+    run.phase = 'lineup';
+    // 自选模式下名字一直是亮的，没必要再走一遍揭晓
+    if (run.mode === 'free') run.revealDone = true;
+  }
+  return { ok: true, player: p, slot };
+}
+
+export function reroll(run, pool) {
+  if (run.draft.rerolls <= 0) return false;
+  run.draft.rerolls--;
+  dealHand(run, pool);
+  return true;
+}
+
+/** 自动排首发：选秀时已经定好位置，按签位直接落位；老存档没有签位就走贪心兜底 */
+export function autoLineup(run) {
+  const bySlot = new Map();
+  for (const p of run.roster) {
+    if (typeof p.slotIndex === 'number') bySlot.set(p.slotIndex, p);
+  }
+  const starters = DRAFT_SLOTS.slice(0, 5).map((_, i) => {
+    const p = bySlot.get(i);
+    return p && run.roster.includes(p) ? p.id : null;
+  }).filter(Boolean);
+
+  if (starters.length < 5) {
+    // 兜底：按契合度 + 能力贪心分配五个位置
+    const pool = run.roster.filter((p) => !starters.includes(p.id));
+    const used = new Set(starters);
+    for (const pos of POS_ORDER) {
+      if (starters.length >= 5) break;
+      let best = null, bestScore = -1;
+      for (const p of pool) {
+        if (used.has(p.id)) continue;
+        const d = Math.abs(POS_ORDER.indexOf(p.pos) - POS_ORDER.indexOf(pos));
+        const fit = [1, 0.96, 0.92, 0.86, 0.8][Math.min(d, 4)];
+        const score = (p.r.off * 0.4 + p.r.def * 0.3 + p.r.play * 0.15 + p.r.reb * 0.15) * fit;
+        if (score > bestScore) { bestScore = score; best = p; }
+      }
+      if (best) { starters.push(best.id); used.add(best.id); }
+    }
+  }
+
+  const bench = run.roster.filter((p) => !starters.includes(p.id)).map((p) => p.id);
+  run.lineup = { starters: starters.slice(0, 5), bench };
+  return run.lineup;
+}
+
+/* ------------------------------------------------------------------ 赛程 */
+
+/** 某一场比赛的对手种子：侦察页、快速模拟、正式打，必须用同一个 */
+export function oppSeed(run, gIdx, playoff = false) {
+  return (run.seed ^ ((playoff ? 999 : gIdx) * 2654435761)) >>> 0;
+}
+
+export function buildSchedule(run) {
+  const r = rng((run.seed ^ 0x51ed2701 ^ ((run.seasonNo || 1) * 2246822519)) >>> 0);
+  // 每个赛季从历年冠军里抽 15 支当对手，赛程取其中 10 支
+  const pool = seasonTeams(run);
+  const teams = shuffle(r, pool).slice(0, 10);
+  const games = teams.map((t, i) => ({
+    id: `g${i + 1}`,
+    home: i % 2 === 0,
+    oppId: t.id,
+    oppName: t.name,
+    oppAbbr: t.abbr,
+    oppColor: t.color,
+    // 第 6、10 场紧挨着上一场：背靠背，开局体力带伤
+    b2b: i === 5 || i === 9,
+    result: null, // { us, them, log }
+  }));
+  // 赛季中段插入交易窗口（第 5 场之后）
+  const midIdx = 4;
+  games[midIdx].tradeAfter = true;
+  run.season = { games, idx: 0, record: { w: 0, l: 0 }, log: [] };
+  return games;
+}
+
+/** 联盟排名：15 支传奇队互相之间真的打一遍（圆桌法排赛程），
+ *  每场只有一个赢家，胜负总数是自洽的；玩家的 10 场是额外的。
+ *  已打的轮次跟着玩家走，排名表才会随赛季推进变化。 */
+export function simulateStandings(run) {
+  const r = rng((run.seed ^ 0xabcdef) >>> 0);
+  const rounds = Math.max(1, Math.min(10, run.season.idx || 1));
+  const teams = seasonTeams(run);
+  const rec = Object.fromEntries(teams.map((t) => [t.id, { w: 0, l: 0 }]));
+  const strength = Object.fromEntries(teams.map((t) => [t.id, (t.off + t.def) / 2]));
+
+  // 圆桌法：15 支队 + 一个轮空位，凑成 16 个位置
+  let list = [...teams.map((t) => t.id), null];
+  for (let round = 0; round < rounds; round++) {
+    for (let i = 0; i < list.length / 2; i++) {
+      const a = list[i];
+      const b = list[list.length - 1 - i];
+      if (!a || !b) continue;
+      const pA = 1 / (1 + Math.exp(-(strength[a] - strength[b]) / 5.5));
+      if (r() < pA) { rec[a].w++; rec[b].l++; } else { rec[b].w++; rec[a].l++; }
+    }
+    // 轮转：第一个位置固定，其余顺移
+    list = [list[0], list[list.length - 1], ...list.slice(1, list.length - 1)];
+  }
+
+  let myRating = 0;
+  try { myRating = teamProfile(run).overall; } catch (e) { myRating = 0; }
+
+  const rows = teams.map((t) => ({
+    id: t.id, name: t.name, color: t.color,
+    w: rec[t.id].w, l: rec[t.id].l, rating: strength[t.id], me: false,
+  }));
+  rows.push({
+    id: 'me', name: `${run.team.city}${run.team.name}`, color: run.team.palette.primary,
+    w: run.season.record.w, l: run.season.record.l, rating: myRating, me: true,
+  });
+  rows.sort((a, b) => (b.w - b.l) - (a.w - a.l) || (b.rating || 0) - (a.rating || 0));
+  return rows.map((row, i) => ({ ...row, seed: i + 1 }));
+}
+
+/** 常规赛结束：算排名，决定进季后赛还是收摊。
+ *  赛季页和比赛页都走这一份，别各写一套。 */
+export function finalizeRegular(run) {
+  const rows = simulateStandings(run);
+  run.season.standings = rows;
+  const me = rows.find((r) => r.me);
+  run.season.seed = me ? me.seed : 99;
+  run.phase = run.season.seed <= 8 ? 'playoffs' : 'result';
+  return rows;
+}
+
+/* ------------------------------------------------------------------ 存档 */
+
+export function saveState(run) {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(run));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/** 读档：版本与结构不对就直接丢掉，免得旧档把新代码带崩 */
+export function loadState() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    if (!s || s.v !== 1) return null;
+    if (!Array.isArray(s.roster)) return null;
+    if (typeof s.seed !== 'number' || !Number.isFinite(s.seed)) return null;
+    if (!s.team || !s.season || !s.lineup) return null;
+    return s;
+  } catch (e) {
+    return null;
+  }
+}
+
+export function clearSave() {
+  try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }
+}
+
+/* ------------------------------------------------------------------ 数据统计 */
+
+const STAT_FIELDS = ['pts', 'reb', 'ast', 'stl', 'blk', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'sec'];
+
+function blankStatRow(name, pos, team) {
+  const row = { gp: 0, name: name || '', pos: pos || '', team: team || '' };
+  for (const f of STAT_FIELDS) row[f] = 0;
+  return row;
+}
+
+function addBox(target, key, b, meta) {
+  if (!target || !b) return;
+  const row = target[key] || (target[key] = blankStatRow(meta.name, meta.pos, meta.team));
+  if (meta.team) row.team = meta.team;
+  if (meta.name) row.name = meta.name;
+  if (b.sec > 0) row.gp += 1;
+  row.pts += b.pts || 0;
+  // 引擎的 box 里篮板分成 orb/drb
+  row.reb += (b.orb || 0) + (b.drb || 0);
+  row.ast += b.ast || 0;
+  row.stl += b.stl || 0;
+  row.blk += b.blk || 0;
+  row.fgm += b.fgm || 0;
+  row.fga += b.fga || 0;
+  row.tpm += b.tpm || 0;
+  row.tpa += b.tpa || 0;
+  row.ftm += b.ftm || 0;
+  row.fta += b.fta || 0;
+  row.sec += b.sec || 0;
+}
+
+/** 把一场比赛的技术统计并进本局累计（本队 + 对手，对手按队名区分） */
+export function accumulateBox(run, box, rosters, oppLabel) {
+  if (!box || !rosters) return;
+  const st = run.stats || (run.stats = {});
+  st.players = st.players || {};
+  st.league = st.league || {};
+  for (const p of rosters.us || []) {
+    addBox(st.players, p.id, box[p.id], { name: p.cn, pos: p.pos, team: '' });
+  }
+  for (const p of rosters.them || []) {
+    addBox(st.league, `opp:${oppLabel}:${p.cn}`, box[p.id], { name: p.cn, pos: p.pos, team: oppLabel });
+  }
+}
+
+/** 比分累计：场均得分 / 失分 */
+export function accumulateTeam(run, us, them) {
+  const st = run.stats || (run.stats = {});
+  st.team = st.team || { pts: 0, opp: 0, games: 0 };
+  st.team.pts += us;
+  st.team.opp += them;
+  st.team.games += 1;
+}
+
+function averages(row) {
+  const g = Math.max(1, row.gp);
+  return {
+    gp: row.gp,
+    ppg: row.pts / g,
+    rpg: row.reb / g,
+    apg: row.ast / g,
+    spg: row.stl / g,
+    bpg: row.blk / g,
+    mpg: row.sec / g / 60,
+    fg: row.fga ? row.fgm / row.fga : 0,
+    tp: row.tpa ? row.tpm / row.tpa : 0,
+  };
+}
+
+/** 本队球员的赛季场均（顺序跟着 roster 走，再按场均得分排） */
+export function playerAverages(run) {
+  const stats = run.stats?.players || {};
+  return (run.roster || []).map((p) => {
+    const row = stats[p.id];
+    return { p, ...averages(row || blankStatRow(p.cn, p.pos, '')) };
+  }).sort((a, b) => b.ppg - a.ppg);
+}
+
+/** 对手球员的得分榜：常规赛每个对手只碰一次，所以按累计得分排，场次写在旁边 */
+export function leagueLeaders(run, limit = 10) {
+  const league = run.stats?.league || {};
+  return Object.values(league)
+    .filter((r) => r.gp > 0)
+    .map((r) => ({ name: r.name, pos: r.pos, team: r.team, pts: r.pts, ...averages(r) }))
+    .sort((a, b) => b.pts - a.pts)
+    .slice(0, limit);
+}
+
+export function pushRecord(rec) {
+  try {
+    const raw = localStorage.getItem(RECORD_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    list.unshift(rec);
+    localStorage.setItem(RECORD_KEY, JSON.stringify(list.slice(0, 80)));
+  } catch (e) { /* ignore */ }
+}
+
+export function loadRecords() {
+  try {
+    const raw = localStorage.getItem(RECORD_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+/** 冠军榜：花的钱越少越靠前 */
+export function championBoard(limit = 8) {
+  return loadRecords()
+    .filter((r) => r.champion)
+    .sort((a, b) => (a.spent ?? 999) - (b.spent ?? 999))
+    .slice(0, limit);
+}
+
+/** 常规赛战绩榜：胜率优先，其次胜场 */
+export function recordBoard(limit = 8) {
+  const rate = (r) => {
+    const total = (r.wins || 0) + (r.losses || 0);
+    return total ? (r.wins || 0) / total : -1;
+  };
+  return loadRecords()
+    .filter((r) => ((r.wins || 0) + (r.losses || 0)) > 0)
+    .sort((a, b) => rate(b) - rate(a) || (b.wins || 0) - (a.wins || 0))
+    .slice(0, limit);
+}

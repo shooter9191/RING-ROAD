@@ -1,0 +1,796 @@
+// 王朝引擎：老化、退役、合同、选秀、休赛期、下一季。
+// 这里只动「名单和赛季状态」，比赛引擎一行不碰。
+
+import { rng, clamp, toast } from './ui/dom.js';
+import { bumpDex } from './ui/dex.js';
+import { overallOf, salaryOf, teamProfile, POS_ORDER, fitFactor } from './sim/ratings.js';
+import { POOL } from './data/players.js';
+import { CHAMPION_TEAMS } from './data/champions.js';
+import { seasonTeams } from './data/teams.js';
+import { makeRookieClass, makeFreeAgents } from './data/rookies.js';
+import { buildSchedule } from './state.js';
+
+const BASE_CAP = 140;
+const DIMS = ['off', 'def', 'play', 'reb', 'phys', 'clutch'];
+
+/** 一个王朝最多打多少季 */
+export const DYNASTY_MAX_SEASONS = 50;
+
+/** 王朝分数：穹顶上所有球衣的队史评分之和 */
+export function dynastyScore(run) {
+  return (run.retiredJerseys || []).reduce((s, j) => s + (j.score || 0), 0);
+}
+
+/** 王朝能不能收尾：打满 50 季，或者自己选择退休 */
+export function canEndDynasty(run) {
+  const seasons = run.career?.seasons || run.seasonNo || 0;
+  return seasons >= 1;
+}
+
+/** 收尾：结算数据打包，供结算页和排行榜使用 */
+export function endDynasty(run) {
+  const jerseys = (run.retiredJerseys || []).slice().sort((a, b) => b.score - a.score);
+  const score = dynastyScore(run);
+  const c = run.career || { w: 0, l: 0, titles: 0, seasons: 0 };
+  run.dynastyEnded = true;
+  run.phase = 'legacy';
+  run.legacy = {
+    score,
+    seasons: c.seasons || run.seasonNo || 1,
+    wins: c.w,
+    losses: c.l,
+    titles: c.titles,
+    jerseys: jerseys.length,
+    best: jerseys.length ? Math.round(jerseys[0].score) : 0,
+    topJersey: jerseys[0] || null,
+    rafters: jerseys,
+  };
+  return run.legacy;
+}
+
+/** 年龄曲线：26 岁前涨，27–29 平台，30 后下滑，越老掉得越快 */
+function ageStep(age, p) {
+  // 天选之子：长得比别人快，越接近自己的上限长得越慢；27 岁到顶，之后掉得又早又狠
+  if (p && p.phenom) {
+    const gap = Math.max(0, (p.ceiling || 102) - (p.overall || 60));
+    // 前三季是毛坯，练得慢；22–25 岁开窍，26–27 岁最后的冲刺
+    if (age <= 21) return clamp(gap * 0.26, 1.6, 2.8);
+    if (age <= 25) return clamp(gap * 0.58, 2.4, 5.6);
+    if (age <= 27) return clamp(gap * 0.80, 3.0, 7.2);
+    if (age <= 28) return 0.6;
+    if (age <= 30) return -3.0;
+    if (age <= 32) return -4.6;
+    return -6.0;
+  }
+  if (age <= 25) return 1.8;
+  if (age <= 28) return 0.6;
+  if (age <= 31) return -2.2;
+  if (age <= 33) return -3.4;
+  return -4.8;
+}
+
+/**
+ * 队史评分：冠军最重，其次效力年限和队史总得分，当过门面（巅峰 ≥88）再加一点。
+ * 门槛 120，而且必须先满足「拿过冠军」或「待满 12 季且巅峰 ≥86」——不然三年替补也能挂。
+ */
+export function legacyScore(p) {
+  const seasons = p.teamSeasons || 0;
+  const titles = p.teamTitles || 0;
+  const pts = p.teamPts || 0;
+  const star = (p.peakOvr || 0) >= 88 ? 8 : 0;
+  return Math.round(seasons * 8 + titles * 55 + pts / 80 + star);
+}
+
+export const JERSEY_THRESHOLD = 120;
+
+/** 先过资格线，再看分数 */
+export function qualifiesForJersey(p) {
+  const titles = p.teamTitles || 0;
+  const seasons = p.teamSeasons || 0;
+  const peak = p.peakOvr || p.overall || 0;
+  const gate = titles >= 1 || (seasons >= 12 && peak >= 86);
+  return gate && legacyScore(p) >= JERSEY_THRESHOLD;
+}
+
+/** 比赛前：把伤停的人换下去。愿意带伤上阵的（p.playHurt）留场上，按 82% 能力打 */
+export function prepareGameLineup(run) {
+  const subs = [];
+  const lineup = run.lineup;
+  if (!lineup || !lineup.starters) return { subs };
+  lineup.bench = lineup.bench || [];
+  for (let i = 0; i < lineup.starters.length; i++) {
+    const p = (run.roster || []).find((x) => x.id === lineup.starters[i]);
+    if (!p || !p.injury || p.playHurt) continue;
+    const cands = lineup.bench
+      .map((bid) => (run.roster || []).find((x) => x.id === bid))
+      .filter((bp) => bp && !bp.injury);
+    if (!cands.length) continue; // 没人替：只能带伤打
+    const slot = POS_ORDER[i] || p.pos;
+    cands.sort((a, b) => fitFactor(b.pos, slot) - fitFactor(a.pos, slot));
+    const sub = cands[0];
+    lineup.bench = lineup.bench.filter((bid) => bid !== sub.id);
+    lineup.bench.push(p.id);
+    lineup.starters[i] = sub.id;
+    subs.push({ out: p.cn, in: sub.cn });
+  }
+  return { subs };
+}
+
+/** 赛后：伤停结算。轮休的少一场；带伤上阵的反而多躺一场 */
+export function tickInjuries(run) {
+  const healed = [];
+  const worse = [];
+  for (const p of run.roster || []) {
+    if (!p.injury) { p.playHurt = false; continue; }
+    if (p.playHurt) {
+      p.injury += 1;
+      worse.push(p);
+    } else {
+      p.injury -= 1;
+      if (p.injury <= 0) { p.injury = 0; healed.push(p); }
+    }
+    p.playHurt = false;
+  }
+  return { healed, worse };
+}
+
+/** 比赛后：有人伤停。第一季不打伤病；常规赛 16%、季后赛 4%（季后赛一场伤就可能改变冠军归属，所以压得很低）。
+ *  替补也会伤——这样八人深度才真的有价值。 */
+export function rollInjury(run, seed, inPlayoffs = false) {
+  if ((run.seasonNo || 1) <= 1) return null;
+  const r = rng(seed >>> 0);
+  if (r() > (inPlayoffs ? 0.04 : 0.16)) return null;
+  const pool = (run.roster || []).filter((p) => !p.injury);
+  if (!pool.length) return null;
+  const p = pool[Math.floor(r() * pool.length)];
+  // 基本只伤一场，偶尔两场
+  p.injury = r() < 0.88 ? 1 : 2;
+  return p;
+}
+
+/** 交手记录：谁赢过谁、连胜连败 */
+export function recordMatchup(run, oppId, oppName, won) {
+  if (!oppId) return null;
+  run.rivalries = run.rivalries || {};
+  const r = run.rivalries[oppId] || (run.rivalries[oppId] = { id: oppId, name: oppName || oppId, w: 0, l: 0, streak: 0, last: null, meetings: 0 });
+  r.meetings += 1;
+  if (won) {
+    r.w += 1;
+    r.streak = r.streak >= 0 ? r.streak + 1 : 1;
+  } else {
+    r.l += 1;
+    r.streak = r.streak <= 0 ? r.streak - 1 : -1;
+  }
+  r.last = won ? 'w' : 'l';
+  r.name = oppName || r.name;
+  return r;
+}
+
+/** 最像宿敌的那支队：交手最多而且输多赢少 */
+export function rivalOf(run) {
+  const all = Object.values(run.rivalries || {});
+  if (!all.length) return null;
+  const scored = all
+    .filter((r) => r.meetings >= 2)
+    .sort((a, b) => (b.l - b.w) - (a.l - a.w) || b.meetings - a.meetings);
+  const worst = scored[0];
+  if (worst && worst.l > worst.w) return worst;
+  return all.slice().sort((a, b) => b.meetings - a.meetings)[0] || null;
+}
+
+/** 联盟球星榜：15 支对手的头牌（按能力估算产出）+ 我们的球员（真实场均），放在同一个尺度上排。
+ *  对手没有逐场数据，用「综合 → 预估场均」的换算来近似，只用来做联盟内相对排名。 */
+export function leagueStarBoard(run) {
+  const games = Math.max(1, run.stats?.team?.games || 0);
+  const rows = [];
+  for (const p of run.roster || []) {
+    const s = run.stats?.players?.[p.id] || {};
+    const ppg = (s.pts || 0) / games;
+    rows.push({
+      id: p.id, cn: p.cn, team: '本队', mine: true, pos: p.pos,
+      ovr: Math.round(p.overall || overallOf(p.r)), ppg: Math.round(ppg * 10) / 10,
+      impact: Math.round(((p.overall || overallOf(p.r)) + ppg * 0.8) * 10) / 10,
+    });
+  }
+  for (const t of seasonTeams(run)) {
+    let best = null;
+    for (const n of (t.five || [])) {
+      const p = POOL.find((x) => x.en === n);
+      if (p && (!best || overallOf(p.r) > overallOf(best.r))) best = p;
+    }
+    if (!best) continue;
+    // 同一个人不能在一届榜单里出现两次（同一个名字可能被两支冠军队共用）
+    if (rows.some((x) => x.cn === best.cn)) continue;
+    const ovr = Math.round(overallOf(best.r));
+    // 对手球员没有赛季数据：按能力估一个场均（94 的传奇约 24 分，别估成 34 把我们的球员挤下去）
+    const estPpg = Math.max(8, Math.round(((ovr - 70) * 0.75 + 6) * 10) / 10);
+    rows.push({
+      id: t.id, cn: best.cn, team: t.name, mine: false, pos: best.pos,
+      ovr, ppg: estPpg, impact: Math.round((ovr + estPpg * 0.8) * 10) / 10,
+    });
+  }
+  rows.sort((a, b) => b.impact - a.impact);
+  return rows;
+}
+
+/** 赛季个人荣誉：MVP / 总决赛 MVP / 最佳阵容 / 全明星
+ *  常规赛奖项现在按「联盟球星榜」的真实排名判定（不再只是队内比），
+ *  所以 MVP 会真的稀罕、全明星会真的难。 */
+export function computeSeasonAwards(run) {
+  const games = Math.max(1, run.stats?.team?.games || 0);
+  const seed = run.season?.seed || 16;
+  const rows = (run.roster || []).map((p) => {
+    const s = run.stats?.players?.[p.id] || {};
+    const ppg = (s.pts || 0) / games;
+    const rpg = (s.reb || 0) / games;
+    const apg = (s.ast || 0) / games;
+    const score = ppg + rpg * 0.7 + apg * 0.7;
+    return { p, ppg, rpg, apg, score };
+  }).sort((a, b) => b.score - a.score);
+
+  const board = leagueStarBoard(run);
+  const rankOf = (pid) => board.findIndex((r) => r.id === pid && r.mine) + 1; // 1-based，0 = 不在榜
+  const best = rows[0];
+  const second = rows[1];
+
+  const out = [];
+  if (best) {
+    const rank = rankOf(best.p.id);
+    // 联盟 MVP：联盟球星榜第一 + 球队是前二种子 + 产出够格（三个条件同时满足才给，很稀有）
+    if (rank === 1 && seed <= 2 && best.ppg >= 20) out.push({ pid: best.p.id, kind: 'mvp' });
+    if (run.champion) out.push({ pid: best.p.id, kind: 'fmvp' });
+    // 最佳阵容：联盟前五
+    if (rank > 0 && rank <= 5) out.push({ pid: best.p.id, kind: rank <= 2 ? 'allNba1' : 'allNba2' });
+  }
+  // 全明星：联盟前 12
+  for (const row of [best, second]) {
+    if (!row) continue;
+    const rank = rankOf(row.p.id);
+    if (rank > 0 && rank <= 12 && row.score >= 12) out.push({ pid: row.p.id, kind: 'allstar' });
+  }
+  return out;
+}
+
+/** 荣誉分数（进队史评分）：MVP 最重，FMVP 次之，最佳阵容、全明星递减。
+ *  冠军是 55 分，MVP 给 24 —— 一个人再强也压不过一座总冠军，但能被记住。 */
+export function honorScore(p) {
+  const h = p.honors || {};
+  return (h.mvps || 0) * 24 + (h.fmvps || 0) * 16 + (h.allNba || 0) * 8 + (h.allstars || 0) * 3;
+}
+
+/** 把这一季的荣誉记到人头上 */
+export function applySeasonAwards(run) {
+  const awards = computeSeasonAwards(run);
+  const label = { mvp: 'MVP', fmvp: '总决赛 MVP', allNba1: '最佳阵容一阵', allNba2: '最佳阵容二阵', allstar: '全明星' };
+  for (const a of awards) {
+    const p = (run.roster || []).find((x) => x.id === a.pid);
+    if (!p) continue;
+    p.honors = p.honors || { mvps: 0, fmvps: 0, allNba: 0, allstars: 0, list: [] };
+    if (a.kind === 'mvp') p.honors.mvps += 1;
+    else if (a.kind === 'fmvp') p.honors.fmvps += 1;
+    else if (a.kind === 'allNba1' || a.kind === 'allNba2') p.honors.allNba += 1;
+    else if (a.kind === 'allstar') p.honors.allstars += 1;
+    p.honors.list = p.honors.list || [];
+    p.honors.list.push({ y: run.seasonNo || 1, kind: a.kind, label: label[a.kind] });
+  }
+  return awards.map((a) => ({ ...a, cn: (run.roster || []).find((x) => x.id === a.pid)?.cn || '', label: label[a.kind] }));
+}
+
+/** 球员离队（退役/裁员/交易）时看看够不够挂上穹顶 */
+export function maybeRetireJersey(run, p) {
+  if (!qualifiesForJersey(p)) return null;
+  run.retiredJerseys = run.retiredJerseys || [];
+  if (run.retiredJerseys.some((j) => j.num === p.num)) return null; // 一个号码只挂一次
+  const seasons = p.teamSeasons || 0;
+  const titles = p.teamTitles || 0;
+  const peakRaw = Math.round((p.peakOvr || p.overall || 0) * 10) / 10;
+  // 分数直接由这四项加出来，并且把这四项一起存下来：
+  // 这样界面上显示的每个数字都能对上总数，不会出现「照着加算不对」。
+  const parts = {
+    seasons: seasons * 8,
+    titles: titles * 55,
+    points: Math.round((p.teamPts || 0) / 80),
+    star: peakRaw >= 88 ? 8 : 0,
+    honors: honorScore(p),
+  };
+  const entry = {
+    num: p.num,
+    cn: p.cn,
+    pos: p.pos,
+    seasons,
+    pts: Math.round(p.teamPts || 0),
+    titles,
+    peak: peakRaw,
+    parts,
+    score: parts.seasons + parts.titles + parts.points + parts.star + parts.honors,
+    honors: {
+      mvps: p.honors?.mvps || 0,
+      fmvps: p.honors?.fmvps || 0,
+      allNba: p.honors?.allNba || 0,
+      allstars: p.honors?.allstars || 0,
+    },
+    when: run.seasonNo || 1,
+  };
+  run.retiredJerseys.push(entry);
+  // 队列给界面弹提示：不管他是在退役、被裁还是被交易时走人，都要让你看见
+  run.pendingHonors = run.pendingHonors || [];
+  run.pendingHonors.push(entry);
+  return entry;
+}
+
+/** 旧存档里的球衣没有 parts，按存下来的四项补一份（保证界面和总数一致） */
+export function jerseyParts(j) {
+  if (j.parts) return { honors: 0, ...j.parts };
+  const peak = Math.round(((j.peak || 0) * 10)) / 10;
+  return {
+    seasons: (j.seasons || 0) * 8,
+    titles: (j.titles || 0) * 55,
+    points: Math.round((j.pts || 0) / 80),
+    star: peak >= 88 ? 8 : 0,
+    honors: 0,
+  };
+}
+
+/** 把待播报的「入选穹顶」提示吐出来（每个界面画完调用一次） */
+export function flushHonors(run) {
+  if (!run) return 0;
+  const list = run.pendingHonors || [];
+  if (!list.length) return 0;
+  run.pendingHonors = [];
+  for (const j of list) {
+    toast(`#${j.num} ${j.cn} 的球衣升上穹顶（队史 ${j.score} 分）`, 'good');
+  }
+  return list.length;
+}
+
+/** 新球员如果抽到已经被挂起来的号码，换一个空号 */
+export function claimJerseyNumber(run, p) {
+  const taken = new Set((run.retiredJerseys || []).map((j) => j.num));
+  if (!taken.has(p.num)) return p;
+  for (let n = 1; n <= 55; n++) {
+    if (!taken.has(n)) { p.num = n; return p; }
+  }
+  return p;
+}
+
+/**
+ * 联盟登场表：202 个真实球员不是第一季就全在，而是各有一个「登场赛季」和一个「退场赛季」。
+ * 出现在传奇队名单里的门面（乔丹、字母哥这些）大多第一季就在、生涯也长；
+ * 其余的人从第 2 季起陆续进场，打完自己的生涯就退出联盟——对手阵容因此会换代。
+ */
+export function initLeague(run) {
+  if (run.league) return run.league;
+  const r = rng((run.seed ^ 0x6a09e667) >>> 0);
+  const featured = new Set();
+  for (const t of CHAMPION_TEAMS) {
+    for (const n of (t.five || [])) featured.add(n);
+    for (const n of (t.assets || [])) featured.add(n);
+  }
+  // 冠军阵容的招牌球星永远在：保证了「96 公牛 = 乔丹」这种记忆点
+  const stars = new Set(CHAMPION_TEAMS.map((t) => t.star).filter(Boolean));
+  const debut = {};
+  const until = {};
+  for (const p of POOL) {
+    const isStar = stars.has(p.en);
+    const isFeatured = featured.has(p.en);
+    let d;
+    if (isStar) d = 1;
+    else d = r() < (isFeatured ? 0.92 : 0.55) ? 1 : 2 + Math.floor(r() * (isFeatured ? 12 : 30));
+    debut[p.id] = d;
+    // 生涯长度：招牌球星 30–40 季；其余 70% 的人 22–32 季，剩下 30% 是常青树
+    let career;
+    if (isStar) career = 30 + Math.floor(r() * 11);
+    else if (r() < 0.7) career = 22 + Math.floor(r() * 11);
+    else career = DYNASTY_MAX_SEASONS + 1;
+    until[p.id] = Math.min(DYNASTY_MAX_SEASONS, d + career - 1);
+  }
+  run.league = { debut, until };
+  return run.league;
+}
+
+/** 这个球员现在在不在联盟里（已经登场、还没到退场赛季、也没在你队里退役） */
+export function isActive(run, p) {
+  if (!p) return false;
+  if ((run.retiredIds || []).includes(p.id)) return false;
+  const season = run.seasonNo || 1;
+  const d = run.league?.debut?.[p.id] ?? 1;
+  const u = run.league?.until?.[p.id] ?? DYNASTY_MAX_SEASONS;
+  return d <= season && season <= u;
+}
+
+/** 当前赛季在联盟里的真实球员 */
+export function activePool(run) {
+  return POOL.filter((p) => isActive(run, p));
+}
+
+/** 这一季新登场的人 */
+export function entrantsThisSeason(run) {
+  const season = run.seasonNo || 1;
+  const debut = run.league?.debut || {};
+  return POOL.filter((p) => debut[p.id] === season);
+}
+
+/** 给每个入队球员定年龄和合同（第一次进王朝时调用） */
+export function seedContracts(run) {
+  initLeague(run);
+  const r = rng((run.seed ^ 0x27d4eb2f) >>> 0);
+  for (const p of run.roster || []) {
+    if (typeof p.age === 'number') continue;
+    p.r = { ...p.r }; // 别改到球员池里的原对象
+    p.age = 22 + Math.floor(r() * 7); // 22–28：进队时还有两三年成长期
+    p.contract = 2 + Math.floor(r() * 3); // 2–4 年
+    p.overall = Math.round(overallOf(p.r) * 10) / 10;
+  }
+  // 图鉴用：开局的八个人算「带过」
+  run.seenIds = run.seenIds || [];
+  for (const p of run.roster || []) if (!run.seenIds.includes(p.id)) run.seenIds.push(p.id);
+  bumpDex(run, (run.roster || []).map((p) => p.id));
+}
+
+function shouldRetire(p, r) {
+  if (p.age >= 38) return true;
+  if (p.age < 31) return false;
+  // 31 岁以后：能力掉得越多、越接近底薪水平，越可能退
+  const drop = Math.max(0, (p.peakOvr || p.overall) - p.overall);
+  let base = 0.02 + drop * 0.025 + (p.overall < 76 ? 0.15 : 0);
+  if (p.age >= 33) base += 0.12 + (p.age - 33) * 0.15;
+  return r() < base;
+}
+
+/** 市场通胀：赛季越往后，同样的能力要价越高（不然长线钱会花不出去） */
+export function marketMul(run) {
+  const s = Math.max(1, run.seasonNo || 1);
+  return Math.round(Math.min(1.32, 1 + (s - 1) * 0.011) * 1000) / 1000;
+}
+
+/** 赛季结束：记账 → 老化 → 退役 → 合同到期 */
+export function runOffseason(run) {
+  // 防重复进休赛期：连点「进入休赛期」不该让人多老一岁、历史多一条
+  if (run.offseason) return run.offseason;
+  // 赛季中的交易和休赛期的交易各算各的次数：进来先重置
+  run.trades = { done: false, offers: [], bought: [] };
+  const r = rng((run.seed ^ (0x9e3779b9 * ((run.seasonNo || 1) + 1))) >>> 0);
+  seedContracts(run);
+
+  const w = run.season.record.w;
+  const l = run.season.record.l;
+
+  run.career = run.career || { w: 0, l: 0, titles: 0, seasons: 0 };
+  run.career.w += w;
+  run.career.l += l;
+  run.career.seasons += 1;
+  if (run.champion) run.career.titles += 1;
+
+  // 记下老化前的纸面实力，休赛期结束好对比
+  run.paperBefore = Math.round(teamProfile(run).overall * 10) / 10;
+
+  // 最强赛季快照：挑战王朝用的是这一套阵容
+  if (!run.bestSeason || run.paperBefore >= (run.bestSeason.paper || 0)) {
+    run.bestSeason = {
+      seasonNo: run.seasonNo || 1,
+      paper: run.paperBefore,
+      w: run.season.record.w,
+      l: run.season.record.l,
+      champion: !!run.champion,
+      players: (run.roster || []).map((p) => ({
+        cn: p.cn, pos: p.pos, num: p.num,
+        r: { ...p.r },
+        overall: Math.round((p.overall || overallOf(p.r)) * 10) / 10,
+        age: p.age,
+      })),
+    };
+  }
+
+  // 历史最强阵容：留前 3 套，挑战王朝时可以挑一套出战
+  {
+    const snapshot = {
+      seasonNo: run.seasonNo || 1,
+      paper: run.paperBefore,
+      w: run.season.record.w,
+      l: run.season.record.l,
+      players: (run.roster || []).map((p) => ({
+        id: p.id, cn: p.cn, pos: p.pos, num: p.num, age: p.age,
+        r: { ...p.r },
+        overall: Math.round((p.overall || overallOf(p.r)) * 10) / 10,
+      })),
+    };
+    const list = (run.savedLineups || []).filter((x) => x.paper > snapshot.paper + 0.05);
+    list.push(snapshot);
+    list.sort((a, b) => b.paper - a.paper);
+    run.savedLineups = list.slice(0, 3);
+  }
+
+  const aged = [];
+  const retired = [];
+  const expiring = [];
+  const honored = [];
+
+  // ---- 赛季个人荣誉（初版：用本队球员的赛季数据 + 球队成绩近似联盟奖项）
+  const awards = applySeasonAwards(run);
+
+  for (const p of run.roster || []) {
+    const before = p.overall;
+    // 队史累计：这一季的得分、冠军、效力年限
+    const line = run.stats?.players?.[p.id];
+    p.teamSeasons = (p.teamSeasons || 0) + 1;
+    p.teamPts = (p.teamPts || 0) + (line ? line.pts : 0);
+    p.teamReb = (p.teamReb || 0) + (line ? line.reb : 0);
+    p.teamAst = (p.teamAst || 0) + (line ? line.ast : 0);
+    if (run.champion) p.teamTitles = (p.teamTitles || 0) + 1;
+    p.peakOvr = Math.max(p.peakOvr || 0, p.overall);
+
+    p.age += 1;
+    let step = ageStep(p.age, p);
+    // 隐藏成长系数：27 岁前，每个人的发育速度不一样——这是报告永远测不出来的东西
+    if (p.age <= 27 && typeof p.growth === 'number' && !p.phenom) {
+      step += (p.growth - 1.5) * 0.9;
+    }
+    // 上限：天选之子能突破 99（最高 106），普通人封顶 99
+    const cap = p.phenom ? Math.min(110, p.ceiling || 102) : 99;
+    for (const k of DIMS) {
+      const grown = p.r[k] + step + (r() - 0.5) * 2.4;
+      p.r[k] = clamp(grown, 35, step > 0 ? cap : 99);
+    }
+    p.overall = Math.round(overallOf(p.r) * 10) / 10;
+    p.peakOvr = Math.max(p.peakOvr, p.overall);
+    p.contract = (p.contract || 1) - 1;
+    const retire = shouldRetire(p, r);
+    aged.push({ pid: p.id, cn: p.cn, pos: p.pos, age: p.age, before, after: p.overall, retire, contract: p.contract, seasons: p.teamSeasons });
+    if (retire) {
+      const jersey = maybeRetireJersey(run, p);
+      if (jersey) honored.push(jersey);
+      retired.push(p.id);
+      // 退役的人彻底退出联盟：以后不会再出现在交易市场或自由球员池里
+      run.retiredIds = run.retiredIds || [];
+      if (!run.retiredIds.includes(p.id)) run.retiredIds.push(p.id);
+      continue;
+    }
+    if (p.contract <= 0) {
+      p.resignPrice = Math.round(salaryOf(p) * 1.1 * marketMul(run) * 2) / 2;
+      expiring.push(p.id);
+    }
+  }
+
+  run.roster = (run.roster || []).filter((p) => !retired.includes(p.id));
+
+  // 自由球员池：虚拟老将 + 下季刚登场的真实新人（各取一点，让「新人」真的被遇到）
+  const nextSeason = (run.seasonNo || 1) + 1;
+  const fa = makeFreeAgents(run, 10);
+  const debutMap = run.league.debut;
+  const fresh = POOL.filter((p) => {
+    const d = debutMap[p.id] || 1;
+    return d === nextSeason
+      && !run.roster.some((x) => x.id === p.id)
+      && !(run.retiredIds || []).includes(p.id);
+  });
+  const freshPicks = [];
+  const fr = rng((run.seed ^ 0x61c88647 ^ (nextSeason * 2654435761)) >>> 0);
+  while (freshPicks.length < 3 && fresh.length) {
+    const idx = Math.floor(fr() * fresh.length);
+    freshPicks.push(fresh.splice(idx, 1)[0]);
+  }
+  for (const p of freshPicks) {
+    fa.push({
+      ...p,
+      r: { ...p.r },
+      salary: Math.round(salaryOf(p) * 10) / 10,
+      overall: Math.round(overallOf(p.r) * 10) / 10,
+      age: 25 + Math.floor(fr() * 5),
+      fa: true,
+      freshEntrant: true,
+    });
+  }
+  fa.sort((a, b) => b.overall - a.overall);
+
+  // 王朝编年史：每季留一条，数据馆里能一季一季翻
+  {
+    const games = Math.max(1, run.stats?.team?.games || 0);
+    const rows = Object.entries(run.stats?.players || {}).map(([id, s]) => ({
+      id, ppg: (s.pts || 0) / games, rpg: (s.reb || 0) / games, apg: (s.ast || 0) / games,
+    })).sort((a, b) => b.ppg - a.ppg);
+    const nameOf = (id) => (run.roster || []).find((p) => p.id === id)?.cn || '';
+    run.history = run.history || [];
+    run.history.push({
+      seasonNo: run.seasonNo || 1,
+      w: run.season?.record?.w || 0,
+      l: run.season?.record?.l || 0,
+      seed: run.season?.seed || 0,
+      champion: !!run.champion,
+      round: run.bracket?.round ?? 0,
+      eliminated: !!run.eliminated,
+      ppg: Math.round(((run.stats?.team?.pts || 0) / games) * 10) / 10,
+      opp: Math.round(((run.stats?.team?.opp || 0) / games) * 10) / 10,
+      paper: run.paperBefore,
+      cap: Math.round(((run.baseCap || 0) - (run.cap || 0)) * 10) / 10,
+      awards: awards.map((a) => ({ cn: a.cn, label: a.label, kind: a.kind })),
+      jerseys: honored.map((j) => ({ cn: j.cn, num: j.num })),
+      top: rows.slice(0, 3).map((r) => ({ cn: nameOf(r.id), ppg: Math.round(r.ppg * 10) / 10, rpg: Math.round(r.rpg * 10) / 10, apg: Math.round(r.apg * 10) / 10 })),
+    });
+  }
+
+  run.offseason = {
+    step: 'summary',
+    seasonNo: run.seasonNo || 1,
+    aged,
+    retired,
+    expiring,
+    honored,
+    awards,
+    entrants: freshPicks.map((p) => ({ cn: p.cn, pos: p.pos, overall: Math.round(overallOf(p.r)) })),
+    rookies: makeRookieClass(run, 40),
+    fa,
+    picksLeft: 2,
+    signed: [],
+  };
+  run.phase = 'offseason';
+  recomputeCap(run);
+  return run.offseason;
+}
+
+/** 剩余工资帽 = 工资帽 - 名单里所有合同的价钱 */
+export function recomputeCap(run) {
+  const base = run.baseCap || BASE_CAP;
+  const spent = (run.roster || []).reduce((s, p) => s + (p.price || 0), 0);
+  // 球探报告也是要花钱的：从本季工资帽里扣
+  const scout = run.scoutSpend || 0;
+  run.cap = Math.round((base - spent - scout) * 10) / 10;
+  return run.cap;
+}
+
+/** 按位置契合度贪心排首发 */
+export function refreshLineup(run) {
+  const pool = (run.roster || []).slice();
+  const used = new Set();
+  const starters = [];
+  for (const slot of POS_ORDER) {
+    let best = null, bestScore = -1;
+    for (const p of pool) {
+      if (used.has(p.id)) continue;
+      const d = Math.abs(POS_ORDER.indexOf(p.pos) - POS_ORDER.indexOf(slot));
+      const fit = [1, 0.96, 0.92, 0.86, 0.8][Math.min(d, 4)];
+      const score = (p.r.off * 0.4 + p.r.def * 0.3 + p.r.play * 0.15 + p.r.reb * 0.15) * fit;
+      if (score > bestScore) { bestScore = score; best = p; }
+    }
+    if (best) { starters.push(best.id); used.add(best.id); }
+  }
+  const bench = pool.filter((p) => !used.has(p.id)).map((p) => p.id);
+  run.lineup = { starters, bench };
+  return run.lineup;
+}
+
+/** 续约：花 `p.resignPrice` 留人，合同 3 年 */
+export function resign(run, pid, years = 3, { overCap = false } = {}) {
+  const p = (run.roster || []).find((x) => x.id === pid);
+  if (!p) return { ok: false, msg: '不在名单里' };
+  const price = p.resignPrice ?? Math.round(salaryOf(p) * 1.1 * marketMul(run) * 2) / 2;
+  const nextCap = (run.cap || 0) - price;
+  if (nextCap < 0 && !overCap) {
+    return { ok: false, msg: `续约要 $${price}M，工资帽不够（还剩 $${run.cap}M）——打开「超帽」可以硬留，下季扣回来` };
+  }
+  const over = Math.max(0, Math.round((price - Math.max(0, run.cap)) * 10) / 10);
+  if (over > 0) run.taxOwed = Math.round(((run.taxOwed || 0) + over) * 10) / 10;
+  p.price = price;
+  p.contract = years;
+  delete p.resignPrice;
+  run.roster = run.roster.map((x) => (x.id === pid ? p : x));
+  run.offseason.expiring = (run.offseason.expiring || []).filter((x) => x !== pid);
+  recomputeCap(run);
+  return { ok: true, price };
+}
+
+/** 放走：从名单里删掉（够格的话球衣照样挂上去） */
+export function release(run, pid) {
+  const p = (run.roster || []).find((x) => x.id === pid);
+  if (p) maybeRetireJersey(run, p);
+  run.roster = (run.roster || []).filter((x) => x.id !== pid);
+  // 只有在休赛期才有到期名单；赛季中裁人不该崩
+  if (run.offseason) run.offseason.expiring = (run.offseason.expiring || []).filter((x) => x !== pid);
+  recomputeCap(run);
+  return { ok: true };
+}
+
+/** 选一个新人（新秀或自由球员），签对应合同；名单满了可以挤掉最弱的一个 */
+export function signPlayer(run, player, { rookie = false, replace = false, overCap = false } = {}) {
+  if (run.roster.some((p) => p.id === player.id)) return { ok: false, msg: '已经在队里了' };
+  let cut = null;
+  if ((run.roster || []).length >= 8) {
+    if (!replace) return { ok: false, msg: '名单已经满了（8 人），要用他挤掉一个' };
+    cut = (run.roster || []).slice().sort((a, b) => a.overall - b.overall)[0];
+    release(run, cut.id);
+  }
+  // 新秀按新秀合同打折：这是王朝补强的主要途径，得让人签得起；老将/自由球员跟着市场行情涨
+  const price = player.walkOn
+    ? 0
+    : (rookie ? Math.round(player.salary * 0.65 * 2) / 2 : Math.round(player.salary * marketMul(run) * 2) / 2);
+  // $0 的人（落选秀）不受工资帽限制——帽爆了也得能把名单凑满
+  if (price > 0 && run.cap - price < 0 && !overCap) {
+    return { ok: false, msg: `签下他要 $${price}M，工资帽只剩 $${run.cap}M——可以打开「超帽」硬签，下季工资帽扣回来` };
+  }
+  // 超帽：超出的部分记成奢侈税，下季工资帽扣回去
+  const over = Math.max(0, Math.round((price - Math.max(0, run.cap)) * 10) / 10);
+  if (over > 0) run.taxOwed = Math.round(((run.taxOwed || 0) + over) * 10) / 10;
+  const entry = {
+    ...player,
+    r: { ...player.r },
+    price,
+    contract: rookie ? 3 : 2,
+    discount: 0,
+    slotIndex: null,
+    slot: player.pos,
+    role: null,
+    teamSeasons: 0,
+    teamPts: 0,
+    teamTitles: 0,
+    peakOvr: player.overall,
+  };
+  claimJerseyNumber(run, entry);
+  run.roster.push(entry);
+  // 图鉴用：记下你带过哪些人（跨存档计数，带够次数出铜/银/金框）
+  run.seenIds = run.seenIds || [];
+  if (!run.seenIds.includes(entry.id)) run.seenIds.push(entry.id);
+  bumpDex(run, entry.id);
+  // 休赛期相关记账：赛季中（比如买断）签人不该崩
+  if (run.offseason) {
+    if (rookie) {
+      run.offseason.picksLeft = Math.max(0, (run.offseason.picksLeft || 1) - 1);
+      run.offseason.rookies = (run.offseason.rookies || []).filter((x) => x.id !== player.id);
+    } else {
+      run.offseason.fa = (run.offseason.fa || []).filter((x) => x.id !== player.id);
+    }
+    run.offseason.signed = run.offseason.signed || [];
+    run.offseason.signed.push({ cn: player.cn, ovr: player.overall, rookie, cut: cut ? cut.cn : null });
+  }
+  recomputeCap(run);
+  refreshLineup(run);
+  return { ok: true, cut };
+}
+
+/** 进入下一季：赛季状态全部重置，名单和年龄带过去 */
+export function startNextSeason(run) {
+  if ((run.seasonNo || 1) >= DYNASTY_MAX_SEASONS) return run; // 打满了就不再开新季
+  run.seasonNo = (run.seasonNo || 1) + 1;
+  // 工资帽每年涨一点，给王朝留出补强空间（有上限，别通胀到没人记得约束）
+  // 上季超帽（不管是硬签出来的还是名单本来就超了）：奢侈税从本季工资帽里扣
+  const overNow = Math.max(0, -(run.cap || 0));
+  const tax = Math.max(overNow, run.taxOwed || 0);
+  // 奢侈税只扣一半、下限抬到 128：不然三十季以后只剩「熬」，没法经营
+  const taxApplied = Math.round(tax * 0.5 * 10) / 10;
+  const grown = (run.baseCap || BASE_CAP) + 1.8 - taxApplied;
+  run.baseCap = Math.round(Math.max(128, Math.min(158, grown)) * 10) / 10;
+  run.taxOwed = 0;
+  run.lastTax = Math.round(tax * 10) / 10;
+  run.season = { games: [], idx: 0, record: { w: 0, l: 0 }, log: [] };
+  run.bracket = null;
+  run.champion = false;
+  run.eliminated = false;
+  run.rewardPending = false;
+  run.perks = { off: 0, def: 0, chem: 0, picked: [] };
+  // 球探预算和当年买的报告都是「一季一次性」的
+  run.scoutSpend = 0;
+  run.scoutReports = {};
+  run.trades = { done: false, offers: [], bought: [] };
+  run.stats = { wins: 0, losses: 0, bestScore: 0, comeback: false, sweep: false, players: {}, league: {}, team: { pts: 0, opp: 0, games: 0 } };
+  run.offseason = null;
+  run.revealDone = true;
+  recomputeCap(run);
+  buildSchedule(run);
+  refreshLineup(run);
+  run.phase = 'season';
+  return run;
+}
+
+/** 王朝能不能开下一季：人要够 8 个；工资帽超了也能开，但本季超出的部分下季扣回来 */
+export function canStartSeason(run) {
+  if ((run.roster || []).length < 8) return { ok: false, msg: `名单只有 ${run.roster.length} 人，还差 ${8 - run.roster.length} 个` };
+  // 到期合同必须先处理：不然 contract 会一路减成负数，球员白占名额和工资
+  const pending = (run.offseason && run.offseason.expiring) || [];
+  const still = pending.filter((id) => (run.roster || []).some((p) => p.id === id));
+  if (still.length) {
+    return { ok: false, msg: `还有 ${still.length} 份到期合同没处理（去「续约」那一步：留下或放走）` };
+  }
+  if (run.cap < 0) {
+    const over = Math.round(-run.cap * 10) / 10;
+    return { ok: true, tax: over, msg: `本季超帽 $${over}M，下季工资帽会扣掉这么多` };
+  }
+  return { ok: true };
+}

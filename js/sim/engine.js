@@ -1,0 +1,643 @@
+// 比赛引擎：按球权推进的四节制，双方各五个在场球员。
+// 不追求真实到每个战术，但要满足三件事：
+//   1. 比分像一场 NBA（100-125 之间游走）
+//   2. 轮换、体系、体能、战术克制都能被看出来
+//   3. 最后两分钟有真正的悬念
+//
+// 数值口径：B 类起始值，靠 tools/calibrate.mjs 的无头批量模拟校准。
+
+import { rng, clamp } from '../ui/dom.js';
+import { POS_ORDER } from './ratings.js';
+
+export const OFF_TACTICS = [
+  { id: 'balanced', name: '内外结合', short: '平衡', desc: '该打哪打哪，不吃亏也不赚。' },
+  { id: 'three', name: '三分轰炸', short: '三分', desc: '把出手全挪到三分线外，赌手感。' },
+  { id: 'paint', name: '内线强攻', short: '强攻', desc: '一球一球往篮下砸，造犯规。' },
+  { id: 'fast', name: '快攻转换', short: '快攻', desc: '抢下篮板就往前推，不落阵地。' },
+  { id: 'iso', name: '巨星单打', short: '单打', desc: '把球给最强的那个，其他人拉开。' },
+];
+
+export const DEF_TACTICS = [
+  { id: 'man', name: '人盯人', short: '盯人', desc: '最稳的选择，谁也不帮谁。' },
+  { id: 'zone', name: '区域联防', short: '联防', desc: '收缩护框，放中距离和底角。' },
+  { id: 'double', name: '包夹核心', short: '包夹', desc: '两防一，赌其他人的手感。' },
+  { id: 'switch', name: '无限换防', short: '换防', desc: '破解挡拆，但容易被错位吃。' },
+  { id: 'press', name: '全场紧逼', short: '紧逼', desc: '提速抢断，体能消耗大。' },
+];
+
+// 进攻战术 × 防守战术 的效率乘数（行=进攻，列=防守）
+/** 关键两分钟的三种打法：每种都对应不同的对手防守，读对了才占便宜 */
+export const CLUTCH_PLAYS = [
+  {
+    id: 'iso',
+    name: '强吃错位',
+    desc: '让最能单打的人连续持球，成败都在他手里。',
+    mods: { man: 1.08, double: 1.14, zone: 0.92, switch: 1.0, press: 1.02 },
+    tempo: 1,
+    hint: '对面夹击时最好用',
+  },
+  {
+    id: 'paint',
+    name: '强攻篮下',
+    desc: '往里砸，博犯规和二次进攻，节奏会慢下来。',
+    mods: { man: 1.03, double: 0.94, zone: 1.1, switch: 1.06, press: 1.02 },
+    tempo: 0.86,
+    hint: '对面缩联防时最好用',
+  },
+  {
+    id: 'three',
+    name: '抢三分',
+    desc: '每个回合都要三分，追分最快，也最容易被打反击。',
+    mods: { man: 1.0, double: 1.03, zone: 0.95, switch: 1.0, press: 1.06 },
+    tempo: 1.18,
+    hint: '对面全场紧逼时最好用',
+  },
+];
+
+export const CLUTCH_PLAY_BY_ID = Object.fromEntries(CLUTCH_PLAYS.map((p) => [p.id, p]));
+
+export const MATRIX = {
+  balanced: { man: 1.0, zone: 1.02, double: 0.98, switch: 1.0, press: 1.04 },
+  three: { man: 1.01, zone: 1.14, double: 0.9, switch: 1.03, press: 1.05 },
+  paint: { man: 1.03, zone: 0.93, double: 1.09, switch: 1.0, press: 0.87 },
+  fast: { man: 1.01, zone: 1.09, double: 0.94, switch: 0.99, press: 1.12 },
+  iso: { man: 1.07, zone: 0.95, double: 0.87, switch: 1.05, press: 0.94 },
+};
+
+/** 从「挑战王朝」的快照造一个对手：名字、位置、能力都是别人那一季的原样 */
+export function teamFromSnapshot(entry) {
+  const ps = (entry.players || []).slice(0, 8);
+  const players = ps.map((p, i) => ({
+    id: 'c' + i,
+    cn: p.cn || `挑战球员 ${i + 1}`,
+    pos: p.pos || POS_ORDER[Math.min(4, i)],
+    r: { off: 70, def: 70, play: 70, reb: 70, phys: 70, clutch: 70, ...(p.r || {}) },
+    num: p.num ?? i + 1,
+    usage: i === 0 ? 1.5 : i < 5 ? 1 : 0.7,
+  }));
+  while (players.length < 8) {
+    const i = players.length;
+    players.push({
+      id: 'c' + i,
+      cn: `挑战球员 ${i + 1}`,
+      pos: POS_ORDER[Math.min(4, i)],
+      r: { off: 70, def: 70, play: 70, reb: 70, phys: 70, clutch: 70 },
+      num: i + 1,
+      usage: i < 5 ? 1 : 0.7,
+    });
+  }
+  const five = players.slice(0, 5);
+  const avg = (k) => five.reduce((s, p) => s + p.r[k], 0) / five.length;
+  const off = Math.round(avg('off'));
+  const def = Math.round(avg('def'));
+  const styleMap = { high: '单', mid: '磨', low: '传' };
+  const style = avg('play') >= avg('off') ? '传' : avg('reb') >= avg('off') ? '磨' : '单';
+  return {
+    name: entry.name || '挑战王朝',
+    abbr: 'CHL',
+    color: '#8a63c9',
+    off, def,
+    pace: clamp(99 + (avg('phys') - 78) * 0.25, 88, 114),
+    style: styleMap.high || style,
+    players,
+    star: players[0].cn,
+    tactics: { off: styleToOffTactic(style), def: 'man' },
+    snapshot: true,
+  };
+}
+
+/** 对手的八人名单：优先用真实球员；名字不在池子里的位置，从同位置的池子里补人 */
+export function makeOpponent(team, pool, seed) {
+  const r = rng(seed);
+  const names = (team.five || []).slice(0, 8);
+  const base = (team.off + team.def) / 2;
+  const usedIds = new Set();
+  const players = [];
+  for (let i = 0; i < 8; i++) {
+    // 同一个人不能占两个位置：已经被用过的名字当没找到处理
+    let found = pool.find((p) => p.en === names[i] && !usedIds.has(p.id));
+    if (found) usedIds.add(found.id);
+    const slotPos = POS_ORDER[Math.min(4, i)];
+    // 名字对不上就按位置从池子里挑一个没用过的真人——别再叫「角色球员 N」
+    if (!found) {
+      const cands = pool.filter((p) => p.pos === slotPos && !usedIds.has(p.id) && p.overall >= base - 12);
+      const alt = cands.length ? cands[Math.floor(r() * cands.length)] : null;
+      if (alt) { found = alt; usedIds.add(alt.id); }
+    }
+    const drift = i === 0 ? 0 : i < 5 ? -8 : -13;
+    const jitter = () => (r() - 0.5) * 5;
+    const dims = found
+      ? { ...found.r }
+      : {
+          off: clamp(base + drift + jitter(), 45, 98),
+          def: clamp(base + drift + jitter(), 45, 98),
+          play: clamp(base + drift - 2 + jitter(), 40, 98),
+          reb: clamp(base + drift - 1 + jitter(), 40, 98),
+          phys: clamp(base + drift + jitter(), 45, 98),
+          clutch: clamp(base + drift + (i === 0 ? 4 : 0) + jitter(), 40, 98),
+        };
+    players.push({
+      id: 'o' + i,
+      cn: found ? found.cn : `角色球员 ${i + 1}`,
+      pos: found ? found.pos : slotPos,
+      r: dims,
+      num: found ? found.num : 5 + i * 3,
+      usage: i === 0 ? 1.55 : i < 5 ? 1 : 0.7,
+    });
+  }
+
+  // 评级对齐：榜上写「防守 96」就该在场上打出 96，而不是首发平均 84。
+  // 只调整攻防两维，其他维度保持球员本色。
+  const starters = players.slice(0, 5);
+  const avg = (k) => starters.reduce((s, p) => s + p.r[k], 0) / starters.length;
+  const dOff = clamp(team.off - avg('off'), -12, 12);
+  const dDef = clamp(team.def - avg('def'), -12, 12);
+  for (let i = 0; i < players.length; i++) {
+    const k = i < 5 ? 1 : 0.5;
+    players[i].r.off = clamp(players[i].r.off + dOff * k, 40, 99);
+    players[i].r.def = clamp(players[i].r.def + dDef * k, 40, 99);
+  }
+
+  return {
+    name: team.name, abbr: team.abbr, color: team.color,
+    off: team.off, def: team.def, pace: team.pace, style: team.style,
+    players, star: players[0].cn,
+    tactics: { off: styleToOffTactic(team.style), def: 'man' },
+  };
+}
+
+function styleToOffTactic(style) {
+  return ({ 快: 'fast', 投: 'three', 磨: 'balanced', 单: 'iso', 传: 'balanced' })[style] || 'balanced';
+}
+
+/* ---------------------------------------------------------------- 建局 */
+
+export function createGame({ run, profile, opponent, home = false, seed = 1, plan = null, fatigue = 0 }) {
+  const r = rng(seed);
+  // 带伤上阵：能力按 82% 算（没人替的时候只能这样硬扛，不能满血）
+  const dims = (p) => {
+    if (!p.injury) return p.r;
+    const out = {};
+    for (const k of Object.keys(p.r)) out[k] = Math.round(p.r[k] * 0.82 * 10) / 10;
+    return out;
+  };
+  const ours = (profile.starters || []).map((p) => ({
+    id: p.id, cn: p.cn, pos: p.pos, r: dims(p), num: p.num, traits: p.traits, usage: 1, injured: !!p.injury,
+  }));
+  const bench = (profile.bench || []).map((p) => ({
+    id: p.id, cn: p.cn, pos: p.pos, r: dims(p), num: p.num, traits: p.traits, usage: 0.85, injured: !!p.injury,
+  }));
+
+  const game = {
+    seed,
+    home,
+    q: 1,
+    clock: 720,
+    stage: 'playing', // playing | break | clutch | final
+    score: { us: 0, them: 0 },
+    quarters: [],
+    cur: { us: 0, them: 0 },
+    timeouts: { us: 3, them: 3 },
+    tactics: {
+      us: { off: 'balanced', def: 'man' },
+      them: { off: opponent.tactics.off, def: 'man' },
+    },
+    momentum: 0,
+    run: { us: 0, them: 0 },
+    teamRating: {
+      us: { off: profile.ratings.off, def: profile.ratings.def, pace: profile.pace, system: profile.system.id, chem: profile.chem },
+      them: { off: opponent.off, def: opponent.def, pace: opponent.pace },
+    },
+    rosters: {
+      us: [...ours, ...bench],
+      them: opponent.players,
+    },
+    // 体系 / 默契 / 训练点只作用在球队层面，这里折算成对命中率的小幅加成。
+    // 对手不享受这种加成：他们的实力就是他们球员的实力。
+    bonus: { us: { off: 0, def: 0 }, them: { off: 0, def: 0 } },
+    onCourt: {
+      us: [...ours, ...bench].slice(0, 5).map((p) => p.id),
+      them: opponent.players.slice(0, 5).map((p) => p.id),
+    },
+    state: {},
+    box: {},
+    log: [],
+    oppName: opponent.name,
+    oppAbbr: opponent.abbr,
+    oppColor: opponent.color,
+    oppStyle: opponent.style,
+    clutchStarted: false,
+    possession: { us: 0, them: 0 },
+    // 赛前部署（侦察页选的那一条）与「这一节主打谁」
+    plan: plan || null,
+    planMods: (plan && plan.mods) || {},
+    focus: null,
+  };
+
+  for (const side of ['us', 'them']) {
+    for (const p of game.rosters[side]) {
+      // 背靠背：全队开局带疲劳（只影响我们，对手是「养着的」传奇队）
+      const start = side === 'us' ? 1 - (fatigue || 0) : 1;
+      game.state[p.id] = {
+        stamina: start,
+        form: clamp(0.5 + (r() - 0.5) * 0.5 + ((p.r.clutch || 70) - 70) / 220, 0, 1),
+        hot: 0,
+      };
+      game.box[p.id] = {
+        pts: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0,
+        orb: 0, drb: 0, ast: 0, stl: 0, blk: 0, to: 0, sec: 0,
+        side,
+      };
+    }
+  }
+
+  // 体系 / 默契 / 训练点折算成对命中率的小幅加成；位置错位已经在个人评分里扣过了
+  game.bonus.us = {
+    off: (profile.bonus?.off || 0) + (home ? 1.2 : 0),
+    def: profile.bonus?.def || 0,
+  };
+  game.bonus.them = { off: home ? 0 : 1.2, def: 0 };
+
+  // 赛前部署：只改这一场的球队加成，不进长期数值
+  if (plan && plan.effect) {
+    const e = plan.effect;
+    game.bonus.us.off += e.us?.off || 0;
+    game.bonus.us.def += e.us?.def || 0;
+    game.bonus.them.off += e.them?.off || 0;
+    game.bonus.them.def += e.them?.def || 0;
+    if (e.pace) {
+      game.teamRating.us.pace += e.pace / 2;
+      game.teamRating.them.pace += e.pace / 2;
+    }
+  }
+  void run;
+  return game;
+}
+
+/* ---------------------------------------------------------------- 工具 */
+
+function onCourtOf(game, side) {
+  return game.onCourt[side]
+    .map((id) => game.rosters[side].find((p) => p.id === id))
+    .filter(Boolean);
+}
+
+function staminaAvg(game, side) {
+  const list = onCourtOf(game, side);
+  return list.reduce((s, p) => s + game.state[p.id].stamina, 0) / Math.max(1, list.length);
+}
+
+function defStrength(game, side) {
+  const list = onCourtOf(game, side);
+  return list.reduce((s, p) => s + p.r.def, 0) / Math.max(1, list.length);
+}
+
+function rebStrength(game, side) {
+  const list = onCourtOf(game, side);
+  return list.reduce((s, p) => s + p.r.reb, 0) / Math.max(1, list.length);
+}
+
+function usageWeights(game, side) {
+  return onCourtOf(game, side).map((p) => {
+    const st = game.state[p.id];
+    const iso = game.tactics[side].off === 'iso' ? (p.r.off / 60) : 1;
+    // 「这一节主打谁」只是球权倾斜，不加命中——喂对了手热的人是赚，喂错了是亏
+    const focus = side === 'us' && game.focus === p.id ? 1.7 : 1;
+    // 关键两分钟：指定的那个人吃双倍球权
+    const clutchFocus = side === 'us' && game.clutch && game.clutch.shooterId === p.id ? 2.1 : 1;
+    const w = Math.pow(p.r.off / 60, 1.7) * (0.55 + p.r.play / 300) * (0.65 + st.form * 0.7) * (p.usage || 1) * iso * focus * clutchFocus;
+    return Math.max(0.05, w);
+  });
+}
+
+function weightedPick(r, list, weights) {
+  const total = weights.reduce((a, b) => a + b, 0);
+  let x = r() * total;
+  for (let i = 0; i < list.length; i++) {
+    x -= weights[i];
+    if (x <= 0) return list[i];
+  }
+  return list[list.length - 1];
+}
+
+export function clockText(sec) {
+  const s = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function isClutchTime(game) {
+  return game.q >= 4 && game.clock <= 180 && Math.abs(game.score.us - game.score.them) <= 9;
+}
+
+/* ---------------------------------------------------------------- 单次球权 */
+
+function simPossession(game, side, r) {
+  const other = side === 'us' ? 'them' : 'us';
+  const off = onCourtOf(game, side);
+  const def = onCourtOf(game, other);
+  if (!off.length || !def.length) return null;
+
+  const tacOff = game.tactics[side].off;
+  const tacDef = game.tactics[other].def;
+  const tacticMod = (MATRIX[tacOff] && MATRIX[tacOff][tacDef]) || 1;
+
+  for (const p of off) {
+    const st = game.state[p.id];
+    st.stamina = clamp(st.stamina - (0.0058 + (game.tactics[side].def === 'press' ? 0.0018 : 0)), 0.45, 1);
+    game.box[p.id].sec += 14;
+  }
+  for (const p of def) {
+    const st = game.state[p.id];
+    st.stamina = clamp(st.stamina - (0.0054 + (game.tactics[other].def === 'press' ? 0.0018 : 0)), 0.45, 1);
+    game.box[p.id].sec += 14;
+  }
+
+  const clutch = isClutchTime(game);
+  const defAvg = defStrength(game, other);
+  const stam = staminaAvg(game, side);
+
+  const toProb = clamp(0.11 + (tacDef === 'press' ? 0.034 : 0) - (tacOff === 'iso' ? 0.018 : 0) + (tacOff === 'fast' ? 0.016 : 0), 0.055, 0.19);
+  if (r() < toProb) {
+    const culprit = weightedPick(r, off, usageWeights(game, side));
+    game.box[culprit.id].to++;
+    return { kind: 'to', side, text: `${culprit.cn} 失误，${tacDef === 'press' ? '被全场紧逼断掉' : '球权易手'}` };
+  }
+
+  // 前场篮板后还能再出手一次
+  let attemptNo = 0;
+  let last = null;
+  while (attemptNo < 2) {
+    attemptNo++;
+    const shooter = weightedPick(r, off, usageWeights(game, side));
+    const st = game.state[shooter.id];
+
+    let threeProb = 0.3;
+    if ((shooter.traits || []).some((t) => /三分|射手/.test(t)) || (shooter.pos === 'SG' && shooter.r.off > 84)) threeProb += 0.16;
+    if (shooter.pos === 'C') threeProb -= 0.2;
+    if (game.teamRating[side]?.system === 'pace-space') threeProb += 0.12;
+    if (tacOff === 'three') threeProb += 0.32;
+    if (tacOff === 'paint') threeProb -= 0.22;
+    // 收缩护框：对面被迫在外线出手
+    if (side === 'them') threeProb += game.planMods?.themThree || 0;
+    threeProb = clamp(threeProb, 0.08, 0.82);
+    const isThree = r() < threeProb;
+
+    const base = isThree ? 0.356 : 0.512;
+    // 三分大队真的更会投三分：这让「收缩护框」对付射手队时变成赌博
+    const sharp = side === 'them' && game.oppStyle === '投' && isThree ? 0.012 : 0;
+    const skill = (shooter.r.off - 76) * 0.0024 + (isThree ? (shooter.r.play - 76) * 0.0008 : 0)
+      + (game.bonus?.[side]?.off || 0) * 0.0026 + sharp;
+    // 防守加成换算成对手命中率的折扣。系数比进攻略低：这是进攻年代。
+    const defAdj = (defAvg - 76) * 0.0018 + (game.bonus?.[other]?.def || 0) * 0.0018;
+    const fatigue = (1 - stam) * 0.1;
+    const formAdj = (st.form - 0.5) * 0.08;
+    const hotAdj = st.hot * 0.026;
+    const clutchAdj = clutch ? (shooter.r.clutch - 78) * 0.0011 : 0;
+    // 势头：连续得分的一方命中率略升，另一方略降（±1.2%）
+    const momentumAdj = game.momentum * (side === 'us' ? 1 : -1) * 0.012;
+    let makeProb = base + skill - defAdj - fatigue + formAdj + hotAdj + clutchAdj + momentumAdj
+      - (tacDef === 'double' && shooter.r.off > 90 ? 0.035 : 0)
+      - (attemptNo > 1 ? 0.02 : 0);
+    makeProb = clamp(makeProb * Math.pow(tacticMod, 0.55), 0.16, 0.78);
+
+    // 关键两分钟：选的打法要对着对面的防守才有效
+    if (clutch && side === 'us' && game.clutch?.play) {
+      const plan = CLUTCH_PLAY_BY_ID[game.clutch.play];
+      const mod = plan?.mods?.[tacDef] ?? 1;
+      makeProb = clamp(makeProb * mod, 0.12, 0.82);
+    }
+
+    game.box[shooter.id].fga++;
+    if (isThree) game.box[shooter.id].tpa++;
+
+    if (r() < makeProb) {
+      const pts = isThree ? 3 : 2;
+      // 命中之后只有「and-1」这一种罚球，几率小；「2+2」的四分打基本不存在
+      const andOne = !isThree && r() < 0.06;
+      game.box[shooter.id].fgm++;
+      if (isThree) game.box[shooter.id].tpm++;
+      game.score[side] += pts;
+      game.cur[side] += pts;
+      game.box[shooter.id].pts += pts;
+      st.hot = clamp(st.hot + 0.25, -1, 1);
+      game.state[shooter.id].form = clamp(st.form + 0.02, 0, 1);
+
+      let text = `${shooter.cn} ${isThree ? '三分命中' : '拿下两分'}`;
+      if (r() < 0.58) {
+        const others = off.filter((p) => p.id !== shooter.id);
+        if (others.length) {
+          const passer = weightedPick(r, others, others.map((p) => Math.max(1, p.r.play - 55)));
+          game.box[passer.id].ast++;
+          text += `（${passer.cn} 助攻）`;
+        }
+      }
+      if (andOne) {
+        game.box[shooter.id].fta += 1;
+        let made = 0;
+        if (r() < 0.765) made = 1;
+        game.box[shooter.id].ftm += made;
+        game.box[shooter.id].pts += made;
+        game.score[side] += made;
+        game.cur[side] += made;
+        text += '，加罚';
+      }
+      if (isThree) st.hot = clamp(st.hot + 0.2, -1, 1);
+      return { kind: 'make', side, pts, by: shooter.id, text };
+    }
+
+    game.state[shooter.id].form = clamp(st.form - 0.008, 0, 1);
+    st.hot = clamp(st.hot - 0.18, -1, 1);
+
+    // 投失也可能被犯规：两次罚球（这是真实比赛罚球的主要来源）
+    if (!isThree && r() < 0.14) {
+      game.box[shooter.id].fta += 2;
+      let made = 0;
+      for (let k = 0; k < 2; k++) if (r() < 0.765) made++;
+      game.box[shooter.id].ftm += made;
+      game.box[shooter.id].pts += made;
+      game.score[side] += made;
+      game.cur[side] += made;
+      return { kind: 'ft', side, pts: made, by: shooter.id, text: `${shooter.cn} 投篮被犯规，两罚 ${made === 2 ? '全中' : made === 1 ? '一中' : '不中'}` };
+    }
+
+    const orbProb = clamp(0.26 + (rebStrength(game, side) - rebStrength(game, other)) * 0.004, 0.12, 0.42);
+    if (r() < orbProb) {
+      const rebounder = weightedPick(r, off, off.map((p) => p.r.reb));
+      game.box[rebounder.id].orb++;
+      last = { kind: 'orb', side, by: rebounder.id, text: `${shooter.cn} 投失，${rebounder.cn} 摘下前场篮板` };
+      continue;
+    }
+    const rebounder = weightedPick(r, def, def.map((p) => p.r.reb));
+    game.box[rebounder.id].drb++;
+    let text = `${shooter.cn} ${isThree ? '三分不中' : '投篮不中'}，${rebounder.cn} 保护篮板`;
+    if (!isThree && r() < 0.22) {
+      const blocker = weightedPick(r, def, def.map((p) => Math.pow(p.r.def / 60, 2)));
+      game.box[blocker.id].blk++;
+      text = `${shooter.cn} 出手被 ${blocker.cn} 盖掉`;
+    }
+    return { kind: 'miss', side, by: shooter.id, text };
+  }
+  return last || { kind: 'miss', side, text: '篮板混战，球权易手' };
+}
+
+/* ---------------------------------------------------------------- 推进 */
+
+export function simulate(game, { stopAtClutch = true, untilClock = null } = {}) {
+  const r = rng((game.seed ^ (game.q * 7919) ^ (game.score.us * 31 + game.score.them * 17) ^ Math.round(game.clock * 7)) >>> 0);
+  const events = [];
+  const pace = (game.teamRating.us.pace + game.teamRating.them.pace) / 2;
+  const secPer = 2880 / (pace * 2);
+  let guard = 0;
+
+  while (game.clock > 0 && guard++ < 500) {
+    if (untilClock !== null && game.clock <= untilClock) break;
+    const side = nextSide(game);
+    const ev = simPossession(game, side, r);
+    if (!ev) break;
+    // 关键两分钟：选「强攻篮下」会把节奏拖慢，「抢三分」会把节奏拉快
+    const tempoMod = game.clutch?.tempo || 1;
+    game.clock -= secPer * (0.82 + r() * 0.36) * tempoMod;
+    // 每 18 个回合让电脑自己调整一次轮换；玩家托管时才替他换人
+    if (guard % 18 === 0) {
+      autoSubs(game, 'them');
+      if (game.autoManageUs) autoSubs(game, 'us');
+    }
+
+    // 连续得分 / 势头：8 分以上的连续得分形成势头，对方得分时断掉
+    if (ev.kind === 'make') {
+      game.run[side] += ev.pts;
+      game.run[side === 'us' ? 'them' : 'us'] = 0;
+      if (game.run[side] >= 8) game.momentum = side === 'us' ? 1 : -1;
+      else if (game.momentum === (side === 'us' ? -1 : 1)) game.momentum = 0;
+      events.push(ev);
+      if (events.length > 5) events.shift();
+    } else if (ev.kind === 'orb') {
+      events.push(ev);
+    } else {
+      game.run[side] = 0;
+      if (ev.kind === 'to') events.push(ev);
+    }
+
+    if (stopAtClutch && game.q === 4 && !game.clutchStarted && game.clock <= 180 && Math.abs(game.score.us - game.score.them) <= 9) {
+      game.clutchStarted = true;
+      game.stage = 'clutch';
+      events.push({ kind: 'clutch', text: '最后三分钟，分差咬在一个回合之内。' });
+      return events;
+    }
+  }
+
+  if (game.clock <= 0) {
+    game.quarters.push({ ...game.cur });
+    game.cur = { us: 0, them: 0 };
+    if (game.q >= 4) {
+      if (game.score.us === game.score.them) {
+        game.q++;
+        game.clock = 300;
+        game.stage = 'playing';
+        game.clutchStarted = true;
+        events.push({ kind: 'clutch', text: `打平，进入第 ${game.q - 4} 个加时。` });
+        return events;
+      }
+      game.stage = 'final';
+    } else {
+      game.stage = 'break';
+    }
+  }
+  return events;
+}
+
+function nextSide(game) {
+  const p = game.possession;
+  if (p.us <= p.them) { game.possession = { us: p.us + 1, them: p.them }; return 'us'; }
+  game.possession = { us: p.us, them: p.them + 1 };
+  return 'them';
+}
+
+export function nextQuarter(game) {
+  if (game.stage === 'final') return;
+  game.q += 1;
+  game.clock = game.q >= 5 ? 300 : 720;
+  game.stage = 'playing';
+  game.clutchStarted = false;
+  game.momentum = 0;
+  game.run = { us: 0, them: 0 };
+  // 「主打谁」只顶一节，新一节默认回到均衡
+  game.focus = null;
+  for (const side of ['us', 'them']) {
+    for (const p of game.rosters[side]) {
+      const st = game.state[p.id];
+      const onCourt = game.onCourt[side].includes(p.id);
+      st.stamina = clamp(st.stamina + (onCourt ? 0.14 : 0.3), 0.45, 1);
+    }
+  }
+}
+
+export function substitute(game, side, outId, inId) {
+  const arr = game.onCourt[side];
+  const i = arr.indexOf(outId);
+  if (i < 0) return false;
+  if (arr.includes(inId)) return false;
+  arr[i] = inId;
+  return true;
+}
+
+/** 自动轮换：把场上体力最低的一个换下去 */
+export function autoSubs(game, side) {
+  const arr = game.onCourt[side];
+  const bench = game.rosters[side].filter((p) => !arr.includes(p.id));
+  if (!bench.length) return [];
+  const weakest = arr
+    .map((id) => ({ id, st: game.state[id].stamina }))
+    .sort((a, b) => a.st - b.st)[0];
+  if (!weakest || weakest.st > 0.62) return [];
+  const outP = game.rosters[side].find((p) => p.id === weakest.id);
+  // 同位置优先
+  const samePos = bench.filter((p) => p.pos === outP.pos);
+  const cand = (samePos.length ? samePos : bench)
+    .sort((a, b) => (b.r.def + b.r.off) - (a.r.def + a.r.off))[0];
+  if (!cand) return [];
+  substitute(game, side, weakest.id, cand.id);
+  return [{ out: outP.cn, in: cand.cn }];
+}
+
+export function timeout(game, side) {
+  if (game.timeouts[side] <= 0) return false;
+  game.timeouts[side]--;
+  const other = side === 'us' ? 'them' : 'us';
+  game.run[other] = 0;
+  game.momentum = 0;
+  for (const p of onCourtOf(game, side)) {
+    game.state[p.id].stamina = clamp(game.state[p.id].stamina + 0.07, 0.45, 1);
+  }
+  return true;
+}
+
+export function setTactic(game, side, kind, id) {
+  if (kind === 'off') game.tactics[side].off = id;
+  else game.tactics[side].def = id;
+}
+
+export function simulateFull(game) {
+  game.autoManageUs = true;
+  let guard = 0;
+  while (game.stage !== 'final' && guard++ < 10) {
+    if (game.stage === 'break') nextQuarter(game);
+    simulate(game, { stopAtClutch: false });
+    if (game.stage === 'break') nextQuarter(game);
+  }
+  return game;
+}
+
+export function winner(game) {
+  if (game.score.us === game.score.them) return 'tie';
+  return game.score.us > game.score.them ? 'us' : 'them';
+}
+
+export function boxRows(game, side) {
+  return game.rosters[side]
+    .map((p) => ({ p, b: game.box[p.id] }))
+    .filter((x) => x.b.sec > 0)
+    .sort((a, b) => b.b.pts - a.b.pts);
+}
+
+export { onCourtOf, staminaAvg, isClutchTime };

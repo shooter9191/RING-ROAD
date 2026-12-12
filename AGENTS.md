@@ -1,0 +1,42 @@
+# AGENTS.md — 冠军之路（给接手者的硬约定）
+
+> 这份文件是给「另一个 DSH / 另一个人」看的。先读 `docs/HANDOFF.md` 和 `docs/PROJECT_MEMORY.md`。
+
+## 常用命令
+
+```bash
+npm run dev      # 本地起服务 → http://localhost:5178
+npm test         # 回归：300 场冒烟 + 8 季王朝闭环（必须全绿）
+npm run build    # 构建 dist/（带护栏，样式/脚本被写空会中止）
+npm run deploy   # 构建 + wrangler 直传到生产（需要 CLOUDFLARE_API_TOKEN）
+npm run backup:kv# 备份线上三张榜到 docs/kv-backup-*.json
+```
+
+## 硬约束（改之前先知会）
+
+1. **没有构建工具链**：原生 ES module + 纯 CSS，不要引入 webpack / vite / React / TypeScript。
+   加依赖前先说明理由；当前唯一外部依赖是部署用的 `wrangler`（不进运行时代码）。
+2. **`wrangler.toml` 里的 KV `id` 不能改**：改了线上排行榜就读到空命名空间。
+3. **签名协议的字段顺序两端必须一致**：
+   - 客户端 `js/ui/online.js`（`submitScore` / `submitChallenge` / `submitRecord`）
+   - 服务端 `functions/api/_util.js` + 三个 handler
+   顺序对不上 → 所有上传变成 `bad sig` → 线上显示「未联网」。
+4. **`best` 字段是「最高的一件球衣评分」，不是球员综合分**（上限 2000），客户端必须先 clamp 再签。
+5. **`tools/build-dist.mjs` 的构建护栏不要删**：它拦过「style.css 被整份覆盖成 1KB 还照样上线」的事故。
+6. **不要用整写（write）覆盖已有大文件**，用编辑替换目标片段。
+7. **排行榜 / 挑战殿堂的数据不要手动清**，除非先 `npm run backup:kv`。
+8. 界面文案是中文，保持口语化；不要加英文营销词。
+
+## 代码风格
+
+- 2 空格缩进，UTF-8，中文注释直接写中文。
+- 单文件职责：一个 `js/screens/x.js` 一个界面；共享 UI 在 `js/ui/`、模拟在 `js/sim/`。
+- 新增界面：`js/screens/x.js` 导出 `render(host, app, payload)`，并在 `js/main.js` 的 `SCREENS` 注册。
+- 改数值前后跑 `npm test`；改平衡再跑 `tools/league-check.mjs`、`tools/dynasty-check.mjs`。
+
+## 不要动的地方
+
+- `dist/`（构建产物，已在 .gitignore）
+- `docs/screenshots/`（验证截图，会越来越大）
+- `.wrangler/`（本地 wrangler 状态）
+- 线上 KV 数据（除了通过 `/api` 接口）
