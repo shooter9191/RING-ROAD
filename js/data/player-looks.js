@@ -33,6 +33,42 @@ const STARS = {
 
 const POS_H = { PG: 1.88, SG: 1.95, SF: 2.01, PF: 2.06, C: 2.11 };
 
+// 外观细节：发型变体 / 发色 / 胡须 / 鞋袜 / 护具。明星手写，其余按稳定哈希分配，
+// 目的是让同一个球员在球场小人和最后一球近景里都能一眼认出来。
+const SHORT_VARIANT = ['crop', 'fade', 'flat', 'buzz', 'curly'];
+const HAIR_COLOR = ['#17110d', '#1f140d', '#2b1a10', '#3a2415', '#17110d', '#4a2f1b'];
+const BEARD = ['none', 'none', 'stubble', 'goatee', 'full', 'mustache', 'none'];
+const SHOE = ['#f2f0ea', '#16161a', '#d8433a', '#2f6fd0', '#f2f0ea', '#1f1f24'];
+const SOCK = ['#f4f4f0', '#f4f4f0', '#17171b'];
+const STAR_STYLE = {
+  'Michael Jordan': { hair: 'bald', beard: 'mustache', shoe: '#16161a', sock: '#17171b' },
+  'Kobe Bryant': { hair: 'crop', beard: 'goatee', shoe: '#16161a' },
+  'LeBron James': { hair: 'crop', beard: 'full', brow: 1 },
+  'Stephen Curry': { hair: 'fade', beard: 'goatee', wrist: 1 },
+  'Kevin Durant': { hair: 'crop', beard: 'stubble', shoe: '#2f6fd0' },
+  'Victor Wembanyama': { hair: 'crop', beard: 'none', shoe: '#f2f0ea' },
+  'Shaquille O\'Neal': { hair: 'bald', beard: 'goatee', shoe: '#16161a', knee: 1 },
+  'Kareem Abdul-Jabbar': { hair: 'bald', beard: 'none', shoe: '#f2f0ea' },
+  'Magic Johnson': { hair: 'crop', beard: 'none', brow: 1 },
+  'Larry Bird': { hair: 'flat', beard: 'stubble', hairColor: '#b98d4a' },
+  'Allen Iverson': { hair: 'braids', beard: 'goatee', wrist: 1 },
+  'Tim Duncan': { hair: 'crop', beard: 'goatee' },
+  'Hakeem Olajuwon': { hair: 'crop', beard: 'stubble' },
+  'Dirk Nowitzki': { hair: 'flat', beard: 'stubble', hairColor: '#a87c3e' },
+  'Steve Nash': { hair: 'long', beard: 'none', hairColor: '#3a2415' },
+  'Dennis Rodman': { hair: 'dyed', hairColor: '#d45d8e', beard: 'none' },
+  'Reggie Miller': { hair: 'fade', beard: 'none' },
+  'Yao Ming': { hair: 'crop', beard: 'none', shoe: '#f2f0ea' },
+  'Dwyane Wade': { hair: 'crop', beard: 'stubble' },
+  'Chris Paul': { hair: 'crop', beard: 'goatee' },
+  'James Harden': { hair: 'crop', beard: 'full', brow: 1 },
+  'Russell Westbrook': { hair: 'fade', beard: 'goatee', wrist: 1 },
+  'Giannis Antetokounmpo': { hair: 'crop', beard: 'goatee', brow: 1 },
+  'Nikola Jokic': { hair: 'crop', beard: 'stubble', hairColor: '#3a2415' },
+  'Luka Doncic': { hair: 'fade', beard: 'stubble', hairColor: '#3a2415' },
+  'Kawhi Leonard': { hair: 'braids', beard: 'full' },
+};
+
 function hashStr(s) {
   let h = 2166136261;
   for (let i = 0; i < String(s).length; i++) {
@@ -59,6 +95,18 @@ export function lookOf(p) {
     n % 19 === 0 ? 'sleeve' :
     n % 29 === 0 ? 'goggles' : 'none'
   );
+  const ss = star ? (STAR_STYLE[p.en] || {}) : null;
+  const style = {
+    hair: (ss && ss.hair) || (hair === 'short' ? SHORT_VARIANT[(n >> 7) % SHORT_VARIANT.length] : hair),
+    hairColor: (ss && ss.hairColor) || (hair === 'dyed' ? '#d45d8e' : HAIR_COLOR[(n >> 11) % HAIR_COLOR.length]),
+    beard: ss && ss.beard != null ? ss.beard : BEARD[(n >> 14) % BEARD.length],
+    brow: ss && ss.brow != null ? ss.brow : ((n >> 17) % 3 === 0 ? 1 : 0),
+    shoe: (ss && ss.shoe) || SHOE[(n >> 19) % SHOE.length],
+    sock: (ss && ss.sock) || SOCK[(n >> 21) % SOCK.length],
+    wrist: ss && ss.wrist != null ? ss.wrist : ((n >> 23) % 4 === 0),
+    knee: ss && ss.knee != null ? ss.knee : ((n >> 25) % 5 === 0),
+    sleeveArm: (n >> 27) % 2,
+  };
   return {
     h,
     build,
@@ -68,5 +116,6 @@ export function lookOf(p) {
     signature: star ? star.signature : 'normal',
     heightScale: Math.max(0.86, Math.min(1.18, 0.9 + (h - 1.85) * 0.55)),
     widthScale: Math.max(0.85, Math.min(1.18, 0.88 + build * 0.22)),
+    style,
   };
 }

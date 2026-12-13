@@ -556,13 +556,16 @@ body.hl-open{overflow:hidden}
 .court-pixel-tags{position:absolute;inset:0;z-index:3;overflow:hidden;pointer-events:none}
 .cpx-tag{
   position:absolute;display:flex;align-items:center;gap:4px;
-  transform:translate(-50%,-100%);padding:3px 6px 3px 5px;
-  background:rgba(2,4,7,.94);border:1px solid rgba(255,255,255,.2);
-  border-radius:2px;color:#fff8e8;white-space:nowrap;
-  font:700 11px/1 "Barlow Condensed","Noto Sans SC",sans-serif;
+  transform:translate(-50%,-100%);padding:2px 6px 2px 4px;
+  background:rgba(2,4,7,.92);border:1px solid rgba(255,255,255,.22);
+  border-radius:2px;color:#fff8e8;white-space:nowrap;will-change:left,top;
+  font:700 11px/1.15 "Barlow Condensed","Noto Sans SC",sans-serif;
   text-shadow:0 1px 2px #000;box-shadow:0 2px 8px rgba(0,0,0,.55);
 }
 .cpx-bar{display:block;width:3px;height:10px;flex:none}
+.cpx-num{font:700 10px/1 var(--f-mono,monospace);color:rgba(255,255,255,.58);letter-spacing:-.02em}
+/* 标签被别的标签顶上去时，用一根细线把标签和球员连起来，不靠猜 */
+.cpx-stem{position:absolute;left:50%;top:100%;width:1px;background:rgba(255,255,255,.5);pointer-events:none}
 .court-pixel{
   display:block;width:100%;height:auto;aspect-ratio:16/9;
   image-rendering:pixelated;background:#07090c;
