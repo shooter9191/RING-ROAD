@@ -258,13 +258,14 @@ export function createCourt(host) {
   }
 
   function syncTokens(players, side) {
-    const seen = new Set();
     for (const p of players) {
-      seen.add(p.id);
-      let t = state.tokens.get(p.id);
+      // 两队可能有同一个球员（比如你选了乔丹，对手是 91 公牛）：
+      // token 的 key 必须带 side，不然会互相覆盖，场上少一个人。
+      const key = `${side}:${p.id}`;
+      let t = state.tokens.get(key);
       if (!t) {
         t = makeToken(p, side);
-        state.tokens.set(p.id, t);
+        state.tokens.set(key, t);
         tokens.append(t.g);
       }
       t.circle.setAttribute('fill', side === 'us' ? state.colors.us : state.colors.them);
@@ -273,11 +274,13 @@ export function createCourt(host) {
       t.g.setAttribute('data-pos', p.pos);
     }
     // 清掉不在场上的
-    const all = new Set([...state.us, ...state.them].map((p) => p.id));
-    for (const [pid, t] of state.tokens) {
-      if (!all.has(pid) && !seen.has(pid)) {
+    const all = new Set();
+    for (const p of state.us) all.add(`us:${p.id}`);
+    for (const p of state.them) all.add(`them:${p.id}`);
+    for (const [key, t] of state.tokens) {
+      if (!all.has(key)) {
         t.g.remove();
-        state.tokens.delete(pid);
+        state.tokens.delete(key);
       }
     }
   }
@@ -287,10 +290,18 @@ export function createCourt(host) {
     // 进攻方站进攻位，防守方站防守位；球权一翻两组人一起换半场
     const usDefending = !attackRight;
     const place = (players, defending, side) => {
+      const table = defending ? DEF_SPOTS : OFF_SPOTS;
+      const order = ['PG', 'SG', 'SF', 'PF', 'C'];
+      const used = new Set();
       for (const p of players) {
-        const t = state.tokens.get(p.id);
+        const t = state.tokens.get(`${side}:${p.id}`);
         if (!t) continue;
-        const s = spotFor(p.pos, defending, attackRight);
+        // 阵容里可能有重复位置（两个中锋/两个前锋），占掉一个位置后顺延到空位
+        let key = p.pos;
+        if (used.has(key)) key = order.find((k) => !used.has(k)) || key;
+        used.add(key);
+        const base = table[key] || table.SF;
+        const s = attackRight ? { ...base } : mirror(base);
         t.g.setAttribute('transform', `translate(${s.x} ${s.y})`);
         t.g.setAttribute('data-side', side);
         // 进攻方亮、防守方压暗：两队配色撞色时也能一眼分清谁在攻
@@ -317,12 +328,14 @@ export function createCourt(host) {
     syncTokens(us, 'us');
     syncTokens(them, 'them');
     placeTokens();
-    for (const p of [...us, ...them]) {
-      const t = state.tokens.get(p.id);
-      if (!t) continue;
-      const v = stamina[p.id] ?? 1;
-      t.bar.setAttribute('width', String(Math.max(0, Math.min(1, v)) * 48));
-      t.bar.setAttribute('fill', v > 0.7 ? '#7be0b0' : v > 0.55 ? '#f2d06a' : '#ff8a6a');
+    for (const [players, side] of [[us, 'us'], [them, 'them']]) {
+      for (const p of players) {
+        const t = state.tokens.get(`${side}:${p.id}`);
+        if (!t) continue;
+        const v = stamina[p.id] ?? 1;
+        t.bar.setAttribute('width', String(Math.max(0, Math.min(1, v)) * 48));
+        t.bar.setAttribute('fill', v > 0.7 ? '#7be0b0' : v > 0.55 ? '#f2d06a' : '#ff8a6a');
+      }
     }
   }
 
@@ -330,7 +343,7 @@ export function createCourt(host) {
   function parkBall() {
     const list = state.attackRight ? state.us : state.them;
     const p = list[0];
-    const t = p && state.tokens.get(p.id);
+    const t = p && state.tokens.get(`${state.attackRight ? 'us' : 'them'}:${p.id}`);
     if (!t) { ballGroup.style.opacity = '0'; return; }
     const m = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(t.g.getAttribute('transform') || '');
     if (!m) return;
@@ -382,7 +395,7 @@ export function createCourt(host) {
     const hoop = attackingRight ? HOOP.right : HOOP.left;
     const list = side === 'us' ? state.us : state.them;
     const shooter = (by && list.find((p) => p.id === by)) || list[0];
-    const t = shooter ? state.tokens.get(shooter.id) : null;
+    const t = shooter ? state.tokens.get(`${side}:${shooter.id}`) : null;
     let from = { x: 600, y: 300 };
     if (t) {
       const m = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(t.g.getAttribute('transform') || '');

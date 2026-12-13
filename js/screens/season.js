@@ -161,9 +161,17 @@ function nextCard(run, profile, game, host, app, idx) {
     sim.disabled = true;
     const res = quickSim(run, team, game, profile);
     saveState(run);
-    toast(res.text, winner(res.g) === 'us' ? 'good' : 'bad');
-    afterGame(run, host, app);
-    if (res.g) showHighlights(res.g, run, team);
+    const done = () => {
+      toast(res.text, res.g && winner(res.g) === 'us' ? 'good' : 'bad');
+      afterGame(run, host, app);
+    };
+    if (res.g) {
+      // 集锦放完（或跳过）再揭晓比分；动画期间别用 toast 剧透
+      const hl = showHighlights(res.g, run, team, { onFinish: done });
+      if (!hl) done();
+    } else {
+      done();
+    }
   };
   actions.append(play, sim);
   card.append(actions);

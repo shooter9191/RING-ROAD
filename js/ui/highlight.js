@@ -44,7 +44,7 @@ const PLAY_LABEL = {
   to: '失误',
 };
 
-export function showHighlights(g, run, team) {
+export function showHighlights(g, run, team, { onFinish } = {}) {
   const plays = pickHighlights(g);
   if (!plays.length) return null;
 
@@ -60,9 +60,10 @@ export function showHighlights(g, run, team) {
   rec.innerHTML = '<i></i>REC';
   head.append(rec);
   head.append(el('span.hl-title', { text: 'GAME HIGHLIGHTS · 精彩集锦' }));
-  head.append(el('span.hl-final', {
-    html: `${usAbbr} <b>${g.score.us}</b> : <b>${g.score.them}</b> ${themAbbr}`,
-  }));
+  const finalEl = el('span.hl-final', {
+    html: `${usAbbr} <b class="hl-us">–</b> : <b class="hl-them">–</b> ${themAbbr}`,
+  });
+  head.append(finalEl);
   inner.append(head);
 
   const courtHost = el('div.hl-court');
@@ -87,15 +88,24 @@ export function showHighlights(g, run, team) {
   if (run.team && run.team.palette) {
     court.setColors(run.team.palette.primary, (team && team.color) || '#888', usAbbr);
   }
+  const onCourt = (side) => {
+    const roster = (g.rosters && g.rosters[side]) || [];
+    const ids = g.onCourt && g.onCourt[side];
+    if (ids && ids.length) return ids.map((id) => roster.find((p) => p.id === id)).filter(Boolean);
+    return roster.slice(0, 5);
+  };
   if (g.rosters && g.rosters.us && g.rosters.them) {
-    court.update({ us: g.rosters.us, them: g.rosters.them, stamina: {} });
+    // 只放场上 5 人；g.rosters 里还有替补，全塞进去会重叠
+    court.update({ us: onCourt('us'), them: onCourt('them'), stamina: {} });
   }
 
   let timers = [];
   let stopped = false;
+  let finished = false;
   const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
 
   const closeAll = () => {
+    if (!finished) finish();
     stopped = true;
     clearTimers();
     ov.remove();
@@ -103,10 +113,16 @@ export function showHighlights(g, run, team) {
   };
 
   const finish = () => {
+    if (finished) return;
+    finished = true;
     clearTimers();
+    finalEl.querySelector('.hl-us').textContent = String(g.score.us);
+    finalEl.querySelector('.hl-them').textContent = String(g.score.them);
+    finalEl.classList.add('is-final');
     ticker.querySelector('.hl-play').textContent = '全场结束';
     ticker.querySelector('.hl-text').textContent = '集锦放完了，比分以技术统计为准。';
     Sfx.horn?.(0.5);
+    if (onFinish) onFinish();
   };
 
   const runPlay = (i) => {
@@ -129,7 +145,7 @@ export function showHighlights(g, run, team) {
     timers.push(setTimeout(() => runPlay(i + 1), 1150));
   };
 
-  skip.onclick = () => { clearTimers(); finish(); skip.disabled = true; };
+  skip.onclick = () => { finish(); skip.disabled = true; };
   close.onclick = closeAll;
   ov.onclick = (ev) => { if (ev.target === ov) closeAll(); };
 
