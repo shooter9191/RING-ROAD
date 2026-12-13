@@ -215,7 +215,7 @@ function nextCard(run, profile, game, host, app, idx) {
     app.go('game', { gameIndex: idx });
   };
   const sim = el('button.btn.btn-outline', { text: '快速模拟' });
-  sim.onclick = () => {
+  sim.onclick = async () => {
     // 连点两下别把同一场算两次
     if (game.result) return;
     sim.disabled = true;
@@ -226,11 +226,10 @@ function nextCard(run, profile, game, host, app, idx) {
       afterGame(run, host, app);
     };
     if (res.g) {
-      // 集锦关闭后，最后两分钟的最后一球再切一次高清镜头
-      const hl = showHighlights(res.g, run, team, {
-        onClose: () => maybeClutchShot(res.g, run, team, done),
-      });
-      if (!hl) maybeClutchShot(res.g, run, team, done);
+      // 最后两分钟的最后一球：模拟完自动放，不用先关集锦
+      await maybeClutchShot(res.g, run, team);
+      const hl = showHighlights(res.g, run, team, { onClose: done });
+      if (!hl) done();
     } else {
       done();
     }
@@ -350,48 +349,50 @@ function quickSim(run, team, game, profile) {
   return { g, text: `${w === 'us' ? '赢' : '输'}了 ${g.score.us}-${g.score.them} · vs ${g.oppName}` };
 }
 
-/** 快速模拟：最后两分钟的最后一球，集锦关闭后切高清镜头 */
-function maybeClutchShot(g, run, team, done) {
-  const evs = g.events || [];
-  const last = [...evs].reverse().find((e) => (e.kind === 'make' || e.kind === 'miss')
-    && Number.isFinite(e.clock) && e.clock <= 120 && e.q >= 4);
-  if (!last) { done(); return; }
-  const side = last.side;
-  const roster = g.rosters && g.rosters[side];
-  const player = roster ? roster.find((x) => x.id === last.by) : null;
-  if (!player) { done(); return; }
-  const oppSide = side === 'us' ? 'them' : 'us';
-  const oppRoster = g.rosters && g.rosters[oppSide];
-  const opp = oppRoster
-    ? oppRoster.find((x) => (g.onCourt && g.onCourt[oppSide] || []).includes(x.id)) || null
-    : null;
-  const made = last.kind === 'make';
-  const points = last.pts || 2;
-  const diff = g.score.us - g.score.them;
-  const margin = Math.abs(diff);
-  let label;
-  if (side === 'us') label = made ? (margin <= 2 ? '绝杀' : '制胜一球') : (margin <= 2 ? '绝杀不中' : '关键一球');
-  else label = made ? '被绝杀' : '对手绝杀不中';
-  const usColor = (run.team && run.team.palette && run.team.palette.primary) || '#f2b23c';
-  const usDark = (run.team && run.team.palette && run.team.palette.dark) || '#8c5a1f';
-  const oppColor = (team && team.color) || '#3d6fb5';
-  const oppDark = '#1f3d69';
-  playClutchShot({
-    player,
-    defender: opp,
-    side,
-    made,
-    points,
-    label,
-    usAbbr: (run.team && run.team.abbr) || 'MAM',
-    themAbbr: (team && team.abbr) || (g.oppName || 'OPP').slice(0, 3),
-    usScore: g.score.us,
-    themScore: g.score.them,
-    color: side === 'us' ? usColor : oppColor,
-    dark: side === 'us' ? usDark : oppDark,
-    oppColor: side === 'us' ? oppColor : usColor,
-    oppDark: side === 'us' ? oppDark : usDark,
-  }).then(done).catch(done);
+/** 快速模拟：最后两分钟的最后一球，模拟完自动切高清镜头 */
+function maybeClutchShot(g, run, team) {
+  return new Promise((resolve) => {
+    const evs = g.events || [];
+    const last = [...evs].reverse().find((e) => (e.kind === 'make' || e.kind === 'miss')
+      && Number.isFinite(e.clock) && e.clock <= 120 && e.q >= 4);
+    if (!last) { resolve(false); return; }
+    const side = last.side;
+    const roster = g.rosters && g.rosters[side];
+    const player = roster ? roster.find((x) => x.id === last.by) : null;
+    if (!player) { resolve(false); return; }
+    const oppSide = side === 'us' ? 'them' : 'us';
+    const oppRoster = g.rosters && g.rosters[oppSide];
+    const opp = oppRoster
+      ? oppRoster.find((x) => (g.onCourt && g.onCourt[oppSide] || []).includes(x.id)) || null
+      : null;
+    const made = last.kind === 'make';
+    const points = last.pts || 2;
+    const diff = g.score.us - g.score.them;
+    const margin = Math.abs(diff);
+    let label;
+    if (side === 'us') label = made ? (margin <= 2 ? '绝杀' : '制胜一球') : (margin <= 2 ? '绝杀不中' : '关键一球');
+    else label = made ? '被绝杀' : '对手绝杀不中';
+    const usColor = (run.team && run.team.palette && run.team.palette.primary) || '#f2b23c';
+    const usDark = (run.team && run.team.palette && run.team.palette.dark) || '#8c5a1f';
+    const oppColor = (team && team.color) || '#3d6fb5';
+    const oppDark = '#1f3d69';
+    playClutchShot({
+      player,
+      defender: opp,
+      side,
+      made,
+      points,
+      label,
+      usAbbr: (run.team && run.team.abbr) || 'MAM',
+      themAbbr: (team && team.abbr) || (g.oppName || 'OPP').slice(0, 3),
+      usScore: g.score.us,
+      themScore: g.score.them,
+      color: side === 'us' ? usColor : oppColor,
+      dark: side === 'us' ? usDark : oppDark,
+      oppColor: side === 'us' ? oppColor : usColor,
+      oppDark: side === 'us' ? oppDark : usDark,
+    }).then(() => resolve(true)).catch(() => resolve(false));
+  });
 }
 
 function afterGame(run, host, app) {

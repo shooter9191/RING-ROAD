@@ -21,7 +21,7 @@ const DEF = {
   PF: { x: 472, y: 252 },
   C: { x: 522, y: 212 },
 };
-const SKIN = ['#8d5a3a', '#a86b45', '#c1885e', '#6f442c', '#b97a52'];
+const SKIN = ['#f2cdb0', '#e0aa82', '#c88d64', '#a66a45', '#7d4b30', '#563522'];
 const POS_ORDER = ['PG', 'SG', 'SF', 'PF', 'C'];
 const BODY_SCALE = 0.72;
 
@@ -298,6 +298,34 @@ function drawBall(g, x, y, size = 7) {
   g.fillRect(sx + 1, sy + 1, 2, 2);
 }
 
+function drawNameTags(g, players) {
+  const placed = [];
+  g.font = '5px "Barlow Condensed", "Noto Sans SC", sans-serif';
+  g.textAlign = 'center';
+  for (const p of players) {
+    const cn = p.p && p.p.cn ? String(p.p.cn).split('·').pop() : '';
+    if (!cn) continue;
+    const label = cn.length > 3 ? cn.slice(-3) : cn;
+    const tw = g.measureText(label).width;
+    const w = tw + 5;
+    const h = 7;
+    let x = Math.max(4, Math.min(W - w - 4, p.x - w / 2));
+    let y = p.y - 62 * ((p.look && p.look.heightScale) || 1) - 7;
+    let ok = false;
+    for (let tries = 0; tries < 3 && !ok; tries++) {
+      ok = !placed.some((r) => x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y);
+      if (!ok) y -= 8;
+    }
+    if (!ok) continue;
+    placed.push({ x, y, w, h });
+    g.fillStyle = 'rgba(3,5,7,.76)';
+    g.fillRect(x, y, w, h);
+    g.fillStyle = 'rgba(245,237,219,.9)';
+    g.fillText(label, x + w / 2, y + 5.4);
+  }
+  g.textAlign = 'left';
+}
+
 export function createPixelCourt(host) {
   const canvas = el('canvas.court-pixel', { width: W, height: H });
   host.append(canvas);
@@ -481,6 +509,7 @@ export function createPixelCourt(host) {
     // 球员按 y 排序，靠前的后画
     const list = [...state.players.values()].sort((a, b) => a.y - b.y);
     for (const rec of list) drawPlayer(g, rec, now);
+    drawNameTags(g, list);
 
     // 球
     const shot = state.shot;
