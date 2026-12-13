@@ -707,32 +707,48 @@ export function createPixelCourt(host) {
     }
   }
 
+  function snapAll() {
+    for (const rec of state.players.values()) {
+      rec.x = rec.tx;
+      rec.y = rec.ty;
+    }
+  }
+
   function update({ us, them, stamina = {} }) {
     state.us = us || [];
     state.them = them || [];
     state.stamina = stamina || {};
     sync(state.us, 'us');
     sync(state.them, 'them');
-    if (!state.ballHolder) {
-      const first = (state.attackRight ? state.us : state.them)[0];
-      if (first) state.ballHolder = first.id;
-    }
     retarget();
+    // 球权换了以后，持球人必须属于当前进攻方
+    const attackSide = state.attackRight ? 'us' : 'them';
+    const list = state.attackRight ? state.us : state.them;
+    const holder = state.ballHolder
+      ? state.players.get(`${attackSide}:${state.ballHolder}`)
+      : null;
+    if (!holder && list[0]) state.ballHolder = list[0].id;
   }
 
   function setPossession(side) {
+    const wasRight = state.attackRight;
     state.attackRight = side === 'us';
     state.shot = null;
     state.netFlash = 0;
     const list = side === 'us' ? state.us : state.them;
     state.ballHolder = list[0] ? list[0].id : null;
     retarget();
+    // 换边时直接把球员放到新半场，避免球从对面中场飞过来
+    if (wasRight !== state.attackRight) snapAll();
   }
 
   function shoot({ side, by, made, pts = 2 }) {
     const wasRight = state.attackRight;
     state.attackRight = side === 'us';
-    if (wasRight !== state.attackRight) retarget();
+    if (wasRight !== state.attackRight) {
+      retarget();
+      snapAll();
+    }
     const key = `${side}:${by}`;
     let shooter = state.players.get(key);
     if (!shooter) {
