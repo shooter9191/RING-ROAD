@@ -346,7 +346,9 @@ async function maybeClutchPixel(c, evs, before) {
   if (Math.abs(afterDiff) > 3) return;
   const leadBefore = Math.sign(beforeDiff);
   const leadAfter = Math.sign(afterDiff);
-  if (leadAfter === leadBefore) return;
+  const changed = leadAfter !== leadBefore;
+  const close = Math.abs(afterDiff) <= 2;
+  if (!changed && !close) return;
 
   const side = afterDiff > beforeDiff ? 'us' : 'them';
   const shot = [...evs].reverse().find((e) => e.kind === 'make' && e.side === side);
@@ -355,7 +357,11 @@ async function maybeClutchPixel(c, evs, before) {
   if (!p) return;
 
   c.clutchPixels = (c.clutchPixels || 0) + 1;
-  const label = afterDiff === 0 ? '追平' : side === 'us' ? '反超' : '被反超';
+  const label = afterDiff === 0
+    ? '追平'
+    : changed
+      ? (side === 'us' ? '反超' : '被反超')
+      : (side === 'us' ? '关键球' : '对手关键球');
   const usColor = (c.run.team && c.run.team.palette && c.run.team.palette.primary) || '#f2b23c';
   const usDark = (c.run.team && c.run.team.palette && c.run.team.palette.dark) || '#8c5a1f';
   const oppColor = (c.team && c.team.color) || '#3d6fb5';
@@ -781,39 +787,39 @@ async function showFinal(c) {
   const won = winner(g) === 'us';
   const diff = g.score.us - g.score.them;
 
-  // 3 分以内的胜负：切一个像素关键镜头，再出终场面板
-  if (!c.pixelShown && pixelEnabled() && diff !== 0 && Math.abs(diff) <= 3) {
-    const side = won ? 'us' : 'them';
-    const shot = c.lastMadeBySide && c.lastMadeBySide[side];
-    const p = shot && g.rosters[side].find((x) => x.id === shot.by);
-    if (shot && p) {
-      c.pixelShown = true;
-      const points = shot.pts || 2;
-      const margin = Math.abs(diff);
-      const label = won
-        ? (diff <= 2 && points >= diff ? '绝杀' : '制胜一球')
-        : (margin <= 2 && points >= margin ? '被绝杀' : '被制胜');
-      const usColor = (c.run.team && c.run.team.palette && c.run.team.palette.primary) || '#f2b23c';
-      const usDark = (c.run.team && c.run.team.palette && c.run.team.palette.dark) || '#8c5a1f';
-      const oppColor = (c.team && c.team.color) || '#3d6fb5';
-      const oppDark = '#1f3d69';
-      try {
-        await playPixelMoment({
-          playerName: p.cn,
-          num: p.num,
-          label,
-          points,
-          usAbbr: (c.run.team && c.run.team.abbr) || 'MAM',
-          themAbbr: (c.team && c.team.abbr) || (g.oppName || 'OPP').slice(0, 3),
-          usScore: g.score.us,
-          themScore: g.score.them,
-          color: side === 'us' ? usColor : oppColor,
-          dark: side === 'us' ? usDark : oppDark,
-          oppColor: side === 'us' ? oppColor : usColor,
-          oppDark: side === 'us' ? oppDark : usDark,
-        });
-      } catch (e) { /* 演出失败不要挡终场 */ }
-    }
+  const side = won ? 'us' : 'them';
+  const shot = c.lastMadeBySide && c.lastMadeBySide[side];
+  const p = shot && g.rosters[side].find((x) => x.id === shot.by);
+  const usColor = (c.run.team && c.run.team.palette && c.run.team.palette.primary) || '#f2b23c';
+  const usDark = (c.run.team && c.run.team.palette && c.run.team.palette.dark) || '#8c5a1f';
+  const oppColor = (c.team && c.team.color) || '#3d6fb5';
+  const oppDark = '#1f3d69';
+  const pixelOpts = (label) => ({
+    playerName: p.cn,
+    num: p.num,
+    label,
+    points: shot.pts || 2,
+    usAbbr: (c.run.team && c.run.team.abbr) || 'MAM',
+    themAbbr: (c.team && c.team.abbr) || (g.oppName || 'OPP').slice(0, 3),
+    usScore: g.score.us,
+    themScore: g.score.them,
+    color: side === 'us' ? usColor : oppColor,
+    dark: side === 'us' ? usDark : oppDark,
+    oppColor: side === 'us' ? oppColor : usColor,
+    oppDark: side === 'us' ? oppDark : usDark,
+  });
+
+  // 3 分以内的胜负：自动切一个像素关键镜头，再出终场面板
+  if (!c.pixelShown && pixelEnabled() && diff !== 0 && Math.abs(diff) <= 3 && shot && p) {
+    c.pixelShown = true;
+    const points = shot.pts || 2;
+    const margin = Math.abs(diff);
+    const label = won
+      ? (diff <= 2 && points >= diff ? '绝杀' : '制胜一球')
+      : (margin <= 2 && points >= margin ? '被绝杀' : '被制胜');
+    try {
+      await playPixelMoment(pixelOpts(label));
+    } catch (e) { /* 演出失败不要挡终场 */ }
   }
 
   Sfx.horn();
@@ -848,6 +854,18 @@ async function showFinal(c) {
   card.append(box);
 
   const actions = el('div.pc-actions');
+  if (shot && p && pixelEnabled()) {
+    const pxBtn = el('button.btn.btn-outline', { text: c.pixelShown ? '重看像素回放' : '看像素回放' });
+    pxBtn.onclick = async () => {
+      pxBtn.disabled = true;
+      try {
+        await playPixelMoment(pixelOpts('关键镜头'));
+      } finally {
+        pxBtn.disabled = false;
+      }
+    };
+    actions.append(pxBtn);
+  }
   const cont = el('button.btn.btn-primary.btn-xl', { text: '继续' });
   cont.onclick = () => {
     if (c.done) return;

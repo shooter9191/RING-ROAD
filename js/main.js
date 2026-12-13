@@ -28,7 +28,7 @@ import * as codexScreen from './screens/codex.js';
 import * as changelogScreen from './screens/changelog.js';
 import { ensureBracket } from './screens/bracket.js';
 import { Sfx } from './ui/audio.js';
-import { pixelEnabled, setPixelEnabled } from './ui/pixel-cutin.js';
+import { pixelEnabled, setPixelEnabled, playPixelMoment } from './ui/pixel-cutin.js';
 
 const SCREENS = {
   team: teamScreen,
@@ -406,6 +406,17 @@ function boot() {
   }
   const pixelBtn = document.querySelector('[data-act="pixel"]');
   if (pixelBtn) pixelBtn.textContent = '像素镜头 · ' + (pixelEnabled() ? '开' : '关');
+
+  // 调试预览：?pixel=1 直接在首页放一段像素回放
+  if (q.get('pixel') === '1') {
+    setTimeout(() => {
+      playPixelMoment({
+        playerName: '迈克尔·乔丹', num: 23, label: '绝杀', points: 2,
+        usAbbr: 'MAM', themAbbr: 'CHI', usScore: 98, themScore: 97,
+        color: '#f2b23c', dark: '#8c5a1f', oppColor: '#c8102e', oppDark: '#6b0a18',
+      });
+    }, 500);
+  }
   if (q.get('dev') === '1') {
     startRun(q.get('mode') === 'free' ? 'free' : 'blind', q.get('challenge') || 'standard');
     // ?fill=1 时自动选完 8 个人，便于直接看后面的界面
