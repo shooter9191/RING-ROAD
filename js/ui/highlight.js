@@ -1,0 +1,139 @@
+// 比赛集锦：快速模拟之后，用球场把关键回合演一遍。
+// 不改变比赛结果，只做「看完再走」的转播层；可跳过。
+import { el, sleep } from './dom.js';
+import { createCourt } from './court.js';
+import { Sfx } from './audio.js';
+
+function pickHighlights(g) {
+  const all = (g.events || [])
+    .map((e, i) => ({ e, i }))
+    .filter(({ e }) => e && e.side && ['make', 'miss', 'ft', 'to'].includes(e.kind));
+  if (!all.length) return [];
+
+  const weight = ({ e }) => {
+    let n = 0;
+    if (e.kind === 'make') n += 4 + (e.pts >= 3 ? 3 : 0);
+    if (e.kind === 'ft') n += 1;
+    if (e.kind === 'to') n += 2;
+    if (/扣|封盖|断|绝杀|压哨|反超/.test(e.text || '')) n += 4;
+    return n;
+  };
+
+  const picked = all
+    .slice()
+    .sort((a, b) => weight(b) - weight(a))
+    .slice(0, 7)
+    .sort((a, b) => a.i - b.i)
+    .map(({ e }) => e);
+
+  // 全是打铁就不好看：至少留两个进球
+  const makes = picked.filter((e) => e.kind === 'make').length;
+  if (makes < 2) {
+    for (const { e } of all.slice().reverse()) {
+      if (e.kind === 'make' && !picked.includes(e)) picked.push(e);
+      if (picked.filter((x) => x.kind === 'make').length >= 2) break;
+    }
+  }
+  return picked.slice(0, 7);
+}
+
+const PLAY_LABEL = {
+  make: '进球',
+  miss: '打铁',
+  ft: '罚球',
+  to: '失误',
+};
+
+export function showHighlights(g, run, team) {
+  const plays = pickHighlights(g);
+  if (!plays.length) return null;
+
+  const usAbbr = (run.team && run.team.abbr) || '我方';
+  const themAbbr = (team && team.abbr) || '对手';
+  const ov = el('div.hl');
+  ov.setAttribute('role', 'dialog');
+  ov.setAttribute('aria-modal', 'true');
+  const inner = el('div.hl-inner');
+
+  const head = el('div.hl-head');
+  const rec = el('span.hl-rec');
+  rec.innerHTML = '<i></i>REC';
+  head.append(rec);
+  head.append(el('span.hl-title', { text: 'GAME HIGHLIGHTS · 精彩集锦' }));
+  head.append(el('span.hl-final', {
+    html: `${usAbbr} <b>${g.score.us}</b> : <b>${g.score.them}</b> ${themAbbr}`,
+  }));
+  inner.append(head);
+
+  const courtHost = el('div.hl-court');
+  inner.append(courtHost);
+
+  const ticker = el('div.hl-ticker');
+  ticker.append(el('span.hl-play', { text: '比赛结束' }));
+  ticker.append(el('span.hl-text', { text: '来看看这场的几个关键回合。' }));
+  inner.append(ticker);
+
+  const actions = el('div.hl-actions');
+  const skip = el('button.btn.btn-outline', { text: '跳到最后' });
+  const close = el('button.btn.btn-primary', { text: '关闭' });
+  actions.append(skip, close);
+  inner.append(actions);
+
+  ov.append(inner);
+  document.body.append(ov);
+  document.body.classList.add('hl-open');
+
+  const court = createCourt(courtHost);
+  if (run.team && run.team.palette) {
+    court.setColors(run.team.palette.primary, (team && team.color) || '#888', usAbbr);
+  }
+  if (g.rosters && g.rosters.us && g.rosters.them) {
+    court.update({ us: g.rosters.us, them: g.rosters.them, stamina: {} });
+  }
+
+  let timers = [];
+  let stopped = false;
+  const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
+
+  const closeAll = () => {
+    stopped = true;
+    clearTimers();
+    ov.remove();
+    document.body.classList.remove('hl-open');
+  };
+
+  const finish = () => {
+    clearTimers();
+    ticker.querySelector('.hl-play').textContent = '全场结束';
+    ticker.querySelector('.hl-text').textContent = '集锦放完了，比分以技术统计为准。';
+    Sfx.horn?.(0.5);
+  };
+
+  const runPlay = (i) => {
+    if (stopped) return;
+    if (i >= plays.length) { finish(); return; }
+    const e = plays[i];
+    ticker.querySelector('.hl-play').textContent = PLAY_LABEL[e.kind] || '回合';
+    ticker.querySelector('.hl-text').textContent = e.text || '';
+
+    if (e.kind === 'to') {
+      court.setPossession(e.side);
+      Sfx.whistle?.(0.15);
+    } else if (e.by) {
+      court.setPossession(e.side);
+      court.shoot({ side: e.side, by: e.by, made: e.kind === 'make' || (e.kind === 'ft' && e.pts > 0), pts: e.pts || 2 });
+      if (e.kind === 'make') Sfx.swish?.(0.5);
+      else if (e.kind === 'miss') Sfx.clank?.(0.4);
+      else Sfx.tick?.(0.2);
+    }
+    timers.push(setTimeout(() => runPlay(i + 1), 1150));
+  };
+
+  skip.onclick = () => { clearTimers(); finish(); skip.disabled = true; };
+  close.onclick = closeAll;
+  ov.onclick = (ev) => { if (ev.target === ov) closeAll(); };
+
+  // 开场停半秒再放第一个回合
+  timers.push(setTimeout(() => runPlay(0), 550));
+  return { close: closeAll };
+}

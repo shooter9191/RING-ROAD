@@ -194,7 +194,7 @@ export function render(host, app) {
   img.onclick = async () => {
     img.disabled = true;
     try {
-      const canvas = buildShareCard(run, champion);
+      const canvas = await buildShareCard(run, champion);
       await shareCard(canvas, `${run.team.abbr || 'ring'}-road-to-the-ring.png`);
       toast('战绩图已生成', 'good');
     } catch (e) {

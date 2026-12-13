@@ -1,7 +1,9 @@
 // 休赛期向导：老化 → 续约 → 选秀 → 补位 → 交易 → 开始下一季
 import { el, toast, rng, clamp } from '../ui/dom.js';
 import { appBar, money, sectionTitle } from '../ui/chrome.js';
+import { jerseySvg } from '../ui/cards.js';
 import { POOL } from '../data/players.js';
+import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { overallOf, teamProfile } from '../sim/ratings.js';
 import { saveState, ROSTER_SIZE } from '../state.js';
 import { buildOffers, offerPlayer } from './trade.js';
@@ -68,7 +70,7 @@ function paint(host, app) {
   const off = run.offseason;
   host.innerHTML = '';
   // 有人刚入选穹顶（退役/裁员/交易都算），在这第一时间告诉你
-  flushHonors(run);
+  const honors = flushHonors(run);
 
   host.append(appBar(run, {
     step: `休赛期 · 第 ${off.seasonNo} / ${DYNASTY_MAX_SEASONS} 季结束`,
@@ -82,6 +84,7 @@ function paint(host, app) {
   wrap.append(body(run, off, host, app));
   host.append(wrap);
   host.append(footer(run, off, host, app));
+  if (honors.length) honorsCeremony(host, honors);
 }
 
 function head(run) {
@@ -90,8 +93,9 @@ function head(run) {
   h.append(el('p.eyebrow', { html: '<i></i>OFFSEASON · 休赛期' }));
   h.append(el('h1', { text: last?.champion ? '举起奖杯之后' : '赛季结束了' }));
   const c = run.career || { w: 0, l: 0, titles: 0, seasons: 1 };
+  const resultText = last ? (last.result || (last.champion ? '总冠军' : last.eliminated ? '止步季后赛' : '赛季结束')) : '';
   h.append(el('p.sub', {
-    text: `第 ${run.seasonNo || 1} 季：${last ? `${last.w}-${last.l}，${last.result}` : ''}。王朝累计 ${c.w}-${c.l}，${c.titles} 座奖杯。一共带 ${DYNASTY_MAX_SEASONS} 季，现在第 ${c.seasons || 1} 季。`,
+    text: `第 ${run.seasonNo || 1} 季：${last ? `${last.w}-${last.l}，${resultText}` : ''}。王朝累计 ${c.w}-${c.l}，${c.titles} 座奖杯。一共带 ${DYNASTY_MAX_SEASONS} 季，现在第 ${c.seasons || 1} 季。`,
   }));
   return h;
 }
@@ -582,4 +586,62 @@ function footer(run, off, host, app) {
   };
   bar.append(next);
   return bar;
+}
+
+/* ---------- 穹顶典礼 ---------- */
+function honorsCeremony(host, list) {
+  const ov = el('div.hc');
+  ov.setAttribute('role', 'dialog');
+  ov.setAttribute('aria-modal', 'true');
+  const inner = el('div.hc-inner');
+  inner.append(el('p.eyebrow', { html: '<i></i>RING OF HONOR · 穹顶' }));
+  inner.append(el('h2', { text: list.length > 1 ? '他们的球衣，一起升上穹顶' : '球衣升上穹顶' }));
+  inner.append(el('p.hc-sub', { text: '从今天起，这件球衣挂在穹顶。' }));
+
+  const cards = el('div.hc-cards');
+  for (const j of list) {
+    const card = el('div.hc-card');
+    const art = el('div.hc-art');
+    const photo = j.id ? PLAYER_PHOTOS[j.id] : null;
+    if (photo) {
+      const img = el('img.hc-photo', { src: photo, alt: j.cn });
+      img.onerror = () => {
+        img.remove();
+        art.append(el('div.hc-jersey', { html: jerseySvg(j.num) }));
+      };
+      art.append(img);
+    } else {
+      art.append(el('div.hc-jersey', { html: jerseySvg(j.num) }));
+    }
+    card.append(art);
+    card.append(el('span.hc-num', { text: `#${j.num}` }));
+    card.append(el('b.hc-name', { text: j.cn }));
+    card.append(el('span.hc-meta', { text: `${j.pos} · 队史 ${j.seasons} 季` }));
+
+    const stats = el('div.hc-stats');
+    for (const [label, value] of [['冠军', j.titles], ['队史得分', j.pts], ['巅峰', j.peak], ['队史评分', j.score]]) {
+      const cell = el('div');
+      cell.append(el('b', { text: String(value ?? 0) }));
+      cell.append(el('span', { text: label }));
+      stats.append(cell);
+    }
+    card.append(stats);
+
+    const h = j.honors || {};
+    const bits = [];
+    if (h.mvps) bits.push(`MVP ×${h.mvps}`);
+    if (h.fmvps) bits.push(`FMVP ×${h.fmvps}`);
+    if (h.allNba) bits.push(`一阵 ×${h.allNba}`);
+    if (h.allstars) bits.push(`全明星 ×${h.allstars}`);
+    if (bits.length) card.append(el('span.hc-honors', { text: bits.join(' · ') }));
+    cards.append(card);
+  }
+  inner.append(cards);
+
+  const btn = el('button.btn.btn-primary.btn-xl', { text: '上穹顶' });
+  btn.onclick = () => ov.remove();
+  inner.append(btn);
+  ov.append(inner);
+  ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
+  host.append(ov);
 }

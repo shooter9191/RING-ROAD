@@ -10,6 +10,7 @@ import { PLANS, PLAN_BY_ID, scoutReport, recommendPlan } from '../data/scouting.
 import {
   DYNASTY_MAX_SEASONS, activePool, prepareGameLineup, rivalOf, recordMatchup, rollInjury, tickInjuries,
 } from '../dynasty.js';
+import { showHighlights } from '../ui/highlight.js';
 
 export function render(host, app) {
   const run = app.state;
@@ -162,6 +163,7 @@ function nextCard(run, profile, game, host, app, idx) {
     saveState(run);
     toast(res.text, winner(res.g) === 'us' ? 'good' : 'bad');
     afterGame(run, host, app);
+    if (res.g) showHighlights(res.g, run, team);
   };
   actions.append(play, sim);
   card.append(actions);

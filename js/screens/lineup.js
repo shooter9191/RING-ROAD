@@ -1,11 +1,12 @@
 // 阵容与构筑：揭晓八个人、排首发、选体系、花训练点。
 import { el, toast, modal, closeModal } from '../ui/dom.js';
-import { jerseySvg, lighten, darken } from '../ui/cards.js';
+import { lighten, darken } from '../ui/cards.js';
 import { playerFace } from '../ui/photo.js';
 import { appBar, money, statBar, sectionTitle } from '../ui/chrome.js';
 import { POS_ORDER, POS_CN, teamProfile, fitFactor } from '../sim/ratings.js';
 import { autoLineup, saveState, buildSchedule } from '../state.js';
 import { seedContracts } from '../dynasty.js';
+import { Sfx } from '../ui/audio.js';
 
 let pickSlot = null;
 
@@ -317,19 +318,22 @@ function reveal(host, app) {
   const run = app.state;
   const ov = el('div.reveal');
   const inner = el('div.reveal-inner');
-  inner.append(el('p.eyebrow', { html: '<i></i>THE REVEAL' }));
+  inner.append(el('p.eyebrow', { html: '<i></i>THE REVEAL · 选秀揭晓' }));
   inner.append(el('h2', { text: '八个名字，一起翻开' }));
+  inner.append(el('p.reveal-sub', {
+    text: '签满八人，球探报告到此为止。看看这套阵容到底抄到了谁。',
+  }));
 
   const cards = el('div.reveal-cards');
+  const nodes = [];
   run.roster.forEach((p, i) => {
-    const card = el('div.rc');
-    card.style.animationDelay = `${i * 0.11}s`;
+    const card = el('div.rc.is-hidden');
     card.style.setProperty('--team', posColor(p.pos));
     card.style.setProperty('--team-lt', lighten(posColor(p.pos), 0.4));
     card.style.setProperty('--team-dk', darken(posColor(p.pos), 0.4));
     card.style.setProperty('--team2', lighten(posColor(p.pos), 0.75));
-    const jw = playerFace(p, { cls: 'rc-face', num: false, lazy: false });
-    card.append(jw);
+    card.append(playerFace(p, { cls: 'rc-face', num: false, lazy: false }));
+    card.append(el('span.rc-slot', { text: `第 ${i + 1} 签` }));
     card.append(el('span.rc-pos', { text: p.pos }));
     card.append(el('b', { text: p.cn }));
     const d = p.discount || 0;
@@ -338,25 +342,73 @@ function reveal(host, app) {
     meta.innerHTML = `$${money(p.price)}M <em class="tag ${tag[1]}">${tag[0]}</em>`;
     card.append(meta);
     cards.append(card);
+    nodes.push(card);
   });
   inner.append(cards);
 
-  // 汇总：抄到谁、错过什么
+  const total = run.roster.reduce((s, p) => s + p.price, 0);
+  const gain = run.roster.reduce((s, p) => s + ((p.salary || 0) - p.price), 0);
+  const grade = gain >= 20 ? 'S' : gain >= 10 ? 'A' : gain >= 0 ? 'B' : 'C';
   const best = run.roster.slice().sort((a, b) => (b.discount || 0) - (a.discount || 0))[0];
-  const sum = el('p.reveal-note');
-  sum.innerHTML = `这八个人加起来花了 <b>$${money(run.roster.reduce((s, p) => s + p.price, 0))}M</b>。
-    ${best && best.discount > 3 ? `最赚的一笔是 <b>${best.cn}</b>，真实身价 ${money(best.salary)}M，你花了 ${money(best.price)}M。` : '标价基本对得起实力，没有明显捡漏。'}`;
+
+  const sum = el('div.reveal-summary.is-hidden');
+  const verdict = gain < -3
+    ? '<span>整体偏溢价，这轮花得有点急。</span>'
+    : best && best.discount > 3
+      ? `<span>最赚一笔 <b>${best.cn}</b>，真实身价 $${money(best.salary)}M，你花了 $${money(best.price)}M</span>`
+      : '<span>标价基本对得起实力，没有明显捡漏。</span>';
+  sum.innerHTML = `
+    <span class="rs-grade">选秀评级 <b>${grade}</b></span>
+    <span>八个人花了 <b>$${money(total)}M</b></span>
+    <span>总抄底 <b>${gain >= 0 ? '+' : ''}$${money(gain)}M</b></span>
+    ${verdict}
+  `;
   inner.append(sum);
 
+  const actions = el('div.reveal-actions');
+  const skip = el('button.btn.btn-outline', { text: '跳过动画' });
   const go = el('button.btn.btn-primary.btn-xl', { text: '看看这支队' });
+  actions.append(skip, go);
+  inner.append(actions);
+
+  ov.append(inner);
+  host.append(ov);
+
+  let timers = [];
+  const showAll = (silent = false) => {
+    timers.forEach(clearTimeout);
+    timers = [];
+    nodes.forEach((n) => n.classList.add('is-shown'));
+    sum.classList.remove('is-hidden');
+    if (!silent) Sfx.horn?.();
+  };
+  const start = () => {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      showAll(true);
+      return;
+    }
+    nodes.forEach((n, i) => {
+      timers.push(setTimeout(() => {
+        n.classList.add('is-shown');
+        Sfx.tick?.();
+        if (i === nodes.length - 1) {
+          timers.push(setTimeout(() => {
+            sum.classList.remove('is-hidden');
+            Sfx.horn?.();
+          }, 180));
+        }
+      }, 260 + i * 180));
+    });
+  };
+
+  skip.onclick = () => { showAll(); skip.disabled = true; };
   go.onclick = () => {
+    timers.forEach(clearTimeout);
     run.revealDone = true;
     saveState(run);
     ov.remove();
   };
-  inner.append(go);
-  ov.append(inner);
-  host.append(ov);
+  start();
 }
 
 function playerDetail(p) {

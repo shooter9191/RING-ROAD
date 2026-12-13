@@ -619,10 +619,12 @@ export function setTactic(game, side, kind, id) {
 
 export function simulateFull(game) {
   game.autoManageUs = true;
+  game.events = [];
   let guard = 0;
   while (game.stage !== 'final' && guard++ < 10) {
     if (game.stage === 'break') nextQuarter(game);
-    simulate(game, { stopAtClutch: false });
+    const evs = simulate(game, { stopAtClutch: false });
+    if (Array.isArray(evs)) game.events.push(...evs);
     if (game.stage === 'break') nextQuarter(game);
   }
   return game;

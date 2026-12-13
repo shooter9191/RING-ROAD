@@ -294,6 +294,7 @@ export function maybeRetireJersey(run, p) {
     honors: honorScore(p),
   };
   const entry = {
+    id: p.id,
     num: p.num,
     cn: p.cn,
     pos: p.pos,
@@ -333,14 +334,14 @@ export function jerseyParts(j) {
 
 /** 把待播报的「入选穹顶」提示吐出来（每个界面画完调用一次） */
 export function flushHonors(run) {
-  if (!run) return 0;
+  if (!run) return [];
   const list = run.pendingHonors || [];
-  if (!list.length) return 0;
+  if (!list.length) return [];
   run.pendingHonors = [];
   for (const j of list) {
     toast(`#${j.num} ${j.cn} 的球衣升上穹顶（队史 ${j.score} 分）`, 'good');
   }
-  return list.length;
+  return list;
 }
 
 /** 新球员如果抽到已经被挂起来的号码，换一个空号 */

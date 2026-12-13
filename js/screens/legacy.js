@@ -5,6 +5,7 @@ import { saveState, clearSave, pushRecord, newRun, CAP } from '../state.js';
 import { endDynasty, DYNASTY_MAX_SEASONS, jerseyParts } from '../dynasty.js';
 import { fetchTop, submitScore, submitChallenge, renderBoard } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
+import { buildDynastyCard, shareCard } from '../ui/share-card.js';
 
 export function render(host, app) {
   const run = app.state;
@@ -151,9 +152,21 @@ function paint(host, app) {
     const text = `我在《冠军之路》带了 ${L.seasons} 季王朝：${L.wins} 胜 ${L.losses} 负，${L.titles} 座总冠军，${L.jerseys} 件球衣挂上穹顶，穹顶总分 ${L.score}。\nhttps://ring-road-13k.pages.dev/`;
     try { await navigator.clipboard.writeText(text); toast('已复制', 'good'); } catch (e) { toast('复制失败', 'bad'); }
   };
+  const shareImg = el('button.btn.btn-outline', { text: '生成分享图' });
+  shareImg.onclick = async () => {
+    shareImg.disabled = true;
+    try {
+      const canvas = await buildDynastyCard(run);
+      await shareCard(canvas, 'ring-road-dynasty.png');
+      toast('王朝分享图已生成', 'good');
+    } catch (e) {
+      toast('生成失败，换台设备再试', 'bad');
+    }
+    shareImg.disabled = false;
+  };
   const home = el('button.btn.btn-primary', { text: '回标题' });
   home.onclick = () => { archive(run); app.go('title'); };
-  bar.append(again, hall, share, home);
+  bar.append(again, hall, share, shareImg, home);
   wrap.append(bar);
 
   host.append(wrap);
