@@ -2,16 +2,17 @@
 import { el, toast, modal, sleep, rng } from '../ui/dom.js';
 import { appBar } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
-import { POOL } from '../data/players.js';
 import { teamProfile } from '../sim/ratings.js';
-import { saveState, finalizeRegular, accumulateBox, accumulateTeam, oppSeed } from '../state.js';
-import { activePool, refreshLineup, prepareGameLineup, rollInjury, tickInjuries, recordMatchup } from '../dynasty.js';
+import { saveState, oppSeed } from '../state.js';
+import { activePool, refreshLineup, prepareGameLineup } from '../dynasty.js';
+import { settleGame } from '../sim/settle-game.js';
 import { submitRecord } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
 import { PLAN_BY_ID } from '../data/scouting.js';
 import { currentSeries, recordPlayoffGame, advanceRound } from './bracket.js';
 import { Sfx } from '../ui/audio.js';
-import { createPixelCourt, playClutchShot } from '../ui/court-pixel.js';
+import { createPixelCourt } from '../ui/court-pixel.js';
+import { replayFinalShot } from '../ui/final-shot.js';
 import {
   createGame, simulate, nextQuarter, substitute, autoSubs, timeout as callTimeout,
   setTactic, clockText, boxRows, winner, OFF_TACTICS, DEF_TACTICS, onCourtOf, makeOpponent, MATRIX,
@@ -317,16 +318,6 @@ function pushFeed(c, lines) {
 
 /** 把这一段里最后两次出手在球场上演一遍 */
 function playCourtEvents(c, evs) {
-  // 记住每一方最后一个运动战进球：终场如果是 3 分以内的胜局，用它做像素关键镜头
-  for (const e of evs) {
-    if (e && e.kind === 'make' && e.side) {
-      c.lastMadeBySide = c.lastMadeBySide || {};
-      c.lastMadeBySide[e.side] = e;
-    }
-    if (e && (e.kind === 'make' || e.kind === 'miss' || e.kind === 'ft') && e.side) {
-      c.lastShot = e;
-    }
-  }
   if (!c.court) return;
   const shots = evs.filter((e) => (e.kind === 'make' || e.kind === 'miss') && e.by).slice(-2);
   shots.forEach((s, i) => {
@@ -591,7 +582,7 @@ function showClutch(c) {
   }
   card.append(shooters);
 
-  const start = el('button.btn.btn-primary.btn-xl', { text: '开始最后两分钟' });
+  const start = el('button.btn.btn-primary.btn-xl', { text: '执行关键战术' });
   start.disabled = true;
   const foot = el('p.pc-foot', { text: '先挑一种打法。' });
   const sync = () => {
@@ -733,45 +724,9 @@ function openSubs(c) {
 async function showFinal(c) {
   const g = c.game;
   const won = winner(g) === 'us';
-  const diff = g.score.us - g.score.them;
-  const last = c.lastShot;
-
-  // 最后两分钟结束的最后一球：镜头拉近，高清像素回放
-  if (!c.clutchShotShown && last && Number.isFinite(last.clock) && last.clock <= 120 && last.q >= 4 && last.kind !== 'ft') {
-    const side = last.side;
-    const player = g.rosters[side].find((x) => x.id === last.by);
-    const opp = g.rosters[side === 'us' ? 'them' : 'us'].find((x) => g.onCourt[side === 'us' ? 'them' : 'us'].includes(x.id)) || null;
-    if (player) {
-      c.clutchShotShown = true;
-      const made = last.kind === 'make';
-      const points = last.pts || 2;
-      const margin = Math.abs(diff);
-      let label;
-      if (side === 'us') label = made ? (margin <= 2 ? '绝杀' : '制胜一球') : (margin <= 2 ? '绝杀不中' : '关键一球');
-      else label = made ? '被绝杀' : '对手绝杀不中';
-      const usColor = (c.run.team && c.run.team.palette && c.run.team.palette.primary) || '#f2b23c';
-      const usDark = (c.run.team && c.run.team.palette && c.run.team.palette.dark) || '#8c5a1f';
-      const oppColor = (c.team && c.team.color) || '#3d6fb5';
-      const oppDark = '#1f3d69';
-      try {
-        await playClutchShot({
-          player,
-          defender: opp,
-          side,
-          made,
-          points,
-          label,
-          usAbbr: (c.run.team && c.run.team.abbr) || 'MAM',
-          themAbbr: (c.team && c.team.abbr) || (g.oppName || 'OPP').slice(0, 3),
-          usScore: g.score.us,
-          themScore: g.score.them,
-          color: side === 'us' ? usColor : oppColor,
-          dark: side === 'us' ? usDark : oppDark,
-          oppColor: side === 'us' ? oppColor : usColor,
-          oppDark: side === 'us' ? oppDark : usDark,
-        });
-      } catch (e) { /* 演出失败不要挡终场 */ }
-    }
+  if (!c.clutchShotShown) {
+    c.clutchShotShown = true;
+    await replayFinalShot(g, c.run, c.team);
   }
 
   Sfx.horn();
@@ -851,36 +806,13 @@ function finishGame(c, won) {
     return;
   }
 
-  // 本局数据：给成就判定用
-  run.stats = run.stats || { wins: 0, losses: 0, bestScore: 0, comeback: false, sweep: false };
-  if (won) run.stats.wins = (run.stats.wins || 0) + 1;
-  else run.stats.losses = (run.stats.losses || 0) + 1;
-  run.stats.bestScore = Math.max(run.stats.bestScore || 0, g.score.us);
-  // 赛后：先结算伤停（轮休 -1 场 / 带伤上阵 +1 场），再判定有没有新伤（季后赛 4%）
-  {
-    const inj = tickInjuries(run);
-    if (inj.healed.length) toast(`${inj.healed.map((p) => p.cn).join('、')} 伤愈复出`, 'good');
-    if (inj.worse.length) toast(`${inj.worse.map((p) => p.cn).join('、')} 带伤硬扛，伤停又延长了一场`, 'bad');
-    const hurt = rollInjury(run, (g.seed ^ (g.score.us * 31 + g.score.them * 17)) >>> 0, !!c.poInfo);
-    if (hurt) toast(`${hurt.cn} 伤停 ${hurt.injury} 场`, 'bad');
-  }
-  // 技术统计进累计表（本队 + 对手）
-  accumulateBox(run, g.box, g.rosters, g.oppName);
-  accumulateTeam(run, g.score.us, g.score.them);
-  // 交手记录：常规赛在这里记；季后赛统一由 recordPlayoffGame 记，免得重复
-  if (!c.poInfo) recordMatchup(run, c.sched.oppId, c.team?.name, won);
-  // 近 5 场状态条
-  if (!c.poInfo) run.recent = (run.recent || []).concat({ seasonNo: run.seasonNo || 1, w: !!won }).slice(-5);
-  if (won) {
-    // 逆风局：按「累计分差」判断曾经落后多少，而不是单节
-    let us = 0, them = 0, worst = 0;
-    for (const q of g.quarters) {
-      us += q.us;
-      them += q.them;
-      worst = Math.min(worst, us - them);
-    }
-    if (worst <= -12) run.stats.comeback = true;
-  }
+  const summary = settleGame(run, g, c.sched);
+  if (!summary) { c.app.go(run.phase === 'playoffs' ? 'bracket' : run.phase); return; }
+  const { healed, worse, hurt, feedback } = summary;
+  if (healed.length) toast(`${healed.map((p) => p.cn).join('、')} 伤愈复出`, 'good');
+  if (worse.length) toast(`${worse.map((p) => p.cn).join('、')} 带伤硬扛，伤停又延长了一场`, 'bad');
+  if (hurt) toast(`${hurt.cn} 伤停 ${hurt.injury} 场`, 'bad');
+  if (feedback) toast(feedback);
 
   // 季后赛：记账 → 晋级 / 出局
   if (c.poInfo) {
@@ -918,13 +850,7 @@ function finishGame(c, won) {
     return;
   }
 
-  c.sched.result = { us: g.score.us, them: g.score.them, win: won, quarters: g.quarters };
-  if (c.gIdx === run.season.idx) {
-    run.season.record[won ? 'w' : 'l']++;
-    run.season.idx++;
-  }
   saveState(run);
-  if (run.season.idx >= run.season.games.length) finalizeRegular(run);
   if (run.phase === 'playoffs') c.app.go('bracket');
   else if (run.phase === 'result') c.app.go('result');
   else c.app.go('season');

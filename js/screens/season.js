@@ -1,17 +1,19 @@
 // 常规赛：10 场，赛程 + 排名 + 下一场对手 + 赛前侦察。点进去才是临场指挥。
-import { el, toast, modal } from '../ui/dom.js';
-import { appBar, money, sectionTitle } from '../ui/chrome.js';
+import { el, toast } from '../ui/dom.js';
+import { appBar, sectionTitle } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
 import { teamProfile, overallOf } from '../sim/ratings.js';
-import { simulateStandings, saveState, buildSchedule, finalizeRegular, accumulateBox, accumulateTeam, oppSeed } from '../state.js';
+import { simulateStandings, saveState, buildSchedule, oppSeed } from '../state.js';
 import { makeOpponent, winner, createGame, simulateFull } from '../sim/engine.js';
-import { POOL } from '../data/players.js';
+import { settleGame } from '../sim/settle-game.js';
+import { GOALS, selectGoal } from '../sim/season-goals.js';
+import { goalPanel } from '../ui/season-goals.js';
 import { PLANS, PLAN_BY_ID, scoutReport, recommendPlan } from '../data/scouting.js';
 import {
-  DYNASTY_MAX_SEASONS, activePool, prepareGameLineup, rivalOf, recordMatchup, rollInjury, tickInjuries,
+  DYNASTY_MAX_SEASONS, activePool, prepareGameLineup, rivalOf,
 } from '../dynasty.js';
 import { showHighlights } from '../ui/highlight.js';
-import { playClutchShot } from '../ui/court-pixel.js';
+import { replayFinalShot } from '../ui/final-shot.js';
 import { STORIES, STORY_BY_ID, applyStoryEffect } from '../data/stories.js';
 
 export function render(host, app) {
@@ -19,6 +21,8 @@ export function render(host, app) {
   if (!run) { app.go('title'); return; }
   if (run.phase === 'lineup' || run.phase === 'draft') { app.go(run.phase); return; }
   if (!run.season.games.length) buildSchedule(run);
+  // 已开打的旧档不追认目标，下一季自动开放。
+  if (!run.season.goal && selectGoal(run, GOALS[0].id)) saveState(run);
   paint(host, app);
 }
 
@@ -40,6 +44,8 @@ function paint(host, app) {
 
   const profile = teamProfile(run);
   const wrap = el('div.season');
+  const goal = goalPanel(run, () => paint(host, app));
+  if (goal) wrap.append(goal);
 
   // 左：赛程
   const left = el('div.se-main');
@@ -54,12 +60,12 @@ function paint(host, app) {
   if (tradeOpen) left.append(tradeBanner(run, app));
 
   // 近 5 场状态条：连胜/连败一眼看出来
-  const recent = (run.recent || []).slice(-5);
+  const recent = run.season.games.slice(Math.max(0, idx - 5), idx).filter((g) => g.result);
   if (recent.length) {
     const strip = el('div.se-form');
     strip.append(el('span.sf-label', { text: '近 5 场' }));
-    for (const r of recent) strip.append(el('i' + (r.w ? '.w' : '.l'), { text: r.w ? '胜' : '负' }));
-    const wins = recent.filter((r) => r.w).length;
+    for (const { result } of recent) strip.append(el('i' + (result.win ? '.w' : '.l'), { text: result.win ? '胜' : '负' }));
+    const wins = recent.filter((g) => g.result.win).length;
     strip.append(el('b', { text: `${wins}-${recent.length - wins}` }));
     left.append(strip);
   }
@@ -142,7 +148,7 @@ function nextCard(run, profile, game, host, app, idx) {
 
   const head = el('div.ng-head');
   head.append(el('span.ng-round', { text: `第 ${run.season.idx + 1} / ${run.season.games.length} 场` }));
-  head.append(el('span.ng-venue', { text: game.home ? '主场' : '客场' }));
+  head.append(el('span.ng-venue', { text: '赛前对阵' }));
   if (game.b2b) head.append(el('span.ng-b2b', { text: '背靠背 · 体力 -12%' }));
   card.append(head);
 
@@ -154,7 +160,7 @@ function nextCard(run, profile, game, host, app, idx) {
 
   const vs = el('div.ng-vs');
   vs.append(el('span', { text: 'VS' }));
-  vs.append(el('em', { text: game.home ? '🏠' : '✈' }));
+  vs.append(el('em', { text: game.home ? '主场' : '客场' }));
 
   const them = el('div.ng-team.right');
   them.append(badge(team.abbr, team.color));
@@ -164,8 +170,11 @@ function nextCard(run, profile, game, host, app, idx) {
   body.append(us, vs, them);
   card.append(body);
 
-  const note = el('p.ng-note');
-  note.innerHTML = `${team.blurb} <em>核心：${team.star}</em>`;
+  const opp = makeOpponent(team, activePool(run), oppSeed(run, idx));
+  const report = scoutReport(team, opp.players, profile);
+  const note = el('p.ng-note', { text: team.blurb });
+  const star = report.stars[0]?.p;
+  if (star) note.append(el('em', { text: ' 本场重点盯防：' + star.cn }));
   card.append(note);
 
   // 对手叙事：以前交过几次手、赢没赢过、算不算宿敌
@@ -184,7 +193,7 @@ function nextCard(run, profile, game, host, app, idx) {
     card.append(line);
   }
 
-  card.append(scoutPanel(run, team, game, idx, profile, host, app));
+  card.append(scoutPanel(run, team, game, report, profile, host, app));
 
   // 伤兵名单：带伤上（82%，赛后伤停 +1 场）还是休养（这场不打，-1 场）——这是要你决定的
   const hurt = (run.roster || []).filter((p) => p.injury > 0);
@@ -219,10 +228,12 @@ function nextCard(run, profile, game, host, app, idx) {
     // 连点两下别把同一场算两次
     if (game.result) return;
     sim.disabled = true;
-    const res = quickSim(run, team, game, profile);
+    const res = quickSim(run, team, game);
     saveState(run);
     const done = () => {
       toast(res.text, res.g && winner(res.g) === 'us' ? 'good' : 'bad');
+      if (res.feedback) toast(res.feedback);
+      if (game.injuryNote) toast(game.injuryNote, 'bad');
       afterGame(run, host, app);
     };
     if (res.g) {
@@ -230,7 +241,7 @@ function nextCard(run, profile, game, host, app, idx) {
       let auto = false;
       let hl = null;
       const afterHighlight = async () => {
-        await maybeClutchShot(res.g, run, team);
+        await replayFinalShot(res.g, run, team);
         done();
       };
       hl = showHighlights(res.g, run, team, {
@@ -259,9 +270,7 @@ function nextCard(run, profile, game, host, app, idx) {
 }
 
 /** 赛前侦察 + 赛前部署：一场一次，用不用都不影响长期数值 */
-function scoutPanel(run, team, game, idx, profile, host, app) {
-  const opp = makeOpponent(team, activePool(run), oppSeed(run, idx));
-  const report = scoutReport(team, opp.players, profile);
+function scoutPanel(run, team, game, report, profile, host, app) {
   const rec = recommendPlan(report, team);
 
   const box = el('div.scout');
@@ -335,78 +344,18 @@ function tradeBanner(run, app) {
   return b;
 }
 
-function quickSim(run, team, game, profile) {
-  if (game.result) return { g: null, text: '这场已经打过了' };
-  const idx = run.season.games.indexOf(game);
-  // 托管也要遵守伤病：先倒计时、把伤员换下去，再按新阵容算纸面
+function quickSim(run, team, game) {
+  const idx = run.season.idx;
+  if (game.result || game !== run.season.games[idx]) return { g: null, text: '请按赛程顺序进行比赛' };
   prepareGameLineup(run);
   const useProfile = teamProfile(run);
-  const opp = makeOpponent(team, activePool(run), oppSeed(run, idx >= 0 ? idx : run.season.idx));
+  const opp = makeOpponent(team, activePool(run), oppSeed(run, idx));
   const plan = PLAN_BY_ID[game.plan] || null;
-  const g = createGame({ run, profile: useProfile, opponent: opp, home: game.home, seed: (run.seed + run.season.idx * 31) >>> 0, plan, fatigue: game.b2b ? 0.12 : 0 });
+  const g = createGame({ run, profile: useProfile, opponent: opp, home: game.home, seed: (run.seed + idx * 31) >>> 0, plan, fatigue: game.b2b ? 0.12 : 0 });
   simulateFull(g);
   const w = winner(g);
-  accumulateBox(run, g.box, g.rosters, g.oppName);
-  accumulateTeam(run, g.score.us, g.score.them);
-  recordMatchup(run, game.oppId, team?.name, w === 'us');
-  run.recent = (run.recent || []).concat({ seasonNo: run.seasonNo || 1, w: w === 'us' }).slice(-5);
-  // 托管也会有人受伤：先结算伤停，再判定新伤（季后赛 4%）
-  if ((run.seasonNo || 1) > 1) {
-    tickInjuries(run);
-    const hurt = rollInjury(run, (g.seed ^ (g.score.us * 31 + g.score.them * 17)) >>> 0);
-    if (hurt) game.injuryNote = `${hurt.cn} 伤停 ${hurt.injury} 场`;
-  }
-  game.result = { us: g.score.us, them: g.score.them, win: w === 'us', quarters: g.quarters };
-  run.season.record[w === 'us' ? 'w' : 'l']++;
-  run.season.idx++;
-  if (run.season.idx >= run.season.games.length) finalizeRegular(run);
-  return { g, text: `${w === 'us' ? '赢' : '输'}了 ${g.score.us}-${g.score.them} · vs ${g.oppName}` };
-}
-
-/** 快速模拟：最后两分钟的最后一球，模拟完自动切高清镜头 */
-function maybeClutchShot(g, run, team) {
-  return new Promise((resolve) => {
-    const evs = g.events || [];
-    const last = [...evs].reverse().find((e) => (e.kind === 'make' || e.kind === 'miss')
-      && Number.isFinite(e.clock) && e.clock <= 120 && e.q >= 4);
-    if (!last) { resolve(false); return; }
-    const side = last.side;
-    const roster = g.rosters && g.rosters[side];
-    const player = roster ? roster.find((x) => x.id === last.by) : null;
-    if (!player) { resolve(false); return; }
-    const oppSide = side === 'us' ? 'them' : 'us';
-    const oppRoster = g.rosters && g.rosters[oppSide];
-    const opp = oppRoster
-      ? oppRoster.find((x) => (g.onCourt && g.onCourt[oppSide] || []).includes(x.id)) || null
-      : null;
-    const made = last.kind === 'make';
-    const points = last.pts || 2;
-    const diff = g.score.us - g.score.them;
-    const margin = Math.abs(diff);
-    let label;
-    if (side === 'us') label = made ? (margin <= 2 ? '绝杀' : '制胜一球') : (margin <= 2 ? '绝杀不中' : '关键一球');
-    else label = made ? '被绝杀' : '对手绝杀不中';
-    const usColor = (run.team && run.team.palette && run.team.palette.primary) || '#f2b23c';
-    const usDark = (run.team && run.team.palette && run.team.palette.dark) || '#8c5a1f';
-    const oppColor = (team && team.color) || '#3d6fb5';
-    const oppDark = '#1f3d69';
-    playClutchShot({
-      player,
-      defender: opp,
-      side,
-      made,
-      points,
-      label,
-      usAbbr: (run.team && run.team.abbr) || 'MAM',
-      themAbbr: (team && team.abbr) || (g.oppName || 'OPP').slice(0, 3),
-      usScore: g.score.us,
-      themScore: g.score.them,
-      color: side === 'us' ? usColor : oppColor,
-      dark: side === 'us' ? usDark : oppDark,
-      oppColor: side === 'us' ? oppColor : usColor,
-      oppDark: side === 'us' ? oppDark : usDark,
-    }).then(() => resolve(true)).catch(() => resolve(false));
-  });
+  const { feedback } = settleGame(run, g, game);
+  return { g, feedback, text: `${w === 'us' ? '赢' : '输'}了 ${g.score.us}-${g.score.them} · vs ${g.oppName}` };
 }
 
 function afterGame(run, host, app) {

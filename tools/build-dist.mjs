@@ -1,7 +1,7 @@
 // 打包发布目录：只带运行时需要的文件，不带 tools / data / docs。
 // 用法：node tools/build-dist.mjs
 import { cpSync, rmSync, mkdirSync, existsSync, readdirSync, statSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -46,15 +46,35 @@ for (const [rel, needles] of Object.entries(MUST_CONTAIN)) {
     if (!text.includes(n)) { console.error(`✗ ${rel} 里找不到 "${n}"——文件内容不完整`); broken++; }
   }
 }
-// 所有 css/js 都不能是空文件
-for (const dir of ['css', 'js']) {
-  for (const f of readdirSync(join(DIST, dir))) {
-    const p = join(DIST, dir, f);
-    if (!statSync(p).isFile()) continue;
-    if (f.endsWith('.css') || f.endsWith('.js')) {
-      if (statSync(p).size < 120) { console.error(`✗ ${dir}/${f} 几乎是空文件（${statSync(p).size} 字节）`); broken++; }
-    }
+// 递归检查二级目录里的界面、引擎与样式，并检查入口和模块引用。
+function checkRef(file, ref) {
+  if (!ref.startsWith('.') && !/^(css|js|assets)\//.test(ref)) return;
+  const target = join(dirname(file), ref.split(/[?#]/)[0]);
+  if (!existsSync(target) || !statSync(target).isFile() || !statSync(target).size) {
+    console.error(`✗ ${relative(DIST, file)} 引用了缺失或为空的文件 ${ref}`);
+    broken++;
   }
+}
+
+function checkDir(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) { checkDir(path); continue; }
+    if (!/\.(css|js)$/.test(entry.name)) continue;
+    if (statSync(path).size < 120) {
+      console.error(`✗ ${relative(DIST, path)} 几乎是空文件（${statSync(path).size} 字节）`);
+      broken++;
+    }
+    const pattern = entry.name.endsWith('.js')
+      ? /(?:\bfrom\s*|\bimport\s*\(?\s*)['"](\.[^'"]+)['"]/g
+      : /url\(\s*['"]?(\.[^'")]+)['"]?\)/g;
+    for (const match of readFileSync(path, 'utf8').matchAll(pattern)) checkRef(path, match[1]);
+  }
+}
+for (const dir of ['css', 'js']) checkDir(join(DIST, dir));
+const html = join(DIST, 'index.html');
+for (const match of readFileSync(html, 'utf8').matchAll(/(?:src|href)="([^"]+)"/g)) {
+  checkRef(html, match[1]);
 }
 if (broken) {
   console.error(`\n构建护栏拦下 ${broken} 个问题，已中止——请检查上面列出的文件。`);

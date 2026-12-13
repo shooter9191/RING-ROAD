@@ -1,6 +1,7 @@
 // 联盟生命周期检查：退役的人不该再出现在选秀池 / 交易市场里，
 // 同时要确认打到 40 季以后，交易市场还有报价、选秀还能凑满 8 人。
 // 用法：node tools/league-check.mjs [季数]
+import { fillRoster } from './fill-roster.mjs';
 import { POOL } from '../js/data/players.js';
 import { LEGEND_TEAMS } from '../js/data/league.js';
 import { findTeam } from '../js/data/teams.js';
@@ -11,7 +12,7 @@ import {
   accumulateBox, accumulateTeam,
 } from '../js/state.js';
 import {
-  seedContracts, runOffseason, resign, release, signPlayer, startNextSeason, recomputeCap,
+  seedContracts, runOffseason, resign, release, signPlayer, startNextSeason, recomputeCap, canStartSeason,
   activePool,
 } from '../js/dynasty.js';
 import { buildOffers } from '../js/screens/trade.js';
@@ -76,7 +77,8 @@ for (let season = 1; season <= N; season++) {
     if (run.cap - price >= 3 && p.overall >= 76) resign(run, p.id);
     else release(run, p.id);
   }
-  for (let pick = 0; pick < (off.picksLeft || 0); pick++) {
+  const picks = off.picksLeft || 0;
+  for (let pick = 0; pick < picks; pick++) {
     const best = (off.rookies || [])[0];
     if (!best) break;
     const weakest = run.roster.slice().sort((a, b) => a.overall - b.overall)[0];
@@ -85,13 +87,10 @@ for (let season = 1; season <= N; season++) {
     if (run.cap - best.salary * 0.65 < 0) break;
     signPlayer(run, best, { rookie: true, replace: full });
   }
-  let guard = 0;
-  while (run.roster.length < ROSTER_SIZE && guard++ < 10) {
-    const fa = (off.fa || []).find((p) => run.cap - p.salary >= 0);
-    if (!fa) break;
-    signPlayer(run, fa);
-  }
+  fillRoster(run);
   recomputeCap(run);
+  const gate = canStartSeason(run);
+  if (!gate.ok) throw new Error(gate.msg);
   startNextSeason(run);
 }
 

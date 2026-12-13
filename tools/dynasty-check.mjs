@@ -1,6 +1,7 @@
 // 王朝长跑：验证老化曲线、退役、合同、选秀能不能撑住 N 季。
 // 用法：node tools/dynasty-check.mjs [季数]
 // 环境变量 TRIALS=1 时只跑一套王朝（50 季那种长跑用）。
+import { fillRoster } from './fill-roster.mjs';
 import { POOL } from '../js/data/players.js';
 import { LEGEND_TEAMS } from '../js/data/league.js';
 import { findTeam } from '../js/data/teams.js';
@@ -80,7 +81,8 @@ for (let trial = 0; trial < TRIALS; trial++) {
       else release(run, p.id);
     }
     // 选秀：挑最好的，名单满了就拿他挤掉最弱的（只要更强）
-    for (let pick = 0; pick < (off.picksLeft || 0); pick++) {
+    const picks = off.picksLeft || 0;
+    for (let pick = 0; pick < picks; pick++) {
       const best = (off.rookies || [])[0];
       if (!best) break;
       const weakest = run.roster.slice().sort((a, b) => a.overall - b.overall)[0];
@@ -89,12 +91,7 @@ for (let trial = 0; trial < TRIALS; trial++) {
       if (run.cap - best.salary * 0.65 < 0) break;
       signPlayer(run, best, { rookie: true, replace: full });
     }
-    let guard = 0;
-    while (run.roster.length < ROSTER_SIZE && guard++ < 10) {
-      const fa = (off.fa || []).find((p) => run.cap - p.salary >= 0);
-      if (!fa) break;
-      signPlayer(run, fa);
-    }
+    fillRoster(run);
     recomputeCap(run);
 
     const gate = canStartSeason(run);
@@ -103,7 +100,7 @@ for (let trial = 0; trial < TRIALS; trial++) {
       `平均年龄 ${avg(ages).toFixed(1)}  平均能力 ${avg(ovrs).toFixed(1)}  ` +
       `纸面 ${profile.overall.toFixed(1)}  ${gate.ok ? 'OK' : 'BAD ' + gate.msg}`,
     );
-    if (!gate.ok) break;
+    if (!gate.ok) throw new Error(gate.msg);
     startNextSeason(run);
   }
   console.log(`生涯：${run.career.seasons} 季，${run.career.w}-${run.career.l}，${run.career.titles} 冠`);

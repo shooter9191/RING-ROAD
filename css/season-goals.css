@@ -1,0 +1,108 @@
+/* 双方队色各占半场，右栏保留赛季长线信息。 */
+.season{
+  --dim2:#9aaabc;--dim:#b4c1d0;
+  gap:18px 22px;grid-template-columns:minmax(0,1fr) 320px;
+  grid-template-rows:auto 1fr;align-items:start;
+}
+.season .se-main{grid-column:1;grid-row:1 / 3}
+.season .se-side,.season .se-goal{grid-column:2;min-width:0}
+.season .se-side{position:static}
+.season .next-game{
+  background:#101722;border:1px solid #283446;border-radius:8px;
+  padding:clamp(14px,2vw,24px);isolation:isolate;
+}
+.season .next-game::before{
+  content:"";position:absolute;inset:0 0 auto;height:205px;z-index:-1;
+  background:
+    linear-gradient(180deg,transparent 50%,#101722),
+    repeating-linear-gradient(115deg,transparent 0 7px,#ffffff05 7px 8px),
+    linear-gradient(115deg,var(--amber-dim),transparent 48%,color-mix(in srgb,var(--opp) 22%,transparent));
+  border-image:linear-gradient(90deg,var(--amber) 50%,var(--opp) 50%) 1;
+  border-top:4px solid;
+}
+.season .ng-head{justify-content:flex-start;flex-wrap:wrap;gap:12px}
+.season .ng-round{font-size:12px;font-weight:700;color:var(--amber2);letter-spacing:.08em}
+.season .ng-head .ng-b2b{margin-left:auto}
+.season .ng-body{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+.season .ng-team{gap:3px}
+.season .ng-team b{font-size:clamp(16px,1.4vw,22px)}
+.season .ng-team>span{font-size:12px}
+.season .mini-badge{
+  width:75px;height:66px;border:0;border-radius:0;margin-bottom:6px;
+  clip-path:polygon(4% 0,96% 0,89% 72%,50% 100%,11% 72%);
+  background:linear-gradient(115deg,#fff3 48%,transparent 48%),var(--c);
+  box-shadow:inset 0 4px #ffffff6b;
+}
+.season .mini-badge span{
+  padding-bottom:5px;color:white;font-size:25px;font-style:italic;
+  text-shadow:0 1px 5px #000b,0 2px #0006;
+}
+.season .ng-vs span{font-size:44px;color:#ecf1f8;font-style:italic;line-height:1}
+.season .ng-vs em{opacity:1;color:var(--dim)}
+.season .ng-note{padding-top:9px;margin-top:10px}
+.season .scout{background:#080e18aa;border-radius:5px}
+.season .scout-tag,.season .sf-row .sf-pos,.season .plan-top em{font-size:10px}
+.season .scout-style,.season .plan span,.season .scout-rec{font-size:12px}
+.season .plan-top b{font-size:14px}
+.season .plan.is-on{box-shadow:inset 0 3px var(--amber)}
+.season .ng-actions .btn{min-height:48px;flex:1;max-width:260px}
+.season .st-row{padding:7px 8px}
+.season .st-row:nth-child(9){border-bottom:1px dashed var(--amber);border-radius:0}
+
+.se-goal{
+  border:1px solid #2a394c;border-radius:8px;padding:16px;text-align:left;
+  background:linear-gradient(135deg,var(--amber-dim),transparent 55%),#101722;
+}
+.result .se-goal{max-width:480px;margin:18px auto}
+.se-goal h3,.sg-title,.sg-pick{
+  display:flex;gap:8px;align-items:center;justify-content:space-between;
+}
+.se-goal h3{font-size:16px;margin:0 0 10px}
+.se-goal h3 span{font-size:12px;color:var(--amber2)}
+.se-goal p,.sg-training p{font-size:12px;color:#afbed0;line-height:1.65}
+.sg-pick{
+  width:100%;padding:8px 10px;margin-bottom:7px;border:1px solid #ffffff1f;
+  font-size:12px;color:#b6c6d7;background:#060b1399;border-radius:4px;
+}
+.sg-pick b{font-size:13px;color:#ebf3fc}
+.sg-pick em,.sg-title span{font:700 19px var(--f-disp);color:var(--amber2)}
+.sg-pick:hover,.sg-pick[aria-pressed="true"],.sg-options button:enabled:hover{
+  border-color:var(--amber);background:var(--amber-dim);color:#fff;
+}
+.sg-pick[aria-pressed="true"]{box-shadow:inset 3px 0 var(--amber)}
+.sg-track{display:flex;gap:3px;margin:8px 0}
+.sg-track i{
+  flex:1;text-align:center;font:12px/22px var(--f-mono);
+  background:#ffffff0a;color:#95a3b4;
+}
+.sg-track .hit{color:#a6f3cf;background:#3ede9729}
+.sg-track .miss{color:#ffb59c;background:#e67c5920}
+.se-goal .btn{margin-top:12px;width:100%}
+.sg-training select,.sg-options button{
+  font:inherit;color:#f3f6fc;padding:12px;border:1px solid #ffffff24;
+  background:#131d2b;border-radius:4px;
+}
+.sg-training select{width:100%;margin:14px 0;color-scheme:dark}
+.sg-options{display:flex;flex-wrap:wrap;gap:6px}
+.sg-options button{flex:1;min-width:100px;font-size:13px;padding:10px 5px}
+.sg-options span{display:block;color:var(--amber2);margin-top:4px;font:12px var(--f-mono)}
+@media (max-width:1150px){
+  .season .scout-five{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:980px){
+  .season{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;gap:12px}
+  .season .se-main,.season .se-side,.season .se-goal{grid-column:1;grid-row:auto}
+  .season .se-goal{padding:12px}
+  .season .sg-pick{justify-content:flex-start;margin-bottom:5px}
+  .sg-pick em{margin-left:auto}
+}
+@media (max-width:680px){
+  .season .scout-five{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .season .ng-actions .btn{padding:10px 8px;font-size:14px}
+  .season .ng-vs span{font-size:30px}
+  .season .mini-badge{width:62px;height:54px}
+  .season .mini-badge span{font-size:21px}
+  .season .scout{padding:10px}
+  .season .ng-head{gap:6px}
+  .season .ng-head .ng-venue{display:none}
+}

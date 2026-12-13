@@ -1,0 +1,171 @@
+/* 选秀室。球衣对应球探项目或公开位置，球队色统一标出本签和选择。 */
+#screen-draft {
+  --dim2: #96a4b8;
+  --dim: #bdc9d9;
+  --text: #f6f1e6;
+  background: radial-gradient(ellipse 70% 48% at 60% 0, var(--amber-dim), transparent),
+              linear-gradient(145deg, #121d2d, #090f19 68%);
+}
+#screen-draft .appbar-brand > :last-child { min-width: 0 }
+#screen-draft .appbar-brand b { overflow: hidden; text-overflow: ellipsis }
+#screen-draft .appbar-right { flex: none }
+.draft .roster-col {
+  padding: 16px;
+  background: #0b121dc4;
+  border: 1px solid var(--line2);
+  border-top: 3px solid var(--amber);
+}
+.draft .roster-head h3 { font: 700 16px var(--f-body); color: var(--text) }
+.draft .roster-head .badge, .draft .slot.filled .pos { color: var(--amber2) }
+.draft .slot { padding: 8px; gap: 6px; border-radius: 2px }
+.draft .slot .role { font-size: 10px }
+.draft .slot.empty:not(.is-current) .role { border-color: transparent; color: var(--dim2) }
+.draft .slot.empty .nm { opacity: 1; color: var(--dim2) }
+.draft .slot.filled { background: #182538; border-color: var(--line) }
+.draft .slot.is-current { border-style: solid; background: var(--amber-dim) }
+.draft .slot.is-current .nm { color: var(--text); font-weight: 700 }
+.draft .roster-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between }
+.draft .roster-note b { font: 700 21px var(--f-disp) }
+.draft .roster-note p { width: 100% }
+.draft .roster-sys p { margin-top: 4px; color: var(--dim) }
+.draft .hand-head { margin-bottom: 12px; scroll-margin-top: 90px }
+.draft .hand-head h2 { display: flex; align-items: center; gap: 10px; font-size: 26px }
+.draft .hand-head h2 i { font: italic 900 42px/1 var(--f-disp); color: var(--amber2) }
+.draft .hand-head p { max-width: none; color: var(--dim) }
+.draft .slot-strip { display: grid; grid-template-columns: repeat(8, 1fr); margin-bottom: 4px }
+.draft .slot-dot {
+  justify-content: center;
+  border: 0;
+  border-bottom: 3px solid var(--line2);
+  border-radius: 0;
+  padding: 6px 1px;
+  font-size: 11px;
+}
+.draft .slot-dot.is-now { border-color: var(--amber) }
+.draft .slot-dot.is-done { border-color: #70deb1 }
+.draft .hand { gap: clamp(8px, .85vw, 14px); flex-wrap: nowrap; padding: 16px 2px 6px }
+.draft .hand .bcard {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  max-width: 240px;
+  height: auto;
+  border-radius: 5px;
+  border-color: #ffffff2e;
+  background: linear-gradient(170deg, #1c293e, #101929 80%);
+  touch-action: manipulation;
+}
+.draft .hand .bcard::after, .draft .hand .is-selected::before { content: none }
+.draft .hand .bcard:hover { transform: translateY(-3px); border-color: #ffffff73 }
+.draft .hand .bcard.is-selected { transform: translateY(-8px); box-shadow: 0 0 0 1px var(--amber), 0 10px 24px -12px var(--amber) }
+.draft .hand .bcard:focus-visible { outline: 2px solid var(--text); outline-offset: -5px }
+.draft .bcard .art {
+  height: clamp(152px, 13vw, 196px);
+  padding-top: 24px;
+  overflow: hidden;
+  background:
+    linear-gradient(to top, #162133, transparent 45%),
+    repeating-linear-gradient(-54deg, #ffffff07 0 1px, transparent 1px 7px),
+    radial-gradient(ellipse at 50% 0, color-mix(in srgb, var(--team) 56%, transparent), transparent 92%);
+}
+.draft .bcard .art .spot { background: radial-gradient(ellipse, var(--team-lt), transparent 70%); opacity: .54 }
+.draft .bcard .jersey { height: clamp(115px, 10vw, 153px); width: auto }
+.draft .bcard-photo { position: absolute; inset: auto 0 0; height: 90% }
+.draft .bcard.has-photo .art::after { background: linear-gradient(transparent, #162133); height: 15% }
+.draft .bcard .price { color: #0d1826; background: #f4efdf; font-size: 23px; border-radius: 0 }
+.draft .bcard .teamchip {
+  z-index: 3;
+  width: auto;
+  height: auto;
+  background: none;
+  box-shadow: none;
+  color: #fff;
+  font: italic 900 21px/1 var(--f-disp);
+}
+.draft .bcard .body { padding: 4px 8px 12px }
+.draft .bcard .pos { color: var(--team2); font-size: 11px }
+.draft .bcard .name, .draft .bcard .name.is-hidden {
+  font: 700 15px/1.5 var(--f-body);
+  color: var(--text);
+  opacity: 1;
+  letter-spacing: .04em;
+}
+.draft .bcard .scout {
+  color: var(--team2);
+  border: 0;
+  border-top: 1px dashed var(--line2);
+  margin-top: 7px;
+  background: none;
+  padding: 8px 0 0;
+  font-size: 13px;
+  border-radius: 0;
+}
+.draft .bcard .scout b { font-size: 13px; color: var(--text) }
+.draft .bcard .scout em { margin: 5px 0; font-size: 12px; color: var(--dim) }
+.draft .clue-src { margin: 1px; font-size: 10px; letter-spacing: 0 }
+.draft .offer-cost {
+  margin-top: auto;
+  padding: 8px 0;
+  background: #ffffff09;
+  border-top: 1px solid var(--line);
+  font: 500 12px/1.4 var(--f-mono);
+  text-align: center;
+  color: var(--dim);
+}
+.draft .is-selected .offer-cost { color: #07101b; background: var(--amber2); font-weight: 700 }
+.draft .over-budget .offer-cost { background: #472431; color: #ffbaae }
+.draft .over-budget .price { color: #ffbaae; background: #472431 }
+.draft .hand-foot { margin-top: 10px; padding-top: 10px }
+.draft .hand-foot .hint { color: var(--dim); font-size: 12px }
+.draft .hand-foot .sub, #screen-draft .btn .sub { color: var(--amber2); font-size: 11px }
+
+#screen-draft .pickbar { background: #0b1320f7; gap: 12px }
+#screen-draft .pickbar-hint { color: var(--text); font-size: 14px }
+#screen-draft .pickbar-hint span { color: var(--amber2); opacity: 1; font-size: 12px }
+#screen-draft .pickbar-info { flex: 1; gap: 3px 14px; color: var(--dim); font-size: 13px }
+#screen-draft .pickbar-info strong { color: var(--text); font-size: 15px }
+#screen-draft .pickbar-info small { width: 100%; color: var(--amber2); font-size: 12px }
+#screen-draft .pickbar-info .is-tight { color: #ffb8a9 }
+#screen-draft .pickbar-warn { padding: 3px 6px }
+#screen-draft .pickbar .btn { margin: 0; min-height: 44px; padding: 12px 22px }
+#screen-draft .btn-primary { background: var(--amber2) }
+
+@media (max-width: 1080px) {
+  .draft .hand-col { order: -1 }
+  .draft .slot { justify-content: space-between }
+  .draft .roster-col { padding: 12px }
+  .draft .roster-note, .draft .roster-sys { display: inline-block; width: 49%; vertical-align: top; margin-top: 10px }
+  .draft .roster-note b { margin-left: 10px }
+  .draft .roster-sys { margin-left: 2% }
+}
+@media (max-width: 822px) {
+  .draft .hand { justify-content: flex-start; scroll-snap-type: x proximity; overflow-x: auto; scrollbar-width: thin }
+  .draft .hand .bcard { flex: 0 0 clamp(152px, 42vw, 184px); scroll-snap-align: center }
+  .draft .slot-dot em { display: none }
+}
+@media (max-width: 680px) {
+  .draft .hand-head { scroll-margin-top: 130px }
+  #screen-draft .appbar-brand { flex: 1 }
+  #screen-draft .appbar-right .btn { padding: 7px }
+  .draft .slot-strip { grid-template-columns: repeat(5, 1fr) repeat(3, 1.7fr); gap: 2px }
+  .draft .slot-dot { font-size: 10px }
+  .draft .slot-list { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .draft .hand-head h2 { font-size: 22px }
+  .draft .hand-head h2 i { font-size: 32px }
+  .draft .hand-foot { margin-top: 6px; gap: 7px }
+  .draft .hand-foot .btn { min-height: 44px }
+  #screen-draft .pickbar { gap: 8px }
+  #screen-draft .pickbar-info { flex-basis: 100%; font-size: 11px; gap: 2px 8px }
+  #screen-draft .pickbar-info strong { font-size: 12px }
+  #screen-draft .pickbar-info small { font-size: 11px }
+  #screen-draft .pickbar .btn { flex: 1; width: auto; font-size: 13px; padding: 9px 8px }
+  #screen-draft .pickbar-hint { font-size: 12px; gap: 6px }
+  #screen-draft .pickbar-hint span { font-size: 10px; letter-spacing: 0 }
+}
+@media (max-height: 500px) {
+  #screen-draft .appbar { position: static }
+}
+@media (prefers-reduced-motion: reduce) {
+  .draft .hand .bcard { transition: none }
+}

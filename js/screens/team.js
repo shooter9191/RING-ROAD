@@ -1,6 +1,7 @@
 // 建队：城市 / 队名 / 配色，进盲选之前先把这支球队变成"你的"。
-import { el, toast } from '../ui/dom.js';
-import { jerseySvg } from '../ui/cards.js';
+import { el } from '../ui/dom.js';
+import { jerseySvg, lighten, darken } from '../ui/cards.js';
+import { applyTeamTheme } from '../ui/theme.js';
 import { CITIES, NICKNAMES, PALETTES } from '../data/league.js';
 import { saveState, CAP, ROSTER_SIZE } from '../state.js';
 
@@ -12,9 +13,12 @@ export function render(host, app) {
   const wrap = el('div.teamsetup');
 
   const head = el('div.ts-head');
-  head.append(el('p.eyebrow', { html: '<i></i>EXPANSION FRANCHISE · 2026' }));
+  head.append(el('p.eyebrow', { html: '<i></i>01 / 03　创建球队' }));
   head.append(el('h1', { text: '给这支队一个名字' }));
-  head.append(el('p.sub', { text: `联盟批给你们一个名额、$${run.baseCap || CAP}M 工资帽和 ${ROSTER_SIZE} 个签约席位。剩下的事，从名字开始。` }));
+  head.append(el('p.sub', { text: `工资帽 $${run.baseCap || CAP}M，${ROSTER_SIZE} 个签约席位。选好主场、队名和球衣配色。` }));
+  const back = el('button.btn.btn-ghost', { text: '← 返回首页' });
+  back.onclick = () => { saveState(run); app.go('title'); };
+  head.prepend(back);
   wrap.append(head);
 
   const grid = el('div.ts-grid');
@@ -83,11 +87,12 @@ export function render(host, app) {
   const actions = el('div.ts-actions');
   const go = el('button.btn.btn-primary.btn-xl', { html: '定下队名 <svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5l9 7-9 7z" fill="currentColor"/></svg>' });
   go.onclick = () => {
+    run.phase = 'system';
     saveState(run);
     app.go('system');
   };
   actions.append(go);
-  actions.append(el('p.ts-note', { text: '下一步选体系。体系会决定选秀时的核心位置。' }));
+  actions.append(el('p.ts-note', { text: '下一步，确定核心位置和打法。' }));
   form.append(actions);
 
   grid.append(form);
@@ -96,11 +101,13 @@ export function render(host, app) {
 
   function sync() {
     const t = run.team;
+    applyTeamTheme(run);
+    stage.dataset.abbr = t.abbr;
     // 预览
     jerseyWrap.innerHTML = '';
     jerseyWrap.style.setProperty('--team', t.palette.primary);
-    jerseyWrap.style.setProperty('--team-lt', lightenHex(t.palette.primary, 0.35));
-    jerseyWrap.style.setProperty('--team-dk', darkenHex(t.palette.primary, 0.45));
+    jerseyWrap.style.setProperty('--team-lt', lighten(t.palette.primary, 0.35));
+    jerseyWrap.style.setProperty('--team-dk', darken(t.palette.primary, 0.45));
     jerseyWrap.style.setProperty('--team2', t.palette.secondary);
     const jw = el('div', { html: jerseySvg(t.abbr) });
     jerseyWrap.append(jw.firstElementChild);
@@ -124,18 +131,4 @@ export function render(host, app) {
   }
 
   sync();
-  toast('挑一个城市和队名，剩下的交给球探');
-}
-
-function lightenHex(hex, amt = 0.35) {
-  const n = hex.replace('#', '');
-  const r = parseInt(n.slice(0, 2), 16), g = parseInt(n.slice(2, 4), 16), b = parseInt(n.slice(4, 6), 16);
-  const m = (c) => Math.round(c + (255 - c) * amt);
-  return `rgb(${m(r)},${m(g)},${m(b)})`;
-}
-function darkenHex(hex, amt = 0.4) {
-  const n = hex.replace('#', '');
-  const r = parseInt(n.slice(0, 2), 16), g = parseInt(n.slice(2, 4), 16), b = parseInt(n.slice(4, 6), 16);
-  const m = (c) => Math.round(c * (1 - amt));
-  return `rgb(${m(r)},${m(g)},${m(b)})`;
 }

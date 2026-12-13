@@ -1,9 +1,10 @@
 // 体系先行：先定这支球队怎么打，再按位置一个个选人。
 // 体系决定「核心位置」——那几个签位会开更高一档的牌。
 import { el, toast } from '../ui/dom.js';
-import { SYSTEMS, checkSystem } from '../data/systems.js';
+import { formation } from '../ui/formation.js';
+import { SYSTEMS } from '../data/systems.js';
 import { POS_CN } from '../sim/ratings.js';
-import { saveState, CAP, DRAFT_SLOTS } from '../state.js';
+import { saveState, CAP, DRAFT_SLOTS, slotRole } from '../state.js';
 
 export function render(host, app) {
   const run = app.state;
@@ -28,12 +29,14 @@ function paint(host, app) {
   const wrap = el('div.sys-pick');
 
   const head = el('div.sp-head');
-  head.append(el('p.eyebrow', { html: '<i></i>PICK YOUR IDENTITY · 先定体系' }));
+  head.append(el('p.eyebrow', { html: '<i></i>02 / 03　选择体系' }));
   head.append(el('h1', { text: '这支队，准备怎么打？' }));
   head.append(el('p.sub', {
-    html: `先选一套体系，它会决定你的<b>核心位置</b>——那几个签位开出来的牌会更贵、更强。<br>
-           然后按 1 到 5 号位依次选人，最后补三个替补（内线 / 锋线 / 后卫）。工资帽 $${run.baseCap || CAP}M。`,
+    html: `亮点标出<b>核心位置</b>。这些签位更容易抽到强将，也更贵。工资帽 $${run.baseCap || CAP}M。`,
   }));
+  const back = el('button.btn.btn-ghost', { text: '← 修改球队' });
+  back.onclick = () => { run.phase = 'team'; saveState(run); app.go('team'); };
+  head.prepend(back);
   wrap.append(head);
 
   const grid = el('div.sp-grid');
@@ -43,7 +46,8 @@ function paint(host, app) {
     const top = el('div.sys-top');
     top.append(el('b', { text: sys.name }));
     top.append(el('span.tag', { text: sys.tag }));
-    card.append(top);
+    card.setAttribute('aria-pressed', String(on));
+    card.append(top, formation(sys));
     card.append(el('p.sys-desc', { text: sys.desc }));
 
     const core = el('div.sp-core');
@@ -66,7 +70,9 @@ function paint(host, app) {
     card.onclick = () => {
       run.system = sys.id;
       saveState(run);
+      const keyboard = card.matches(':focus-visible');
       paint(host, app);
+      if (keyboard) host.querySelector('.sp-card.is-on')?.focus({ preventScroll: true });
     };
     grid.append(card);
   });
@@ -76,7 +82,7 @@ function paint(host, app) {
   const order = el('div.sp-order');
   order.append(el('span.sp-order-label', { text: '选秀顺序' }));
   DRAFT_SLOTS.forEach((s, i) => {
-    const role = i <= 1 ? 'core' : i >= 5 ? 'bench' : ((SYSTEM_OF(run)?.core || []).includes(s.pos) ? 'core' : 'green');
+    const role = slotRole(run, i);
     const chip = el('span.sp-slot.' + role);
     chip.append(el('em', { text: String(i + 1) }));
     chip.append(el('b', { text: s.label }));
@@ -106,9 +112,4 @@ function paint(host, app) {
   wrap.append(bar);
 
   host.append(wrap);
-  void checkSystem;
-}
-
-function SYSTEM_OF(run) {
-  return SYSTEMS.find((s) => s.id === run.system) || null;
 }
