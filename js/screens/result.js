@@ -1,7 +1,10 @@
 // 结算：夺冠或者出局，都收尾一次。
-import { el, toast } from '../ui/dom.js';
+import { el, toast, modal } from '../ui/dom.js';
+import { confirmNewRun } from '../ui/cover.js';
+import { goalPanel, trainingModal } from '../ui/season-goals.js';
+import { goalProgress } from '../sim/season-goals.js';
 import { teamProfile, overallOf } from '../sim/ratings.js';
-import { saveState, clearSave, pushRecord, newRun, CAP } from '../state.js';
+import { saveState, pushRecord, newRun, CAP } from '../state.js';
 import { runOffseason } from '../dynasty.js';
 import { buildShareCard, shareCard } from '../ui/share-card.js';
 import { checkAchievements, loadUnlocked, ACHIEVEMENTS } from '../data/achievements.js';
@@ -117,6 +120,8 @@ export function render(host, app) {
     stats.append(cell);
   }
   wrap.append(stats);
+  const goal = goalPanel(run, () => render(host, app));
+  if (goal) wrap.append(goal);
 
   // 阵容回顾
   const rosterSec = el('section.res-roster');
@@ -159,22 +164,34 @@ export function render(host, app) {
   const actions = el('div.res-actions');
   // 王朝主线：打完这一季进休赛期，名单和年龄带过去
   const offseasonBtn = el('button.btn.btn-primary.btn-xl', { text: '进入休赛期' });
-  offseasonBtn.onclick = () => {
+  const proceed = () => {
     archive(run, champion);
     runOffseason(run);
     saveState(run);
     app.go('offseason');
   };
+  offseasonBtn.onclick = () => {
+    const progress = goalProgress(run.season);
+    if (!progress?.earned || progress.reward) { proceed(); return; }
+    modal({
+      title: '本季还有一次特训',
+      body: '进入休赛期后，这次特训就失效了。',
+      actions: [
+        { label: '放弃并进入休赛期', onClick: proceed },
+        { label: '先去特训', kind: 'btn-primary', keepOpen: true, onClick: () => trainingModal(run, () => render(host, app)) },
+      ],
+    });
+  };
   actions.append(offseasonBtn);
 
   const again = el('button.btn.btn-outline', { text: '重开一局' });
-  again.onclick = () => {
+  again.onclick = () => confirmNewRun(() => {
     archive(run, champion);
-    clearSave();
     app.state = newRun({ mode: run.mode || 'blind' });
+    app.state.phase = 'team';
     saveState(app.state);
     app.go('team');
-  };
+  });
   const share = el('button.btn.btn-outline', { text: '复制战绩' });
   share.onclick = async () => {
     const w = run.season.record.w;

@@ -11,7 +11,7 @@
     "dev": "node tools/serve.mjs",
     "calibrate": "node tools/calibrate.mjs",
     "build": "node tools/build-dist.mjs",
-    "test": "node tools/check-fixes.mjs && node tools/league-check.mjs 8",
+    "test": "node tools/check-fixes.mjs && node tools/league-check.mjs 8 && node tools/draft-room-check.mjs && node tools/season-goals-check.mjs && node tools/theme-check.mjs",
     "deploy": "node tools/build-dist.mjs && npx wrangler pages deploy dist --project-name ring-road --branch main --commit-dirty=true",
     "deploy:preview": "node tools/build-dist.mjs && npx wrangler pages deploy dist --project-name ring-road --branch preview --commit-dirty=true",
     "backup:kv": "node tools/backup-kv.mjs"

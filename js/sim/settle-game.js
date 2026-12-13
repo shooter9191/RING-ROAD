@@ -1,0 +1,39 @@
+import { accumulateBox, accumulateTeam, finalizeRegular } from '../state.js';
+import { recordMatchup, rollInjury, tickInjuries } from '../dynasty.js';
+import { winner } from './engine.js';
+import { goalFeedback } from './season-goals.js';
+
+// 临场、托管共用同一本账。季后赛的交手记录和晋级仍由对阵树处理。
+export function settleGame(run, game, fixture) {
+  const { season } = run;
+  const playoff = !!fixture.playoff;
+  if (!playoff && (fixture.result || fixture !== season.games[season.idx])) return null;
+  const won = winner(game) === 'us';
+  const { us, them } = game.score;
+  const stat = run.stats ||= {};
+  const key = won ? 'wins' : 'losses';
+  stat[key] = (stat[key] || 0) + 1;
+  stat.bestScore = Math.max(stat.bestScore || 0, us);
+  if (won) {
+    let margin = 0;
+    for (const q of game.quarters) {
+      margin += q.us - q.them;
+      if (margin <= -12) stat.comeback = true;
+    }
+  }
+  accumulateBox(run, game.box, game.rosters, game.oppName);
+  accumulateTeam(run, us, them);
+  const injuries = tickInjuries(run);
+  const hurt = rollInjury(run, (game.seed ^ (us * 31 + them * 17)) >>> 0, playoff);
+  const summary = { ...injuries, hurt, feedback: '' };
+  if (playoff) return summary;
+
+  if (hurt) fixture.injuryNote = `${hurt.cn} 伤停 ${hurt.injury} 场`;
+  recordMatchup(run, fixture.oppId, fixture.oppName, won);
+  fixture.result = { us, them, win: won, quarters: game.quarters };
+  season.record[won ? 'w' : 'l']++;
+  season.idx++;
+  if (season.idx >= season.games.length) finalizeRegular(run);
+  summary.feedback = goalFeedback(season);
+  return summary;
+}

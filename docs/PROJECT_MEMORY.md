@@ -41,6 +41,14 @@ data/raw/           原始数据（构建产物不包含）
 6. 50 季或提前收尾 → `endDynasty()` 汇总 `run.legacy`（穹顶总分）→ 结算页自动上传。
 7. 上传：`js/ui/online.js` 用设备 ID + SHA-256 签名 POST；`functions/api/*` 验签 + 限流 + 数值校验 → KV。
 
+## 2026-12-14 版本补充
+
+- 新局从 `team` 阶段存档，原有 `system` 等阶段照常读取。首页展示与覆盖确认在 `js/ui/cover.js`。
+- 选秀预算在 `js/sim/draft-budget.js`，只使用公开报价和签位。实际签约仍由 `pickCard()` 判断。
+- `run.season.goal` 记录目标与已发奖励，进度从常规赛结果推导。已开打的旧档从下一季开放。赛季目标规则在 `js/sim/season-goals.js`。
+- `js/sim/settle-game.js` 统一临场和快速模拟记账，季后赛晋级归对阵树。终场回放取引擎单独记录的 `lastAttempt`，不依赖精简播报。
+- `npm test` 还检查选秀预算、特训和配色。长跑用 `node tools/dynasty-check.mjs 50` 与 `node tools/league-check.mjs 50`。
+
 ## 设计决策（为什么这么做）
 
 | 决策 | 原因 |

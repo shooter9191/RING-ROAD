@@ -1,13 +1,19 @@
 // 队伍配色接管主题：进局后把「琥珀金」这套强调色换成球队主色，回标题恢复金色。
 // 所有界面都读 --amber / --amber2 / --amber-dim，所以只要改这三个变量，按钮、数据条、
 // 选中态、进度条、比分牌会一起跟着变——这就是「这是我的球队」那层视觉。
-import { lighten, darken } from './cards.js';
+// 计算链始终用十六进制。球衣绘图的 lighten/darken 输出 rgb()，不能再当 hex 读取。
+function mix(hex, target, amount) {
+  const rgb = hexToRgb(hex);
+  return '#' + Object.values(rgb).map((c) =>
+    Math.round(c + (target - c) * amount).toString(16).padStart(2, '0')
+  ).join('');
+}
 
 const GOLD = { main: '#f2b23c', light: '#ffd27a', dim: 'rgba(242,178,60,.16)' };
 
 function hexToRgb(hex) {
   const h = String(hex || '').replace('#', '');
-  if (h.length !== 6) return null;
+  if (!/^[0-9a-f]{6}$/i.test(h)) return null;
   return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16) };
 }
 
@@ -28,8 +34,8 @@ function normalize(hex) {
   let out = hex;
   for (let i = 0; i < 8; i++) {
     const L = lum(out);
-    if (L < 0.18) out = lighten(out, 0.18);        // 太暗（藏青、深红）提亮
-    else if (L > 0.72) out = darken(out, 0.16);    // 太亮（白、浅黄）压暗
+    if (L < 0.32) out = mix(out, 255, 0.14);        // 太暗（藏青、深红）提亮
+    else if (L > 0.72) out = mix(out, 0, 0.16);    // 太亮（白、浅黄）压暗
     else break;
   }
   return out;
@@ -59,7 +65,7 @@ export function applyTeamTheme(run) {
     const primary = p && (p.primary || p[0]);
     if (!primary) { applyGoldTheme(); return; }
     const main = normalize(primary);
-    setVars(main, lighten(main, 0.42), rgba(main, 0.16));
+    setVars(main, mix(main, 255, 0.42), rgba(main, 0.16));
   } catch (e) {
     applyGoldTheme();
   }

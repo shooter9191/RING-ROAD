@@ -442,7 +442,7 @@ function simPossession(game, side, r) {
         text += '，加罚';
       }
       if (isThree) st.hot = clamp(st.hot + 0.2, -1, 1);
-      return { kind: 'make', side, pts, by: shooter.id, text };
+      return { kind: 'make', side, pts, andOne, by: shooter.id, text };
     }
 
     game.state[shooter.id].form = clamp(st.form - 0.008, 0, 1);
@@ -475,7 +475,7 @@ function simPossession(game, side, r) {
       game.box[blocker.id].blk++;
       text = `${shooter.cn} 出手被 ${blocker.cn} 盖掉`;
     }
-    return { kind: 'miss', side, by: shooter.id, text };
+    return { kind: 'miss', side, attempt: isThree ? 3 : 2, by: shooter.id, text };
   }
   return last || { kind: 'miss', side, text: '篮板混战，球权易手' };
 }
@@ -500,6 +500,10 @@ export function simulate(game, { stopAtClutch = true, untilClock = null } = {}) 
     // 关键两分钟：选「强攻篮下」会把节奏拖慢，「抢三分」会把节奏拉快
     const tempoMod = game.clutch?.tempo || 1;
     game.clock -= secPer * (0.82 + r() * 0.36) * tempoMod;
+    // 文字播报会筛掉投失和罚球，终场镜头必须在筛选之前单独记下。
+    if (game.q >= 4 && game.clock <= 120 && ['make', 'miss', 'ft', 'orb'].includes(ev.kind)) {
+      game.lastAttempt = ev.kind === 'orb' ? null : { ...ev, q: game.q, clock: Math.max(0, game.clock) };
+    }
     // 每 18 个回合让电脑自己调整一次轮换；玩家托管时才替他换人
     if (guard % 18 === 0) {
       autoSubs(game, 'them');
@@ -524,7 +528,7 @@ export function simulate(game, { stopAtClutch = true, untilClock = null } = {}) 
     if (stopAtClutch && game.q === 4 && !game.clutchStarted && game.clock <= 180 && Math.abs(game.score.us - game.score.them) <= 9) {
       game.clutchStarted = true;
       game.stage = 'clutch';
-      emit({ kind: 'clutch', text: '最后三分钟，分差咬在一个回合之内。' });
+      emit({ kind: 'clutch', text: '最后三分钟，双方分差在 9 分以内。' });
       return events;
     }
   }

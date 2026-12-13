@@ -1,14 +1,12 @@
 // 入口：界面切换、全局状态、标题页。
 import { $, $$, el, toast, modal, closeModal } from './ui/dom.js';
-import { blindCard } from './ui/cards.js';
+import { refreshCover, editManager, confirmNewRun } from './ui/cover.js';
 import { POOL } from './data/players.js';
-import { PLAYER_PHOTOS } from './data/player-photos.js';
 import { newRun, loadState, saveState, clearSave, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, CAP, ROSTER_SIZE } from './state.js';
 import { CHALLENGES, CHALLENGE_BY_ID, applyChallenge, dailyChallenge, weeklyChallenge, loadCleared, isUnlocked } from './data/challenges.js';
 import { runOffseason, endDynasty, seedContracts } from './dynasty.js';
 import { fetchTop, fetchDaily, renderBoard } from './ui/online.js';
-import { loadNick, saveNick, teamLabel } from './ui/player.js';
-import { maybeOnboard, showOnboarding } from './ui/onboarding.js';
+import { showOnboarding } from './ui/onboarding.js';
 import { pendingDynasties, reupload, markSaveUploaded, markRecordsUploaded } from './ui/recover.js';
 import { applyTeamTheme, applyGoldTheme } from './ui/theme.js';
 import * as draftScreen from './screens/draft.js';
@@ -47,13 +45,6 @@ const SCREENS = {
   changelog: changelogScreen,
 };
 
-const HERO_CARDS = [
-  { pid: 'p100', team: '#552583' },
-  { pid: 'p127', team: '#1d428a' },
-  { pid: 'p074', team: '#c8102e' },
-  { pid: 'p128', team: '#ce1141' },
-  { pid: 'p184', team: '#c4ced4' },
-];
 
 const TICKER = [
   ['96 公牛', '72 胜的常规赛怪物'],
@@ -85,6 +76,7 @@ export const App = {
     // 队伍配色接管主题：有局就上球队色，标题页回到品牌金
     if (name === 'title' || !this.state || !this.state.team) applyGoldTheme();
     else applyTeamTheme(this.state);
+    if (name === 'title') { refreshCover(); renderRecover(); }
     const mod = SCREENS[name];
     if (mod && mod.render) mod.render(target, this, payload || {});
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -99,6 +91,7 @@ function startRun(mode = 'blind', challengeId = 'standard') {
       : (CHALLENGE_BY_ID[challengeId] || CHALLENGE_BY_ID.standard);
   const run = newRun({ mode, seed: ch.seed });
   applyChallenge(run, ch);
+  run.phase = 'team';
   App.state = run;
   saveState(run);
   App.go('team');
@@ -139,7 +132,7 @@ function rankModal() {
     card.onclick = () => {
       if (!unlocked) return;
       closeModal();
-      startRun('blind', ch.id);
+      confirmNewRun(() => startRun('blind', ch.id));
     };
     body.append(card);
   }
@@ -197,54 +190,6 @@ function seedBoard(period, key, title) {
   });
 }
 
-function renderHero() {
-  const fan = $('#heroFan');
-  if (!fan) return;
-  fan.innerHTML = '';
-  fan.append(el('div.fan-plate'));
-  for (const c of HERO_CARDS) {
-    const p = POOL.find((x) => x.id === c.pid);
-    if (!p) continue;
-    fan.append(blindCard({
-      price: p.salary,
-      pos: p.pos,
-      num: p.num,
-      team: c.team,
-      name: c.short || p.cn,
-      photo: PLAYER_PHOTOS[p.id] || null,
-      hidden: false,
-      scout: `${p.rings} 冠 · ${p.mvps} MVP`,
-      clue: p.peak ? `巅峰 ${p.peak}` : (p.era_cn || p.era),
-    }));
-  }
-  $('#runId').textContent = String(100000 + Math.floor(Math.random() * 899999));
-  $('#poolCount').textContent = POOL.length;
-  renderNick();
-}
-
-/** 首页取名：改完立刻存，所有地方的球队名都跟着变 */
-function renderNick() {
-  const input = $('#nickInput');
-  const preview = $('#nickPreview');
-  if (!input) return;
-  input.value = loadNick();
-  const paint = () => {
-    const nick = loadNick();
-    if (preview) {
-      preview.textContent = nick
-        ? `你的球队会显示成「${nick}的×××猛犸」，排行榜和挑战殿堂也认这个名字`
-        : '取名后，你的球队会显示成「某某的西雅图猛犸」';
-    }
-    input.classList.toggle('is-set', !!nick);
-    const meta = $('#resumeMeta');
-    if (meta) renderResumeMeta();
-  };
-  input.oninput = () => { saveNick(input.value); paint(); };
-  input.onblur = () => { input.value = saveNick(input.value); paint(); };
-  input.onkeydown = (ev) => { if (ev.key === 'Enter') input.blur(); };
-  paint();
-}
-
 function renderTicker() {
   const track = $('#ticker .ticker-track');
   if (!track) return;
@@ -252,7 +197,6 @@ function renderTicker() {
   track.innerHTML = line + line;
 }
 
-function refreshResume() { renderResumeMeta(); }
 
 /** 本机有「打完但没传上去」的王朝时，首页给个补传入口 */
 function renderRecover() {
@@ -304,14 +248,6 @@ function recoverModal(pending) {
   modal({ title: '补传本地成绩', body, actions: [{ label: '关闭' }] });
 }
 
-function renderResumeMeta() {
-  const meta = $('#resumeMeta');
-  if (!meta) return;
-  const s = loadState();
-  if (!s) { meta.textContent = '暂无存档'; return; }
-  const phaseCn = { draft: '盲选中', lineup: '组建阵容', season: '常规赛', playoffs: '季后赛', bracket: '季后赛', result: '已结束', offseason: '休赛期', legacy: '王朝结算', system: '选体系' };
-  meta.textContent = `${teamLabel(s)} · ${phaseCn[s.phase] || s.phase}`;
-}
 
 function helpModal() {
   modal({
@@ -320,7 +256,7 @@ function helpModal() {
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">2 · 选体系</b>　七套体系各有核心位置（比如「双塔内线」的核心是大前/中锋），核心位置的签位会开出更强的牌。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">3 · 按位置选秀</b>　$${loadState()?.baseCap || CAP}M 工资帽，依次选 1 号位到 5 号位，再补三个替补（内线/锋线/后卫）。前两签是核心、中间是绿叶、最后三签是板凳。签满后统一揭晓。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">4 · 常规赛 10 场</b>　分节临场指挥，第 5 场之后开交易窗口。</p>
-           <p style="margin-bottom:8px"><b style="color:#e9e7e1">5 · 季后赛</b>　8 强 → 半决赛 → 总决赛（七战四胜，主场 2-2-1-1-1）。最后三分钟是逐回合的临场选择。</p>
+           <p style="margin-bottom:8px"><b style="color:#e9e7e1">5 · 季后赛</b>　8 强 → 半决赛 → 总决赛（七战四胜，主场 2-2-1-1-1）。第四节最后三分钟内分差不超过 9 分，可指定关键战术和出手人。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">6 · 休赛期（王朝）</b>　球员每年老一岁，30 岁后开始掉、33 岁往后随时退役；合同到期要续约；选秀补新人；还能做一笔交易。名单和年龄会一路带进下一季。</p>
            <p><b style="color:#e9e7e1">7 · 五十年之后</b>　一个王朝最多带 50 季（也可以提前收尾）。结束时按穹顶上每件退役球衣的队史评分算总分，传到联网排行榜上跟所有人比。</p>`,
     actions: [
@@ -331,7 +267,7 @@ function helpModal() {
 }
 
 // 存档里的阶段名 → 界面名（季后赛存的是 playoffs，界面叫 bracket）
-const PHASE_SCREEN = { draft: 'draft', lineup: 'lineup', season: 'season', playoffs: 'bracket', bracket: 'bracket', result: 'result', offseason: 'offseason', legacy: 'legacy', system: 'system' };
+const PHASE_SCREEN = { team: 'team', draft: 'draft', lineup: 'lineup', season: 'season', playoffs: 'bracket', bracket: 'bracket', result: 'result', offseason: 'offseason', legacy: 'legacy', system: 'system' };
 
 function resumeRun() {
   const s = loadState();
@@ -350,7 +286,23 @@ function wireTitle() {
     if (!btn) return;
     const act = btn.dataset.act;
     if (act === 'start') { Sfx.unlock(); Sfx.tick(); challengeModal(); }
-    else if (act === 'start-free') { Sfx.unlock(); Sfx.tick(); startRun('free', 'standard'); }
+    else if (act === 'start-free') { Sfx.unlock(); Sfx.tick(); confirmNewRun(() => startRun('free', 'standard')); }
+    else if (act === 'profile') editManager();
+    else if (act === 'daily') {
+      Sfx.unlock();
+      const today = dailyChallenge();
+      modal({
+        title: today.name, body: today.desc,
+        actions: [
+          { label: '返回' },
+          { label: '今日种子榜', keepOpen: true, onClick: () => seedBoard('daily', today.dailyKey, '今日种子榜') },
+          { label: '接受挑战', kind: 'btn-primary', keepOpen: true, onClick: () => {
+            closeModal();
+            confirmNewRun(() => startRun('blind', 'daily'));
+          } },
+        ],
+      });
+    }
     else if (act === 'help') helpModal();
     else if (act === 'onboard') showOnboarding({ force: true });
     else if (act === 'records') App.go('stats');
@@ -370,14 +322,14 @@ function wireTitle() {
 }
 
 function boot() {
-  renderHero();
+  refreshCover();
   renderTicker();
-  refreshResume();
   renderRecover();
   wireTitle();
   window.APP = App;
-  // 第一次来的玩家：先看 60 秒上手
-  maybeOnboard();
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && App.screen === 'title') refreshCover();
+  });
 
   // 调试用：页面上直接看到报错，方便截图排查
   const showErr = (msg) => {

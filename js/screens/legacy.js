@@ -1,7 +1,8 @@
 // 王朝结算：50 季（或自己收尾）之后，把穹顶上的球衣换算成分数，可以传排行榜。
 import { el, toast } from '../ui/dom.js';
 import { money } from '../ui/chrome.js';
-import { saveState, clearSave, pushRecord, newRun, CAP } from '../state.js';
+import { saveState, loadState, pushRecord, newRun, CAP } from '../state.js';
+import { confirmNewRun } from '../ui/cover.js';
 import { endDynasty, DYNASTY_MAX_SEASONS, jerseyParts } from '../dynasty.js';
 import { fetchTop, submitScore, submitChallenge, renderBoard } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
@@ -127,7 +128,9 @@ function paint(host, app) {
     }
     run.legacySubmitted = true;
     submitted = true;
-    saveState(run);
+    // 排行榜请求返回时，玩家可能已另开王朝，旧结果不能覆盖新存档。
+    const saved = loadState();
+    if (saved?.createdAt === run.createdAt && saved?.seed === run.seed) saveState(run);
     hint.textContent = res.online
       ? (res.dup ? `已经传过了（第 ${res.rank || '?'} 名，不会重复占榜）` : `已上榜${res.rank ? `：第 ${res.rank} 名` : ''}`)
       : '未联网，成绩只存在本机';
@@ -139,12 +142,13 @@ function paint(host, app) {
   // 结尾
   const bar = el('div.lg-bar');
   const again = el('button.btn.btn-outline', { text: '再开一段王朝' });
-  again.onclick = () => {
+  again.onclick = () => confirmNewRun(() => {
     archive(run);
-    clearSave();
     app.state = newRun({ mode: run.mode || 'blind' });
+    app.state.phase = 'team';
+    saveState(app.state);
     app.go('team');
-  };
+  });
   const hall = el('button.btn.btn-outline', { text: '挑战别人的王朝' });
   hall.onclick = () => { archive(run); app.go('challenge'); };
   const share = el('button.btn.btn-outline', { text: '复制成绩' });

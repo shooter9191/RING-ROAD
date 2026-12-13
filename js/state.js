@@ -247,8 +247,13 @@ export function pickCard(run, pool, i) {
 
 export function reroll(run, pool) {
   if (run.draft.rerolls <= 0) return false;
+  // 限定年代时，同位置的所有候选可能已在手上。保留本手，不扣次数。
+  const previous = run.draft.hand;
+  if (!dealHand(run, pool).length) {
+    run.draft.hand = previous;
+    return false;
+  }
   run.draft.rerolls--;
-  dealHand(run, pool);
   return true;
 }
 
@@ -321,7 +326,7 @@ export function buildSchedule(run) {
  *  已打的轮次跟着玩家走，排名表才会随赛季推进变化。 */
 export function simulateStandings(run) {
   const r = rng((run.seed ^ 0xabcdef) >>> 0);
-  const rounds = Math.max(1, Math.min(10, run.season.idx || 1));
+  const rounds = Math.max(0, Math.min(10, run.season.idx || 0));
   const teams = seasonTeams(run);
   const rec = Object.fromEntries(teams.map((t) => [t.id, { w: 0, l: 0 }]));
   const strength = Object.fromEntries(teams.map((t) => [t.id, (t.off + t.def) / 2]));

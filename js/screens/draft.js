@@ -4,16 +4,20 @@ import { el, toast } from '../ui/dom.js';
 import { blindCard } from '../ui/cards.js';
 import { appBar, money } from '../ui/chrome.js';
 import { POOL } from '../data/players.js';
+import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { overallOf, POS_CN } from '../sim/ratings.js';
+import { draftBudget } from '../sim/draft-budget.js';
 import { SYSTEM_BY_ID } from '../data/systems.js';
 import {
   dealHand, pickCard, reroll, saveState, ROSTER_SIZE, MIN_PRICE,
-  DRAFT_SLOTS, ROLE_CN, slotAt, slotRole,
+  BANDS, DRAFT_SLOTS, ROLE_CN, slotAt, slotRole,
 } from '../state.js';
 
 let selected = -1;
 
 const isFree = (run) => run.mode === 'free';
+const amount = (value) => `$${money(value)}M`;
+const serial = (i) => String(i + 1).padStart(2, '0');
 
 export function render(host, app) {
   const run = app.state;
@@ -29,8 +33,6 @@ function paint(host, app) {
   const run = app.state;
   const free = isFree(run);
   const idx = run.draft.idx || 0;
-  const slot = slotAt(idx);
-  const role = slotRole(run, idx);
   host.innerHTML = '';
 
   host.append(appBar(run, {
@@ -40,6 +42,7 @@ function paint(host, app) {
         label: free ? '切到盲选' : '切到自选',
         onClick: () => {
           run.mode = free ? 'blind' : 'free';
+          saveState(run);
           toast(run.mode === 'blind' ? '盲选模式：牌面回到暗牌' : '自选模式：名字全部摊开');
           selected = -1;
           paint(host, app);
@@ -54,10 +57,9 @@ function paint(host, app) {
   wrap.append(handColumn(run, host, app));
   host.append(wrap);
 
-  const bar = el('div.pickbar');
+  const bar = el('div.pickbar', { 'aria-live': 'polite' });
   host.append(bar);
   paintPickBar(host, app);
-  void slot; void role;
 }
 
 function rosterColumn(run, idx) {
@@ -71,41 +73,45 @@ function rosterColumn(run, idx) {
   const list = el('ul.slot-list');
   DRAFT_SLOTS.forEach((s, i) => {
     const p = run.roster.find((x) => x.slotIndex === i);
-    const role = i <= 1 ? 'core' : i >= 5 ? 'bench' : (i === idx ? slotRole(run, i) : 'green');
+    const role = slotRole(run, i);
     const li = el('li.slot' + (p ? '.filled' : '.empty') + (i === idx ? '.is-current' : ''));
-    li.append(el('span.idx', { text: String(i + 1).padStart(2, '0') }));
+    li.append(el('span.idx', { text: serial(i) }));
     li.append(el('span.pos', { text: s.pos === 'F' ? '锋' : s.pos === 'G' ? '卫' : s.pos }));
     if (p) {
-      li.append(el('span.nm', { text: run.draft.revealed || free ? p.cn : '？？？' }));
-      li.append(el('span.price', { text: '$' + money(p.price) }));
+      li.append(el('span.nm', { text: run.draft.revealed || free ? p.cn : '已签约' }));
+      li.append(el('span.price', { text: amount(p.price) }));
     } else {
-      li.append(el('span.nm', { text: i === idx ? '← 现在这一签' : '待选' }));
-      if (i === idx) li.append(el('span.role', { text: ROLE_CN[role] }));
+      li.append(el('span.nm', { text: i === idx ? '正在选' : s.label }));
+      li.append(el('span.role', { text: ROLE_CN[role] }));
     }
     list.append(li);
   });
   col.append(list);
 
-  const left = ROSTER_SIZE - run.roster.length;
+  const budget = draftBudget(run);
   const note = el('div.roster-note');
-  note.innerHTML = left > 0
-    ? `还差 <b>${left}</b> 人。每个空位至少要留 $${MIN_PRICE}M，<br>现在最多还能在下一签花 <b>$${money(Math.max(0, run.cap - (left - 1) * MIN_PRICE))}M</b>。`
-    : '名单已满，进入建队。';
+  note.append(el('span', { text: '本签上限' }), el('b', { text: amount(budget.maxPrice) }));
+  note.append(el('p', { text: budget.remaining
+    ? `已为后 ${budget.remaining} 签各留 $${MIN_PRICE}M 底薪。`
+    : '最后一签，可用完剩余预算。' }));
   col.append(note);
 
   const sys = SYSTEM_BY_ID[run.system];
   if (sys) {
     const sysNote = el('div.roster-sys');
     sysNote.innerHTML = `体系 <b>${sys.name}</b>　核心位 <b>${(sys.core || []).map((p) => POS_CN[p]).join(' / ')}</b>`;
+    sysNote.append(el('p', { text: sys.req?.label || '体系加成无门槛' }));
     col.append(sysNote);
   }
   return col;
 }
 
-function colorOf(p) {
-  const map = { PG: '#3f7fd1', SG: '#c0563f', SF: '#c9a03c', PF: '#3f9a72', C: '#8a63c9' };
-  return map[p.pos] || '#666';
-}
+// 盲选只按已公开的球探项目分色。同一维度始终同色，与能力高低无关。
+const SCOUT_COLORS = {
+  play: '#397bc5', off: '#bd493e', phys: '#8252bc',
+  def: '#268d7f', reb: '#b77833', clutch: '#b03e74',
+};
+const POSITION_COLORS = { PG: '#3f7fd1', SG: '#c0563f', SF: '#c9a03c', PF: '#3f9a72', C: '#8a63c9' };
 
 function handColumn(run, host, app) {
   const free = isFree(run);
@@ -117,19 +123,15 @@ function handColumn(run, host, app) {
   const head = el('div.hand-head');
   const t = el('div');
   const slotName = slot.label;
-  t.append(el('h2', { html: `第 ${idx + 1} 签 · <b>${slotName}</b> <span class="role-pill ${role}">${ROLE_CN[role]}</span>` }));
-  const slotHint = idx < 5
-    ? (role === 'core' ? '这一签只出' + slotName + '，牌面按核心档（$20M 起）出。' : '这一签只出' + slotName + '，牌面按绿叶档（$12–20M）出。')
-    : '这一签只出' + slotName + '，牌面按板凳档（$4–12M）出。';
-  // 池子里这个档位的人不够时，会放宽到更便宜的牌，界面上要说清楚
-  const widened = run.draft.widened ? '这个档位可选的人不多，已经放宽到附近价位。' : '';
+  t.append(el('h2', { html: `<i>${serial(idx)}</i> <b>${slotName}</b> <span class="role-pill ${role}">${ROLE_CN[role]}档</span>` }));
+  const band = BANDS[role];
+  const range = role === 'core' ? `$${band[0]}M 起` : `$${band[0]}–${band[1]}M`;
+  const slotHint = run.draft.widened ? '同档球员不足，本签已放宽价位。' : `参考身价 ${range}，报价有浮动。`;
   const poolNote = run.challenge && run.challenge.id !== 'standard'
     ? `挑战：${run.challenge.desc}`
     : '';
   t.append(el('p', {
-    text: free
-      ? `名字、球衣号、综合评分都摊开。${slotHint}${widened ? '　' + widened : ''}${poolNote ? '　' + poolNote : ''}`
-      : `${slotHint}${widened ? '　' + widened : ''}签满 ${ROSTER_SIZE} 人统一揭晓。${poolNote ? '　' + poolNote : ''}`,
+    text: `${slotHint}${free ? '自选模式，身份公开。' : '签满 ' + ROSTER_SIZE + ' 人统一揭晓。'}${poolNote}`,
   }));
   head.append(t);
   main.append(head);
@@ -153,44 +155,82 @@ function handColumn(run, host, app) {
       pos: p.pos,
       num: free ? p.num : null,
       name: free ? p.cn : undefined,
-      team: colorOf(p),
+      photo: free ? PLAYER_PHOTOS[p.id] : undefined,
+      team: (free ? POSITION_COLORS[p.pos] : SCOUT_COLORS[card.scout.dim]) || '#586478',
       scout: free ? `综合 <b>${Math.round(overallOf(p.r) * 10) / 10}</b>` : card.scout.html,
-      clue: free ? '' : card.clue,
+      clue: free ? `#${p.num} · ${p.peak}` : card.clue,
       clueSource: free ? '' : card.clueSource,
       clueTrust: free ? '' : card.clueTrust,
       clueVerified: free ? false : card.clueVerified,
       size: 'lg',
     });
     node.dataset.idx = String(i);
-    if (i === selected) node.classList.add('is-selected');
+    node.tabIndex = 0;
+    node.setAttribute('role', 'button');
+    const ticket = node.querySelector('.teamchip');
+    ticket.textContent = serial(i);
+    ticket.setAttribute('aria-hidden', 'true');
+    const label = node.querySelector('.name');
+    if (!free) label.textContent = `候选 ${serial(i)}`;
+    else label.title = p.cn;
+    node.append(el('div.offer-cost'));
+    node.onkeydown = (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        node.click();
+      }
+    };
     node.addEventListener('click', () => {
       selected = i;
-      hand.querySelectorAll('.bcard').forEach((c) => c.classList.toggle('is-selected', Number(c.dataset.idx) === i));
+      compareOffers(run, hand);
       paintPickBar(host, app);
     });
     hand.append(node);
   });
   if (!run.draft.hand.length) hand.append(el('p.hand-empty', { text: '这个位置没有可签的球员了。' }));
+  compareOffers(run, hand);
   main.append(hand);
 
   const foot = el('div.hand-foot');
   foot.append(el('p.hint', {
-    html: free
-      ? `自选模式没有球探区间，身价是唯一的约束。签满 ${ROSTER_SIZE} 人直接进入建队，不用等揭晓。`
-      : `身价不等于实力，球探区间也只是区间。签满 ${ROSTER_SIZE} 人后统一揭晓，那时才知道谁被高估了。`,
+    text: free
+      ? '点一张牌，以它为基准比较其他报价。'
+      : '球衣颜色对应球探项目。经纪人和社媒的消息可能有假，核实一次消耗一次换牌。',
   }));
   const rr = el('button.btn.btn-outline', { html: `换一批 <span class="sub">剩 ${run.draft.rerolls}</span>` });
   rr.disabled = run.draft.rerolls <= 0;
   rr.onclick = () => {
-    if (reroll(run, POOL)) {
-      selected = -1;
-      saveState(run);
-      paint(host, app);
+    if (!reroll(run, POOL)) {
+      toast('这个位置没有其他候选了，已保留换牌次数');
+      return;
     }
+    selected = -1;
+    saveState(run);
+    paint(host, app);
+    host.querySelector('.hand-head').scrollIntoView({ block: 'nearest' });
   };
   foot.append(rr);
   main.append(foot);
   return main;
+}
+
+function compareOffers(run, hand) {
+  const reference = run.draft.hand[selected];
+  for (const node of hand.querySelectorAll('.bcard')) {
+    const i = Number(node.dataset.idx);
+    const current = selected === i;
+    node.classList.toggle('is-selected', current);
+    node.setAttribute('aria-pressed', String(current));
+    const { price } = run.draft.hand[i];
+    const { shortfall, after, average } = draftBudget(run, price);
+    node.classList.toggle('over-budget', shortfall > 0);
+    const cost = node.querySelector('.offer-cost');
+    const diff = reference ? price - reference.price : 0;
+    if (shortfall) cost.textContent = `超上限 ${amount(shortfall)}`;
+    else if (current) cost.textContent = '✓ 已选中';
+    else if (reference) cost.textContent = diff === 0 ? '同价' : `${diff < 0 ? '省' : '多花'} ${amount(Math.abs(diff))}`;
+    else cost.textContent = average === null ? `签后剩 ${amount(after)}` : `余签均摊 ${amount(average)}`;
+  }
 }
 
 function paintPickBar(host, app) {
@@ -205,38 +245,35 @@ function paintPickBar(host, app) {
 
   if (selected < 0) {
     bar.append(el('div.pickbar-hint', {
-      html: free
-        ? `点一张牌 → 这里会告诉你签下他要付出什么 <span>这一签只出${slot.label}</span>`
-        : `点一张暗牌 → 这里会告诉你签下他要付出什么 <span>这一签只出${slot.label} · ${ROLE_CN[role]}档</span>`,
+      html: `点选球员，对比差价与签后预算 <span>本签上限 ${amount(draftBudget(run).maxPrice)}</span>`,
     }));
     return;
   }
 
   const card = run.draft.hand[selected];
   const p = POOL.find((x) => x.id === card.pid);
-  const trustClass = card.clueTrust === '低' ? 'is-low' : card.clueTrust === '中' ? 'is-mid' : 'is-high';
+  const budget = draftBudget(run, card.price);
   const info = el('div.pickbar-info');
-  info.innerHTML = free
-    ? `<span class="pos-pill">${slot.label}</span>
-       <b>$${money(card.price)}M</b>
-       <span class="dim">${p.cn} · 综合 ${Math.round(overallOf(p.r) * 10) / 10}</span>
-       <span class="dim">巅峰 ${p.peak} · ${p.era_cn}</span>`
-    : `<span class="pos-pill">${slot.label}</span>
-       <b>$${money(card.price)}M</b>
-       <span class="dim">球探报告：${card.scout.html}</span>
-       <span class="dim">线索：${card.clue} <em class="clue-src ${trustClass}">${card.clueSource}</em>${card.clueVerified ? ' <em class="clue-src is-ok">已核实</em>' : ''}</span>`;
+  info.append(el('strong', { text: free ? p.cn : `${slot.label} · 候选 ${serial(selected)}` }));
+  const bad = budget.shortfall > 0;
+  if (bad) {
+    info.append(el('span.pickbar-warn', {
+      text: `超上限 ${amount(budget.shortfall)}${budget.remaining ? '，需留底薪 ' + amount(budget.reserve) : ''}`,
+    }));
+  } else {
+    info.append(el('span', { text: `签后剩 ${amount(budget.after)}` }));
+    if (budget.remaining) {
+      info.append(el('span', { text: `余 ${budget.remaining} 签 · 均 ${amount(budget.average)}` }));
+      const gap = budget.after - budget.target;
+      info.append(el('small' + (gap < 0 ? '.is-tight' : ''), {
+        text: `后续按各档起价预留 ${amount(budget.target)}，${gap < 0 ? '还差' : '可灵活分配'} ${amount(Math.abs(gap))}`,
+      }));
+    }
+  }
   bar.append(info);
 
-  const slotsLeft = ROSTER_SIZE - run.roster.length;
-  const after = run.cap - card.price;
-  const needLeft = (slotsLeft - 1) * MIN_PRICE;
-  const bad = after < needLeft;
-  if (bad) {
-    bar.append(el('div.pickbar-warn', { text: `签下之后只剩 $${money(after)}M，填不满剩下 ${slotsLeft - 1} 个名额` }));
-  }
-
   if (!free && card.clueSource && !card.clueVerified && (run.draft.rerolls || 0) > 0) {
-    const verify = el('button.btn.btn-outline', { html: `核实线索<span class="sub">消耗 1 次换牌</span>` });
+    const verify = el('button.btn.btn-outline', { html: '核实线索<span class="sub">换牌 −1</span>' });
     verify.onclick = () => {
       run.draft.rerolls--;
       card.clueVerified = true;
@@ -248,12 +285,16 @@ function paintPickBar(host, app) {
         toast('核实了：线索属实', 'good');
       }
       saveState(run);
+      const hand = host.querySelector('.hand');
+      const offset = hand.scrollLeft;
       paint(host, app);
+      host.querySelector('.hand').scrollLeft = offset;
+      host.querySelector('.hand .is-selected')?.focus({ preventScroll: true });
     };
     bar.append(verify);
   }
 
-  const btn = el('button.btn.btn-primary.btn-xl', { html: `签下这张<span class="sub">$${money(card.price)}M</span>` });
+  const btn = el('button.btn.btn-primary.btn-xl', { text: `签下 · ${amount(card.price)}` });
   btn.disabled = bad;
   btn.onclick = () => {
     const res = pickCard(run, POOL, selected);
@@ -265,6 +306,7 @@ function paintPickBar(host, app) {
       app.go('lineup');
     } else {
       paint(host, app);
+      host.querySelector('.hand-head').scrollIntoView({ block: 'nearest' });
     }
   };
   bar.append(btn);

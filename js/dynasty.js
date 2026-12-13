@@ -697,16 +697,18 @@ export function signPlayer(run, player, { rookie = false, replace = false, overC
   if ((run.roster || []).length >= 8) {
     if (!replace) return { ok: false, msg: '名单已经满了（8 人），要用他挤掉一个' };
     cut = (run.roster || []).slice().sort((a, b) => a.overall - b.overall)[0];
-    release(run, cut.id);
   }
   // 新秀按新秀合同打折：这是王朝补强的主要途径，得让人签得起；老将/自由球员跟着市场行情涨
   const price = player.walkOn
     ? 0
     : (rookie ? Math.round(player.salary * 0.65 * 2) / 2 : Math.round(player.salary * marketMul(run) * 2) / 2);
   // $0 的人（落选秀）不受工资帽限制——帽爆了也得能把名单凑满
-  if (price > 0 && run.cap - price < 0 && !overCap) {
-    return { ok: false, msg: `签下他要 $${price}M，工资帽只剩 $${run.cap}M——可以打开「超帽」硬签，下季工资帽扣回来` };
+  // 先核算替换后能用的空间。签不下来时不能裁人或提前触发球衣退役。
+  const available = Math.round((run.cap + (cut?.price || 0)) * 10) / 10;
+  if (price > 0 && price > available && !overCap) {
+    return { ok: false, msg: `签下他要 $${price}M，可用空间只有 $${available}M。可打开「超帽」，下季工资帽会扣减。` };
   }
+  if (cut) release(run, cut.id);
   // 超帽：超出的部分记成奢侈税，下季工资帽扣回去
   const over = Math.max(0, Math.round((price - Math.max(0, run.cap)) * 10) / 10);
   if (over > 0) run.taxOwed = Math.round(((run.taxOwed || 0) + over) * 10) / 10;
