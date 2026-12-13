@@ -23,6 +23,7 @@ const DEF = {
 };
 const SKIN = ['#8d5a3a', '#a86b45', '#c1885e', '#6f442c', '#b97a52'];
 const POS_ORDER = ['PG', 'SG', 'SF', 'PF', 'C'];
+const BODY_SCALE = 0.72;
 
 function hashStr(s) {
   let h = 2166136261;
@@ -129,110 +130,157 @@ function drawCourt(g) {
 }
 
 function drawPlayer(g, p, now) {
-  const look = p.look || { skin: 0, hair: 'short', accessory: 'none', heightScale: 1, widthScale: 1 };
+  const look = p.look || { skin: 0, hair: 'short', accessory: 'none', heightScale: 1, widthScale: 1, signature: 'normal' };
   const x = px(p.x);
   const ground = px(p.y);
   const moving = Math.abs(p.x - p.tx) > 1.5 || Math.abs(p.y - p.ty) > 1.5;
-  const phase = now / (moving ? 95 : 260) + (p.phase || 0);
-  const legSwing = moving ? Math.sin(phase) * 3 : 0;
-  const bob = moving ? Math.abs(Math.sin(phase)) * 1.2 : Math.sin(now / 420 + (p.phase || 0)) * 0.5;
+  const phase = now / (moving ? 100 : 280) + (p.phase || 0);
+  const legSwing = moving ? Math.sin(phase) * 4 : 0;
+  const armSwing = moving ? -Math.sin(phase) * 3 : 0;
+  const bob = moving ? Math.abs(Math.sin(phase)) * 1.2 : Math.sin(now / 420 + (p.phase || 0)) * 0.6;
   const shooting = p.state === 'shoot';
   const defending = p.state === 'defend';
-  const jumpDur = p.jumpDur || 260;
-  const jump = shooting ? -Math.sin(Math.min(1, Math.max(0, (now - p.shootStart) / jumpDur)) * Math.PI) * 16 : 0;
+  const jumpDur = p.jumpDur || 300;
+  const jump = shooting ? -Math.sin(Math.min(1, Math.max(0, (now - p.shootStart) / jumpDur)) * Math.PI) * 18 : 0;
   const skin = SKIN[look.skin % SKIN.length];
   const hs = look.heightScale || 1;
   const ws = look.widthScale || 1;
+  const sig = look.signature || 'normal';
 
-  // 影子（不跟着身高拉伸）
-  g.fillStyle = 'rgba(0,0,0,.45)';
+  // 影子
+  g.fillStyle = 'rgba(0,0,0,.48)';
   g.beginPath();
   g.ellipse(x, ground + 1, 10 * ws, 2.6, 0, 0, Math.PI * 2);
   g.fill();
 
   g.save();
   g.translate(x, ground);
-  g.scale(ws, hs);
+  g.scale(ws * BODY_SCALE, hs * BODY_SCALE);
 
-  const baseY = -7 + jump - bob;
-  // 腿
+  const y = -2 + jump - bob;
+  // 鞋
+  g.fillStyle = '#151519';
+  g.fillRect(-12, y - 4, 10, 5);
+  g.fillRect(2, y - 4, 10, 5);
+  g.fillStyle = '#e8e4da';
+  g.fillRect(-12, y - 2, 10, 2);
+  g.fillRect(2, y - 2, 10, 2);
+
+  // 小腿 / 大腿（两段，膝盖在 -18）
+  g.fillStyle = 'rgba(0,0,0,.55)';
+  g.fillRect(-11, y - 22 - legSwing, 8, 20);
+  g.fillRect(3, y - 22 + legSwing, 8, 20);
   g.fillStyle = skin;
-  g.fillRect(-6, baseY - 12 + legSwing, 4, 14);
-  g.fillRect(2, baseY - 12 - legSwing, 4, 14);
+  g.fillRect(-10, y - 22 - legSwing, 6, 19);
+  g.fillRect(4, y - 22 + legSwing, 6, 19);
+  g.fillRect(-10, y - 36 - legSwing * 0.5, 6, 15);
+  g.fillRect(4, y - 36 + legSwing * 0.5, 6, 15);
   // 短裤
   g.fillStyle = p.dark;
-  g.fillRect(-8, baseY - 17, 16, 7);
-  // 球衣
+  g.fillRect(-12, y - 46, 24, 12);
   g.fillStyle = p.color;
-  g.fillRect(-8, baseY - 30, 16, 14);
-  g.fillStyle = 'rgba(255,255,255,.22)';
-  g.fillRect(-6, baseY - 28, 3, 10);
-  // 号码
+  g.fillRect(-12, y - 46, 3, 12);
+  g.fillRect(9, y - 46, 3, 12);
+
+  // 球衣轮廓 + 本体
+  g.fillStyle = 'rgba(0,0,0,.55)';
+  g.fillRect(-13, y - 68, 26, 24);
+  g.fillStyle = p.color;
+  g.fillRect(-12, y - 67, 24, 22);
+  g.fillStyle = 'rgba(255,255,255,.16)';
+  g.fillRect(-10, y - 65, 4, 16);
+  g.fillStyle = p.dark;
+  g.fillRect(-12, y - 67, 24, 2);
+  g.fillRect(-12, y - 47, 24, 2);
+  // 球衣号码
   g.fillStyle = '#fff';
-  g.font = '7px "Barlow Condensed", monospace';
+  g.font = '10px "Barlow Condensed", monospace';
   g.textAlign = 'center';
-  g.fillText(String(p.num ?? '').slice(0, 2), 0, baseY - 19);
+  g.fillText(String(p.num ?? '').slice(0, 2), 0, y - 54);
   g.textAlign = 'left';
-  // 头
+
+  // 手臂：肩 -64，肘 -52，手 -40（投篮举高）
+  const armLift = shooting ? 18 : (defending ? 8 : armSwing);
+  const armY = y - 64;
+  g.fillStyle = 'rgba(0,0,0,.55)';
+  g.fillRect(-19, armY + 1 - armLift * 0.4, 8, 16);
+  g.fillRect(11, armY + 1 - armLift * 0.4, 8, 16);
   g.fillStyle = skin;
-  g.fillRect(-4, baseY - 39, 8, 9);
+  g.fillRect(-18, armY + 2 - armLift * 0.4, 6, 14);
+  g.fillRect(12, armY + 2 - armLift * 0.4, 6, 14);
+  g.fillRect(-18, armY + 14 - armLift * 0.4 + (shooting ? -8 : 0), 6, 13);
+  g.fillRect(12, armY + 14 - armLift * 0.4 + (shooting ? -8 : 0), 6, 13);
+  // 护臂
+  if (look.accessory === 'sleeve') {
+    g.fillStyle = p.dark;
+    g.fillRect(12, armY + 3, 6, 12);
+  }
+  // 手
+  g.fillStyle = skin;
+  g.fillRect(-18, armY + 25 - armLift * 0.4 + (shooting ? -8 : 0), 6, 4);
+  g.fillRect(12, armY + 25 - armLift * 0.4 + (shooting ? -8 : 0), 6, 4);
+
+  // 脖子 + 头
+  g.fillStyle = skin;
+  g.fillRect(-4, y - 72, 8, 5);
+  g.fillStyle = 'rgba(0,0,0,.5)';
+  g.fillRect(-8, y - 86, 16, 15);
+  g.fillStyle = skin;
+  g.fillRect(-7, y - 85, 14, 13);
+  // 耳朵
+  g.fillRect(-9, y - 80, 2, 4);
+  g.fillRect(7, y - 80, 2, 4);
+  // 脸
+  g.fillStyle = '#1b1410';
+  g.fillRect(-5, y - 80, 2, 2);
+  g.fillRect(3, y - 80, 2, 2);
+  g.fillStyle = 'rgba(80,35,25,.65)';
+  g.fillRect(-1, y - 77, 2, 1);
+  g.fillRect(-2, y - 74, 4, 1);
+  g.fillStyle = 'rgba(0,0,0,.22)';
+  g.fillRect(-7, y - 78, 14, 1);
+
   // 发型
   if (look.hair === 'bald') {
-    g.fillStyle = 'rgba(0,0,0,.18)';
-    g.fillRect(-3, baseY - 39, 6, 2);
+    g.fillStyle = 'rgba(0,0,0,.16)';
+    g.fillRect(-5, y - 86, 10, 2);
   } else if (look.hair === 'afro') {
-    g.fillStyle = '#18120e';
-    g.fillRect(-6, baseY - 45, 12, 7);
-    g.fillRect(-5, baseY - 39, 2, 3);
-    g.fillRect(3, baseY - 39, 2, 3);
+    g.fillStyle = '#17110d';
+    g.fillRect(-10, y - 93, 20, 8);
+    g.fillRect(-9, y - 85, 3, 4);
+    g.fillRect(6, y - 85, 3, 4);
   } else if (look.hair === 'braids') {
-    g.fillStyle = '#18120e';
-    g.fillRect(-4, baseY - 40, 8, 3);
-    for (let i = -3; i <= 3; i += 2) g.fillRect(i, baseY - 37, 1, 4);
+    g.fillStyle = '#17110d';
+    g.fillRect(-7, y - 88, 14, 3);
+    for (let i = -6; i <= 6; i += 3) g.fillRect(i, y - 85, 1, 7);
   } else if (look.hair === 'long') {
-    g.fillStyle = '#2a1b13';
-    g.fillRect(-5, baseY - 41, 10, 4);
-    g.fillRect(-6, baseY - 38, 2, 8);
-    g.fillRect(4, baseY - 38, 2, 8);
+    g.fillStyle = '#24170f';
+    g.fillRect(-8, y - 90, 16, 5);
+    g.fillRect(-10, y - 84, 3, 12);
+    g.fillRect(7, y - 84, 3, 12);
   } else if (look.hair === 'dyed') {
     g.fillStyle = '#c96b8e';
-    g.fillRect(-4, baseY - 41, 8, 4);
+    g.fillRect(-7, y - 90, 14, 5);
   } else {
-    g.fillStyle = '#18120e';
-    g.fillRect(-4, baseY - 40, 8, 3);
+    g.fillStyle = '#17110d';
+    g.fillRect(-7, y - 89, 14, 4);
   }
+
   // 配件
   if (look.accessory === 'headband') {
     g.fillStyle = p.color;
-    g.fillRect(-4, baseY - 36, 8, 2);
+    g.fillRect(-8, y - 78, 16, 3);
   } else if (look.accessory === 'goggles') {
     g.fillStyle = '#d7dde6';
-    g.fillRect(-4, baseY - 34, 8, 2);
-    g.fillStyle = '#111';
-    g.fillRect(-3, baseY - 33, 2, 2);
-    g.fillRect(1, baseY - 33, 2, 2);
+    g.fillRect(-8, y - 79, 16, 2);
+    g.fillStyle = '#15181d';
+    g.fillRect(-6, y - 80, 4, 3);
+    g.fillRect(2, y - 80, 4, 3);
   }
-  // 手臂
-  const sleeve = look.accessory === 'sleeve';
-  g.fillStyle = skin;
-  if (shooting || defending) {
-    g.fillRect(-11, baseY - 36 - (look.signature === 'highRelease' ? 3 : 0), 3, 12);
-    g.fillRect(8, baseY - 36 - (look.signature === 'highRelease' ? 3 : 0), 3, 12);
-    if (sleeve) {
-      g.fillStyle = p.dark;
-      g.fillRect(8, baseY - 36, 3, 7);
-    }
-  } else {
-    g.fillRect(-11, baseY - 29 + legSwing * 0.4, 3, 12);
-    g.fillRect(8, baseY - 29 - legSwing * 0.4, 3, 12);
-    if (sleeve) {
-      g.fillStyle = p.dark;
-      g.fillRect(8, baseY - 27, 3, 6);
-    }
-  }
-  // 球衣侧面
-  g.fillStyle = 'rgba(0,0,0,.28)';
-  g.fillRect(7, baseY - 30, 1, 14);
+
+  // 投篮者：球衣号码下方加一条队长/主色带，避免所有人一样
+  g.fillStyle = 'rgba(255,255,255,.12)';
+  g.fillRect(-8, y - 69, 16, 1);
   g.restore();
 }
 
@@ -268,8 +316,8 @@ export function createPixelCourt(host) {
     netFlash: 0,
     score: null,
     camX: 430,
-    camY: 170,
-    camZoom: 1.45,
+    camY: 150,
+    camZoom: 1.3,
   };
 
   const keyOf = (side, p) => `${side}:${p.id}`;
@@ -419,7 +467,7 @@ export function createPixelCourt(host) {
     // 镜头：跟着进攻半场缓慢横移，不硬切
     const targetX = state.attackRight ? 430 : 210;
     state.camX += (targetX - state.camX) * 0.06;
-    state.camY += (170 - state.camY) * 0.06;
+    state.camY += (150 - state.camY) * 0.06;
 
     g.fillStyle = '#07090c';
     g.fillRect(0, 0, W, H);
@@ -458,7 +506,7 @@ export function createPixelCourt(host) {
         : null;
       if (holder) {
         const dribble = Math.abs(Math.sin(now / 120 + holder.phase)) * 8;
-        drawBall(g, holder.x + 12, holder.y - 22 + dribble, 7);
+        drawBall(g, holder.x + 12, holder.y - 34 + dribble, 7);
       }
     }
     if (state.netFlash > 0) state.netFlash -= dt * 2;
@@ -518,6 +566,7 @@ export function playClutchShot({
     const card = el('div.pc-card');
     const head = el('div.pc-head');
     head.append(el('span.pc-kicker', { text: 'CLUTCH SHOT · 最后两分钟' }));
+    head.append(el('span.pc-score', { text: `${usAbbr} ${usScore} : ${themScore} ${themAbbr}` }));
     head.append(el('span.pc-live', { text: '● REPLAY' }));
     card.append(head);
 
@@ -567,12 +616,12 @@ export function playClutchShot({
       x: 372, y: 274, tx: 372, ty: 274, state: 'defend', phase: 3.1, dir: -1,
     };
     const hoop = side === 'us' ? HOOPS.right : HOOPS.left;
-    const camX = side === 'us' ? 512 : 128;
-    const camY = 194;
+    const camX = side === 'us' ? 511 : 129;
+    const camY = 218;
 
     const draw = (now) => {
       const t = Math.min(1, (now - start) / duration);
-      const zoom = 2.44 + Math.sin(Math.min(1, t) * Math.PI) * 0.2;
+      const zoom = 3.9 + Math.sin(Math.min(1, t) * Math.PI) * 0.22;
       g.fillStyle = '#05070a';
       g.fillRect(0, 0, 960, 540);
       g.save();
@@ -596,7 +645,7 @@ export function playClutchShot({
 
       if (t < 0.48) {
         const dribble = Math.abs(Math.sin(now / 110)) * 10;
-        drawBall(g, shooter.x + 12 * shooter.dir, shooter.y - 22 + dribble, 7);
+        drawBall(g, shooter.x + 12 * shooter.dir, shooter.y - 34 + dribble, 7);
       } else {
         const k = Math.min(1, (t - 0.48) / 0.38);
         const sx = shooter.x + 12 * shooter.dir;

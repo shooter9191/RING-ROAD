@@ -584,6 +584,7 @@ body.hl-open{overflow:hidden}
   padding:9px 14px;border-bottom:1px solid rgba(255,255,255,.08);
 }
 .pc-kicker{font-family:var(--f-mono);font-size:8.5px;letter-spacing:.18em;color:var(--dim2)}
+.pc-score{font-family:var(--f-mono);font-size:11px;letter-spacing:.1em;color:var(--amber2);margin-left:auto;margin-right:14px}
 .pc-live{font-family:var(--f-mono);font-size:8.5px;letter-spacing:.14em;color:#ff7a66}
 .pc-canvas{
   display:block;width:100%;height:auto;aspect-ratio:16/9;
