@@ -606,12 +606,28 @@ body.hl-open{overflow:hidden}
   display:flex;align-items:center;justify-content:space-between;gap:12px;
   padding:9px 14px;border-top:1px solid rgba(255,255,255,.08);
 }
-.pc-name b{display:block;font-size:14px;letter-spacing:.02em;color:var(--text)}
-.pc-name span{display:block;font-family:var(--f-mono);font-size:9px;color:var(--amber2);margin-top:2px}
+.pc-id{display:flex;align-items:center;gap:10px;min-width:0}
+.pc-portrait{
+  width:48px;height:48px;flex:none;overflow:hidden;
+  border:1px solid rgba(255,255,255,.18);background:#101318;
+}
+.pc-portrait img{width:100%;height:100%;object-fit:contain;object-position:center bottom}
+.pc-portrait .face-num{display:none}
+.pc-meta{min-width:0}
+.pc-meta b{display:block;font-size:17px;line-height:1.1;letter-spacing:.02em;color:var(--text)}
+.pc-meta span{display:block;font-family:var(--f-mono);font-size:9px;letter-spacing:.08em;color:var(--dim2);margin-top:3px}
+.pc-tag{
+  margin-left:auto;padding-left:12px;border-left:1px solid rgba(255,255,255,.12);
+  text-align:right;flex:none;
+}
+.pc-tag b{display:block;font-size:12px;color:var(--amber2);letter-spacing:.04em}
+.pc-tag span{display:block;font-family:var(--f-mono);font-size:8.5px;color:var(--dim2);margin-top:2px}
 @media (max-width:680px){
   .pc{padding:0}
   .pc-card{width:100%;border-left:0;border-right:0}
   .pc-head{padding:8px 12px}
   .pc-foot{padding:8px 12px}
-  .pc-name b{font-size:13px}
+  .pc-portrait{width:40px;height:40px}
+  .pc-meta b{font-size:15px}
+  .pc-tag b{font-size:11px}
 }

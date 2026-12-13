@@ -2,6 +2,7 @@
 // 和 court.js 保持同一套 API，game.js / highlight.js 可以直接换渲染器。
 import { el } from './dom.js';
 import { lookOf } from '../data/player-looks.js';
+import { playerFace } from './photo.js';
 
 const W = 640;
 const H = 360;
@@ -396,6 +397,24 @@ function drawCinematicCourt(g, now) {
   g.fillRect(0, 0, 960, 540);
 }
 
+function drawLimb(g, x1, y1, x2, y2, w, color, outline = 'rgba(4,5,7,.8)') {
+  g.save();
+  g.lineCap = 'round';
+  g.strokeStyle = outline;
+  g.lineWidth = w + 5;
+  g.beginPath();
+  g.moveTo(x1, y1);
+  g.lineTo(x2, y2);
+  g.stroke();
+  g.strokeStyle = color;
+  g.lineWidth = w;
+  g.beginPath();
+  g.moveTo(x1, y1);
+  g.lineTo(x2, y2);
+  g.stroke();
+  g.restore();
+}
+
 function drawHero(g, p, now) {
   const look = p.look || { skin: 0, hair: 'short', accessory: 'none', heightScale: 1, widthScale: 1 };
   const skin = SKIN[look.skin % SKIN.length];
@@ -476,32 +495,39 @@ function drawHero(g, p, now) {
   g.fillText(String(p.num ?? '').slice(0, 2), 0, y - 222);
   g.textAlign = 'left';
 
-  // 手臂
+  // 手臂：肩 → 肘 → 手，分开画，投篮时能看到抬肘和跟随
   const sleeve = look.accessory === 'sleeve';
-  const arm = (side, lift, elbowLift) => {
-    const sx = side * 48;
-    const sy = y - 265;
-    g.fillStyle = 'rgba(0,0,0,.55)';
-    g.fillRect(sx - 1, sy - lift, 22, 58 + lift + elbowLift);
-    g.fillStyle = skin;
-    g.fillRect(sx + 2, sy - lift, 17, 52);
-    g.fillRect(sx + 2, sy + 44 - elbowLift, 17, 54);
-    g.fillStyle = skin;
-    g.fillRect(sx + 2, sy + 92 - elbowLift, 17, 20);
-    if (sleeve && side > 0) {
-      g.fillStyle = p.dark;
-      g.fillRect(sx + 2, sy - lift, 17, 30);
+  const armPose = (side) => {
+    const sx = side * 42;
+    const sy = y - 260;
+    if (shooting) {
+      return side > 0
+        ? [[sx, sy], [sx + 30, sy - 55], [sx + 52, sy - 115]]
+        : [[sx, sy], [sx - 30, sy - 40], [sx + 6, sy - 72]];
     }
+    if (defending) {
+      return [[sx, sy], [sx + side * 42, sy - 55], [sx + side * 60, sy - 110]];
+    }
+    return [[sx, sy], [sx + 18, sy - 54], [sx + 10, sy - 96]];
   };
-  if (shooting) {
-    arm(-1, 28, 44);
-    arm(1, 50, 62);
-  } else if (defending) {
-    arm(-1, 38, 12);
-    arm(1, 38, 12);
-  } else {
-    arm(-1, 0, -2);
-    arm(1, 0, -2);
+  for (const side of [-1, 1]) {
+    const [a, b, c] = armPose(side);
+    drawLimb(g, a[0], a[1], b[0], b[1], 18, skin);
+    drawLimb(g, b[0], b[1], c[0], c[1], 15, skin);
+    // 球衣肩袖：盖住上臂根部，不要画成肩头圆球
+    drawLimb(g, a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 20, p.color);
+    if (sleeve && side > 0) {
+      drawLimb(g, a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 20, p.dark);
+    }
+    // 手
+    g.fillStyle = 'rgba(0,0,0,.7)';
+    g.beginPath(); g.arc(c[0], c[1], 11, 0, Math.PI * 2); g.fill();
+    g.fillStyle = skin;
+    g.beginPath(); g.arc(c[0], c[1], 8, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(0,0,0,.28)';
+    g.fillRect(c[0] - 7, c[1] - 2, 2, 7);
+    g.fillRect(c[0] - 2, c[1] - 3, 2, 8);
+    g.fillRect(c[0] + 3, c[1] - 2, 2, 7);
   }
 
   // 脖子 + 头
@@ -900,10 +926,21 @@ export function playClutchShot({
     card.append(canvas);
 
     const foot = el('div.pc-foot');
-    const name = el('div.pc-name');
-    name.append(el('b', { text: player ? player.cn : '关键一投' }));
-    name.append(el('span', { text: `${label} · ${points} 分 · ${made ? '命中' : '不中'}` }));
-    foot.append(name);
+    const idBox = el('div.pc-id');
+    if (player) idBox.append(playerFace(player, { cls: 'pc-portrait', num: false }));
+    const meta = el('div.pc-meta');
+    meta.append(el('b', { text: player ? player.cn : '关键一投' }));
+    meta.append(el('span', {
+      text: player
+        ? `${side === 'us' ? usAbbr : themAbbr} · ${player.pos || '球员'} · #${player.num ?? ''}`
+        : `${side === 'us' ? usAbbr : themAbbr} · 最后一球`,
+    }));
+    idBox.append(meta);
+    foot.append(idBox);
+    const tag = el('div.pc-tag');
+    tag.append(el('b', { text: label }));
+    tag.append(el('span', { text: `${points} 分 · ${made ? '命中' : '不中'}` }));
+    foot.append(tag);
     const skip = el('button.btn.btn-outline.btn-sm', { text: '跳过' });
     foot.append(skip);
     card.append(foot);
@@ -962,7 +999,7 @@ export function playClutchShot({
       drawHero(g, def, now);
       drawHero(g, shooter, now);
 
-      if (t < 0.47) {
+      if (t < 0.34) {
         const dribble = Math.abs(Math.sin(now / 130)) * 16;
         g.fillStyle = 'rgba(0,0,0,.4)';
         g.beginPath(); g.ellipse(shooter.x + 34, 474, 16, 4, 0, 0, Math.PI * 2); g.fill();
@@ -972,12 +1009,22 @@ export function playClutchShot({
         g.fillRect(shooter.x + 27, shooter.y - 128 + dribble, 14, 14);
         g.fillStyle = '#ffd08a';
         g.fillRect(shooter.x + 29, shooter.y - 126 + dribble, 4, 4);
+      } else if (t < 0.47) {
+        // 球举到出手点
+        const bx = shooter.x + 125;
+        const by = shooter.y - 380;
+        g.fillStyle = '#1b0f07';
+        g.fillRect(bx, by, 18, 18);
+        g.fillStyle = '#e8893a';
+        g.fillRect(bx + 2, by + 2, 14, 14);
+        g.fillStyle = '#ffd08a';
+        g.fillRect(bx + 4, by + 4, 4, 4);
       } else {
         const k = Math.min(1, (t - 0.47) / 0.36);
-        const sx = shooter.x + 30;
-        const sy = shooter.y - 300;
+        const sx = shooter.x + 125;
+        const sy = shooter.y - 380;
         const x = sx + (hoop.x - sx) * k;
-        const y = sy + (hoop.y - sy) * k - Math.sin(k * Math.PI) * 110;
+        const y = sy + (hoop.y - sy) * k - Math.sin(k * Math.PI) * 105;
         g.fillStyle = 'rgba(0,0,0,.35)';
         g.beginPath(); g.ellipse(x, 474, 14, 4, 0, 0, Math.PI * 2); g.fill();
         g.fillStyle = '#1b0f07';
