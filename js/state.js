@@ -96,18 +96,46 @@ export function newRun({ mode = 'blind', seed = Date.now() } = {}) {
 /* ------------------------------------------------------------------ 盲选 */
 
 /** 从池子里抽一张暗牌：身价带噪声，球探区间与身份线索都按种子生成 */
-export function makeCard(run, pool, r, priceHint) {
+export function makeCard(run, pool, r, priceHint, decoyPool = pool) {
   const p = pick(r, pool);
   const noise = 0.84 + r() * 0.32; // ±16%
   let price = Math.round(clamp(p.salary * noise, MIN_PRICE, 52) * 2) / 2;
   // 指定价格时向下取整，别让四舍五入把「刚好买得起」变成买不起
   if (priceHint) price = Math.floor(Math.max(MIN_PRICE, priceHint) * 2) / 2;
+
+  // 线索来源：档案/球探是可靠的，经纪人/社媒可能是烟雾弹
+  const clueTruth = identityClue(p, r);
+  const roll = r();
+  const source = roll < 0.42
+    ? { label: '联盟档案', trust: '高', falseChance: 0 }
+    : roll < 0.72
+      ? { label: '球探报告', trust: '中', falseChance: 0 }
+      : roll < 0.9
+        ? { label: '经纪人放风', trust: '低', falseChance: 0.45 }
+        : { label: '社媒传闻', trust: '低', falseChance: 0.6 };
+
+  let clue = clueTruth;
+  let clueFake = false;
+  if (source.falseChance && r() < source.falseChance && decoyPool) {
+    const others = decoyPool.filter((x) => x.id !== p.id);
+    if (others.length) {
+      const decoy = pick(r, others);
+      const fake = identityClue(decoy, r);
+      if (fake !== clueTruth) { clue = fake; clueFake = true; }
+    }
+  }
+
   return {
     pid: p.id,
     price,
     noise,
     scout: scoutLine(p, r),
-    clue: identityClue(p, r),
+    clue,
+    clueTruth,
+    clueSource: source.label,
+    clueTrust: source.trust,
+    clueFake,
+    clueVerified: false,
   };
 }
 
@@ -144,7 +172,7 @@ export function dealHand(run, pool) {
   const chosen = [];
   const used = new Set();
   const push = (p, priceHint) => {
-    chosen.push(makeCard(run, [p], r, priceHint));
+    chosen.push(makeCard(run, [p], r, priceHint, cands));
     used.add(p.id);
   };
 

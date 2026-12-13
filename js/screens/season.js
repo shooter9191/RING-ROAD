@@ -11,6 +11,7 @@ import {
   DYNASTY_MAX_SEASONS, activePool, prepareGameLineup, rivalOf, recordMatchup, rollInjury, tickInjuries,
 } from '../dynasty.js';
 import { showHighlights } from '../ui/highlight.js';
+import { STORIES, STORY_BY_ID, applyStoryEffect } from '../data/stories.js';
 
 export function render(host, app) {
   const run = app.state;
@@ -24,6 +25,7 @@ function paint(host, app) {
   const run = app.state;
   host.innerHTML = '';
   const tradeOpen = canTrade(run);
+  maybeStory(run);
   host.append(appBar(run, {
     step: `常规赛 · 第 ${run.seasonNo || 1} / ${DYNASTY_MAX_SEASONS} 季`,
     right: [
@@ -62,6 +64,7 @@ function paint(host, app) {
   }
 
   if (next) {
+    if (run.storyPending) left.append(storyCard(run, host, app));
     left.append(nextCard(run, profile, next, host, app, idx));
   } else {
     left.append(finishedCard(run, host, app));
@@ -73,6 +76,62 @@ function paint(host, app) {
   // 右：排名
   wrap.append(standings(run, profile));
   host.append(wrap);
+}
+
+const STORY_GAMES = [1, 4, 7];
+
+/** 在赛季中段冒一条故事；一季最多三次 */
+function maybeStory(run) {
+  const idx = run.season.idx;
+  // 上一场的故事没选就往前走了：过期作废，别挂在新一场头上
+  if (run.storyPending && run.storyPending.idx !== idx) {
+    run.storyPending = null;
+    saveState(run);
+  }
+  if (!STORY_GAMES.includes(idx)) return;
+  if (run.storyPending) return;
+  const key = `${run.seasonNo || 1}:${idx}`;
+  if ((run.storyLog || []).some((s) => s.key === key)) return;
+  const seed = ((run.seed || 1) ^ (idx * 2654435761) ^ ((run.seasonNo || 1) * 97)) >>> 0;
+  const story = STORIES[seed % STORIES.length];
+  run.storyPending = { key, id: story.id, idx, seasonNo: run.seasonNo || 1 };
+  saveState(run);
+}
+
+function storyCard(run, host, app) {
+  const pending = run.storyPending;
+  const story = pending && STORY_BY_ID[pending.id];
+  if (!story) { run.storyPending = null; return el('div'); }
+
+  const sec = el('section.story');
+  const head = el('div.story-head');
+  head.append(el('span.story-tag', { text: story.tag }));
+  head.append(el('span.story-when', { text: `第 ${pending.idx + 1} 场前` }));
+  sec.append(head);
+  sec.append(el('h3', { text: story.title }));
+  sec.append(el('p.story-body', { text: story.body }));
+
+  const opts = el('div.story-opts');
+  for (const opt of story.options) {
+    const b = el('button.story-opt');
+    b.append(el('b', { text: opt.label }));
+    b.append(el('span', { text: opt.sub }));
+    b.onclick = () => {
+      applyStoryEffect(run, opt.effect);
+      run.storyLog = run.storyLog || [];
+      run.storyLog.push({
+        key: pending.key, id: story.id, option: opt.label,
+        seasonNo: pending.seasonNo, idx: pending.idx,
+      });
+      run.storyPending = null;
+      saveState(run);
+      toast(opt.reply, 'good');
+      paint(host, app);
+    };
+    opts.append(b);
+  }
+  sec.append(opts);
+  return sec;
 }
 
 function nextCard(run, profile, game, host, app, idx) {

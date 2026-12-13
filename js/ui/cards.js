@@ -103,6 +103,11 @@ export function blindCard(o) {
   body.append(nm);
   const scout = el('div.scout');
   scout.innerHTML = `${o.scout || ''}${o.clue ? `<em>${escapeHtml(o.clue)}</em>` : ''}`;
+  if (o.clueSource) {
+    const trustCls = o.clueTrust === '低' ? '.is-low' : o.clueTrust === '中' ? '.is-mid' : '.is-high';
+    scout.append(el('span.clue-src' + trustCls, { text: o.clueSource }));
+  }
+  if (o.clueVerified) scout.append(el('span.clue-src.is-ok', { text: '已核实' }));
   body.append(scout);
   card.append(body);
 

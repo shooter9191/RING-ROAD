@@ -156,6 +156,9 @@ function handColumn(run, host, app) {
       team: colorOf(p),
       scout: free ? `综合 <b>${Math.round(overallOf(p.r) * 10) / 10}</b>` : card.scout.html,
       clue: free ? '' : card.clue,
+      clueSource: free ? '' : card.clueSource,
+      clueTrust: free ? '' : card.clueTrust,
+      clueVerified: free ? false : card.clueVerified,
       size: 'lg',
     });
     node.dataset.idx = String(i);
@@ -211,6 +214,7 @@ function paintPickBar(host, app) {
 
   const card = run.draft.hand[selected];
   const p = POOL.find((x) => x.id === card.pid);
+  const trustClass = card.clueTrust === '低' ? 'is-low' : card.clueTrust === '中' ? 'is-mid' : 'is-high';
   const info = el('div.pickbar-info');
   info.innerHTML = free
     ? `<span class="pos-pill">${slot.label}</span>
@@ -220,7 +224,7 @@ function paintPickBar(host, app) {
     : `<span class="pos-pill">${slot.label}</span>
        <b>$${money(card.price)}M</b>
        <span class="dim">球探报告：${card.scout.html}</span>
-       <span class="dim">线索：${card.clue}</span>`;
+       <span class="dim">线索：${card.clue} <em class="clue-src ${trustClass}">${card.clueSource}</em>${card.clueVerified ? ' <em class="clue-src is-ok">已核实</em>' : ''}</span>`;
   bar.append(info);
 
   const slotsLeft = ROSTER_SIZE - run.roster.length;
@@ -229,6 +233,24 @@ function paintPickBar(host, app) {
   const bad = after < needLeft;
   if (bad) {
     bar.append(el('div.pickbar-warn', { text: `签下之后只剩 $${money(after)}M，填不满剩下 ${slotsLeft - 1} 个名额` }));
+  }
+
+  if (!free && card.clueSource && !card.clueVerified && (run.draft.rerolls || 0) > 0) {
+    const verify = el('button.btn.btn-outline', { html: `核实线索<span class="sub">消耗 1 次换牌</span>` });
+    verify.onclick = () => {
+      run.draft.rerolls--;
+      card.clueVerified = true;
+      if (card.clueFake) {
+        card.clue = card.clueTruth;
+        card.clueFake = false;
+        toast('核实了：之前那条是烟雾弹', 'bad');
+      } else {
+        toast('核实了：线索属实', 'good');
+      }
+      saveState(run);
+      paint(host, app);
+    };
+    bar.append(verify);
   }
 
   const btn = el('button.btn.btn-primary.btn-xl', { html: `签下这张<span class="sub">$${money(card.price)}M</span>` });

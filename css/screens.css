@@ -635,3 +635,36 @@
   .hc-art{height:130px}
   .hc-photo{height:130px}
 }
+
+/* ---------- 赛季故事 ---------- */
+.story{
+  position:relative;margin:0 0 12px;padding:15px 18px 14px;border-radius:4px;
+  border:1px solid color-mix(in srgb, var(--amber) 26%, var(--line2));
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--amber) 7%, transparent), transparent 60%),
+    linear-gradient(180deg, #181c22, #101318);
+  animation:screenIn .3s ease both;
+}
+.story-head{display:flex;align-items:center;gap:9px;margin-bottom:6px}
+.story-tag{
+  font-family:var(--f-mono);font-size:8.5px;letter-spacing:.16em;
+  color:var(--amber2);border:1px solid color-mix(in srgb,var(--amber) 38%,transparent);
+  padding:1px 6px;border-radius:2px;
+}
+.story-when{font-family:var(--f-mono);font-size:8.5px;letter-spacing:.1em;color:var(--dim2)}
+.story h3{font-size:17px;letter-spacing:.02em;margin:0 0 5px}
+.story-body{font-size:12.5px;line-height:1.75;color:var(--dim);max-width:68ch;margin-bottom:11px}
+.story-opts{display:flex;gap:8px;flex-wrap:wrap}
+.story-opt{
+  flex:1 1 200px;text-align:left;padding:9px 12px;border-radius:3px;cursor:pointer;
+  border:1px solid var(--line2);background:rgba(255,255,255,.025);
+  transition:border-color .2s ease, background .2s ease, transform .2s ease;
+}
+.story-opt:hover{border-color:color-mix(in srgb,var(--amber) 50%,var(--line2));background:rgba(242,178,60,.06);transform:translateY(-1px)}
+.story-opt b{display:block;font-size:12.5px;color:var(--text);margin-bottom:2px}
+.story-opt span{display:block;font-family:var(--f-mono);font-size:9px;letter-spacing:.04em;color:var(--dim2)}
+@media (max-width:680px){
+  .story{padding:13px 13px 12px}
+  .story-opts{flex-direction:column}
+  .story-opt{flex:1 1 auto}
+}
