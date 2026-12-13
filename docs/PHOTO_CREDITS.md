@@ -2,7 +2,7 @@
 
 来源：NBA 官方 CDN 球员头像（`cdn.nba.com/headshots/nba/latest/1040x760/<NBA_ID>.png`）。
 版权归 NBA / NBAE / Getty 等原权利人所有；本项目仅按项目所有者要求用于个人非商业展示。
-NBA CDN 没有头像的球员（官方返回灰色剪影）不收录，详情页使用艺术背景兜底。
+2026-12-13 补充：NBA CDN 返回灰色剪影的 38 名历史球员，改用 Bing 图片搜索找到的球队/名人堂/媒体公开照片，统一裁成 600×800 竖版。这一批不是透明 cutout，详情页会按竖版照片显示。
 
 | 游戏 ID | 球员 | NBA ID | 源文件 |
 |---|---|---|---|
@@ -170,3 +170,46 @@ NBA CDN 没有头像的球员（官方返回灰色剪影）不收录，详情页
 | p200 | Cooper Flagg | 1642843 | https://cdn.nba.com/headshots/nba/latest/1040x760/1642843.png |
 | p201 | Stephon Castle | 1642264 | https://cdn.nba.com/headshots/nba/latest/1040x760/1642264.png |
 | p202 | Jonathan Kuminga | 1630228 | https://cdn.nba.com/headshots/nba/latest/1040x760/1630228.png |
+
+## 补充的 38 张历史球员照片（2026-12-13）
+
+| 游戏 ID | 球员 | 英文名 | 来源 |
+|---|---|---|---|
+| p014 | 兰尼·威尔肯斯 | Lenny Wilkens | https://s.hdnux.com/photos/36/64/67/8080863/3/1200x0.jpg |
+| p022 | 盖尔·古德里奇 | Gail Goodrich | https://www.hoophall.com/application/files/9917/6487/8769/goodrich_gail_headshot.webp |
+| p023 | 切特·沃克 | Chet Walker | https://cdn.nba.com/teams/uploads/sites/1610612741/2024/06/240609_ChetWalker_Dribbling_Oscar.jpg |
+| p024 | 贝利·豪威尔 | Bailey Howell | https://www.hoophall.com/application/files/8417/6487/8785/howell_bailey_headshot.webp |
+| p035 | 大卫·汤普森 | David Thompson | https://cdn.nba.com/teams/legacy/www.nba.com/nuggets/sites/nuggets/files/thompsonheader.jpg |
+| p036 | 斯宾塞·海伍德 | Spencer Haywood | https://www.hoophall.com/application/files/3617/6487/8773/haywood_spencer_headshot.webp |
+| p037 | 乔治·麦金尼斯 | George McGinnis | https://cdn.nba.com/manage/2023/12/Screenshot-2023-12-14-at-10.50.24-AM-e1702569226717.png |
+| p038 | 丹·伊塞尔 | Dan Issel | https://www.hoophall.com/application/files/7817/6487/8787/issel_dan_headshot.webp |
+| p039 | 保罗·韦斯特法尔 | Paul Westphal | https://cdn.nba.com/manage/2021/01/paul-westphal.jpg |
+| p040 | 沃尔特·戴维斯 | Walter Davis | https://cdn.nba.com/manage/2023/11/GettyImages-129472386-scaled-e1698956717864.jpg |
+| p041 | 鲍勃·丹德里奇 | Bob Dandridge | https://www.hoophall.com/application/files/9117/6487/8778/HON.PP.DANDRIDGEV1.webp |
+| p042 | 乔·乔·怀特 | Jo Jo White | https://kids.kiddle.co/images/thumb/4/49/Jojowhite_celtics_digregorio.jpg/170px-Jojowhite_celtics_digregorio.jpg |
+| p043 | 莫里斯·卢卡斯 | Maurice Lucas | https://cdn.nba.com/teams/legacy/publish.nba.com/bulls/sites/bulls/files/180906-hof-maurice-lucas.jpg |
+| p044 | 拉里·肯农 | Larry Kenon | https://static0.thesportsterimages.com/wordpress/wp-content/uploads/2022/11/Larry-Kenon.jpg |
+| p045 | 卡尔文·墨菲 | Calvin Murphy | https://www.hoophall.com/application/files/3717/6487/8805/murphy_calvin_headshot.webp |
+| p046 | 道格·科林斯 | Doug Collins | https://cdn.nba.com/teams/uploads/sites/1610612741/2024/04/240401_SamSmith_DougCollins_Player_4x5.jpg |
+| p054 | 帕特里克·尤因 | Patrick Ewing | https://cdn.nba.com/manage/2021/08/ewing-legends-prof-1568x882.jpg |
+| p060 | 亚历克斯·英格利什 | Alex English | https://cdn.nba.com/manage/2021/08/alex-english-prof.jpg |
+| p064 | 西德尼·蒙克里夫 | Sidney Moncrief | https://cdn.nba.com/manage/2021/03/moncrief-run-archive.jpg |
+| p066 | 马克·普莱斯 | Mark Price | http://res-3.cloudinary.com/ybmedia/image/upload/c_scale,f_auto,q_auto,w_700/v1/m/9/a/9a33b7515e133f678e6096969e89914d17600f67/MarkPrice56621822.jpg |
+| p067 | 比尔·兰比尔 | Bill Laimbeer | https://cdn.nba.com/manage/2021/08/bill-laimbeer-iso-looks.jpg |
+| p068 | 阿尔文·罗伯逊 | Alvin Robertson | https://blacknewsandviews.com/wp-content/uploads/2022/12/ALVINROBERTSON-SHIB12142022-HorizontalPhoto.jpg |
+| p069 | 迈克尔·库珀 | Michael Cooper | https://cdn.nba.com/manage/2024/10/cooper-hof-iso-101324.jpg |
+| p070 | 马克·伊顿 | Mark Eaton | https://www.basketballnetwork.net/.image/w_1200,h_630,g_auto,c_fill/MjE0ODcyOTE0Mjg4MTkxMjY4/mark-eaton.jpg |
+| p071 | 罗兰多·布莱克曼 | Rolando Blackman | https://www.mundodeportivo.com/uploads/2024/06/03/665d9a32751e0.jpeg |
+| p072 | 特里·波特 | Terry Porter | https://fadeawayworld.net/wp-content/uploads/2021/07/terry-porter.jpg |
+| p073 | 拉斐特·利弗 | Lafayette Lever | https://www.aamsaz.org/wp-content/themes/yootheme/cache/LafayetteLever-c2ae6bb8.png |
+| p078 | 杰森·基德 | Jason Kidd | https://cdn.nba.com/manage/2019/10/131017181228-jason-kidd-nets-player-iso.1280x720.jpg |
+| p089 | 格伦·莱斯 | Glen Rice | https://cdn.nba.com/teams/legacy/www.nba.com/hornets/sites/hornets/files/glen-rice-trophy.jpg |
+| p090 | 拉特里尔·斯普雷维尔 | Latrell Sprewell | https://saratogaliving.com/wp-content/uploads/2018/02/Latrell-Sprewell-1-1000x600.jpg |
+| p091 | 拉里·约翰逊 | Larry Johnson | https://tuscamisetasnba.com/wp-content/uploads/curiosidades-larry-johnson.jpg |
+| p094 | 阿维达斯·萨博尼斯 | Arvydas Sabonis | https://cdn.nba.com/teams/legacy/www.nba.com/blazers/sites/blazers/files/sabonis-arvydas10.jpg |
+| p095 | 罗伯特·霍里 | Robert Horry | https://cdn.nba.com/manage/2022/05/robert-horry-iso-smiles-archive.jpg |
+| p096 | 马克·杰克逊 | Mark Jackson | https://www.stjohns.edu/sites/default/files/styles/unmodified/public/2021-09/markjackson250x350.png?itok=D5pZBkUI |
+| p120 | 肖恩·马里昂 | Shawn Marion | https://cdn.nba.com/teams/legacy/www.nba.com/suns/sites/suns/files/shawn_marion_retires_35.jpg |
+| p121 | 杰梅因·奥尼尔 | Jermaine O'Neal | https://cdn.nba.com/teams/legacy/www.nba.com/warriors/sites/warriors/files/legacy/photos/6_4.jpg |
+| p125 | 理查德·汉密尔顿 | Richard Hamilton | https://thesource.com/wp-content/uploads/2015/02/hamilton_640_130710.jpg |
+| p126 | 迈克尔·里德 | Michael Redd | https://cdn.nba.com/teams/legacy/www.nba.com/suns/sites/suns/files/legacy/photos/redd_gallery_allstar2.jpg |
