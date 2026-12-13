@@ -11,7 +11,7 @@ import { teamLabel } from '../ui/player.js';
 import { PLAN_BY_ID } from '../data/scouting.js';
 import { currentSeries, recordPlayoffGame, advanceRound } from './bracket.js';
 import { Sfx } from '../ui/audio.js';
-import { createPixelCourt } from '../ui/court-pixel.js';
+import { createPixelCourt, playClutchShot } from '../ui/court-pixel.js';
 import {
   createGame, simulate, nextQuarter, substitute, autoSubs, timeout as callTimeout,
   setTactic, clockText, boxRows, winner, OFF_TACTICS, DEF_TACTICS, onCourtOf, makeOpponent, MATRIX,
@@ -322,6 +322,9 @@ function playCourtEvents(c, evs) {
     if (e && e.kind === 'make' && e.side) {
       c.lastMadeBySide = c.lastMadeBySide || {};
       c.lastMadeBySide[e.side] = e;
+    }
+    if (e && (e.kind === 'make' || e.kind === 'miss' || e.kind === 'ft') && e.side) {
+      c.lastShot = e;
     }
   }
   if (!c.court) return;
@@ -730,6 +733,46 @@ function openSubs(c) {
 async function showFinal(c) {
   const g = c.game;
   const won = winner(g) === 'us';
+  const diff = g.score.us - g.score.them;
+  const last = c.lastShot;
+
+  // 最后两分钟结束的最后一球：镜头拉近，高清像素回放
+  if (!c.clutchShotShown && last && Number.isFinite(last.clock) && last.clock <= 120 && last.q >= 4 && last.kind !== 'ft') {
+    const side = last.side;
+    const player = g.rosters[side].find((x) => x.id === last.by);
+    const opp = g.rosters[side === 'us' ? 'them' : 'us'].find((x) => g.onCourt[side === 'us' ? 'them' : 'us'].includes(x.id)) || null;
+    if (player) {
+      c.clutchShotShown = true;
+      const made = last.kind === 'make';
+      const points = last.pts || 2;
+      const margin = Math.abs(diff);
+      let label;
+      if (side === 'us') label = made ? (margin <= 2 ? '绝杀' : '制胜一球') : (margin <= 2 ? '绝杀不中' : '关键一球');
+      else label = made ? '被绝杀' : '对手绝杀不中';
+      const usColor = (c.run.team && c.run.team.palette && c.run.team.palette.primary) || '#f2b23c';
+      const usDark = (c.run.team && c.run.team.palette && c.run.team.palette.dark) || '#8c5a1f';
+      const oppColor = (c.team && c.team.color) || '#3d6fb5';
+      const oppDark = '#1f3d69';
+      try {
+        await playClutchShot({
+          player,
+          defender: opp,
+          side,
+          made,
+          points,
+          label,
+          usAbbr: (c.run.team && c.run.team.abbr) || 'MAM',
+          themAbbr: (c.team && c.team.abbr) || (g.oppName || 'OPP').slice(0, 3),
+          usScore: g.score.us,
+          themScore: g.score.them,
+          color: side === 'us' ? usColor : oppColor,
+          dark: side === 'us' ? usDark : oppDark,
+          oppColor: side === 'us' ? oppColor : usColor,
+          oppDark: side === 'us' ? oppDark : usDark,
+        });
+      } catch (e) { /* 演出失败不要挡终场 */ }
+    }
+  }
 
   Sfx.horn();
   setTimeout(() => Sfx.crowd(1, 1.6), 300);

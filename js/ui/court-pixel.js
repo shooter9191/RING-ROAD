@@ -1,6 +1,7 @@
 // 全场像素比赛画面：640×360，10 个球员同屏，Canvas 程序化绘制。
 // 和 court.js 保持同一套 API，game.js / highlight.js 可以直接换渲染器。
 import { el } from './dom.js';
+import { lookOf } from '../data/player-looks.js';
 
 const W = 640;
 const H = 360;
@@ -128,6 +129,7 @@ function drawCourt(g) {
 }
 
 function drawPlayer(g, p, now) {
+  const look = p.look || { skin: 0, hair: 'short', accessory: 'none', heightScale: 1, widthScale: 1 };
   const x = px(p.x);
   const ground = px(p.y);
   const moving = Math.abs(p.x - p.tx) > 1.5 || Math.abs(p.y - p.ty) > 1.5;
@@ -136,52 +138,102 @@ function drawPlayer(g, p, now) {
   const bob = moving ? Math.abs(Math.sin(phase)) * 1.2 : Math.sin(now / 420 + (p.phase || 0)) * 0.5;
   const shooting = p.state === 'shoot';
   const defending = p.state === 'defend';
-  const jump = shooting ? -Math.sin(Math.min(1, Math.max(0, (now - p.shootStart) / 260)) * Math.PI) * 12 : 0;
-  const skin = SKIN[hashStr(p.id) % SKIN.length];
-  const dir = p.dir || 1;
+  const jumpDur = p.jumpDur || 260;
+  const jump = shooting ? -Math.sin(Math.min(1, Math.max(0, (now - p.shootStart) / jumpDur)) * Math.PI) * 16 : 0;
+  const skin = SKIN[look.skin % SKIN.length];
+  const hs = look.heightScale || 1;
+  const ws = look.widthScale || 1;
 
-  // 影子
+  // 影子（不跟着身高拉伸）
   g.fillStyle = 'rgba(0,0,0,.45)';
   g.beginPath();
-  g.ellipse(x, ground + 1, 11, 3, 0, 0, Math.PI * 2);
+  g.ellipse(x, ground + 1, 10 * ws, 2.6, 0, 0, Math.PI * 2);
   g.fill();
 
-  const baseY = ground - 7 + jump - bob;
+  g.save();
+  g.translate(x, ground);
+  g.scale(ws, hs);
+
+  const baseY = -7 + jump - bob;
   // 腿
   g.fillStyle = skin;
-  g.fillRect(x - 6, baseY - 12 + legSwing, 4, 14);
-  g.fillRect(x + 2, baseY - 12 - legSwing, 4, 14);
+  g.fillRect(-6, baseY - 12 + legSwing, 4, 14);
+  g.fillRect(2, baseY - 12 - legSwing, 4, 14);
   // 短裤
   g.fillStyle = p.dark;
-  g.fillRect(x - 8, baseY - 17, 16, 7);
+  g.fillRect(-8, baseY - 17, 16, 7);
   // 球衣
   g.fillStyle = p.color;
-  g.fillRect(x - 8, baseY - 30, 16, 14);
+  g.fillRect(-8, baseY - 30, 16, 14);
   g.fillStyle = 'rgba(255,255,255,.22)';
-  g.fillRect(x - 6, baseY - 28, 3, 10);
+  g.fillRect(-6, baseY - 28, 3, 10);
   // 号码
   g.fillStyle = '#fff';
   g.font = '7px "Barlow Condensed", monospace';
   g.textAlign = 'center';
-  g.fillText(String(p.num ?? '').slice(0, 2), x, baseY - 19);
+  g.fillText(String(p.num ?? '').slice(0, 2), 0, baseY - 19);
   g.textAlign = 'left';
   // 头
   g.fillStyle = skin;
-  g.fillRect(x - 4, baseY - 39, 8, 9);
-  g.fillStyle = '#18120e';
-  g.fillRect(x - 4, baseY - 40, 8, 3);
+  g.fillRect(-4, baseY - 39, 8, 9);
+  // 发型
+  if (look.hair === 'bald') {
+    g.fillStyle = 'rgba(0,0,0,.18)';
+    g.fillRect(-3, baseY - 39, 6, 2);
+  } else if (look.hair === 'afro') {
+    g.fillStyle = '#18120e';
+    g.fillRect(-6, baseY - 45, 12, 7);
+    g.fillRect(-5, baseY - 39, 2, 3);
+    g.fillRect(3, baseY - 39, 2, 3);
+  } else if (look.hair === 'braids') {
+    g.fillStyle = '#18120e';
+    g.fillRect(-4, baseY - 40, 8, 3);
+    for (let i = -3; i <= 3; i += 2) g.fillRect(i, baseY - 37, 1, 4);
+  } else if (look.hair === 'long') {
+    g.fillStyle = '#2a1b13';
+    g.fillRect(-5, baseY - 41, 10, 4);
+    g.fillRect(-6, baseY - 38, 2, 8);
+    g.fillRect(4, baseY - 38, 2, 8);
+  } else if (look.hair === 'dyed') {
+    g.fillStyle = '#c96b8e';
+    g.fillRect(-4, baseY - 41, 8, 4);
+  } else {
+    g.fillStyle = '#18120e';
+    g.fillRect(-4, baseY - 40, 8, 3);
+  }
+  // 配件
+  if (look.accessory === 'headband') {
+    g.fillStyle = p.color;
+    g.fillRect(-4, baseY - 36, 8, 2);
+  } else if (look.accessory === 'goggles') {
+    g.fillStyle = '#d7dde6';
+    g.fillRect(-4, baseY - 34, 8, 2);
+    g.fillStyle = '#111';
+    g.fillRect(-3, baseY - 33, 2, 2);
+    g.fillRect(1, baseY - 33, 2, 2);
+  }
   // 手臂
+  const sleeve = look.accessory === 'sleeve';
   g.fillStyle = skin;
   if (shooting || defending) {
-    g.fillRect(x - 11, baseY - 36, 3, 12);
-    g.fillRect(x + 8, baseY - 36, 3, 12);
+    g.fillRect(-11, baseY - 36 - (look.signature === 'highRelease' ? 3 : 0), 3, 12);
+    g.fillRect(8, baseY - 36 - (look.signature === 'highRelease' ? 3 : 0), 3, 12);
+    if (sleeve) {
+      g.fillStyle = p.dark;
+      g.fillRect(8, baseY - 36, 3, 7);
+    }
   } else {
-    g.fillRect(x - 11, baseY - 29 + legSwing * 0.4, 3, 12);
-    g.fillRect(x + 8, baseY - 29 - legSwing * 0.4, 3, 12);
+    g.fillRect(-11, baseY - 29 + legSwing * 0.4, 3, 12);
+    g.fillRect(8, baseY - 29 - legSwing * 0.4, 3, 12);
+    if (sleeve) {
+      g.fillStyle = p.dark;
+      g.fillRect(8, baseY - 27, 3, 6);
+    }
   }
   // 球衣侧面
   g.fillStyle = 'rgba(0,0,0,.28)';
-  g.fillRect(x + (dir > 0 ? 7 : -8), baseY - 30, 1, 14);
+  g.fillRect(7, baseY - 30, 1, 14);
+  g.restore();
 }
 
 function drawBall(g, x, y, size = 7) {
@@ -240,6 +292,7 @@ export function createPixelCourt(host) {
         state.players.set(key, rec);
       }
       rec.p = p;
+      rec.look = lookOf(p);
       rec.color = side === 'us' ? state.colors.us : state.colors.them;
       rec.dark = side === 'us' ? '#8c5a1f' : '#1f3d69';
     }
@@ -338,8 +391,8 @@ export function createPixelCourt(host) {
       return Math.sqrt((r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2);
     };
     let opp = them || '#3d6fb5';
-    if (themAlt && dist(us, themAlt) > dist(us, opp) + 20) opp = themAlt;
-    if (dist(us, opp) < 40) opp = '#e9e6dc';
+    if (dist(us, opp) < 70 && themAlt && dist(us, themAlt) > dist(us, opp) + 20) opp = themAlt;
+    if (dist(us, opp) < 35) opp = '#e9e6dc';
     state.colors.us = us || '#f2b23c';
     state.colors.them = opp;
     for (const rec of state.players.values()) {
@@ -432,3 +485,152 @@ export function createPixelCourt(host) {
     attack: () => state.attackRight,
   };
 }
+
+/** 最后一分钟的最后一球：镜头拉近的高清像素绝杀回放 */
+export function playClutchShot({
+  player, defender, side, made, points = 2, label = '绝杀',
+  usAbbr = 'MAM', themAbbr = 'OPP', usScore = 0, themScore = 0,
+  color = '#f2b23c', dark = '#8c5a1f', oppColor = '#3d6fb5', oppDark = '#1f3d69',
+  duration = 2800,
+} = {}) {
+  return new Promise((resolve) => {
+    if (typeof window !== 'undefined' && window.matchMedia
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      resolve();
+      return;
+    }
+    // 两队同色时，防守方用白色/客场色，别让画面糊成一片
+    const rgb = (hex) => {
+      const s = String(hex || '').replace('#', '');
+      if (s.length !== 6) return [0, 0, 0];
+      return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+    };
+    const dist = (a, b) => {
+      const [r1, g1, b1] = rgb(a);
+      const [r2, g2, b2] = rgb(b);
+      return Math.sqrt((r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2);
+    };
+    let shooterColor = color;
+    let defenderColor = oppColor;
+    if (dist(shooterColor, defenderColor) < 40) defenderColor = '#e9e6dc';
+
+    const ov = el('div.pc');
+    const card = el('div.pc-card');
+    const head = el('div.pc-head');
+    head.append(el('span.pc-kicker', { text: 'CLUTCH SHOT · 最后两分钟' }));
+    head.append(el('span.pc-live', { text: '● REPLAY' }));
+    card.append(head);
+
+    const canvas = el('canvas.pc-canvas', { width: 960, height: 540 });
+    card.append(canvas);
+
+    const foot = el('div.pc-foot');
+    const name = el('div.pc-name');
+    name.append(el('b', { text: player ? player.cn : '关键一投' }));
+    name.append(el('span', { text: `${label} · ${points} 分 · ${made ? '命中' : '不中'}` }));
+    foot.append(name);
+    const skip = el('button.btn.btn-outline.btn-sm', { text: '跳过' });
+    foot.append(skip);
+    card.append(foot);
+    ov.append(card);
+    document.body.append(ov);
+
+    const g = canvas.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    const start = performance.now();
+    let done = false;
+    let raf = 0;
+    const close = () => {
+      if (done) return;
+      done = true;
+      cancelAnimationFrame(raf);
+      ov.remove();
+      document.removeEventListener('keydown', onKey);
+      resolve();
+    };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    skip.onclick = close;
+    ov.onclick = (e) => { if (e.target === ov) close(); };
+
+    const shooterLook = lookOf(player || { id: 'shooter', en: '', pos: 'SG', era: '1990s' });
+    const defLook = defender
+      ? lookOf(defender)
+      : { ...shooterLook, heightScale: 1.03, widthScale: 1.02, hair: 'short', accessory: 'none' };
+    const shooter = {
+      id: player ? player.id : 'shooter', num: player ? player.num : 0,
+      color: shooterColor, dark, look: shooterLook, x: 300, y: 270, tx: 300, ty: 270,
+      state: 'idle', shootStart: 0, phase: 1.7, dir: 1, jumpDur: 620,
+    };
+    const def = {
+      id: 'defender', num: 0, color: defenderColor, dark: oppDark, look: defLook,
+      x: 372, y: 274, tx: 372, ty: 274, state: 'defend', phase: 3.1, dir: -1,
+    };
+    const hoop = side === 'us' ? HOOPS.right : HOOPS.left;
+    const camX = side === 'us' ? 512 : 128;
+    const camY = 194;
+
+    const draw = (now) => {
+      const t = Math.min(1, (now - start) / duration);
+      const zoom = 2.44 + Math.sin(Math.min(1, t) * Math.PI) * 0.2;
+      g.fillStyle = '#05070a';
+      g.fillRect(0, 0, 960, 540);
+      g.save();
+      g.translate(480, 270);
+      g.scale(zoom, zoom);
+      g.translate(-camX, -camY);
+
+      drawCrowd(g, now);
+      drawCourt(g);
+
+      shooter.state = t > 0.34 ? 'shoot' : 'idle';
+      shooter.shootStart = start + duration * 0.3;
+      shooter.x = side === 'us' ? 438 : 202;
+      shooter.y = 250;
+      shooter.dir = side === 'us' ? 1 : -1;
+      def.x = side === 'us' ? 486 : 154;
+      def.y = 254;
+      def.dir = side === 'us' ? -1 : 1;
+      drawPlayer(g, shooter, now);
+      drawPlayer(g, def, now);
+
+      if (t < 0.48) {
+        const dribble = Math.abs(Math.sin(now / 110)) * 10;
+        drawBall(g, shooter.x + 12 * shooter.dir, shooter.y - 22 + dribble, 7);
+      } else {
+        const k = Math.min(1, (t - 0.48) / 0.38);
+        const sx = shooter.x + 12 * shooter.dir;
+        const sy = shooter.y - 34;
+        const x = sx + (hoop.x - sx) * k;
+        const y = sy + (hoop.y - sy) * k - Math.sin(k * Math.PI) * 120;
+        drawBall(g, x, y, 7);
+        if (k >= 1) {
+          if (made) {
+            g.fillStyle = 'rgba(255,230,175,.34)';
+            g.fillRect(hoop.x - 18, hoop.y - 10, 36, 40);
+          } else {
+            g.fillStyle = 'rgba(255,90,70,.25)';
+            g.fillRect(hoop.x - 12, hoop.y - 6, 24, 12);
+          }
+        }
+      }
+      g.restore();
+
+      // 镜头暗角
+      const vg = g.createRadialGradient(480, 270, 200, 480, 270, 600);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, 'rgba(0,0,0,.55)');
+      g.fillStyle = vg;
+      g.fillRect(0, 0, 960, 540);
+    };
+
+    const tick = (now) => {
+      if (done) return;
+      draw(now);
+      if ((now - start) / duration < 1) raf = requestAnimationFrame(tick);
+      else setTimeout(close, 350);
+    };
+    raf = requestAnimationFrame(tick);
+  });
+}
+

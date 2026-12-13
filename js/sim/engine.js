@@ -485,6 +485,9 @@ function simPossession(game, side, r) {
 export function simulate(game, { stopAtClutch = true, untilClock = null } = {}) {
   const r = rng((game.seed ^ (game.q * 7919) ^ (game.score.us * 31 + game.score.them * 17) ^ Math.round(game.clock * 7)) >>> 0);
   const events = [];
+  const emit = (ev) => {
+    if (ev) { ev.clock = game.clock; ev.q = game.q; events.push(ev); }
+  };
   const pace = (game.teamRating.us.pace + game.teamRating.them.pace) / 2;
   const secPer = 2880 / (pace * 2);
   let guard = 0;
@@ -509,19 +512,19 @@ export function simulate(game, { stopAtClutch = true, untilClock = null } = {}) 
       game.run[side === 'us' ? 'them' : 'us'] = 0;
       if (game.run[side] >= 8) game.momentum = side === 'us' ? 1 : -1;
       else if (game.momentum === (side === 'us' ? -1 : 1)) game.momentum = 0;
-      events.push(ev);
+      emit(ev);
       if (events.length > 5) events.shift();
     } else if (ev.kind === 'orb') {
-      events.push(ev);
+      emit(ev);
     } else {
       game.run[side] = 0;
-      if (ev.kind === 'to') events.push(ev);
+      if (ev.kind === 'to') emit(ev);
     }
 
     if (stopAtClutch && game.q === 4 && !game.clutchStarted && game.clock <= 180 && Math.abs(game.score.us - game.score.them) <= 9) {
       game.clutchStarted = true;
       game.stage = 'clutch';
-      events.push({ kind: 'clutch', text: '最后三分钟，分差咬在一个回合之内。' });
+      emit({ kind: 'clutch', text: '最后三分钟，分差咬在一个回合之内。' });
       return events;
     }
   }
@@ -535,7 +538,7 @@ export function simulate(game, { stopAtClutch = true, untilClock = null } = {}) 
         game.clock = 300;
         game.stage = 'playing';
         game.clutchStarted = true;
-        events.push({ kind: 'clutch', text: `打平，进入第 ${game.q - 4} 个加时。` });
+        emit({ kind: 'clutch', text: `打平，进入第 ${game.q - 4} 个加时。` });
         return events;
       }
       game.stage = 'final';
