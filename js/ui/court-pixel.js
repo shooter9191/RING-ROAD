@@ -300,28 +300,34 @@ function drawBall(g, x, y, size = 7) {
 
 function drawNameTags(g, players) {
   const placed = [];
-  g.font = '5px "Barlow Condensed", "Noto Sans SC", sans-serif';
+  g.font = '700 7px "Barlow Condensed", "Noto Sans SC", sans-serif';
   g.textAlign = 'center';
   for (const p of players) {
     const cn = p.p && p.p.cn ? String(p.p.cn).split('·').pop() : '';
     if (!cn) continue;
     const label = cn.length > 3 ? cn.slice(-3) : cn;
     const tw = g.measureText(label).width;
-    const w = tw + 5;
-    const h = 7;
+    const w = tw + 8;
+    const h = 10;
     let x = Math.max(4, Math.min(W - w - 4, p.x - w / 2));
-    let y = p.y - 62 * ((p.look && p.look.heightScale) || 1) - 7;
+    let y = p.y - 62 * ((p.look && p.look.heightScale) || 1) - 12;
     let ok = false;
-    for (let tries = 0; tries < 3 && !ok; tries++) {
+    for (let tries = 0; tries < 4 && !ok; tries++) {
       ok = !placed.some((r) => x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y);
-      if (!ok) y -= 8;
+      if (!ok) y -= 11;
     }
     if (!ok) continue;
     placed.push({ x, y, w, h });
-    g.fillStyle = 'rgba(3,5,7,.76)';
+    g.fillStyle = 'rgba(2,4,7,.88)';
     g.fillRect(x, y, w, h);
-    g.fillStyle = 'rgba(245,237,219,.9)';
-    g.fillText(label, x + w / 2, y + 5.4);
+    // 左侧队色小条，方便一眼分敌我
+    g.fillStyle = p.color;
+    g.fillRect(x, y, 2, h);
+    g.strokeStyle = 'rgba(255,255,255,.18)';
+    g.lineWidth = 1;
+    g.strokeRect(x + .5, y + .5, w - 1, h - 1);
+    g.fillStyle = '#fff8e8';
+    g.fillText(label, x + w / 2 + 1, y + 7.6);
   }
   g.textAlign = 'left';
 }
