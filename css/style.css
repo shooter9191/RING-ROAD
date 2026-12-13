@@ -25,8 +25,8 @@
   --text:#e9e7e1;
   --dim:#949aa1;
   --dim2:#666c74;
-  --amber:var(--amber);
-  --amber2:var(--amber2);
+  --amber:#f2b23c;
+  --amber2:#ffd27a;
   --amber-dim:color-mix(in srgb, var(--amber) 16%, transparent);
   --red:#e05a45;
   --green:#43c489;

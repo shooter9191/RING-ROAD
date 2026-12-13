@@ -1,0 +1,59 @@
+/* =========================================================
+   球员头像（真人 cutout / 球衣艺术兜底）
+   由 js/ui/photo.js 生成：.face.has-photo 或 .face.is-art
+   ========================================================= */
+.face{
+  position:relative;
+  display:flex;align-items:flex-end;justify-content:center;
+  overflow:hidden;
+}
+.face > img{
+  width:100%;height:100%;
+  object-fit:contain;object-position:bottom center;
+  filter:drop-shadow(0 8px 16px rgba(0,0,0,.55)) contrast(1.04) saturate(.98);
+  z-index:1;
+}
+/* 没照片：保留原来的球衣艺术图（按高度铺满，别缩成一小块） */
+.face.is-art > svg{width:auto;height:100%;max-width:100%;filter:drop-shadow(0 6px 10px rgba(0,0,0,.5))}
+.face.is-art{background:radial-gradient(ellipse 60% 45% at 50% 78%, color-mix(in srgb, var(--team, #666) 22%, transparent), transparent 70%)}
+/* 球衣号角标 */
+.face-num{
+  position:absolute;right:2px;bottom:2px;z-index:2;
+  font-family:var(--f-disp);font-weight:900;font-size:11px;line-height:1;
+  color:var(--text);background:rgba(0,0,0,.55);
+  border:1px solid rgba(255,255,255,.16);border-radius:3px;padding:2px 4px;
+}
+.face-num:empty{display:none}
+
+/* 揭晓页卡片：照片占卡片上半部 */
+.rc-face{width:100%;height:92px;margin:0 auto 6px;z-index:1}
+.rc-face > img{transform:translateY(2px)}
+.rc-face.is-art{height:84px}
+
+/* 阵容首发卡：照片大一些，球衣号角标放右上 */
+.sc-face{width:100%;height:98px;margin-bottom:2px;z-index:1}
+.sc-face .face-num{font-size:12px;right:4px;bottom:4px}
+.slot-card.is-empty .sc-face{display:none}
+
+/* 板凳 chip：小圆头像 */
+.chip-face{
+  width:24px;height:24px;flex:none;border-radius:50%;
+  background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);
+  align-items:center;
+}
+.chip-face > img{width:112%;height:112%;object-fit:cover;object-position:top center;transform:translateY(-2px)}
+.chip-face.is-art > svg{width:16px;height:20px}
+.chip-face.is-art::after{content:none}
+.chip-face .face-num{display:none}
+
+/* 球员详情弹窗：左侧头像 */
+.pd-head{display:flex;align-items:center;gap:12px}
+.pd-face{width:68px;height:72px;flex:none;border-radius:8px;background:rgba(255,255,255,.04)}
+.pd-face.is-art::after{content:none}
+
+/* 窄屏：首发卡照片别太高 */
+@media (max-width:680px){
+  .sc-face{height:84px}
+  .rc-face{height:76px}
+  .rc-face.is-art{height:70px}
+}

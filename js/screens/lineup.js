@@ -1,6 +1,7 @@
 // 阵容与构筑：揭晓八个人、排首发、选体系、花训练点。
 import { el, toast, modal, closeModal } from '../ui/dom.js';
 import { jerseySvg, lighten, darken } from '../ui/cards.js';
+import { playerFace } from '../ui/photo.js';
 import { appBar, money, statBar, sectionTitle } from '../ui/chrome.js';
 import { POS_ORDER, POS_CN, teamProfile, fitFactor } from '../sim/ratings.js';
 import { autoLineup, saveState, buildSchedule } from '../state.js';
@@ -87,6 +88,7 @@ function mainColumn(run, profile, host, app) {
     if (!p) continue;
     const chip = el('button.bench-chip' + (p.locked ? '.is-locked' : '') + (p.injury ? '.is-injured' : ''));
     chip.style.setProperty('--team', posColor(p.pos));
+    chip.append(playerFace(p, { cls: 'chip-face', num: false }));
     chip.append(el('span', { text: p.pos }));
     chip.append(el('b', { text: p.cn }));
     chip.append(el('em', { text: p.injury ? `伤停 ${p.injury} 场` : `$${money(p.price)}M` }));
@@ -191,7 +193,7 @@ function slotCard(run, slot, p, i, host, app) {
   card.style.setProperty('--team-dk', darken(posColor(p.pos), 0.4));
   card.style.setProperty('--team2', lighten(posColor(p.pos), 0.75));
   card.append(el('span.sc-pos', { text: slot }));
-  const jw = el('div.sc-jersey', { html: jerseySvg(p.num) });
+  const jw = playerFace(p, { cls: 'sc-face', lazy: false });
   card.append(jw);
   card.append(el('b', { text: p.cn }));
   const sub = el('span.sc-sub');
@@ -326,7 +328,7 @@ function reveal(host, app) {
     card.style.setProperty('--team-lt', lighten(posColor(p.pos), 0.4));
     card.style.setProperty('--team-dk', darken(posColor(p.pos), 0.4));
     card.style.setProperty('--team2', lighten(posColor(p.pos), 0.75));
-    const jw = el('div.rc-jersey', { html: jerseySvg(p.num) });
+    const jw = playerFace(p, { cls: 'rc-face', num: false, lazy: false });
     card.append(jw);
     card.append(el('span.rc-pos', { text: p.pos }));
     card.append(el('b', { text: p.cn }));
@@ -360,6 +362,7 @@ function reveal(host, app) {
 function playerDetail(p) {
   const box = el('div.pdetail');
   const head = el('div.pd-head');
+  head.append(playerFace(p, { cls: 'pd-face', num: false }));
   head.append(el('span.pd-pos', { text: p.pos }));
   const t = el('div');
   t.append(el('b', { text: p.cn }));
