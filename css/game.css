@@ -550,3 +550,14 @@ body.hl-open{overflow:hidden}
   .px-foot{padding:8px 12px}
   .px-name b{font-size:13px}
 }
+
+/* ---------- 全场像素比赛画面 ---------- */
+.court-pixel{
+  display:block;width:100%;height:auto;aspect-ratio:16/9;
+  image-rendering:pixelated;background:#07090c;
+  border:1px solid var(--line2);
+}
+.hl-court .court-pixel{width:100%;height:100%;object-fit:contain;border:0}
+@media (max-width:680px){
+  .court-pixel{min-height:180px}
+}

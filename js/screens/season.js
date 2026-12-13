@@ -11,7 +11,6 @@ import {
   DYNASTY_MAX_SEASONS, activePool, prepareGameLineup, rivalOf, recordMatchup, rollInjury, tickInjuries,
 } from '../dynasty.js';
 import { showHighlights } from '../ui/highlight.js';
-import { playPixelMoment, pixelEnabled } from '../ui/pixel-cutin.js';
 import { STORIES, STORY_BY_ID, applyStoryEffect } from '../data/stories.js';
 
 export function render(host, app) {
@@ -227,10 +226,8 @@ function nextCard(run, profile, game, host, app, idx) {
     };
     if (res.g) {
       // 集锦放完（或跳过）再揭晓比分；动画期间别用 toast 剧透
-      const hl = showHighlights(res.g, run, team, {
-        onClose: () => maybeQuickPixel(res.g, run, team, done),
-      });
-      if (!hl) maybeQuickPixel(res.g, run, team, done);
+      const hl = showHighlights(res.g, run, team, { onFinish: done });
+      if (!hl) done();
     } else {
       done();
     }
@@ -348,41 +345,6 @@ function quickSim(run, team, game, profile) {
   run.season.idx++;
   if (run.season.idx >= run.season.games.length) finalizeRegular(run);
   return { g, text: `${w === 'us' ? '赢' : '输'}了 ${g.score.us}-${g.score.them} · vs ${g.oppName}` };
-}
-
-/** 快速模拟：比分接近的胜负，在集锦关闭后补一个像素关键镜头 */
-function maybeQuickPixel(g, run, team, done) {
-  const diff = g.score.us - g.score.them;
-  if (!pixelEnabled() || diff === 0 || Math.abs(diff) > 3) { done(); return; }
-  const side = diff > 0 ? 'us' : 'them';
-  const shot = [...(g.events || [])].reverse().find((e) => e.kind === 'make' && e.side === side);
-  const roster = g.rosters && g.rosters[side];
-  const p = shot && roster ? roster.find((x) => x.id === shot.by) : null;
-  if (!shot || !p) { done(); return; }
-
-  const points = shot.pts || 2;
-  const margin = Math.abs(diff);
-  const label = diff > 0
-    ? (diff <= 2 && points >= diff ? '绝杀' : '制胜一球')
-    : (margin <= 2 && points >= margin ? '被绝杀' : '被制胜');
-  const usColor = (run.team && run.team.palette && run.team.palette.primary) || '#f2b23c';
-  const usDark = (run.team && run.team.palette && run.team.palette.dark) || '#8c5a1f';
-  const oppColor = (team && team.color) || '#3d6fb5';
-  const oppDark = '#1f3d69';
-  playPixelMoment({
-    playerName: p.cn,
-    num: p.num,
-    label,
-    points,
-    usAbbr: (run.team && run.team.abbr) || 'MAM',
-    themAbbr: (team && team.abbr) || (g.oppName || 'OPP').slice(0, 3),
-    usScore: g.score.us,
-    themScore: g.score.them,
-    color: side === 'us' ? usColor : oppColor,
-    dark: side === 'us' ? usDark : oppDark,
-    oppColor: side === 'us' ? oppColor : usColor,
-    oppDark: side === 'us' ? oppDark : usDark,
-  }).then(done).catch(done);
 }
 
 function afterGame(run, host, app) {

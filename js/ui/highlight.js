@@ -1,7 +1,7 @@
 // 比赛集锦：快速模拟之后，用球场把关键回合演一遍。
 // 不改变比赛结果，只做「看完再走」的转播层；可跳过。
 import { el, sleep } from './dom.js';
-import { createCourt } from './court.js';
+import { createPixelCourt } from './court-pixel.js';
 import { Sfx } from './audio.js';
 
 function pickHighlights(g) {
@@ -84,9 +84,9 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
   document.body.append(ov);
   document.body.classList.add('hl-open');
 
-  const court = createCourt(courtHost);
+  const court = createPixelCourt(courtHost);
   if (run.team && run.team.palette) {
-    court.setColors(run.team.palette.primary, (team && team.color) || '#888', usAbbr);
+    court.setColors(run.team.palette.primary, (team && team.color) || '#888', usAbbr, team && team.color2);
   }
   const onCourt = (side) => {
     const roster = (g.rosters && g.rosters[side]) || [];

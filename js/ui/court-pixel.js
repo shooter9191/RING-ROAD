@@ -1,0 +1,434 @@
+// 全场像素比赛画面：640×360，10 个球员同屏，Canvas 程序化绘制。
+// 和 court.js 保持同一套 API，game.js / highlight.js 可以直接换渲染器。
+import { el } from './dom.js';
+
+const W = 640;
+const H = 360;
+const FLOOR = { x: 24, y: 64, w: 592, h: 272 };
+const HOOPS = { left: { x: 56, y: 190 }, right: { x: 584, y: 190 } };
+const OFF = {
+  PG: { x: 360, y: 196 },
+  SG: { x: 442, y: 126 },
+  SF: { x: 540, y: 108 },
+  PF: { x: 442, y: 272 },
+  C: { x: 506, y: 216 },
+};
+const DEF = {
+  PG: { x: 410, y: 196 },
+  SG: { x: 472, y: 154 },
+  SF: { x: 552, y: 124 },
+  PF: { x: 472, y: 252 },
+  C: { x: 522, y: 212 },
+};
+const SKIN = ['#8d5a3a', '#a86b45', '#c1885e', '#6f442c', '#b97a52'];
+const POS_ORDER = ['PG', 'SG', 'SF', 'PF', 'C'];
+
+function hashStr(s) {
+  let h = 2166136261;
+  for (let i = 0; i < String(s).length; i++) {
+    h ^= String(s).charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function px(v) { return Math.round(v); }
+
+function drawCrowd(g, t) {
+  g.fillStyle = '#070a0d';
+  g.fillRect(0, 0, W, 64);
+  for (let y = 3; y < 60; y += 4) {
+    for (let x = 0; x < W; x += 4) {
+      const n = (x * 17 + y * 11 + ((x * y) % 13)) % 23;
+      if (n < 3) g.fillStyle = '#171d25';
+      else if (n < 7) g.fillStyle = '#0e1319';
+      else if (n < 10) g.fillStyle = '#20242c';
+      else if (n < 12) g.fillStyle = '#2a1d17';
+      else continue;
+      g.fillRect(x, y, 3, 2);
+    }
+  }
+  g.fillStyle = 'rgba(255,255,255,.045)';
+  for (let y = 16; y < 64; y += 16) g.fillRect(0, y, W, 1);
+  const flash = Math.sin(t / 180) > 0.93;
+  if (flash) {
+    for (let i = 0; i < 12; i++) {
+      g.fillStyle = i % 3 ? '#dce8ff' : '#fff1bd';
+      g.fillRect((i * 53 + 17) % W, 4 + ((i * 19) % 52), 2, 2);
+    }
+  }
+}
+
+function drawCourt(g) {
+  // 观众席到地板之间的暗带
+  g.fillStyle = '#0b0f14';
+  g.fillRect(0, 60, W, 8);
+  // 地板
+  g.fillStyle = '#6b4a2c';
+  g.fillRect(FLOOR.x, FLOOR.y, FLOOR.w, FLOOR.h);
+  for (let i = 0; i < 16; i++) {
+    g.fillStyle = i % 2 ? '#75502f' : '#634428';
+    g.fillRect(FLOOR.x + i * 37, FLOOR.y, 37, FLOOR.h);
+  }
+  // 地板高光
+  const gl = g.createLinearGradient(0, FLOOR.y, 0, FLOOR.y + FLOOR.h);
+  gl.addColorStop(0, 'rgba(255,235,190,.08)');
+  gl.addColorStop(0.5, 'rgba(255,235,190,0)');
+  gl.addColorStop(1, 'rgba(0,0,0,.18)');
+  g.fillStyle = gl;
+  g.fillRect(FLOOR.x, FLOOR.y, FLOOR.w, FLOOR.h);
+
+  g.strokeStyle = 'rgba(255,235,200,.48)';
+  g.lineWidth = 2;
+  // 边线
+  g.strokeRect(FLOOR.x + 8, FLOOR.y + 8, FLOOR.w - 16, FLOOR.h - 16);
+  // 中线 + 中圈
+  g.beginPath();
+  g.moveTo(W / 2, FLOOR.y + 8);
+  g.lineTo(W / 2, FLOOR.y + FLOOR.h - 8);
+  g.stroke();
+  g.beginPath();
+  g.arc(W / 2, FLOOR.y + FLOOR.h / 2, 34, 0, Math.PI * 2);
+  g.stroke();
+  // 禁区 + 三分
+  for (const [side, hoop] of Object.entries(HOOPS)) {
+    const dir = side === 'right' ? 1 : -1;
+    const paintX = side === 'right' ? W - 24 - 150 : 24;
+    g.strokeRect(paintX + 8, FLOOR.y + 88, 142, 96);
+    g.beginPath();
+    g.arc(hoop.x, hoop.y, 142, side === 'right' ? Math.PI * 0.62 : Math.PI * 0.38, side === 'right' ? Math.PI * 1.38 : Math.PI * 1.62);
+    g.stroke();
+    // 篮架
+    g.fillStyle = '#d7dde6';
+    g.fillRect(side === 'right' ? W - 32 : 24, hoop.y - 34, 10, 52);
+    g.fillStyle = 'rgba(255,255,255,.16)';
+    g.fillRect(side === 'right' ? W - 32 : 24, hoop.y - 34, 10, 2);
+    g.fillStyle = '#ff5a44';
+    g.fillRect(hoop.x - 8, hoop.y - 4, 16, 3);
+    // 网
+    g.strokeStyle = 'rgba(235,240,250,.62)';
+    g.lineWidth = 1;
+    for (let i = 0; i < 6; i++) {
+      g.beginPath();
+      g.moveTo(hoop.x - 8 + i * 3, hoop.y);
+      g.lineTo(hoop.x - 6 + i * 3 + (i % 2 ? 1 : -1), hoop.y + 18);
+      g.stroke();
+    }
+    g.beginPath();
+    g.moveTo(hoop.x - 8, hoop.y + 8);
+    g.lineTo(hoop.x + 8, hoop.y + 8);
+    g.stroke();
+    g.strokeStyle = 'rgba(255,235,200,.48)';
+    g.lineWidth = 2;
+  }
+  // 球场地板边缘
+  g.strokeStyle = 'rgba(0,0,0,.45)';
+  g.lineWidth = 2;
+  g.strokeRect(FLOOR.x, FLOOR.y, FLOOR.w, FLOOR.h);
+}
+
+function drawPlayer(g, p, now) {
+  const x = px(p.x);
+  const ground = px(p.y);
+  const moving = Math.abs(p.x - p.tx) > 1.5 || Math.abs(p.y - p.ty) > 1.5;
+  const phase = now / (moving ? 95 : 260) + (p.phase || 0);
+  const legSwing = moving ? Math.sin(phase) * 3 : 0;
+  const bob = moving ? Math.abs(Math.sin(phase)) * 1.2 : Math.sin(now / 420 + (p.phase || 0)) * 0.5;
+  const shooting = p.state === 'shoot';
+  const defending = p.state === 'defend';
+  const jump = shooting ? -Math.sin(Math.min(1, Math.max(0, (now - p.shootStart) / 260)) * Math.PI) * 12 : 0;
+  const skin = SKIN[hashStr(p.id) % SKIN.length];
+  const dir = p.dir || 1;
+
+  // 影子
+  g.fillStyle = 'rgba(0,0,0,.45)';
+  g.beginPath();
+  g.ellipse(x, ground + 1, 11, 3, 0, 0, Math.PI * 2);
+  g.fill();
+
+  const baseY = ground - 7 + jump - bob;
+  // 腿
+  g.fillStyle = skin;
+  g.fillRect(x - 6, baseY - 12 + legSwing, 4, 14);
+  g.fillRect(x + 2, baseY - 12 - legSwing, 4, 14);
+  // 短裤
+  g.fillStyle = p.dark;
+  g.fillRect(x - 8, baseY - 17, 16, 7);
+  // 球衣
+  g.fillStyle = p.color;
+  g.fillRect(x - 8, baseY - 30, 16, 14);
+  g.fillStyle = 'rgba(255,255,255,.22)';
+  g.fillRect(x - 6, baseY - 28, 3, 10);
+  // 号码
+  g.fillStyle = '#fff';
+  g.font = '7px "Barlow Condensed", monospace';
+  g.textAlign = 'center';
+  g.fillText(String(p.num ?? '').slice(0, 2), x, baseY - 19);
+  g.textAlign = 'left';
+  // 头
+  g.fillStyle = skin;
+  g.fillRect(x - 4, baseY - 39, 8, 9);
+  g.fillStyle = '#18120e';
+  g.fillRect(x - 4, baseY - 40, 8, 3);
+  // 手臂
+  g.fillStyle = skin;
+  if (shooting || defending) {
+    g.fillRect(x - 11, baseY - 36, 3, 12);
+    g.fillRect(x + 8, baseY - 36, 3, 12);
+  } else {
+    g.fillRect(x - 11, baseY - 29 + legSwing * 0.4, 3, 12);
+    g.fillRect(x + 8, baseY - 29 - legSwing * 0.4, 3, 12);
+  }
+  // 球衣侧面
+  g.fillStyle = 'rgba(0,0,0,.28)';
+  g.fillRect(x + (dir > 0 ? 7 : -8), baseY - 30, 1, 14);
+}
+
+function drawBall(g, x, y, size = 7) {
+  const sx = px(x), sy = px(y);
+  g.fillStyle = 'rgba(0,0,0,.45)';
+  g.beginPath();
+  g.ellipse(sx, 322, size * 0.8, 2, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#1b0f07';
+  g.fillRect(sx - 1, sy - 1, size + 2, size + 2);
+  g.fillStyle = '#e8893a';
+  g.fillRect(sx, sy, size, size);
+  g.fillStyle = '#ffd08a';
+  g.fillRect(sx + 1, sy + 1, 2, 2);
+}
+
+export function createPixelCourt(host) {
+  const canvas = el('canvas.court-pixel', { width: W, height: H });
+  host.append(canvas);
+  const g = canvas.getContext('2d');
+  g.imageSmoothingEnabled = false;
+
+  const state = {
+    attackRight: true,
+    us: [],
+    them: [],
+    stamina: {},
+    colors: { us: '#f2b23c', them: '#3d6fb5' },
+    players: new Map(),
+    ballHolder: null,
+    shot: null,
+    netFlash: 0,
+    score: null,
+    camX: 430,
+    camY: 170,
+    camZoom: 1.45,
+  };
+
+  const keyOf = (side, p) => `${side}:${p.id}`;
+
+  function sync(list, side) {
+    const seen = new Set();
+    for (const p of list.slice(0, 5)) {
+      const key = keyOf(side, p);
+      seen.add(key);
+      let rec = state.players.get(key);
+      if (!rec) {
+        rec = {
+          id: p.id, side, num: p.num, pos: p.pos,
+          x: side === 'us' ? 280 : 360, y: 240,
+          tx: 320, ty: 240, dir: 1,
+          color: side === 'us' ? state.colors.us : state.colors.them,
+          dark: side === 'us' ? '#8c5a1f' : '#1f3d69',
+          state: 'idle', shootStart: 0, phase: (hashStr(p.id) % 100) / 20,
+        };
+        state.players.set(key, rec);
+      }
+      rec.p = p;
+      rec.color = side === 'us' ? state.colors.us : state.colors.them;
+      rec.dark = side === 'us' ? '#8c5a1f' : '#1f3d69';
+    }
+    for (const [key, rec] of state.players) {
+      if (rec.side === side && !seen.has(key)) state.players.delete(key);
+    }
+  }
+
+  function retarget() {
+    const offense = state.attackRight ? state.us : state.them;
+    const defense = state.attackRight ? state.them : state.us;
+    for (const [list, defending] of [[offense, false], [defense, true]]) {
+      const table = defending ? DEF : OFF;
+      const side = defending
+        ? (state.attackRight ? 'them' : 'us')
+        : (state.attackRight ? 'us' : 'them');
+      const used = new Set();
+      for (const p of list.slice(0, 5)) {
+        const rec = state.players.get(`${side}:${p.id}`);
+        if (!rec) continue;
+        let key = p.pos;
+        if (used.has(key)) key = POS_ORDER.find((k) => !used.has(k)) || key;
+        used.add(key);
+        const spot = table[key] || table.SF;
+        rec.tx = state.attackRight ? spot.x : W - spot.x;
+        rec.ty = spot.y;
+        rec.defending = defending;
+      }
+    }
+    for (const rec of state.players.values()) {
+      if (rec.state !== 'shoot') rec.state = rec.defending ? 'defend' : 'idle';
+    }
+  }
+
+  function update({ us, them, stamina = {} }) {
+    state.us = us || [];
+    state.them = them || [];
+    state.stamina = stamina || {};
+    sync(state.us, 'us');
+    sync(state.them, 'them');
+    if (!state.ballHolder) {
+      const first = (state.attackRight ? state.us : state.them)[0];
+      if (first) state.ballHolder = first.id;
+    }
+    retarget();
+  }
+
+  function setPossession(side) {
+    state.attackRight = side === 'us';
+    state.shot = null;
+    state.netFlash = 0;
+    const list = side === 'us' ? state.us : state.them;
+    state.ballHolder = list[0] ? list[0].id : null;
+    retarget();
+  }
+
+  function shoot({ side, by, made, pts = 2 }) {
+    const wasRight = state.attackRight;
+    state.attackRight = side === 'us';
+    if (wasRight !== state.attackRight) retarget();
+    const key = `${side}:${by}`;
+    let shooter = state.players.get(key);
+    if (!shooter) {
+      const first = (side === 'us' ? state.us : state.them)[0];
+      shooter = first && state.players.get(`${side}:${first.id}`);
+    }
+    if (!shooter) return;
+    const hoop = state.attackRight ? HOOPS.right : HOOPS.left;
+    shooter.state = 'shoot';
+    shooter.shootStart = performance.now();
+    state.ballHolder = null;
+    state.shot = {
+      side,
+      fromX: shooter.x,
+      fromY: shooter.y - 36,
+      toX: hoop.x,
+      toY: hoop.y,
+      start: performance.now(),
+      dur: 900,
+      made: !!made,
+      pts,
+    };
+    shooter.dir = state.attackRight ? 1 : -1;
+    retarget();
+  }
+
+  function setColors(us, them, label, themAlt) {
+    const rgb = (hex) => {
+      const s = String(hex || '').replace('#', '');
+      if (s.length !== 6) return [0, 0, 0];
+      return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+    };
+    const dist = (a, b) => {
+      const [r1, g1, b1] = rgb(a);
+      const [r2, g2, b2] = rgb(b);
+      return Math.sqrt((r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2);
+    };
+    let opp = them || '#3d6fb5';
+    if (themAlt && dist(us, themAlt) > dist(us, opp) + 20) opp = themAlt;
+    if (dist(us, opp) < 40) opp = '#e9e6dc';
+    state.colors.us = us || '#f2b23c';
+    state.colors.them = opp;
+    for (const rec of state.players.values()) {
+      rec.color = rec.side === 'us' ? state.colors.us : state.colors.them;
+    }
+  }
+
+  function setScore(score) {
+    state.score = score || null;
+  }
+
+  function tick(now) {
+    if (!canvas.isConnected) return;
+    const dt = 1 / 60;
+    // 球员移动
+    for (const rec of state.players.values()) {
+      const k = Math.min(1, dt * 8);
+      rec.x += (rec.tx - rec.x) * k;
+      rec.y += (rec.ty - rec.y) * k;
+      if (Math.abs(rec.tx - rec.x) > 0.5) rec.dir = rec.tx > rec.x ? 1 : -1;
+      if (rec.state === 'shoot' && now - rec.shootStart > 1100) rec.state = rec.defending ? 'defend' : 'idle';
+    }
+
+    // 镜头：跟着进攻半场缓慢横移，不硬切
+    const targetX = state.attackRight ? 430 : 210;
+    state.camX += (targetX - state.camX) * 0.06;
+    state.camY += (170 - state.camY) * 0.06;
+
+    g.fillStyle = '#07090c';
+    g.fillRect(0, 0, W, H);
+    g.save();
+    g.translate(W / 2 - state.camX * state.camZoom, H / 2 - state.camY * state.camZoom);
+    g.scale(state.camZoom, state.camZoom);
+
+    drawCrowd(g, now);
+    drawCourt(g);
+
+    // 球员按 y 排序，靠前的后画
+    const list = [...state.players.values()].sort((a, b) => a.y - b.y);
+    for (const rec of list) drawPlayer(g, rec, now);
+
+    // 球
+    const shot = state.shot;
+    if (shot) {
+      const t = Math.min(1, (now - shot.start) / shot.dur);
+      const x = shot.fromX + (shot.toX - shot.fromX) * t;
+      const y = shot.fromY + (shot.toY - shot.fromY) * t - Math.sin(t * Math.PI) * 110;
+      drawBall(g, x, y, 7);
+      if (t >= 1) {
+        if (shot.made) {
+          state.netFlash = 1;
+          g.fillStyle = 'rgba(255,225,170,.28)';
+          g.fillRect(shot.toX - 16, shot.toY - 8, 32, 34);
+        }
+        state.shot = null;
+        const list2 = shot.side === 'us' ? state.us : state.them;
+        state.ballHolder = list2[0] ? list2[0].id : null;
+        if (shot.made) state.netFlash = 1;
+      }
+    } else {
+      const holder = state.ballHolder
+        ? state.players.get(`${state.attackRight ? 'us' : 'them'}:${state.ballHolder}`)
+        : null;
+      if (holder) {
+        const dribble = Math.abs(Math.sin(now / 120 + holder.phase)) * 8;
+        drawBall(g, holder.x + 12, holder.y - 22 + dribble, 7);
+      }
+    }
+    if (state.netFlash > 0) state.netFlash -= dt * 2;
+    g.restore();
+  }
+
+  // 持球人默认球权
+  state.ballHolder = null;
+
+  function loop(now) {
+    tick(now);
+    if (canvas.isConnected) requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  return {
+    state,
+    node: canvas,
+    update,
+    shoot,
+    setPossession,
+    setColors,
+    setScore,
+    attack: () => state.attackRight,
+  };
+}
