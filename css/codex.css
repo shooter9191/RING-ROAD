@@ -201,10 +201,13 @@ body.pd-open{overflow:hidden}
 .pd-ratings{display:flex;flex-direction:column;gap:9px}
 .pd-rating{display:grid;grid-template-columns:44px 1fr 34px;align-items:center;gap:10px}
 .pd-rating-label{font-size:11.5px;color:var(--dim)}
-.pd-bar{height:7px;background:rgba(255,255,255,.06);position:relative;overflow:hidden}
+.pd-bar{height:7px;background:rgba(255,255,255,.09);position:relative;overflow:hidden}
 .pd-bar i{
   display:block;height:100%;
-  background:linear-gradient(90deg,color-mix(in srgb,var(--pd-team) 70%,#000),var(--amber2));
+  background:linear-gradient(90deg,
+    color-mix(in srgb, var(--pd-team) 72%, #000) 0%,
+    color-mix(in srgb, var(--pd-team) 34%, #ffd27a) 62%,
+    #ffd27a 100%);
 }
 .pd-rating-num{font-family:var(--f-mono);font-size:11px;color:var(--text);text-align:right}
 
