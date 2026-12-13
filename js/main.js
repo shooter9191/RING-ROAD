@@ -28,6 +28,7 @@ import * as codexScreen from './screens/codex.js';
 import * as changelogScreen from './screens/changelog.js';
 import { ensureBracket } from './screens/bracket.js';
 import { Sfx } from './ui/audio.js';
+import { pixelEnabled, setPixelEnabled } from './ui/pixel-cutin.js';
 
 const SCREENS = {
   team: teamScreen,
@@ -356,6 +357,11 @@ function wireTitle() {
     else if (act === 'records') App.go('stats');
     else if (act === 'rank') rankModal();
     else if (act === 'changelog') App.go('changelog');
+    else if (act === 'pixel') {
+      const next = !pixelEnabled();
+      setPixelEnabled(next);
+      btn.textContent = '像素镜头 · ' + (next ? '开' : '关');
+    }
     else if (act === 'challenge') App.go('challenge');
     else if (act === 'codex') App.go('codex');
     else if (act === 'resume') resumeRun();
@@ -398,6 +404,8 @@ function boot() {
     soundBtn.setAttribute('aria-pressed', String(Sfx.isEnabled()));
     soundBtn.textContent = '音效 · ' + (Sfx.isEnabled() ? '开' : '关');
   }
+  const pixelBtn = document.querySelector('[data-act="pixel"]');
+  if (pixelBtn) pixelBtn.textContent = '像素镜头 · ' + (pixelEnabled() ? '开' : '关');
   if (q.get('dev') === '1') {
     startRun(q.get('mode') === 'free' ? 'free' : 'blind', q.get('challenge') || 'standard');
     // ?fill=1 时自动选完 8 个人，便于直接看后面的界面

@@ -504,3 +504,44 @@ body.hl-open{overflow:hidden}
   .hl-text{font-size:12.5px}
   .hl-actions{padding:0 12px 12px}
 }
+
+/* ---------- 像素关键镜头 ---------- */
+.px-cut{
+  position:fixed;inset:0;z-index:95;display:grid;place-items:center;
+  padding:clamp(10px,3vh,30px);overflow:auto;
+  background:rgba(2,3,5,.9);backdrop-filter:blur(10px);
+  animation:screenIn .25s ease both;
+}
+.px-card{
+  position:relative;width:min(900px,94vw);overflow:hidden;
+  background:#080a0d;border:1px solid rgba(242,178,60,.28);
+  box-shadow:0 40px 120px -30px #000, inset 0 1px 0 rgba(255,255,255,.06);
+}
+.px-card::after{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:4;
+  background:repeating-linear-gradient(0deg, rgba(0,0,0,.22) 0 1px, transparent 1px 3px);
+  opacity:.35;
+}
+.px-head{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:9px 14px;border-bottom:1px solid rgba(255,255,255,.08);
+}
+.px-kicker{font-family:var(--f-mono);font-size:8.5px;letter-spacing:.18em;color:var(--dim2)}
+.px-live{font-family:var(--f-mono);font-size:8.5px;letter-spacing:.14em;color:#ff7a66}
+.px-canvas{
+  display:block;width:100%;height:auto;aspect-ratio:16/9;
+  image-rendering:pixelated;background:#07090c;
+}
+.px-foot{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:9px 14px;border-top:1px solid rgba(255,255,255,.08);
+}
+.px-name b{display:block;font-size:14px;letter-spacing:.02em;color:var(--text)}
+.px-name span{display:block;font-family:var(--f-mono);font-size:9px;color:var(--amber2);margin-top:2px}
+@media (max-width:680px){
+  .px-cut{padding:0}
+  .px-card{width:100%;border-left:0;border-right:0}
+  .px-head{padding:8px 12px}
+  .px-foot{padding:8px 12px}
+  .px-name b{font-size:13px}
+}

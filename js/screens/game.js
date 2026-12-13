@@ -12,6 +12,7 @@ import { PLAN_BY_ID } from '../data/scouting.js';
 import { currentSeries, recordPlayoffGame, advanceRound } from './bracket.js';
 import { Sfx } from '../ui/audio.js';
 import { createCourt } from '../ui/court.js';
+import { playPixelMoment, pixelEnabled } from '../ui/pixel-cutin.js';
 import {
   createGame, simulate, nextQuarter, substitute, autoSubs, timeout as callTimeout,
   setTactic, clockText, boxRows, winner, OFF_TACTICS, DEF_TACTICS, onCourtOf, makeOpponent, MATRIX,
@@ -317,6 +318,13 @@ function pushFeed(c, lines) {
 
 /** 把这一段里最后两次出手在球场上演一遍 */
 function playCourtEvents(c, evs) {
+  // 记住每一方最后一个运动战进球：终场如果是 3 分以内的胜局，用它做像素关键镜头
+  for (const e of evs) {
+    if (e && e.kind === 'make' && e.side) {
+      c.lastMadeBySide = c.lastMadeBySide || {};
+      c.lastMadeBySide[e.side] = e;
+    }
+  }
   if (!c.court) return;
   const shots = evs.filter((e) => (e.kind === 'make' || e.kind === 'miss') && e.by).slice(-2);
   shots.forEach((s, i) => {
@@ -639,7 +647,7 @@ async function runClutch(c, card) {
   panel.innerHTML = '';
   document.body.classList.remove('panel-open');
   updateBoard(c);
-  if (g.stage === 'final') showFinal(c);
+  if (g.stage === 'final') await showFinal(c);
   else playBlock(c);
 }
 
@@ -719,15 +727,44 @@ function openSubs(c) {
 
 /* ---------------------------------------------------------------- 终场 */
 
-function showFinal(c) {
+async function showFinal(c) {
   const g = c.game;
+  const won = winner(g) === 'us';
+  const diff = g.score.us - g.score.them;
+
+  // 3 分以内的胜局：切一个像素关键镜头，再出终场面板
+  if (!c.pixelShown && pixelEnabled() && won && diff > 0 && diff <= 3) {
+    const shot = c.lastMadeBySide && c.lastMadeBySide.us;
+    const p = shot && g.rosters.us.find((x) => x.id === shot.by);
+    if (shot && p) {
+      c.pixelShown = true;
+      const points = shot.pts || 2;
+      const label = diff <= 2 && points >= diff ? '绝杀' : '制胜一球';
+      try {
+        await playPixelMoment({
+          playerName: p.cn,
+          num: p.num,
+          label,
+          points,
+          usAbbr: (c.run.team && c.run.team.abbr) || 'MAM',
+          themAbbr: (c.team && c.team.abbr) || (g.oppName || 'OPP').slice(0, 3),
+          usScore: g.score.us,
+          themScore: g.score.them,
+          color: (c.run.team && c.run.team.palette && c.run.team.palette.primary) || '#f2b23c',
+          dark: (c.run.team && c.run.team.palette && c.run.team.palette.dark) || '#8c5a1f',
+          oppColor: (c.team && c.team.color) || '#3d6fb5',
+          oppDark: '#1f3d69',
+        });
+      } catch (e) { /* 演出失败不要挡终场 */ }
+    }
+  }
+
   Sfx.horn();
   setTimeout(() => Sfx.crowd(1, 1.6), 300);
   const panel = document.getElementById('gamePanel');
   panel.innerHTML = '';
   panel.classList.add('is-open');
   document.body.classList.add('panel-open');
-  const won = winner(g) === 'us';
 
   const card = el('div.panel-card.final');
   const head = el('div.pc-title');
