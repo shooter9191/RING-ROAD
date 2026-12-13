@@ -334,6 +334,52 @@ function playCourtEvents(c, evs) {
   });
 }
 
+/** 最后两分钟：反超/追平的球，切一个短像素镜头 */
+async function maybeClutchPixel(c, evs, before) {
+  const g = c.game;
+  if (!pixelEnabled()) return;
+  if ((c.clutchPixels || 0) >= 2) return;
+  if (g.stage === 'final') return; // 终场交给 showFinal 统一演
+  if (g.q < 4 || g.clock > 180) return;
+  const beforeDiff = before.us - before.them;
+  const afterDiff = g.score.us - g.score.them;
+  if (Math.abs(afterDiff) > 3) return;
+  const leadBefore = Math.sign(beforeDiff);
+  const leadAfter = Math.sign(afterDiff);
+  if (leadAfter === leadBefore) return;
+
+  const side = afterDiff > beforeDiff ? 'us' : 'them';
+  const shot = [...evs].reverse().find((e) => e.kind === 'make' && e.side === side);
+  if (!shot) return;
+  const p = g.rosters[side].find((x) => x.id === shot.by);
+  if (!p) return;
+
+  c.clutchPixels = (c.clutchPixels || 0) + 1;
+  const label = afterDiff === 0 ? '追平' : side === 'us' ? '反超' : '被反超';
+  const usColor = (c.run.team && c.run.team.palette && c.run.team.palette.primary) || '#f2b23c';
+  const usDark = (c.run.team && c.run.team.palette && c.run.team.palette.dark) || '#8c5a1f';
+  const oppColor = (c.team && c.team.color) || '#3d6fb5';
+  const oppDark = '#1f3d69';
+  try {
+    await playPixelMoment({
+      playerName: p.cn,
+      num: p.num,
+      label,
+      points: shot.pts || 2,
+      usAbbr: (c.run.team && c.run.team.abbr) || 'MAM',
+      themAbbr: (c.team && c.team.abbr) || (g.oppName || 'OPP').slice(0, 3),
+      usScore: g.score.us,
+      themScore: g.score.them,
+      color: side === 'us' ? usColor : oppColor,
+      dark: side === 'us' ? usDark : oppDark,
+      oppColor: side === 'us' ? oppColor : usColor,
+      oppDark: side === 'us' ? oppDark : usDark,
+      duration: 1600,
+      kicker: 'CLUTCH · 关键球',
+    });
+  } catch (e) { /* 演出失败不要挡比赛 */ }
+}
+
 /* ---------------------------------------------------------------- 推进 */
 
 async function playBlock(c, { first = false } = {}) {
@@ -531,6 +577,7 @@ function showClutch(c) {
   head.append(el('span', { text: `${g.score.us} - ${g.score.them}` }));
   card.append(head);
   card.append(el('p.pc-sub', { text: diff > 0 ? '守住这两个回合，就够了。' : diff < 0 ? '还差一点。现在每一个球都得有答案。' : '一球定生死的时候。' }));
+  card.append(el('p.px-hint', { text: '像素镜头已待命：这轮的反超 / 追平会切回放' }));
 
   // 对面的布置是明牌：读对了才有便宜占
   const theirDef = DEF_TACTICS.find((t) => t.id === g.tactics.them.def);
@@ -628,11 +675,13 @@ async function runClutch(c, card) {
   const steps = g.clock > 90 ? [90, 30, 0] : [30, 0];
   for (const t of steps) {
     if (g.stage === 'final') break;
+    const before = { us: g.score.us, them: g.score.them };
     const evs = simulate(g, { untilClock: t === 0 ? null : Math.max(t, 0), stopAtClutch: false });
     updateBoard(c);
     updateLineups(c);
     pushFeed(c, evs.filter((e) => e.text).map(colorize));
     playCourtEvents(c, evs);
+    await maybeClutchPixel(c, evs, before);
     await sleep(420);
   }
   // 加时
@@ -732,14 +781,22 @@ async function showFinal(c) {
   const won = winner(g) === 'us';
   const diff = g.score.us - g.score.them;
 
-  // 3 分以内的胜局：切一个像素关键镜头，再出终场面板
-  if (!c.pixelShown && pixelEnabled() && won && diff > 0 && diff <= 3) {
-    const shot = c.lastMadeBySide && c.lastMadeBySide.us;
-    const p = shot && g.rosters.us.find((x) => x.id === shot.by);
+  // 3 分以内的胜负：切一个像素关键镜头，再出终场面板
+  if (!c.pixelShown && pixelEnabled() && diff !== 0 && Math.abs(diff) <= 3) {
+    const side = won ? 'us' : 'them';
+    const shot = c.lastMadeBySide && c.lastMadeBySide[side];
+    const p = shot && g.rosters[side].find((x) => x.id === shot.by);
     if (shot && p) {
       c.pixelShown = true;
       const points = shot.pts || 2;
-      const label = diff <= 2 && points >= diff ? '绝杀' : '制胜一球';
+      const margin = Math.abs(diff);
+      const label = won
+        ? (diff <= 2 && points >= diff ? '绝杀' : '制胜一球')
+        : (margin <= 2 && points >= margin ? '被绝杀' : '被制胜');
+      const usColor = (c.run.team && c.run.team.palette && c.run.team.palette.primary) || '#f2b23c';
+      const usDark = (c.run.team && c.run.team.palette && c.run.team.palette.dark) || '#8c5a1f';
+      const oppColor = (c.team && c.team.color) || '#3d6fb5';
+      const oppDark = '#1f3d69';
       try {
         await playPixelMoment({
           playerName: p.cn,
@@ -750,10 +807,10 @@ async function showFinal(c) {
           themAbbr: (c.team && c.team.abbr) || (g.oppName || 'OPP').slice(0, 3),
           usScore: g.score.us,
           themScore: g.score.them,
-          color: (c.run.team && c.run.team.palette && c.run.team.palette.primary) || '#f2b23c',
-          dark: (c.run.team && c.run.team.palette && c.run.team.palette.dark) || '#8c5a1f',
-          oppColor: (c.team && c.team.color) || '#3d6fb5',
-          oppDark: '#1f3d69',
+          color: side === 'us' ? usColor : oppColor,
+          dark: side === 'us' ? usDark : oppDark,
+          oppColor: side === 'us' ? oppColor : usColor,
+          oppDark: side === 'us' ? oppDark : usDark,
         });
       } catch (e) { /* 演出失败不要挡终场 */ }
     }

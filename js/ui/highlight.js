@@ -44,7 +44,7 @@ const PLAY_LABEL = {
   to: '失误',
 };
 
-export function showHighlights(g, run, team, { onFinish } = {}) {
+export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
   const plays = pickHighlights(g);
   if (!plays.length) return null;
 
@@ -102,6 +102,7 @@ export function showHighlights(g, run, team, { onFinish } = {}) {
   let timers = [];
   let stopped = false;
   let finished = false;
+  let closed = false;
   const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
 
   const closeAll = () => {
@@ -110,6 +111,10 @@ export function showHighlights(g, run, team, { onFinish } = {}) {
     clearTimers();
     ov.remove();
     document.body.classList.remove('hl-open');
+    if (!closed) {
+      closed = true;
+      if (onClose) onClose();
+    }
   };
 
   const finish = () => {

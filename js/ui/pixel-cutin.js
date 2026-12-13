@@ -229,7 +229,7 @@ export function playPixelMoment(opts) {
     ov.setAttribute('aria-modal', 'true');
     const card = el('div.px-card');
     const head = el('div.px-head');
-    head.append(el('span.px-kicker', { text: 'KEY MOMENT · 关键镜头' }));
+    head.append(el('span.px-kicker', { text: opts.kicker || 'KEY MOMENT · 关键镜头' }));
     head.append(el('span.px-live', { text: '● REPLAY' }));
     card.append(head);
 
@@ -249,14 +249,16 @@ export function playPixelMoment(opts) {
 
     const g = canvas.getContext('2d');
     const started = performance.now();
-    const duration = 2400;
+    const duration = opts.duration || 2400;
     let raf = 0;
     let done = false;
+    const sfxTimers = [];
 
     const close = () => {
       if (done) return;
       done = true;
       cancelAnimationFrame(raf);
+      sfxTimers.forEach(clearTimeout);
       ov.remove();
       document.removeEventListener('keydown', onKey);
       resolve();
@@ -281,8 +283,8 @@ export function playPixelMoment(opts) {
     };
     raf = requestAnimationFrame(tick);
 
-    // 音效
-    setTimeout(() => Sfx.swish?.(0.55), 1450);
-    setTimeout(() => Sfx.crowd?.(0.75), 1750);
+    // 音效跟着时长走
+    sfxTimers.push(setTimeout(() => Sfx.swish?.(0.55), duration * 0.6));
+    sfxTimers.push(setTimeout(() => Sfx.crowd?.(0.75), duration * 0.73));
   });
 }
