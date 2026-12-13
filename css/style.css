@@ -1,4 +1,4 @@
-﻿/* =========================================================
+/* =========================================================
    鍐犲啗涔嬭矾 路 ROAD TO THE RING
    璁捐璇█锛氱悆棣嗗鍦恒€傛繁鐐伆搴?+ 纭湪鍦版澘 + 閽犵伅鍏夋檿锛?
    涓婚鑹蹭负鐞冨満鐞ョ弨閲戯紝鐞冮槦鑹插彧鍑虹幇鍦ㄧ悆鍛樺崱涓庨槦浼嶆爣璇嗕笂銆?
@@ -309,8 +309,7 @@ img,svg{display:block;max-width:100%}
 .card-fan .bcard:nth-of-type(3){transform:translateX(0) translateY(-10px) scale(1.06);z-index:4}
 .card-fan .bcard:nth-of-type(4){transform:translateX(92px) translateY(8px) rotate(5deg) scale(.9);z-index:2;opacity:.88}
 .card-fan .bcard:nth-of-type(5){transform:translateX(170px) translateY(26px) rotate(11deg) scale(.78);z-index:1;opacity:.66}
-.card-fan .bcard:hover{transform:translateY(-26px) rotate(0) scale(1.06);z-index:9;opacity:1}
-.card-fan:hover .bcard:not(:hover){opacity:.42}
+/* 首页卡扇是纯展示：不做 hover 抽卡 / 压暗互动 */
 
 /* =========================================================
    鏍囬椤甸〉鑴?
