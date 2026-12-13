@@ -332,6 +332,7 @@ function reveal(host, app) {
     card.style.setProperty('--team-lt', lighten(posColor(p.pos), 0.4));
     card.style.setProperty('--team-dk', darken(posColor(p.pos), 0.4));
     card.style.setProperty('--team2', lighten(posColor(p.pos), 0.75));
+    card.append(el('div.rc-back', { html: '<b>?</b><span>点击揭晓</span>' }));
     card.append(playerFace(p, { cls: 'rc-face', num: false, lazy: false }));
     card.append(el('span.rc-slot', { text: `第 ${i + 1} 签` }));
     card.append(el('span.rc-pos', { text: p.pos }));
@@ -345,6 +346,9 @@ function reveal(host, app) {
     nodes.push(card);
   });
   inner.append(cards);
+
+  const counter = el('p.reveal-count', { text: `已揭晓 0 / ${nodes.length}` });
+  inner.insertBefore(counter, cards);
 
   const total = run.roster.reduce((s, p) => s + p.price, 0);
   const gain = run.roster.reduce((s, p) => s + ((p.salary || 0) - p.price), 0);
@@ -366,49 +370,61 @@ function reveal(host, app) {
   inner.append(sum);
 
   const actions = el('div.reveal-actions');
-  const skip = el('button.btn.btn-outline', { text: '跳过动画' });
+  const next = el('button.btn.btn-outline', { text: '揭晓下一张' });
+  const all = el('button.btn.btn-outline', { text: '一键揭晓' });
   const go = el('button.btn.btn-primary.btn-xl', { text: '看看这支队' });
-  actions.append(skip, go);
+  actions.append(next, all, go);
   inner.append(actions);
 
   ov.append(inner);
   host.append(ov);
 
-  let timers = [];
-  const showAll = (silent = false) => {
-    timers.forEach(clearTimeout);
-    timers = [];
-    nodes.forEach((n) => n.classList.add('is-shown'));
-    sum.classList.remove('is-hidden');
-    if (!silent) Sfx.horn?.();
-  };
-  const start = () => {
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      showAll(true);
-      return;
+  let shown = 0;
+  const mark = (n) => {
+    if (!n || n.classList.contains('is-shown')) return false;
+    n.classList.add('is-shown');
+    shown++;
+    counter.textContent = `已揭晓 ${shown} / ${nodes.length}`;
+    if (shown === nodes.length) {
+      sum.classList.remove('is-hidden');
+      next.disabled = true;
+      all.disabled = true;
+      Sfx.horn?.();
     }
-    nodes.forEach((n, i) => {
-      timers.push(setTimeout(() => {
-        n.classList.add('is-shown');
-        Sfx.tick?.();
-        if (i === nodes.length - 1) {
-          timers.push(setTimeout(() => {
-            sum.classList.remove('is-hidden');
-            Sfx.horn?.();
-          }, 180));
-        }
-      }, 260 + i * 180));
-    });
+    return true;
   };
 
-  skip.onclick = () => { showAll(); skip.disabled = true; };
+  nodes.forEach((n) => {
+    n.setAttribute('role', 'button');
+    n.tabIndex = 0;
+    const open = () => { if (mark(n)) Sfx.tick?.(); };
+    n.addEventListener('click', open);
+    n.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+    });
+  });
+
+  next.onclick = () => {
+    const n = nodes.find((x) => !x.classList.contains('is-shown'));
+    if (n && mark(n)) Sfx.tick?.();
+  };
+  all.onclick = () => {
+    nodes.forEach((n) => {
+      if (n.classList.contains('is-shown')) return;
+      n.classList.add('is-shown');
+      shown++;
+    });
+    counter.textContent = `已揭晓 ${shown} / ${nodes.length}`;
+    sum.classList.remove('is-hidden');
+    next.disabled = true;
+    all.disabled = true;
+    Sfx.horn?.();
+  };
   go.onclick = () => {
-    timers.forEach(clearTimeout);
     run.revealDone = true;
     saveState(run);
     ov.remove();
   };
-  start();
 }
 
 function playerDetail(p) {

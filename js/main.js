@@ -25,6 +25,7 @@ import * as offseasonScreen from './screens/offseason.js';
 import * as legacyScreen from './screens/legacy.js';
 import * as challengeScreen from './screens/challenge.js';
 import * as codexScreen from './screens/codex.js';
+import * as changelogScreen from './screens/changelog.js';
 import { ensureBracket } from './screens/bracket.js';
 import { Sfx } from './ui/audio.js';
 
@@ -43,6 +44,7 @@ const SCREENS = {
   legacy: legacyScreen,
   challenge: challengeScreen,
   codex: codexScreen,
+  changelog: changelogScreen,
 };
 
 const HERO_CARDS = [
@@ -353,6 +355,7 @@ function wireTitle() {
     else if (act === 'onboard') showOnboarding({ force: true });
     else if (act === 'records') App.go('stats');
     else if (act === 'rank') rankModal();
+    else if (act === 'changelog') App.go('changelog');
     else if (act === 'challenge') App.go('challenge');
     else if (act === 'codex') App.go('codex');
     else if (act === 'resume') resumeRun();
