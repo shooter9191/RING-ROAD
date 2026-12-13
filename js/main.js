@@ -2,6 +2,7 @@
 import { $, $$, el, toast, modal, closeModal } from './ui/dom.js';
 import { blindCard } from './ui/cards.js';
 import { POOL } from './data/players.js';
+import { PLAYER_PHOTOS } from './data/player-photos.js';
 import { newRun, loadState, saveState, clearSave, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, CAP, ROSTER_SIZE } from './state.js';
 import { CHALLENGES, CHALLENGE_BY_ID, applyChallenge, dailyChallenge, loadCleared, isUnlocked } from './data/challenges.js';
 import { runOffseason, endDynasty, seedContracts } from './dynasty.js';
@@ -45,11 +46,11 @@ const SCREENS = {
 };
 
 const HERO_CARDS = [
-  { price: 45, pos: 'SG', num: 23, team: '#c8102e', scout: '得分 <b>94–99</b>', clue: '90 年代 · 6 次夺冠' },
-  { price: 12, pos: 'C', num: 33, team: '#007a33', scout: '篮板 <b>88–93</b>', clue: '80 年代 · 3 次夺冠' },
-  { price: 38, pos: 'SF', num: 6, team: '#fdb927', scout: '得分 <b>95–99</b>', clue: '迈阿密 / 克利夫兰 · 4 次夺冠' },
-  { price: 8, pos: 'PG', num: 30, team: '#1d428a', scout: '组织 <b>86–91</b>', clue: '#30' },
-  { price: 26, pos: 'PF', num: 21, team: '#c4ced4', scout: '防守 <b>92–97</b>', clue: '5 次夺冠' },
+  { pid: 'p074', team: '#c8102e' },
+  { pid: 'p025', team: '#007a33', short: '卡里姆·贾巴尔' },
+  { pid: 'p099', team: '#fdb927' },
+  { pid: 'p127', team: '#1d428a' },
+  { pid: 'p101', team: '#c4ced4' },
 ];
 
 const TICKER = [
@@ -146,7 +147,21 @@ function renderHero() {
   if (!fan) return;
   fan.innerHTML = '';
   fan.append(el('div.fan-plate'));
-  for (const c of HERO_CARDS) fan.append(blindCard(c));
+  for (const c of HERO_CARDS) {
+    const p = POOL.find((x) => x.id === c.pid);
+    if (!p) continue;
+    fan.append(blindCard({
+      price: p.salary,
+      pos: p.pos,
+      num: p.num,
+      team: c.team,
+      name: c.short || p.cn,
+      photo: PLAYER_PHOTOS[p.id] || null,
+      hidden: false,
+      scout: `${p.rings} 冠 · ${p.mvps} MVP`,
+      clue: `${(p.teams || [])[0] || ''} · ${p.era_cn || p.era}`,
+    }));
+  }
   $('#runId').textContent = String(100000 + Math.floor(Math.random() * 899999));
   $('#poolCount').textContent = POOL.length;
   renderNick();

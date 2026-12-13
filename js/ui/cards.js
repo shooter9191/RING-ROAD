@@ -67,6 +67,7 @@ export function darken(hex, amt = 0.45) {
  * @param {string} [o.scout]    球探报告，如 `得分 <b>92–97</b>`
  * @param {string} [o.clue]     身份线索
  * @param {boolean} [o.hidden]  是否遮住姓名
+ * @param {string} [o.photo]    真实球员照片；有则替代球衣
  * @param {string} [o.size]     sm/md/lg
  */
 export function blindCard(o) {
@@ -85,6 +86,12 @@ export function blindCard(o) {
   art.append(el('div.spot'));
   const wrap = el('div', { html: jerseySvg(o.num) });
   art.append(wrap.firstElementChild);
+  if (o.photo) {
+    card.classList.add('has-photo');
+    const img = el('img.bcard-photo', { src: o.photo, alt: o.name || '' });
+    img.onerror = () => { img.remove(); card.classList.remove('has-photo'); };
+    art.append(img);
+  }
   card.append(art);
 
   const body = el('div.body');

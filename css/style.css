@@ -1,10 +1,10 @@
-/* =========================================================
-   冠军之路 · ROAD TO THE RING
-   设计语言：球馆夜场。深炭灰底 + 硬木地板 + 钠灯光晕，
-   主题色为球场琥珀金，球队色只出现在球员卡与队伍标识上。
+﻿/* =========================================================
+   鍐犲啗涔嬭矾 路 ROAD TO THE RING
+   璁捐璇█锛氱悆棣嗗鍦恒€傛繁鐐伆搴?+ 纭湪鍦版澘 + 閽犵伅鍏夋檿锛?
+   涓婚鑹蹭负鐞冨満鐞ョ弨閲戯紝鐞冮槦鑹插彧鍑虹幇鍦ㄧ悆鍛樺崱涓庨槦浼嶆爣璇嗕笂銆?
    ========================================================= */
 
-/* ---------- 字体（OFL，随包托管） ---------- */
+/* ---------- 瀛椾綋锛圤FL锛岄殢鍖呮墭绠★級 ---------- */
 @font-face{font-family:"Barlow Condensed";font-style:normal;font-weight:500;font-display:swap;src:url(../assets/fonts/barlow-condensed-500.woff2) format("woff2")}
 @font-face{font-family:"Barlow Condensed";font-style:normal;font-weight:700;font-display:swap;src:url(../assets/fonts/barlow-condensed-700.woff2) format("woff2")}
 @font-face{font-family:"Barlow Condensed";font-style:normal;font-weight:900;font-display:swap;src:url(../assets/fonts/barlow-condensed-900.woff2) format("woff2")}
@@ -12,7 +12,7 @@
 @font-face{font-family:"Barlow";font-style:normal;font-weight:600;font-display:swap;src:url(../assets/fonts/barlow-600.woff2) format("woff2")}
 @font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:500;font-display:swap;src:url(../assets/fonts/jetbrains-mono-500.woff2) format("woff2")}
 
-/* ---------- 变量 ---------- */
+/* ---------- 鍙橀噺 ---------- */
 :root{
   --ink:#06070a;
   --bg:#0b0d10;
@@ -58,23 +58,23 @@ img,svg{display:block;max-width:100%}
 ::selection{background:var(--amber);color:#101010}
 :focus-visible{outline:2px solid var(--amber);outline-offset:2px;border-radius:2px}
 
-/* 全屏噪点（一层就够，别叠） */
+/* 鍏ㄥ睆鍣偣锛堜竴灞傚氨澶燂紝鍒彔锛?*/
 .grain{
   position:fixed;inset:0;z-index:9998;pointer-events:none;opacity:.045;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
   mix-blend-mode:overlay;
 }
 
-/* ---------- 界面切换 ---------- */
+/* ---------- 鐣岄潰鍒囨崲 ---------- */
 .screen{display:none;min-height:100vh;position:relative;z-index:1}
-/* 注意：这里只做透明度过渡，不加 transform。
-   带 transform 的 fill-mode 会让 .screen 变成 fixed 子元素的包含块，
-   底部操作条就会被定位到整段内容底部而不是视口底部。 */
+/* 娉ㄦ剰锛氳繖閲屽彧鍋氶€忔槑搴﹁繃娓★紝涓嶅姞 transform銆?
+   甯?transform 鐨?fill-mode 浼氳 .screen 鍙樻垚 fixed 瀛愬厓绱犵殑鍖呭惈鍧楋紝
+   搴曢儴鎿嶄綔鏉″氨浼氳瀹氫綅鍒版暣娈靛唴瀹瑰簳閮ㄨ€屼笉鏄鍙ｅ簳閮ㄣ€?*/
 .screen.is-active{display:block;animation:screenIn .38s ease both}
 @keyframes screenIn{from{opacity:0}to{opacity:1}}
 
 /* =========================================================
-   背景：球馆 + 硬木
+   鑳屾櫙锛氱悆棣?+ 纭湪
    ========================================================= */
 .arena{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
 .arena-glow{
@@ -121,7 +121,7 @@ img,svg{display:block;max-width:100%}
 }
 
 /* =========================================================
-   顶栏
+   椤舵爮
    ========================================================= */
 .topbar{
   position:relative;z-index:5;
@@ -138,7 +138,7 @@ img,svg{display:block;max-width:100%}
 }
 .topnav{display:flex;gap:6px;align-items:center}
 
-/* ---------- 按钮 ---------- */
+/* ---------- 鎸夐挳 ---------- */
 .btn{
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
   padding:9px 16px;border-radius:var(--r-sm);
@@ -163,7 +163,7 @@ img,svg{display:block;max-width:100%}
 .btn:disabled{opacity:.32;cursor:not-allowed;transform:none!important;filter:none!important}
 
 /* =========================================================
-   标题页
+   鏍囬椤?
    ========================================================= */
 .hero{
   position:relative;z-index:4;
@@ -210,7 +210,7 @@ img,svg{display:block;max-width:100%}
 .hero-stats dd{font-size:15px;color:var(--text);font-weight:600;margin-top:4px;letter-spacing:.02em}
 .hero-stats dd span{font-family:var(--f-mono);color:var(--amber)}
 
-/* ---------- 卡扇 ---------- */
+/* ---------- 鍗℃墖 ---------- */
 .hero-cards{position:relative;height:clamp(430px,50vh,500px);perspective:1500px;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .card-fan{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
 .fan-plate{
@@ -225,7 +225,7 @@ img,svg{display:block;max-width:100%}
   white-space:nowrap;
 }
 
-/* ---------- 球员暗牌 ---------- */
+/* ---------- 鐞冨憳鏆楃墝 ---------- */
 .bcard{
   --team:#7d4a2a;
   position:relative;width:172px;height:252px;flex:none;
@@ -266,6 +266,19 @@ img,svg{display:block;max-width:100%}
   font-family:var(--f-disp);font-weight:900;letter-spacing:-.02em;
   fill:#f7f3e9;
 }
+/* 鏈夌湡浜虹収鐗囨椂锛氱収鐗囨浛浠ｇ悆琛ｏ紝搴曢儴鍘嬩竴灞傛笎鍙樻帴姝ｆ枃 */
+.bcard.has-photo .art{padding-top:0}
+.bcard.has-photo .jersey{display:none}
+.bcard.has-photo .art .spot{width:210px;height:210px;opacity:.78}
+.bcard-photo{
+  position:relative;z-index:1;width:100%;height:100%;
+  object-fit:contain;object-position:bottom center;
+  filter:drop-shadow(0 14px 24px rgba(0,0,0,.58));
+}
+.bcard.has-photo .art::after{
+  content:"";position:absolute;inset:auto 0 0;height:38%;z-index:2;pointer-events:none;
+  background:linear-gradient(180deg,transparent,rgba(11,13,16,.92));
+}
 .bcard .body{position:relative;z-index:2;padding:0 11px 11px;text-align:center}
 .bcard .pos{
   font-family:var(--f-mono);font-size:9px;letter-spacing:.28em;color:var(--amber);
@@ -289,22 +302,22 @@ img,svg{display:block;max-width:100%}
 .bcard.is-flip{animation:flipIn .6s cubic-bezier(.2,.8,.2,1) both}
 @keyframes flipIn{from{transform:rotateY(90deg) scale(.94);opacity:0}to{transform:none;opacity:1}}
 
-/* 标题页卡扇排布 */
-.card-fan .bcard{position:absolute;left:50%;top:50%;margin-left:-86px;margin-top:-126px;transform-origin:50% 86%}
-.card-fan .bcard:nth-child(1){transform:translateX(-212px) translateY(30px) rotate(-12deg) scale(.82);z-index:1;opacity:.66}
-.card-fan .bcard:nth-child(2){transform:translateX(-116px) translateY(10px) rotate(-6deg) scale(.93);z-index:2;opacity:.88}
-.card-fan .bcard:nth-child(3){transform:translateX(0) translateY(-14px) scale(1.12);z-index:4}
-.card-fan .bcard:nth-child(4){transform:translateX(116px) translateY(10px) rotate(6deg) scale(.93);z-index:2;opacity:.88}
-.card-fan .bcard:nth-child(5){transform:translateX(212px) translateY(30px) rotate(12deg) scale(.82);z-index:1;opacity:.66}
+/* 鏍囬椤靛崱鎵囨帓甯?*/
+.card-fan .bcard{position:absolute;left:50%;top:50%;margin-left:-100px;margin-top:-151px;transform-origin:50% 86%}
+.card-fan .bcard:nth-of-type(1){transform:translateX(-170px) translateY(26px) rotate(-11deg) scale(.78);z-index:1;opacity:.66}
+.card-fan .bcard:nth-of-type(2){transform:translateX(-92px) translateY(8px) rotate(-5deg) scale(.9);z-index:2;opacity:.88}
+.card-fan .bcard:nth-of-type(3){transform:translateX(0) translateY(-10px) scale(1.06);z-index:4}
+.card-fan .bcard:nth-of-type(4){transform:translateX(92px) translateY(8px) rotate(5deg) scale(.9);z-index:2;opacity:.88}
+.card-fan .bcard:nth-of-type(5){transform:translateX(170px) translateY(26px) rotate(11deg) scale(.78);z-index:1;opacity:.66}
 .card-fan .bcard:hover{transform:translateY(-26px) rotate(0) scale(1.06);z-index:9;opacity:1}
 .card-fan:hover .bcard:not(:hover){opacity:.42}
 
 /* =========================================================
-   标题页页脚
+   鏍囬椤甸〉鑴?
    ========================================================= */
 .title-foot{position:relative;z-index:4;padding:clamp(18px,3vh,34px) clamp(18px,4vw,54px) 0;max-width:1560px;margin:0 auto}
 
-/* 挑战选择：通关标记与锁定 */
+/* 鎸戞垬閫夋嫨锛氶€氬叧鏍囪涓庨攣瀹?*/
 .ch-card.is-cleared{border-color:rgba(67,196,137,.45);background:rgba(67,196,137,.06)}
 .ch-card.is-locked{opacity:.5;cursor:not-allowed;filter:saturate(.4)}
 .ch-done{
@@ -312,7 +325,7 @@ img,svg{display:block;max-width:100%}
   border:1px solid rgba(67,196,137,.45);border-radius:3px;padding:0 4px;
 }
 
-/* 首页取名：队伍名前缀，改完立刻生效，之后所有界面都跟着显示 */
+/* 棣栭〉鍙栧悕锛氶槦浼嶅悕鍓嶇紑锛屾敼瀹岀珛鍒荤敓鏁堬紝涔嬪悗鎵€鏈夌晫闈㈤兘璺熺潃鏄剧ず */
 .hero-nick{display:flex;align-items:center;gap:9px;margin-top:14px;flex-wrap:wrap}
 .hero-nick label{font-family:var(--f-mono);font-size:9.5px;letter-spacing:.14em;color:var(--dim2);text-transform:uppercase}
 .hero-nick input{
@@ -350,7 +363,7 @@ img,svg{display:block;max-width:100%}
 .ticker-track i{width:3px;height:3px;border-radius:50%;background:var(--amber);display:inline-block;opacity:.7}
 
 /* =========================================================
-   通用：面板 / 标签 / 数值
+   閫氱敤锛氶潰鏉?/ 鏍囩 / 鏁板€?
    ========================================================= */
 .panel{
   background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.006));
@@ -369,7 +382,7 @@ img,svg{display:block;max-width:100%}
 .disp{font-family:var(--f-disp);font-weight:900;letter-spacing:-.01em}
 
 /* =========================================================
-   弹窗 / 提示
+   寮圭獥 / 鎻愮ず
    ========================================================= */
 .modal-root{position:fixed;inset:0;z-index:9990;display:none;place-items:center;padding:20px;background:rgba(4,5,7,.78);backdrop-filter:blur(6px)}
 .modal-root.is-open{display:grid}
@@ -400,17 +413,17 @@ body.modal-open{overflow:hidden}
 @keyframes toastOut{to{opacity:0;transform:translateY(-8px)}}
 
 /* =========================================================
-   响应式
+   鍝嶅簲寮?
    ========================================================= */
 @media (max-width:1080px){
   .hero{grid-template-columns:1fr;gap:8px}
   .hero-cards{height:300px;margin-top:10px;order:2}
   .card-fan .bcard{width:140px;height:206px;margin-left:-70px;margin-top:-103px}
-  .card-fan .bcard:nth-child(1){transform:translateX(-186px) translateY(20px) rotate(-12deg) scale(.78)}
-  .card-fan .bcard:nth-child(2){transform:translateX(-104px) translateY(6px) rotate(-6deg) scale(.88)}
-  .card-fan .bcard:nth-child(3){transform:translateX(0) translateY(-12px) scale(1.04)}
-  .card-fan .bcard:nth-child(4){transform:translateX(104px) translateY(6px) rotate(6deg) scale(.88)}
-  .card-fan .bcard:nth-child(5){transform:translateX(186px) translateY(20px) rotate(12deg) scale(.78)}
+  .card-fan .bcard:nth-of-type(1){transform:translateX(-186px) translateY(20px) rotate(-12deg) scale(.78)}
+  .card-fan .bcard:nth-of-type(2){transform:translateX(-104px) translateY(6px) rotate(-6deg) scale(.88)}
+  .card-fan .bcard:nth-of-type(3){transform:translateX(0) translateY(-12px) scale(1.04)}
+  .card-fan .bcard:nth-of-type(4){transform:translateX(104px) translateY(6px) rotate(6deg) scale(.88)}
+  .card-fan .bcard:nth-of-type(5){transform:translateX(186px) translateY(20px) rotate(12deg) scale(.78)}
   .bcard .jersey{width:78px;height:94px}
   .hero-sub{font-size:14px}
   .title-foot{padding-bottom:8px}
@@ -437,11 +450,11 @@ body.modal-open{overflow:hidden}
   .ticker{display:none}
   .hero-cards{height:150px;margin-top:6px}
   .card-fan .bcard{width:86px;height:128px;margin-left:-43px;margin-top:-64px}
-  .card-fan .bcard:nth-child(1){transform:translateX(-98px) translateY(14px) rotate(-11deg) scale(.78);opacity:.35}
-  .card-fan .bcard:nth-child(2){transform:translateX(-56px) translateY(5px) rotate(-6deg) scale(.86);opacity:.65}
-  .card-fan .bcard:nth-child(3){transform:translateX(0) translateY(-8px) scale(1)}
-  .card-fan .bcard:nth-child(4){transform:translateX(56px) translateY(5px) rotate(6deg) scale(.86);opacity:.65}
-  .card-fan .bcard:nth-child(5){transform:translateX(98px) translateY(14px) rotate(11deg) scale(.78);opacity:.35}
+  .card-fan .bcard:nth-of-type(1){transform:translateX(-98px) translateY(14px) rotate(-11deg) scale(.78);opacity:.35}
+  .card-fan .bcard:nth-of-type(2){transform:translateX(-56px) translateY(5px) rotate(-6deg) scale(.86);opacity:.65}
+  .card-fan .bcard:nth-of-type(3){transform:translateX(0) translateY(-8px) scale(1)}
+  .card-fan .bcard:nth-of-type(4){transform:translateX(56px) translateY(5px) rotate(6deg) scale(.86);opacity:.65}
+  .card-fan .bcard:nth-of-type(5){transform:translateX(98px) translateY(14px) rotate(11deg) scale(.78);opacity:.35}
   .bcard .pos{font-size:8px}
   .bcard .name{font-size:12px}
   .bcard .scout{font-size:8.5px;margin-top:6px;padding-top:6px}
@@ -450,7 +463,7 @@ body.modal-open{overflow:hidden}
   .btn-xl{padding:13px 20px;font-size:14.5px}
 }
 
-/* 补传本地成绩：有没传上去的王朝时，首页顶上提示一条 */
+/* 琛ヤ紶鏈湴鎴愮哗锛氭湁娌′紶涓婂幓鐨勭帇鏈濇椂锛岄椤甸《涓婃彁绀轰竴鏉?*/
 .recover-bar{
   display:flex;align-items:center;gap:12px;flex-wrap:wrap;
   margin-bottom:12px;padding:10px 14px;border-radius:8px;
@@ -471,7 +484,7 @@ body.modal-open{overflow:hidden}
 .rec-hint{font-size:11.5px;color:var(--amber2);min-height:16px}
 
 /* =========================================================
-   新手引导：60 秒上手
+   鏂版墜寮曞锛?0 绉掍笂鎵?
    ========================================================= */
 .ob-body{display:flex;flex-direction:column;gap:14px}
 .ob-card{
