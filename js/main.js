@@ -46,11 +46,11 @@ const SCREENS = {
 };
 
 const HERO_CARDS = [
-  { pid: 'p074', team: '#c8102e' },
-  { pid: 'p025', team: '#007a33', short: '卡里姆·贾巴尔' },
-  { pid: 'p099', team: '#fdb927' },
+  { pid: 'p100', team: '#552583' },
   { pid: 'p127', team: '#1d428a' },
-  { pid: 'p101', team: '#c4ced4' },
+  { pid: 'p074', team: '#c8102e' },
+  { pid: 'p128', team: '#ce1141' },
+  { pid: 'p184', team: '#c4ced4' },
 ];
 
 const TICKER = [
@@ -159,7 +159,7 @@ function renderHero() {
       photo: PLAYER_PHOTOS[p.id] || null,
       hidden: false,
       scout: `${p.rings} 冠 · ${p.mvps} MVP`,
-      clue: `${(p.teams || [])[0] || ''} · ${p.era_cn || p.era}`,
+      clue: p.peak ? `巅峰 ${p.peak}` : (p.era_cn || p.era),
     }));
   }
   $('#runId').textContent = String(100000 + Math.floor(Math.random() * 899999));
