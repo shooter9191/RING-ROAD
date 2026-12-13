@@ -334,6 +334,27 @@ function drawNameTags(g, players) {
 }
 
 /* 高清最后一球：960×540 直接画，不再用 640 球场的 62px 小人 */
+function drawCinBall(g, x, y, r = 24) {
+  g.fillStyle = 'rgba(0,0,0,.38)';
+  g.beginPath();
+  g.ellipse(x, 482, r * 1.15, 6, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#160c06';
+  g.beginPath(); g.arc(x, y, r + 2, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#e8893a';
+  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#7a3e18';
+  g.lineWidth = 2;
+  g.beginPath(); g.arc(x, y, r * 0.96, 0, Math.PI * 2); g.stroke();
+  g.beginPath(); g.moveTo(x - r, y); g.lineTo(x + r, y); g.stroke();
+  g.beginPath(); g.moveTo(x, y - r); g.lineTo(x, y + r); g.stroke();
+  g.strokeStyle = 'rgba(255,220,160,.55)';
+  g.lineWidth = 2;
+  g.beginPath(); g.arc(x - r * .22, y - r * .22, r * .52, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#ffd08a';
+  g.beginPath(); g.arc(x - r * .28, y - r * .3, r * .16, 0, Math.PI * 2); g.fill();
+}
+
 function drawCinematicCourt(g, now) {
   g.fillStyle = '#05070a';
   g.fillRect(0, 0, 960, 540);
@@ -369,26 +390,37 @@ function drawCinematicCourt(g, now) {
   // 禁区 + 罚球圈 + 三分
   g.strokeRect(650, 190, 250, 230);
   g.beginPath(); g.arc(650, 305, 46, 0, Math.PI * 2); g.stroke();
-  g.beginPath(); g.arc(806, 252, 250, Math.PI * 0.68, Math.PI * 1.32); g.stroke();
+  g.beginPath(); g.arc(775, 92, 310, Math.PI * 0.58, Math.PI * 1.42); g.stroke();
 
-  // 篮架
+  // 篮架：篮板/篮筐按球员比例放大，别再像玩具
   g.fillStyle = '#d7dde6';
-  g.fillRect(900, 190, 18, 128);
-  g.fillStyle = 'rgba(255,255,255,.22)';
-  g.fillRect(900, 190, 18, 4);
+  g.fillRect(874, 8, 24, 184);
+  g.fillStyle = 'rgba(255,255,255,.28)';
+  g.fillRect(874, 8, 24, 6);
+  g.fillStyle = '#9aa6b2';
+  g.fillRect(886, 180, 12, 250);
+  g.fillStyle = '#6d7884';
+  g.fillRect(882, 180, 4, 250);
+  // 篮筐
   g.fillStyle = '#ff5a44';
-  g.fillRect(806, 248, 42, 5);
+  g.fillRect(744, 90, 92, 8);
   g.fillStyle = '#ffb4a8';
-  g.fillRect(806, 248, 42, 1);
-  g.strokeStyle = 'rgba(235,240,250,.72)';
+  g.fillRect(744, 90, 92, 2);
+  // 网
+  g.strokeStyle = 'rgba(235,240,250,.78)';
   g.lineWidth = 2;
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 10; i++) {
     g.beginPath();
-    g.moveTo(808 + i * 5, 252);
-    g.lineTo(812 + i * 5 + (i % 2 ? 3 : -3), 290);
+    g.moveTo(748 + i * 9, 98);
+    g.lineTo(754 + i * 9 + (i % 2 ? 4 : -4), 162);
     g.stroke();
   }
-  g.beginPath(); g.moveTo(808, 272); g.lineTo(844, 272); g.stroke();
+  for (let i = 0; i < 3; i++) {
+    g.beginPath();
+    g.moveTo(752 + i * 2, 118 + i * 18);
+    g.lineTo(832 - i * 2, 118 + i * 18);
+    g.stroke();
+  }
   // 侧光
   const spot = g.createRadialGradient(420, 280, 20, 420, 280, 620);
   spot.addColorStop(0, 'rgba(255,242,205,.12)');
@@ -978,7 +1010,7 @@ export function playClutchShot({
       id: 'defender', num: 0, color: defenderColor, dark: oppDark, look: defLook,
       x: 470, y: 474, pose: 'defend', jump: 0, anim: 0,
     };
-    const hoop = { x: 806, y: 252 };
+    const hoop = { x: 790, y: 94 };
 
     const draw = (now) => {
       const t = Math.min(1, (now - start) / duration);
@@ -1000,46 +1032,25 @@ export function playClutchShot({
       drawHero(g, shooter, now);
 
       if (t < 0.34) {
-        const dribble = Math.abs(Math.sin(now / 130)) * 16;
-        g.fillStyle = 'rgba(0,0,0,.4)';
-        g.beginPath(); g.ellipse(shooter.x + 34, 474, 16, 4, 0, 0, Math.PI * 2); g.fill();
-        g.fillStyle = '#1b0f07';
-        g.fillRect(shooter.x + 25, shooter.y - 130 + dribble, 18, 18);
-        g.fillStyle = '#e8893a';
-        g.fillRect(shooter.x + 27, shooter.y - 128 + dribble, 14, 14);
-        g.fillStyle = '#ffd08a';
-        g.fillRect(shooter.x + 29, shooter.y - 126 + dribble, 4, 4);
+        const bounce = Math.abs(Math.sin(now / 130)) * 46;
+        drawCinBall(g, shooter.x + 38, 446 - bounce, 24);
       } else if (t < 0.47) {
         // 球举到出手点
-        const bx = shooter.x + 125;
-        const by = shooter.y - 380;
-        g.fillStyle = '#1b0f07';
-        g.fillRect(bx, by, 18, 18);
-        g.fillStyle = '#e8893a';
-        g.fillRect(bx + 2, by + 2, 14, 14);
-        g.fillStyle = '#ffd08a';
-        g.fillRect(bx + 4, by + 4, 4, 4);
+        drawCinBall(g, shooter.x + 130, shooter.y - 375, 24);
       } else {
         const k = Math.min(1, (t - 0.47) / 0.36);
-        const sx = shooter.x + 125;
-        const sy = shooter.y - 380;
+        const sx = shooter.x + 130;
+        const sy = shooter.y - 375;
         const x = sx + (hoop.x - sx) * k;
-        const y = sy + (hoop.y - sy) * k - Math.sin(k * Math.PI) * 105;
-        g.fillStyle = 'rgba(0,0,0,.35)';
-        g.beginPath(); g.ellipse(x, 474, 14, 4, 0, 0, Math.PI * 2); g.fill();
-        g.fillStyle = '#1b0f07';
-        g.fillRect(x - 9, y - 9, 18, 18);
-        g.fillStyle = '#e8893a';
-        g.fillRect(x - 7, y - 7, 14, 14);
-        g.fillStyle = '#ffd08a';
-        g.fillRect(x - 5, y - 5, 4, 4);
+        const y = sy + (hoop.y - sy) * k - Math.sin(k * Math.PI) * 90;
+        drawCinBall(g, x, y, 24);
         if (k >= 1) {
           if (made) {
             g.fillStyle = 'rgba(255,230,175,.4)';
-            g.fillRect(hoop.x - 24, hoop.y - 10, 48, 48);
+            g.fillRect(hoop.x - 62, hoop.y - 20, 124, 96);
           } else {
             g.fillStyle = 'rgba(255,90,70,.3)';
-            g.fillRect(hoop.x - 14, hoop.y - 8, 28, 16);
+            g.fillRect(hoop.x - 40, hoop.y - 12, 80, 28);
           }
         }
       }
