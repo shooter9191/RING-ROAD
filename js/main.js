@@ -7,7 +7,7 @@ import { CHALLENGES, CHALLENGE_BY_ID, applyChallenge, dailyChallenge, weeklyChal
 import { runOffseason, endDynasty, seedContracts } from './dynasty.js';
 import { fetchTop, fetchDaily, renderBoard } from './ui/online.js';
 import { showOnboarding } from './ui/onboarding.js';
-import { pendingDynasties, reupload, markSaveUploaded, markRecordsUploaded } from './ui/recover.js';
+import { pendingDynasties, reupload, markUploaded } from './ui/recover.js';
 import { applyTeamTheme, applyGoldTheme } from './ui/theme.js';
 import * as draftScreen from './screens/draft.js';
 import * as teamScreen from './screens/team.js';
@@ -104,7 +104,7 @@ function rankModal() {
   body.append(board);
   modal({ title: '王朝排行榜', body, actions: [{ label: '关闭' }], wide: true });
   renderBoard(board, { top: [], online: false });
-  fetchTop().then(({ top, online }) => renderBoard(board, { top, online }));
+  fetchTop().then(({ top, online, msg }) => renderBoard(board, { top, online, note: msg }));
 }
 
 /** 开局前挑一个挑战（难度档位就在这里） */function challengeModal() {
@@ -160,10 +160,10 @@ function seedBoard(period, key, title) {
   const body = el('div.seed-board');
   body.append(el('p.ch-note', { text: '正在拉取…' }));
   modal({ title, body, actions: [{ label: '关闭' }], wide: true });
-  fetchDaily(period, key).then(({ online, top }) => {
+  fetchDaily(period, key).then(({ online, top, msg }) => {
     body.innerHTML = '';
     if (!online) {
-      body.append(el('p.ch-empty', { text: '未联网：种子榜现在拉不到，稍后再试。' }));
+      body.append(el('p.ch-empty', { text: `种子榜没拉到（${msg || '未联网'}），稍后再试。` }));
       return;
     }
     if (!top.length) {
@@ -233,16 +233,22 @@ function recoverModal(pending) {
     hint.textContent = '上传中…';
     let ok = 0;
     let lastRank = null;
+    const fails = [];
     for (const p of pending) {
       const res = await reupload(p);
-      if (res.online) { ok += 1; lastRank = res.rank || lastRank; }
+      if (res.ok) {
+        ok += 1;
+        lastRank = res.rank || lastRank;
+        markUploaded(p); // 只标记这一条，失败的那几条之后还能再补
+      } else {
+        fails.push(`${p.name}：${res.msg || '没传上去'}`);
+      }
     }
-    if (ok) { markSaveUploaded(); markRecordsUploaded(); }
     hint.textContent = ok
-      ? `已补传 ${ok} / ${pending.length} 条${lastRank ? `，最高排第 ${lastRank}` : ''}`
-      : '网络不可用，一条都没传上去';
+      ? `已补传 ${ok} / ${pending.length} 条${lastRank ? `，最高排第 ${lastRank}` : ''}${fails.length ? `；没传上去：${fails.join('；')}` : ''}`
+      : `一条都没传上去：${fails.join('；') || '网络不可用'}`;
     if (ok) { toast(`补传成功 ${ok} 条`, 'good'); renderRecover(); }
-    else toast('补传失败，检查一下网络', 'bad');
+    else toast('补传失败', 'bad');
   };
   body.append(doIt);
   modal({ title: '补传本地成绩', body, actions: [{ label: '关闭' }] });

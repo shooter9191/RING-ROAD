@@ -1,8 +1,10 @@
 // 挑战王朝 API：把「最强赛季的八人阵容」传上来，别人可以挑一支来打表演赛。
 // GET  /api/teams  → 前 10 支（按纸面实力降序）
 // POST /api/teams  → 提交一支（带设备签名 + 每日配额）
+//
+// ⚠️ 验签用客户端原样发来的值（见 _util.js 的说明），规范化放到验签之后。
 
-import { json, cors, verify, rateLimit } from './_util.js';
+import { json, cors, verify, rateLimit, kvReady, bad } from './_util.js';
 
 const KEY = 'teams'; // 注意：和 /api/leaderboard 的 'scores' 分开
 const MAX_ROWS = 40;
@@ -20,6 +22,7 @@ async function readTop(env) {
 
 const clampStr = (v, max) => String(v == null ? '' : v).slice(0, max);
 const num = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)));
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
 function cleanPlayer(p) {
   if (!p || typeof p !== 'object') return null;
@@ -56,6 +59,7 @@ function dedupe(list) {
 }
 
 export async function onRequestGet({ env }) {
+  if (!kvReady(env)) return bad('kv not bound', 500);
   const raw = await readTop(env);
   const clean = dedupe(raw).sort((a, b) => b.paper - a.paper || a.ts - b.ts);
   // 顺手把历史重复清掉，别让它们一直躺在库里
@@ -66,27 +70,37 @@ export async function onRequestGet({ env }) {
 }
 
 export async function onRequestPost({ request, env }) {
+  if (!kvReady(env)) return bad('kv not bound', 500);
   let body;
   try {
     body = await request.json();
   } catch (e) {
-    return json({ ok: false, msg: 'bad json' }, 400);
+    return bad('bad json');
   }
-  const players = Array.isArray(body.players) ? body.players.map(cleanPlayer).filter(Boolean) : [];
-  if (players.length < 5) return json({ ok: false, msg: 'need at least 5 players' }, 400);
+  const rawPlayers = Array.isArray(body.players) ? body.players : [];
+  const FIELDS = ['name', 'seasonNo', 'paper', 'w', 'l'];
+  for (const f of FIELDS) {
+    if (body[f] === undefined || body[f] === null) return bad(`missing ${f}`);
+  }
+  // 验签：字段顺序必须和 js/ui/online.js 的 submitChallenge 一致，用原样发来的值
+  const v = await verify(body, [
+    body.name, body.seasonNo, body.paper, body.w, body.l,
+    body.champion ? 1 : 0, rawPlayers.length, rawPlayers[0]?.cn || '',
+  ]);
+  if (!v.ok) return bad(v.msg);
+
+  for (const f of ['seasonNo', 'paper', 'w', 'l']) {
+    if (!isNum(body[f])) return bad(`bad ${f}`);
+  }
+  const players = rawPlayers.map(cleanPlayer).filter(Boolean);
+  if (players.length < 5) return bad('need at least 5 players');
 
   const name = clampStr(body.name, 24) || '匿名王朝';
   const seasonNo = num(body.seasonNo, 1, 50);
-  const paper = Math.max(40, Math.min(99, Math.round(Number(body.paper) || 80)));
-  const w = num(body.w, 0, 10);
-  const l = num(body.l, 0, 10);
+  const paper = num(body.paper, 1, 120);
+  const w = num(body.w, 0, 99);
+  const l = num(body.l, 0, 99);
   const champion = !!body.champion;
-
-  // 验签：字段顺序必须和 js/ui/online.js 的 submitChallenge 一致
-  const v = await verify(body, [name, seasonNo, paper, w, l, champion ? 1 : 0, players.length, players[0]?.cn || '']);
-  if (!v.ok) return json({ ok: false, msg: v.msg }, 400);
-  const rl = await rateLimit(env, String(body.device), 'team', DAILY_LIMIT);
-  if (!rl.ok) return json({ ok: false, msg: 'daily limit reached' }, 429);
 
   const row = {
     id: crypto.randomUUID().slice(0, 8),
@@ -103,18 +117,26 @@ export async function onRequestPost({ request, env }) {
   };
 
   const top = await readTop(env);
+  const sorted = () => top.slice().sort((a, b) => b.paper - a.paper || a.ts - b.ts);
   // 去重：同一个 key（或者同名+同季+同一个状元）已经传过，就不再新增一条
   const fp = row.players[0] ? row.players[0].cn : '';
   const dup = top.find((r) => (row.key && r.key === row.key)
     || (r.name === row.name && r.seasonNo === row.seasonNo && (r.players?.[0]?.cn || '') === fp));
   if (dup) {
-    const rank = top.slice().sort((a, b) => b.paper - a.paper || a.ts - b.ts).findIndex((r) => r.id === dup.id) + 1;
-    return json({ ok: true, dup: true, id: dup.id, rank: rank || null, top: top.slice(0, KEEP) });
+    const rank = sorted().findIndex((r) => r.id === dup.id) + 1;
+    return json({ ok: true, dup: true, id: dup.id, rank: rank || null, top: sorted().slice(0, KEEP) });
   }
+  // 重复提交不消耗每日配额
+  const rl = await rateLimit(env, String(body.device), 'team', DAILY_LIMIT);
+  if (!rl.ok) return bad('daily limit reached', 429);
+
   top.push(row);
-  top.sort((a, b) => b.paper - a.paper || a.ts - b.ts);
-  const next = top.slice(0, MAX_ROWS);
-  await env.LB.put(KEY, JSON.stringify(next));
+  const next = sorted().slice(0, MAX_ROWS);
+  try {
+    await env.LB.put(KEY, JSON.stringify(next));
+  } catch (e) {
+    return bad('store failed', 500);
+  }
 
   const rank = next.findIndex((r) => r.id === row.id) + 1;
   return json({ ok: true, id: row.id, rank: rank || null, top: next.slice(0, KEEP) });

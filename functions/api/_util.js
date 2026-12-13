@@ -2,6 +2,11 @@
 // 客户端和服务端用同一套「签名原文」拼法，任何一边改字段两边都要改。
 // 注意：签名密钥在前端可见，它挡的是「随手伪造粘贴」，不是有心逆向的人；
 // 真正的价值在于「按设备限流 + 分数合理性校验」，让刷榜成本变高。
+//
+// ⚠️ 验签必须用「客户端原样发来的值」，不能先 clamp / 取整 / 补默认值再验。
+//    以前是先规范化再验签，结果任何超出 clamp 范围的合法值（0 分王朝、49 件以上球衣、
+//    分差超过 99 的表演赛……）都会被算成 bad sig，客户端又把 bad sig 当成「未联网」，
+//    成绩就永远只留在本机。规范化放到验签之后做。
 
 export const SECRET = 'ring-road-sig-v1-2026';
 
@@ -42,7 +47,17 @@ export function cors() {
   });
 }
 
-/** 校验签名；失败返回原因 */
+/** KV 绑定是否可用：没绑上时直接报 500 + 明确原因，别让客户端误以为是「没联网」 */
+export function kvReady(env) {
+  return !!(env && env.LB && typeof env.LB.get === 'function' && typeof env.LB.put === 'function');
+}
+
+/** 统一的错误响应 */
+export function bad(msg, status = 400) {
+  return json({ ok: false, msg }, status);
+}
+
+/** 校验签名；失败返回原因。parts 必须是客户端原样发来的值 */
 export async function verify(body, parts) {
   const sig = String(body?.sig || '');
   const device = String(body?.device || '');

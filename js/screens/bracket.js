@@ -305,8 +305,9 @@ function placeCard(card, round, index) {
 
 function watchBracket(grid) {
   const draw = () => drawBracketLines(grid);
-  const ro = new ResizeObserver(draw);
-  ro.observe(grid);
+  // 老浏览器 / 无头环境没有 ResizeObserver：连线只是锦上添花，不该让整个对阵页崩掉
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(draw) : null;
+  if (ro) ro.observe(grid);
   requestAnimationFrame(draw);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw).catch(() => {});
   return ro;

@@ -92,7 +92,6 @@ function paint(host, app) {
   wrap.append(board);
 
   const isDev = new URLSearchParams(location.search).get('dev') === '1';
-  let submitted = false;
   const autoUpload = async () => {
     if (isDev) { hint.textContent = '调试模式：不上传'; fetchTop().then(({ top, online }) => renderBoard(board, { top, online })); return; }
     // 已经传过就不再重复提交，只把榜单拉下来
@@ -110,32 +109,42 @@ function paint(host, app) {
       seasons: L.seasons,
       titles: L.titles,
       jerseys: L.jerseys,
-      // best = 最高的一件球衣评分（不是球员综合），服务端上限 2000，两边必须取同一个值
+      // best = 最高的一件球衣评分（不是球员综合），服务端上限 2000
       best: Math.max(0, Math.min(2000, Math.round(L.best))),
     });
-    // 顺手把「最强赛季阵容」也传进挑战殿堂（同一个名字）
-    if (run.bestSeason) {
-      await submitChallenge({
-        key: `${run.seed}|${run.bestSeason.seasonNo}|${name}`,
-        name,
-        seasonNo: run.bestSeason.seasonNo,
-        paper: Math.round(run.bestSeason.paper),
-        w: run.bestSeason.w,
-        l: run.bestSeason.l,
-        champion: !!run.bestSeason.champion,
-        players: run.bestSeason.players,
-      });
+    if (res.ok) {
+      // 顺手把「最强赛季阵容」也传进挑战殿堂（同一个名字）
+      if (run.bestSeason) {
+        await submitChallenge({
+          key: `${run.seed}|${run.bestSeason.seasonNo}|${name}`,
+          name,
+          seasonNo: run.bestSeason.seasonNo,
+          paper: Math.round(run.bestSeason.paper),
+          w: run.bestSeason.w,
+          l: run.bestSeason.l,
+          champion: !!run.bestSeason.champion,
+          players: run.bestSeason.players,
+        });
+      }
+      run.legacySubmitted = true;
+      // 排行榜请求返回时，玩家可能已另开王朝，旧结果不能覆盖新存档。
+      const saved = loadState();
+      if (saved?.createdAt === run.createdAt && saved?.seed === run.seed) saveState(run);
+      hint.textContent = res.dup ? `已经传过了（第 ${res.rank || '?'} 名，不会重复占榜）` : `已上榜${res.rank ? `：第 ${res.rank} 名` : ''}`;
+      toast(res.dup ? '这个王朝已经传过了' : '成绩已自动上传', 'good');
+      renderBoard(board, { top: res.top, online: true, highlightId: res.id });
+      return;
     }
-    run.legacySubmitted = true;
-    submitted = true;
-    // 排行榜请求返回时，玩家可能已另开王朝，旧结果不能覆盖新存档。
-    const saved = loadState();
-    if (saved?.createdAt === run.createdAt && saved?.seed === run.seed) saveState(run);
-    hint.textContent = res.online
-      ? (res.dup ? `已经传过了（第 ${res.rank || '?'} 名，不会重复占榜）` : `已上榜${res.rank ? `：第 ${res.rank} 名` : ''}`)
-      : '未联网，成绩只存在本机';
-    toast(res.online ? (res.dup ? '这个王朝已经传过了' : '成绩已自动上传') : '网络不可用，成绩只存在本机', res.online ? 'good' : '');
-    renderBoard(board, { top: res.top, online: res.online, highlightId: res.id });
+    // 没传上去：绝对不能标记成「已上传」，否则首页的补传入口再也看不到它
+    run.legacySubmitted = false;
+    if (res.rejected) {
+      hint.textContent = `排行榜没接收这次成绩（${res.msg}）。成绩还在本机，可以回首页用「补传」再试。`;
+      toast('排行榜没接收：' + res.msg, 'bad');
+    } else {
+      hint.textContent = `没连上排行榜（${res.msg || '网络不可用'}），成绩只存在本机；回首页可以补传。`;
+      toast('没联上网，成绩只存在本机', 'bad');
+    }
+    renderBoard(board, { top: res.top || [], online: false, highlightId: res.id });
   };
   autoUpload();
 
@@ -184,6 +193,8 @@ function archive(run) {
     title: run.legacyName || `${run.team.city}${run.team.name}`,
     result: `王朝 ${L.seasons || 0} 季 · ${L.titles || 0} 冠`,
     date: new Date().toLocaleDateString('zh-CN'),
+    // 补传时靠它精确定位这一条（没有 ts 就只能整批标记，会把没传上去的也标成已传）
+    ts: Date.now(),
     champion: (L.titles || 0) > 0,
     spent: Math.round(((run.baseCap || CAP) - run.cap) * 10) / 10,
     wins: run.career?.w || 0,

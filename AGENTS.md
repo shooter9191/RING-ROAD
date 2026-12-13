@@ -21,7 +21,9 @@ npm run backup:kv# 备份线上三张榜到 docs/kv-backup-*.json
    - 客户端 `js/ui/online.js`（`submitScore` / `submitChallenge` / `submitRecord`）
    - 服务端 `functions/api/_util.js` + 三个 handler
    顺序对不上 → 所有上传变成 `bad sig` → 线上显示「未联网」。
-4. **`best` 字段是「最高的一件球衣评分」，不是球员综合分**（上限 2000），客户端必须先 clamp 再签。
+4. **服务端验签用客户端原样发来的值**（clamp / 取整 / 补默认值一律放到验签之后做）；客户端签的就是发出去的值。
+   先规范化再验签会把合法成绩（0 分、49+ 件球衣、分差 >99、超长名字）算成 `bad sig`。
+5. **`best` 字段是「最高的一件球衣评分」，不是球员综合分**（上限 2000），客户端先 clamp 再签。
 5. **`tools/build-dist.mjs` 的构建护栏不要删**：它拦过「style.css 被整份覆盖成 1KB 还照样上线」的事故。
 6. **不要用整写（write）覆盖已有大文件**，用编辑替换目标片段。
 7. **排行榜 / 挑战殿堂的数据不要手动清**，除非先 `npm run backup:kv`。

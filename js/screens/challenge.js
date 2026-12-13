@@ -97,14 +97,14 @@ function lineupFor(run) {
 
 function load(list, note, run, app) {
   Promise.all([fetchChallenges(), fetchRecords()]).then(([ch, rec]) => {
-    const { top, online } = ch;
+    const { top, online, msg } = ch;
     recordMap = {};
     for (const r of rec.records || []) {
       (recordMap[r.teamId] = recordMap[r.teamId] || []).push(r);
     }
     list.innerHTML = '';
     if (!online) {
-      note.textContent = '未联网：排行榜现在拉不到。稍后再试。';
+      note.textContent = `挑战殿堂没拉到（${msg || '未联网'}）。稍后再试。`;
       return;
     }
     note.textContent = top.length
@@ -169,12 +169,23 @@ function load(list, note, run, app) {
 
 function showRecords(entry) {
   const rows = recordMap[entry.id] || [];
-  const body = rows.length
-    ? `<div class="rec-list">${rows.map((r, i) => `
-        <div class="rec-row"><span>${i + 1}</span><b>+${r.margin}</b>
-        <span>${r.by || '匿名玩家'}</span><em>${r.lineName} · ${r.us}-${r.them}</em></div>`).join('')}</div>
-       <p style="color:#949aa1;font-size:11.5px;margin-top:10px">按分差排名，同一套阵容只记最好的一次。</p>`
-    : '<p style="color:#949aa1">还没有人赢过这支王朝。第一个就是你。</p>';
+  // 榜上的名字是别人填的，走 textContent，别拼进 innerHTML（会被塞脚本）
+  const body = el('div');
+  if (rows.length) {
+    const list = el('div.rec-list');
+    rows.forEach((r, i) => {
+      const row = el('div.rec-row');
+      row.append(el('span', { text: String(i + 1) }));
+      row.append(el('b', { text: `+${r.margin}` }));
+      row.append(el('span', { text: r.by || '匿名玩家' }));
+      row.append(el('em', { text: `${r.lineName || ''} · ${r.us}-${r.them}` }));
+      list.append(row);
+    });
+    body.append(list);
+    body.append(el('p', { style: { color: '#949aa1', fontSize: '11.5px', marginTop: '10px' }, text: '按分差排名，同一套阵容只记最好的一次。' }));
+  } else {
+    body.append(el('p', { style: { color: '#949aa1' }, text: '还没有人赢过这支王朝。第一个就是你。' }));
+  }
   modal({
     title: `${entry.name} 的战绩`,
     body,
@@ -203,7 +214,11 @@ async function submitMine(run, app, btn, note) {
     players: best.players,
   });
   btn.disabled = false;
-  if (!res.online) { note.textContent = '网络不可用，没传上去。'; toast('上传失败', 'bad'); return; }
+  if (!res.ok) {
+    note.textContent = res.rejected ? `排行榜没接收：${res.msg}` : `没连上服务器（${res.msg || '网络不可用'}），没传上去。`;
+    toast('上传失败', 'bad');
+    return;
+  }
   if (res.dup) {
     note.textContent = res.rank ? `这套阵容已经在榜上了（第 ${res.rank} 名）` : '这套阵容已经在榜上了';
     toast('同一套阵容不会重复进榜', '');

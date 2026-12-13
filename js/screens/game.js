@@ -21,6 +21,16 @@ import {
 
 let ctx = null;
 
+/**
+ * 这场比赛还在不在屏幕上。
+ * 比赛是异步一段段推进的，玩家中途退出（或者又开了一场）之后，旧的推进循环还在跑；
+ * 它会继续往新一局的 DOM 里写比分和战报，两局画面串在一起。
+ * 所以每次 await 醒来、每次要往面板里写东西之前都得先问一句。
+ */
+function alive(c) {
+  return !!c && !c.dead && ctx === c && !!document.getElementById('gamePanel');
+}
+
 export function render(host, app, payload = {}) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
@@ -53,6 +63,7 @@ export function render(host, app, payload = {}) {
   // 背靠背：开局体力 -12%
   const fatigue = payload.playoff ? 0 : (sched.b2b ? 0.12 : 0);
   const game = createGame({ run, profile, opponent: opp, home, seed: (run.seed + gIdx * 8191) >>> 0, plan, fatigue });
+  if (ctx) ctx.dead = true; // 上一局还没打完就又开了一局：让它的推进循环停手
   ctx = { host, app, run, profile, sched, gIdx, team, game, busy: false, done: false, logs: [], poInfo };
   window.__GAME__ = game;
 
@@ -78,8 +89,9 @@ export function render(host, app, payload = {}) {
   playBlock(ctx, { first: true });
   // 调试用：?clutch=1 直接把比赛推到关键两分钟，方便验证面板
   if (new URLSearchParams(location.search).get('clutch') === '1') {
+    const mine = ctx;
     setTimeout(() => {
-      if (!ctx || ctx.done) return;
+      if (!mine || mine.dead || ctx !== mine || mine.done || !alive(mine)) return;
       const g = ctx.game;
       g.q = 4;
       g.clock = 179;
@@ -99,6 +111,7 @@ function startExhibition(host, app, run, entry) {
   const opp = teamFromSnapshot(entry);
   const seed = (run.seed ^ hashStr(entry.id || entry.name || 'x')) >>> 0;
   const game = createGame({ run: base, profile, opponent: opp, home: true, seed });
+  if (ctx) ctx.dead = true;
   ctx = {
     host, app, run: base, profile, sched: { home: true, exhibition: true },
     gIdx: -1, team: opp, game, busy: false, done: false, logs: [], poInfo: null,
@@ -330,7 +343,7 @@ function playCourtEvents(c, evs) {
 /* ---------------------------------------------------------------- 推进 */
 
 async function playBlock(c, { first = false } = {}) {
-  if (c.busy) return;
+  if (c.busy || !alive(c)) return;
   c.busy = true;
   const g = c.game;
   const panel = document.getElementById('gamePanel');
@@ -354,11 +367,13 @@ async function playBlock(c, { first = false } = {}) {
     if (threes.length) Sfx.crowd(0.5 + Math.min(0.4, threes.length * 0.2));
     else if (g.score.them - before.them >= 6) Sfx.crowd(0.3, 0.8);
     await sleep(first ? 120 : 200);
+    if (!alive(c)) return; // 玩家已经退出这局：别再往别的界面上写
     if (g.stage === 'clutch' || g.stage === 'final') break;
     if (g.clock <= 0) break;
   }
 
   c.busy = false;
+  if (!alive(c)) return;
   updateBoard(c);
   updateLineups(c);
 
@@ -378,6 +393,7 @@ function colorize(e) {
 /* ---------------------------------------------------------------- 节间 */
 
 function showBreak(c) {
+  if (!alive(c)) return;
   const g = c.game;
   Sfx.buzzer();
   const panel = document.getElementById('gamePanel');
@@ -510,6 +526,7 @@ function aiOpponentTactic(g) {
 /* ---------------------------------------------------------------- 最后三分钟 */
 
 function showClutch(c) {
+  if (!alive(c)) return;
   const g = c.game;
   Sfx.heartbeat();
   const panel = document.getElementById('gamePanel');
@@ -613,6 +630,7 @@ function showClutch(c) {
 }
 
 async function runClutch(c, card) {
+  if (!alive(c)) return;
   const g = c.game;
   card.querySelector('.clutch-row')?.remove();
   card.append(el('p.pc-sub', { text: '打最后这几分钟……' }));
@@ -628,6 +646,7 @@ async function runClutch(c, card) {
     pushFeed(c, evs.filter((e) => e.text).map(colorize));
     playCourtEvents(c, evs);
     await sleep(420);
+    if (!alive(c)) return; // 玩家已经退出这局
   }
   // 加时
   let guard = 0;
@@ -722,11 +741,13 @@ function openSubs(c) {
 /* ---------------------------------------------------------------- 终场 */
 
 async function showFinal(c) {
+  if (!alive(c)) return;
   const g = c.game;
   const won = winner(g) === 'us';
   if (!c.clutchShotShown) {
     c.clutchShotShown = true;
     await replayFinalShot(g, c.run, c.team);
+    if (!alive(c)) return; // 回放期间玩家退出了：这场作废，不结算
   }
 
   Sfx.horn();

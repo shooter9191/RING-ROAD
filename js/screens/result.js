@@ -269,7 +269,7 @@ function maybeSubmitPeriod(run, champion) {
     champion: champion ? 1 : 0,
     seasons,
   }).then((res) => {
-    if (res.online) {
+    if (res.ok) {
       run.periodPosted[p.type] = true;
       saveState(run);
       const label = p.type === 'daily' ? '今日种子榜' : '本周冲刺榜';
@@ -277,7 +277,7 @@ function maybeSubmitPeriod(run, champion) {
     } else {
       delete run.periodPosted[p.type];
       saveState(run);
-      toast('种子榜没联上，成绩留在本地', 'bad');
+      toast(res.rejected ? `种子榜没接收：${res.msg}` : '种子榜没联上，成绩留在本地', 'bad');
     }
   });
 }

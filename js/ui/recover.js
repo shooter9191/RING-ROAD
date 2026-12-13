@@ -24,7 +24,7 @@ export function pendingDynasties() {
   try {
     for (const r of loadRecords()) {
       if (!r.legacy || r.uploaded) continue;
-      out.push({ from: 'record', name: r.title || '本地王朝', seed: r.seed || 0, legacy: r.legacy, bestSeason: r.bestSeason || null, id: r.ts });
+      out.push({ from: 'record', name: r.title || '本地王朝', seed: r.seed || 0, legacy: r.legacy, bestSeason: r.bestSeason || null, id: r.ts ?? null });
     }
   } catch (e) { /* 忽略 */ }
   // 同一条别重复列出（按名字+分数+季数去重）
@@ -50,7 +50,7 @@ export async function reupload(row) {
     jerseys: L.jerseys || 0,
     best: Math.max(0, Math.min(2000, Math.round(L.best || 0))),
   });
-  if (res.online && row.bestSeason) {
+  if (res.ok && row.bestSeason) {
     await submitChallenge({
       key: `${row.seed || 0}|${row.bestSeason.seasonNo}|${name}`,
       name,
@@ -65,24 +65,26 @@ export async function reupload(row) {
   return res;
 }
 
-/** 把「当前存档已上传」记下来，避免重复补传 */
-export function markSaveUploaded() {
+/** 只标记成功的那一条：整批标记会把没传上去的也标成已传，以后再也没机会补 */
+export function markUploaded(p) {
   try {
-    const save = loadState();
-    if (!save) return;
-    save.legacySubmitted = true;
-    localStorage.setItem('r2r.save', JSON.stringify(save));
-  } catch (e) { /* 忽略 */ }
-}
-
-/** 补传成功后，把本地记录标记为已上传 */
-export function markRecordsUploaded() {
-  try {
+    if (p.from === 'save') {
+      const save = loadState();
+      if (save && save.legacy && !save.legacySubmitted) {
+        save.legacySubmitted = true;
+        localStorage.setItem('r2r.save', JSON.stringify(save));
+      }
+      return;
+    }
     const raw = localStorage.getItem('r2r.records');
     const list = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) return;
+    const same = (r) => (p.id != null
+      ? r.ts === p.id
+      : (r.title === p.name && r.legacy && r.legacy.score === p.legacy?.score && r.legacy.seasons === p.legacy?.seasons));
     let changed = false;
     for (const r of list) {
-      if (r.legacy && !r.uploaded) { r.uploaded = true; changed = true; }
+      if (r.legacy && !r.uploaded && same(r)) { r.uploaded = true; changed = true; break; }
     }
     if (changed) localStorage.setItem('r2r.records', JSON.stringify(list));
   } catch (e) { /* 忽略 */ }
