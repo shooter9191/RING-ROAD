@@ -58,6 +58,15 @@ export const CHALLENGES = [
     daily: true,
     level: '随机',
   },
+  {
+    id: 'weekly',
+    name: '每周冲刺',
+    tag: '周赛',
+    desc: '一周一个固定种子，5 季冲刺。同一周的人用同一套条件。',
+    cap: BASE_CAP,
+    weekly: true,
+    level: '周赛',
+  },
   // ---- 条件链：一条规则一套打法，通一关才开下一关 ----
   {
     id: 'chain-cap',
@@ -122,8 +131,57 @@ export function dailyChallenge(now = new Date()) {
     cap: pick.cap || BASE_CAP,
     era: pick.era || null,
     maxOvr: pick.maxOvr || null,
+    dailyKey: `${y}-${m}-${d}`,
+    period: 'daily',
+    sprint: 1,
     dailyLabel: pick.label,
-    desc: `今天的条件：${pick.label}。${key} 号种子，人人一样。`,
+    desc: `今天的条件：${pick.label}。${y}-${m}-${d} 种子，人人一样。`,
+  };
+}
+
+function hashStr(s) {
+  let h = 2166136261;
+  for (let i = 0; i < String(s).length; i++) {
+    h ^= String(s).charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/** ISO 周：2026-W50 */
+function isoWeek(now = new Date()) {
+  const d = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const year = d.getUTCFullYear();
+  const start = new Date(Date.UTC(year, 0, 1));
+  const week = Math.ceil((((d - start) / 86400000) + 1) / 7);
+  return `${year}-W${String(week).padStart(2, '0')}`;
+}
+
+/** 每周冲刺：一周固定种子，打 5 季，按 5 季总成绩上每周榜 */
+export function weeklyChallenge(now = new Date()) {
+  const key = isoWeek(now);
+  const seed = hashStr(key);
+  const pool = [
+    { cap: 120, label: '工资帽 $120M' },
+    { era: '90s', label: '只能选 90 年代' },
+    { era: '00s', label: '只能选 00 年代' },
+    { maxOvr: 87.9, label: '没有 88 分以上超巨' },
+    { cap: 130, era: '10s-20s', label: '$130M + 2010 年以后' },
+  ];
+  const pick = pool[seed % pool.length];
+  return {
+    ...CHALLENGE_BY_ID.weekly,
+    seed,
+    cap: pick.cap || BASE_CAP,
+    era: pick.era || null,
+    maxOvr: pick.maxOvr || null,
+    weeklyKey: key,
+    period: 'weekly',
+    sprint: 5,
+    weeklyLabel: pick.label,
+    desc: `本周条件：${pick.label}。${key} 种子，打 5 季，按 5 季总成绩上每周榜。`,
   };
 }
 
@@ -136,8 +194,17 @@ export function applyChallenge(run, challenge) {
     level: ch.level,
     desc: ch.desc,
     dailyLabel: ch.dailyLabel || null,
+    weeklyLabel: ch.weeklyLabel || null,
     requires: ch.requires || null,
+    period: ch.period || null,
+    dailyKey: ch.dailyKey || null,
+    weeklyKey: ch.weeklyKey || null,
+    sprint: ch.sprint || null,
   };
+  run.period = ch.period
+    ? { type: ch.period, key: ch.dailyKey || ch.weeklyKey, sprint: ch.sprint || 1 }
+    : null;
+  run.periodPosted = run.periodPosted || {};
   run.baseCap = ch.cap || BASE_CAP;
   run.cap = run.baseCap;
   if (ch.seed) run.seed = ch.seed;

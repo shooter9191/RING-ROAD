@@ -6,6 +6,7 @@ import { runOffseason } from '../dynasty.js';
 import { buildShareCard, shareCard } from '../ui/share-card.js';
 import { checkAchievements, loadUnlocked, ACHIEVEMENTS } from '../data/achievements.js';
 import { markCleared, loadCleared } from '../data/challenges.js';
+import { submitDaily } from '../ui/online.js';
 
 const ROUND_CN = ['首轮', '半决赛', '总决赛'];
 
@@ -211,6 +212,57 @@ export function render(host, app) {
   wrap.append(actions);
   host.append(wrap);
   archive(run, champion);
+  maybeSubmitPeriod(run, champion);
+}
+
+/** 每日（第 1 季）/ 每周（第 5 季）种子榜自动提交 */
+function maybeSubmitPeriod(run, champion) {
+  const p = run.period;
+  if (!p || !p.key) return;
+  if (run.periodPosted && run.periodPosted[p.type]) return;
+  const seasonNo = run.seasonNo || 1;
+  if (p.type === 'daily' && seasonNo !== 1) return;
+  if (p.type === 'weekly' && seasonNo < 5) return;
+
+  const rec = run.season.record || { w: 0, l: 0 };
+  const weekly = p.type === 'weekly';
+  // run.career 是在休赛期才累加的：第 5 季结算时它只含前 4 季，得把当前这季补上
+  const wins = weekly ? (run.career?.w || 0) + rec.w : rec.w;
+  const losses = weekly ? (run.career?.l || 0) + rec.l : rec.l;
+  const titles = weekly ? (run.career?.titles || 0) + (champion ? 1 : 0) : (champion ? 1 : 0);
+  const score = weekly
+    ? Math.round(wins * 40 + titles * 300 + Math.max(0, 25 - losses) * 4)
+    : Math.round(wins * 100 + (champion ? 1000 : 0) + Math.max(0, 10 - losses) * 10);
+  // 服务端会先 clamp 这些字段再验签，客户端必须用同样的截断
+  const name = (run.legacyName || `${run.team.city}${run.team.name}`).slice(0, 24);
+  const team = String(run.team.abbr || '').slice(0, 12);
+  const seasons = weekly ? 5 : 1;
+
+  run.periodPosted = run.periodPosted || {};
+  run.periodPosted[p.type] = 'posting';
+  saveState(run);
+  submitDaily({
+    period: p.type,
+    key: p.key,
+    name,
+    team,
+    score,
+    wins,
+    losses,
+    champion: champion ? 1 : 0,
+    seasons,
+  }).then((res) => {
+    if (res.online) {
+      run.periodPosted[p.type] = true;
+      saveState(run);
+      const label = p.type === 'daily' ? '今日种子榜' : '本周冲刺榜';
+      toast(res.dup ? `已经在${label}上（第 ${res.rank} 名）` : `上了${label}：第 ${res.rank} 名`, 'good');
+    } else {
+      delete run.periodPosted[p.type];
+      saveState(run);
+      toast('种子榜没联上，成绩留在本地', 'bad');
+    }
+  });
 }
 
 function archive(run, champion) {

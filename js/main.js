@@ -4,9 +4,9 @@ import { blindCard } from './ui/cards.js';
 import { POOL } from './data/players.js';
 import { PLAYER_PHOTOS } from './data/player-photos.js';
 import { newRun, loadState, saveState, clearSave, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, CAP, ROSTER_SIZE } from './state.js';
-import { CHALLENGES, CHALLENGE_BY_ID, applyChallenge, dailyChallenge, loadCleared, isUnlocked } from './data/challenges.js';
+import { CHALLENGES, CHALLENGE_BY_ID, applyChallenge, dailyChallenge, weeklyChallenge, loadCleared, isUnlocked } from './data/challenges.js';
 import { runOffseason, endDynasty, seedContracts } from './dynasty.js';
-import { fetchTop, renderBoard } from './ui/online.js';
+import { fetchTop, fetchDaily, renderBoard } from './ui/online.js';
 import { loadNick, saveNick, teamLabel } from './ui/player.js';
 import { maybeOnboard, showOnboarding } from './ui/onboarding.js';
 import { pendingDynasties, reupload, markSaveUploaded, markRecordsUploaded } from './ui/recover.js';
@@ -90,7 +90,11 @@ export const App = {
 };
 
 function startRun(mode = 'blind', challengeId = 'standard') {
-  const ch = challengeId === 'daily' ? dailyChallenge() : (CHALLENGE_BY_ID[challengeId] || CHALLENGE_BY_ID.standard);
+  const ch = challengeId === 'daily'
+    ? dailyChallenge()
+    : challengeId === 'weekly'
+      ? weeklyChallenge()
+      : (CHALLENGE_BY_ID[challengeId] || CHALLENGE_BY_ID.standard);
   const run = newRun({ mode, seed: ch.seed });
   applyChallenge(run, ch);
   App.state = run;
@@ -113,18 +117,20 @@ function rankModal() {
   const cleared = loadCleared();
   for (const ch of CHALLENGES) {
     const daily = ch.id === 'daily' ? dailyChallenge() : null;
+    const weekly = ch.id === 'weekly' ? weeklyChallenge() : null;
+    const live = daily || weekly;
     const done = cleared.has(ch.id);
     const unlocked = isUnlocked(ch, cleared);
     const card = el('button.ch-card' + (done ? '.is-cleared' : '') + (unlocked ? '' : '.is-locked'));
     const top = el('div.ch-top');
     top.append(el('b', { text: ch.name }));
     if (done) top.append(el('span.ch-done', { text: '✓ 已通关' }));
-    top.append(el('span.ch-tag', { text: daily ? '今天' : ch.tag }));
+    top.append(el('span.ch-tag', { text: daily ? '今天' : weekly ? '本周' : ch.tag }));
     top.append(el('em.ch-level', { text: ch.level }));
     card.append(top);
     card.append(el('p.ch-desc', {
       text: unlocked
-        ? (daily ? daily.desc : ch.desc)
+        ? (live ? live.desc : ch.desc)
         : `先通关「${(CHALLENGE_BY_ID[ch.requires] || {}).name || ch.requires}」才能解锁`,
     }));
     card.disabled = !unlocked;
@@ -135,10 +141,57 @@ function rankModal() {
     };
     body.append(card);
   }
+
+  const links = el('div.seed-links');
+  const today = dailyChallenge();
+  const week = weeklyChallenge();
+  const dailyBtn = el('button.btn.btn-outline.btn-sm', { text: '今日种子榜' });
+  dailyBtn.onclick = () => { closeModal(); seedBoard('daily', today.dailyKey, '今日种子榜'); };
+  const weeklyBtn = el('button.btn.btn-outline.btn-sm', { text: '本周冲刺榜' });
+  weeklyBtn.onclick = () => { closeModal(); seedBoard('weekly', week.weeklyKey, '本周冲刺榜'); };
+  links.append(dailyBtn, weeklyBtn);
+  body.prepend(links);
+
   modal({
     title: '开一局',
     body,
     actions: [{ label: '再想想' }],
+    wide: true,
+  });
+}
+
+/** 每日 / 每周种子榜 */
+function seedBoard(period, key, title) {
+  const body = el('div.seed-board');
+  body.append(el('p.ch-note', { text: '正在拉取…' }));
+  modal({ title, body, actions: [{ label: '关闭' }], wide: true });
+  fetchDaily(period, key).then(({ online, top }) => {
+    body.innerHTML = '';
+    if (!online) {
+      body.append(el('p.ch-empty', { text: '未联网：种子榜现在拉不到，稍后再试。' }));
+      return;
+    }
+    if (!top.length) {
+      body.append(el('p.ch-empty', { text: '这一期还没有人提交。打完一季，榜上第一个就是你。' }));
+      return;
+    }
+    const list = el('div.seed-rows');
+    top.slice(0, 20).forEach((r, i) => {
+      const row = el('div.seed-row');
+      row.append(el('span.seed-rank', { text: String(i + 1) }));
+      const info = el('div.seed-info');
+      const name = el('div.seed-name');
+      name.append(el('b', { text: r.name || '匿名玩家' }));
+      if (r.champion) name.append(el('em.seed-crown', { text: '冠军季' }));
+      info.append(name);
+      info.append(el('span.seed-meta', {
+        text: `${r.team || '—'} · ${r.wins || 0}-${r.losses || 0}${r.seasons ? ` · ${r.seasons} 季` : ''}`,
+      }));
+      row.append(info);
+      row.append(el('b.seed-score', { text: String(r.score || 0) }));
+      list.append(row);
+    });
+    body.append(list);
   });
 }
 

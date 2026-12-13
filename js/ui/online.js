@@ -7,6 +7,7 @@ import { sign } from './sign.js';
 const API = '/api/leaderboard';
 const TEAM_API = '/api/teams';
 const RECORD_API = '/api/records';
+const SEED_API = '/api/daily';
 const LOCAL_KEY = 'r2r.board';
 
 function localTop() {
@@ -125,6 +126,43 @@ export async function submitRecord(row) {
     return { online: true, id: j.id };
   } catch (e) {
     return { online: false, id: null };
+  }
+}
+
+/** 每日 / 每周种子榜：前 50 条 */
+export async function fetchDaily(period, key) {
+  try {
+    const url = `${SEED_API}?period=${encodeURIComponent(period)}&key=${encodeURIComponent(key)}`;
+    const r = await fetch(url, { cache: 'no-store' });
+    if (!r.ok) throw new Error('bad status');
+    const j = await r.json();
+    if (!j || !j.ok || !Array.isArray(j.top)) throw new Error('bad body');
+    return { online: true, top: j.top };
+  } catch (e) {
+    return { online: false, top: [] };
+  }
+}
+
+/** 提交一条种子成绩；签名顺序必须和 functions/api/daily.js 一致 */
+export async function submitDaily(row) {
+  try {
+    const device = deviceId();
+    const champion = row.champion ? 1 : 0;
+    const sig = await sign([
+      device, row.period, row.key, row.name, row.team,
+      row.score, row.wins, row.losses, champion, row.seasons,
+    ]);
+    const r = await fetch(SEED_API, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...row, champion, device, sig }),
+    });
+    if (!r.ok) throw new Error('bad status');
+    const j = await r.json();
+    if (!j || !j.ok) throw new Error((j && j.msg) || 'rejected');
+    return { online: true, id: j.id, rank: j.rank, dup: !!j.dup, top: j.top || [] };
+  } catch (e) {
+    return { online: false, rank: 0, top: [] };
   }
 }
 

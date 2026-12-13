@@ -668,3 +668,26 @@
   .story-opts{flex-direction:column}
   .story-opt{flex:1 1 auto}
 }
+
+/* ---------- 每日 / 每周种子榜 ---------- */
+.seed-links{display:flex;gap:8px;justify-content:flex-end;padding:8px 2px 0;flex-wrap:wrap}
+.seed-board{min-height:80px}
+.seed-rows{display:flex;flex-direction:column;gap:1px;margin-top:6px}
+.seed-row{
+  display:grid;grid-template-columns:26px minmax(0,1fr) auto;align-items:center;gap:10px;
+  padding:8px 10px;border-bottom:1px solid rgba(255,255,255,.06);
+}
+.seed-row:first-child{background:rgba(242,178,60,.06);border-radius:3px}
+.seed-rank{font-family:var(--f-mono);font-size:10px;color:var(--dim2);text-align:right}
+.seed-info{min-width:0}
+.seed-name{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seed-name b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.seed-crown{font-family:var(--f-mono);font-size:8px;letter-spacing:.1em;color:var(--amber2);border:1px solid rgba(242,178,60,.35);padding:0 4px;border-radius:2px;flex:none}
+.seed-meta{display:block;font-family:var(--f-mono);font-size:9px;color:var(--dim2);margin-top:2px}
+.seed-score{font-family:var(--f-disp);font-weight:900;font-size:20px;color:var(--amber2);text-align:right}
+@media (max-width:680px){
+  .seed-links{justify-content:stretch}
+  .seed-links .btn{flex:1 1 45%}
+  .seed-row{grid-template-columns:22px minmax(0,1fr) auto;gap:7px;padding:7px 6px}
+  .seed-score{font-size:17px}
+}
