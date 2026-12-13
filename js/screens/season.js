@@ -226,10 +226,24 @@ function nextCard(run, profile, game, host, app, idx) {
       afterGame(run, host, app);
     };
     if (res.g) {
-      // 最后两分钟的最后一球：模拟完自动放，不用先关集锦
-      await maybeClutchShot(res.g, run, team);
-      const hl = showHighlights(res.g, run, team, { onClose: done });
-      if (!hl) done();
+      // 先把最后两分钟的集锦放完，再自动放最后一球；顺序不能反
+      let auto = false;
+      let hl = null;
+      const afterHighlight = async () => {
+        await maybeClutchShot(res.g, run, team);
+        done();
+      };
+      hl = showHighlights(res.g, run, team, {
+        onFinish: () => {
+          auto = true;
+          if (hl) hl.close();
+          afterHighlight();
+        },
+        onClose: () => {
+          if (!auto) afterHighlight();
+        },
+      });
+      if (!hl) afterHighlight();
     } else {
       done();
     }
