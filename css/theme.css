@@ -176,31 +176,41 @@ body[data-screen="game"] .toast-root{top:196px}
 .ng-team span b,.ng-vs b,.se-paper b{color:var(--amber)}
 
 /* ---------- 8. 季后赛对阵树 ---------- */
-.bracket{
-  --br-gap:clamp(24px,4vw,64px);
-  display:grid;grid-template-columns:1.2fr 1fr .95fr;
-  gap:var(--br-gap);align-items:center;
-}
-.br-col{position:relative;display:flex;flex-direction:column;gap:8px}
-.br-pair{
-  display:flex;flex-direction:column;justify-content:center;
-  gap:clamp(8px,2vh,22px);height:100%;
-}
-/* 每列右侧有一根竖杆连接本列的比赛，再伸出一条横线接到下一列 */
-.br-col:not(:last-child)::before{
-  content:'';position:absolute;right:calc(var(--br-gap) / -2 - 1px);
-  top:14%;bottom:14%;width:2px;background:var(--edge);
-}
-.br-col:not(:last-child)::after{
-  content:'';position:absolute;right:calc(var(--br-gap) / -1);top:50%;
-  width:calc(var(--br-gap) / 2);height:2px;background:var(--edge);
-}
-.series{position:relative;border-radius:3px}
+.bracket{position:relative}
 /* 本队的系列赛：左边一条主色竖条，一眼找到自己在哪 */
 .series:has(.serie-row.is-me){border-left:3px solid var(--amber)}
 .series.is-pending{opacity:.42;border-style:dashed;background:none}
 .series.is-pending .serie-row i{background:var(--dim2)}
 .br-empty{display:none}
+
+/* 桌面端：4 行网格。首轮一人一行，半决赛跨两行，决赛跨四行——
+   每张卡正好落在上一轮两张卡的中点，连线才有意义。 */
+@media (min-width:901px){
+  .bracket{
+    --br-gap:clamp(24px,4vw,64px);
+    --br-row-gap:clamp(8px,2vh,22px);
+    display:grid;grid-template-columns:1.2fr 1fr .95fr;
+    grid-template-rows:auto repeat(4,minmax(0,1fr));
+    column-gap:var(--br-gap);row-gap:var(--br-row-gap);
+    align-items:stretch;
+  }
+  .br-col{display:contents}
+  .br-col h4{grid-row:1;margin:0 0 2px}
+  .br-col.is-done .series,.br-col.is-done h4{opacity:.62}
+  .br-pair{display:contents}
+  .series{grid-column:var(--br-col);grid-row:var(--br-row);align-self:center;position:relative;z-index:1}
+  .br-lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;overflow:visible}
+  .br-lines path{fill:none;stroke:var(--edge);stroke-width:2;shape-rendering:crispEdges}
+}
+
+/* 手机端：三轮纵向排列，每轮两列卡片；决赛单列。不画连线。 */
+@media (max-width:900px){
+  .bracket{display:block}
+  .br-col{display:block;margin-bottom:10px}
+  .br-col h4{margin-bottom:6px}
+  .br-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;height:auto}
+  .br-col:last-child .br-pair{grid-template-columns:1fr}
+}
 
 /* ---------- 9. 移动端收敛 ---------- */
 @media (max-width:680px){

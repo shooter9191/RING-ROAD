@@ -216,6 +216,7 @@ function finishRun(run, app) {
 function paint(host, app) {
   const run = app.state;
   const b = run.bracket;
+  if (host.__brLinesRO) { host.__brLinesRO.disconnect(); host.__brLinesRO = null; }
   host.innerHTML = '';
   host.append(appBar(run, {
     step: '季后赛',
@@ -234,22 +235,30 @@ function paint(host, app) {
   const SLOTS = [4, 2, 1]; // 首轮 4 组、半决赛 2 组、总决赛 1 组
   b.rounds.forEach((round, ri) => {
     const col = el('div.br-col' + (ri === b.round ? '.is-now' : '') + (ri < b.round ? '.is-done' : ''));
-    col.append(el('h4', { text: round.name }));
+    const head = el('h4', { text: round.name });
+    head.style.gridColumn = String(ri + 1);
+    head.style.gridRow = '1';
+    col.append(head);
     const box = el('div.br-pair');
     for (const s of round.series) {
-      box.append(seriesCard(run, s, round, ri === b.round));
+      const card = seriesCard(run, s, round, ri === b.round);
+      placeCard(card, ri, box.children.length);
+      box.append(card);
     }
     // 还没打出来的位置：留空卡，让整张对阵树一开始就是完整的
     for (let i = round.series.length; i < SLOTS[ri]; i++) {
-      box.append(el('div.series.is-pending', {
+      const card = el('div.series.is-pending', {
         html: `<div class="serie-row"><i></i><span>待定</span><b>–</b></div>
                <div class="serie-row"><i></i><span>待定</span><b>–</b></div>`,
-      }));
+      });
+      placeCard(card, ri, box.children.length);
+      box.append(card);
     }
     col.append(box);
     grid.append(col);
   });
   wrap.append(grid);
+  host.__brLinesRO = watchBracket(grid);
 
   const info = currentSeries(run);
   if (info) wrap.append(actionCard(run, info, host, app));
@@ -284,6 +293,74 @@ function seriesCard(run, s, round, isNow) {
   card.append(row(s.a, s.w.a, s.done && s.winner === s.a));
   card.append(row(s.b, s.w.b, s.done && s.winner === s.b));
   return card;
+}
+
+/** 桌面端：把每张卡放进 4 行网格。首轮一人一行，半决赛跨两行，决赛跨四行。 */
+function placeCard(card, round, index) {
+  card.style.setProperty('--br-col', String(round + 1));
+  if (round === 0) card.style.setProperty('--br-row', String(index + 2));
+  else if (round === 1) card.style.setProperty('--br-row', `${2 + index * 2} / span 2`);
+  else card.style.setProperty('--br-row', '2 / span 4');
+}
+
+function watchBracket(grid) {
+  const draw = () => drawBracketLines(grid);
+  const ro = new ResizeObserver(draw);
+  ro.observe(grid);
+  requestAnimationFrame(draw);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw).catch(() => {});
+  return ro;
+}
+
+/** 真正的树：两张卡的右缘 → 同一根竖线 → 下一轮卡左缘的中点。 */
+function drawBracketLines(grid) {
+  const old = grid.querySelector('.br-lines');
+  if (old) old.remove();
+  const rect = grid.getBoundingClientRect();
+  if (rect.width < 901) return; // 手机端不画连线
+
+  const cols = [...grid.querySelectorAll('.br-col')];
+  const cards = cols.map((col) => [...col.querySelectorAll('.series')]);
+  const segments = [];
+
+  for (let r = 0; r < cards.length - 1; r += 1) {
+    for (let i = 0; i < cards[r + 1].length; i += 1) {
+      const a = cards[r][i * 2];
+      const b = cards[r][i * 2 + 1];
+      const n = cards[r + 1][i];
+      if (!a || !b || !n) continue;
+
+      const ar = a.getBoundingClientRect();
+      const br = b.getBoundingClientRect();
+      const nr = n.getBoundingClientRect();
+      const ax = ar.right - rect.left;
+      const ay = ar.top - rect.top + ar.height / 2;
+      const bx = br.right - rect.left;
+      const by = br.top - rect.top + br.height / 2;
+      const nx = nr.left - rect.left;
+      const ny = nr.top - rect.top + nr.height / 2;
+      const busX = ax + (nx - ax) / 2;
+      const midY = (ay + by) / 2;
+
+      segments.push(`M ${ax} ${ay} H ${busX}`);
+      segments.push(`M ${bx} ${by} H ${busX}`);
+      segments.push(`M ${busX} ${ay} V ${by}`);
+      // 正常网格下 ny 正好等于 midY；留一手，布局偏了也能接上
+      if (Math.abs(ny - midY) > 0.6) segments.push(`M ${busX} ${midY} V ${ny}`);
+      segments.push(`M ${busX} ${ny} H ${nx}`);
+    }
+  }
+  if (!segments.length) return;
+
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'br-lines');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('viewBox', `0 0 ${rect.width} ${rect.height}`);
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', segments.join(' '));
+  svg.append(path);
+  grid.append(svg);
 }
 
 function actionCard(run, info, host, app) {
