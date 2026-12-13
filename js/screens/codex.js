@@ -1,7 +1,8 @@
 // 球员图鉴：202 张卡全貌，按位置 / 年代筛。看得到谁强、谁有标签、谁已经被你带过。
-import { el } from '../ui/dom.js';
+import { el, hash } from '../ui/dom.js';
 import { appBar, sectionTitle } from '../ui/chrome.js';
 import { POOL } from '../data/players.js';
+import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { overallOf } from '../sim/ratings.js';
 import { loadDex, frameOf, FRAME_LABEL } from '../ui/dex.js';
 
@@ -59,12 +60,13 @@ export function render(host, app) {
       list.append(el('p.cx-empty', { text: '这个筛选条件下没有人。' }));
       return;
     }
-    for (const p of rows) {
+    rows.forEach((p, idx) => {
       const ovr = Math.round(overallOf(p.r));
       const n = count(p.id);
       const frame = frameOf(n);
       const lit = n > 0;
       const card = el('div.cx-card' + (lit ? '.is-lit' : '.is-dark') + (frame ? `.frame-${frame}` : ''));
+      card.dataset.playerId = p.id;
       if (rosterIds.has(p.id)) card.classList.add('in-team');
       const top = el('div.cx-top');
       top.append(el('span.cx-num', { text: String(p.num) }));
@@ -82,8 +84,16 @@ export function render(host, app) {
         const tag = rosterIds.has(p.id) ? `${FRAME_LABEL[frame]} ×${n} · 在你队里` : `${FRAME_LABEL[frame]} ×${n}`;
         card.append(el('span.cx-badge.on', { text: tag }));
       } else card.append(el('span.cx-badge', { text: '未点亮' }));
+      card.tabIndex = 0;
+      card.setAttribute('role', 'button');
+      card.setAttribute('aria-label', `${p.cn} 球员详情`);
+      const open = () => openPlayer(rows, idx, count, rosterIds);
+      card.onclick = open;
+      card.onkeydown = (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+      };
       list.append(card);
-    }
+    });
   }
 
   function chip(text, on, onClick) {
@@ -136,4 +146,181 @@ export function render(host, app) {
   }
   host.append(wrap);
   draw();
+}
+
+/* =========================================================
+   球员详情：全屏档案页。点图鉴卡片打开，方向键 / 按钮切换。
+   ========================================================= */
+
+const RATING_LABELS = [
+  ['off', '进攻'], ['def', '防守'], ['play', '组织'],
+  ['reb', '篮板'], ['phys', '身体'], ['clutch', '关键'],
+];
+
+const STAT_LABELS = [
+  ['ppg', '得分'], ['rpg', '篮板'], ['apg', '助攻'], ['spg', '抢断'], ['bpg', '盖帽'],
+];
+
+// 球队主色。历史缩写（STL / CIN / KCK…）也收了，找不到就用缩写哈希出一个稳定色。
+const TEAM_COLORS = {
+  BOS: '#007a33', LAL: '#552583', GSW: '#1d428a', CHI: '#ce1141', MIA: '#98002e',
+  SAS: '#c4ced4', NYK: '#f58426', PHI: '#006bb6', DET: '#c8102e', CLE: '#860038',
+  HOU: '#ce1141', MIL: '#00471b', PHO: '#e56020', POR: '#e03a3e', OKC: '#007ac1',
+  UTA: '#002b5c', DAL: '#00538c', DEN: '#0e2240', IND: '#002d62', ATL: '#e03a3e',
+  WAS: '#002b5c', ORL: '#0077c0', CHA: '#1d1160', MEM: '#5d76a9', MIN: '#0c2340',
+  NOP: '#0c2340', SAC: '#5a2d81', TOR: '#ce1141', BKN: '#1d1d1d', LAC: '#c8102e',
+  SEA: '#00653a', NJN: '#002b5c', STL: '#e03a3e', CIN: '#fdb927', KCK: '#5a2d81',
+  BUF: '#ff6900', NYN: '#002b5c', NOH: '#0c2340', SDC: '#1d428a', WSB: '#002b5c',
+  BAL: '#002b5c', PHW: '#006bb6', MNL: '#552583', SYR: '#e03a3e', TRI: '#00653a',
+};
+
+function teamColor(abbr) {
+  return TEAM_COLORS[abbr] || `hsl(${hash(abbr || 'NBA') % 360} 55% 42%)`;
+}
+
+function fmtStat(v) {
+  return v ? String(v) : '—';
+}
+
+function openPlayer(rows, index, count, rosterIds) {
+  if (document.querySelector('.pd-overlay')) return;
+  let i = index;
+  const overlay = el('div.pd-overlay');
+  const panel = el('div.pd-panel');
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-modal', 'true');
+  overlay.append(panel);
+  document.body.append(overlay);
+  document.body.classList.add('pd-open');
+
+  const lastFocus = document.activeElement;
+
+  const onKey = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }
+  };
+
+  const close = () => {
+    overlay.remove();
+    document.body.classList.remove('pd-open');
+    document.removeEventListener('keydown', onKey);
+    if (lastFocus && lastFocus.isConnected) lastFocus.focus({ preventScroll: true });
+  };
+
+  const go = (delta) => {
+    i = (i + delta + rows.length) % rows.length;
+    paint();
+  };
+
+  function paint() {
+    const p = rows[i];
+    const n = count(p.id);
+    const frame = frameOf(n);
+    const lit = n > 0;
+    const color = teamColor((p.teams && p.teams[0]) || 'NBA');
+    panel.style.setProperty('--pd-team', color);
+    panel.setAttribute('aria-label', `${p.cn} 球员详情`);
+
+    panel.innerHTML = '';
+
+    const hero = el('div.pd-hero');
+    hero.append(el('div.pd-num', { text: String(p.num ?? 0).padStart(2, '0') }));
+    if (PLAYER_PHOTOS[p.id]) {
+      const img = el('img.pd-photo', { src: PLAYER_PHOTOS[p.id], alt: `${p.cn} 球员照片` });
+      img.onerror = () => img.remove();
+      hero.append(img);
+    }
+    hero.append(el('div.pd-veil'));
+
+    const copy = el('div.pd-copy');
+    copy.append(el('p.pd-eyebrow', {
+      html: `<i></i>PLAYER FILE · ${ERA_LABEL[p.era] || p.era_cn || p.era}`,
+    }));
+    copy.append(el('h2.pd-name', { text: p.cn }));
+    copy.append(el('p.pd-en', { text: p.en }));
+
+    const chips = el('div.pd-chips');
+    chips.append(el('span.pd-chip.is-pos', { text: p.pos }));
+    chips.append(el('span.pd-chip', { text: p.era_cn || ERA_LABEL[p.era] || p.era }));
+    for (const t of (p.teams || []).slice(0, 4)) chips.append(el('span.pd-chip', { text: t }));
+    if (rosterIds.has(p.id)) chips.append(el('span.pd-chip.is-team', { text: '在你队里' }));
+    copy.append(chips);
+
+    const ovr = el('div.pd-ovr');
+    ovr.append(el('span', { text: 'OVERALL' }));
+    ovr.append(el('b', { text: String(Math.round(p.overall ?? overallOf(p.r))) }));
+    copy.append(ovr);
+
+    if (lit && frame) copy.append(el('span.pd-frame' + `.frame-${frame}`, { text: `${FRAME_LABEL[frame]} ×${n}` }));
+    else copy.append(el('span.pd-frame', { text: '未点亮 · 带进名单才会亮' }));
+
+    hero.append(copy);
+    hero.append(el('span.pd-credit', { text: PLAYER_PHOTOS[p.id] ? 'PHOTO · NBA / NBAE' : 'ART · RING ROAD' }));
+
+    const body = el('div.pd-body');
+    const main = el('div.pd-main');
+
+    const ratings = el('div.pd-ratings');
+    for (const [key, label] of RATING_LABELS) {
+      const val = Math.max(0, Math.min(100, p.r[key] ?? 0));
+      const row = el('div.pd-rating');
+      row.append(el('span.pd-rating-label', { text: label }));
+      const bar = el('div.pd-bar');
+      const fill = el('i');
+      fill.style.width = `${val}%`;
+      bar.append(fill);
+      row.append(bar);
+      row.append(el('b.pd-rating-num', { text: String(p.r[key] ?? '—') }));
+      ratings.append(row);
+    }
+    main.append(el('h3.pd-h', { text: '能力雷达' }), ratings);
+
+    const statGrid = el('div.pd-stats');
+    for (const [key, label] of STAT_LABELS) {
+      const cell = el('div.pd-stat');
+      cell.append(el('span', { text: label }));
+      cell.append(el('b', { text: fmtStat(p.stats?.[key]) }));
+      statGrid.append(cell);
+    }
+    main.append(el('h3.pd-h', { text: '巅峰场均' }), statGrid);
+
+    const honors = el('div.pd-honors');
+    for (const [label, value] of [['总冠军', p.rings], ['MVP', p.mvps], ['全明星', p.allstars]]) {
+      const cell = el('div.pd-honor');
+      cell.append(el('b', { text: String(value ?? 0) }));
+      cell.append(el('span', { text: label }));
+      honors.append(cell);
+    }
+    main.append(el('h3.pd-h', { text: '荣誉' }), honors);
+
+    const side = el('div.pd-side');
+    side.append(el('h3.pd-h', { text: '生涯' }));
+    side.append(el('p.pd-blurb', { text: p.blurb }));
+    if (p.peak) side.append(el('p.pd-meta', { html: `巅峰赛季 <b>${p.peak}</b>` }));
+    if (p.salary != null) side.append(el('p.pd-meta', { html: `身价 <b>$${p.salary}M</b>` }));
+    if (p.traits && p.traits.length) {
+      const tags = el('div.pd-traits');
+      for (const t of p.traits) tags.append(el('span', { text: t }));
+      side.append(tags);
+    }
+    body.append(main, side);
+
+    const foot = el('div.pd-foot');
+    const prev = el('button.pd-nav', { text: '← 上一位' });
+    prev.onclick = () => go(-1);
+    const next = el('button.pd-nav', { text: '下一位 →' });
+    next.onclick = () => go(1);
+    const counter = el('span.pd-counter', { text: `${i + 1} / ${rows.length}` });
+    const closeBtn = el('button.pd-close', { text: '关闭' });
+    closeBtn.onclick = close;
+    foot.append(prev, counter, next, closeBtn);
+
+    panel.append(hero, body, foot);
+    closeBtn.focus({ preventScroll: true });
+  }
+
+  overlay.onclick = (e) => { if (e.target === overlay) close(); };
+  document.addEventListener('keydown', onKey);
+  paint();
 }
