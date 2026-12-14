@@ -1,6 +1,6 @@
 // 走实际导演、移动、骨骼与球路。只替换 Node 没有的画布、标签和浏览器时钟。
 import assert from 'node:assert/strict';
-import { createPixelCourt } from '../js/ui/court-pixel.js';
+import { createPixelCourt, threePointLine } from '../js/ui/court-pixel.js';
 
 let frame;
 let time;
@@ -164,3 +164,26 @@ assert.equal(runPlay('iso', 'double').count, 0, '拉开单打不强行传球');
 runPlay('fast', 'press', 'them');
 runPlay('three', 'switch', 'us', true, 1.6);
 console.log('✓ 临场攻防、镜像、回传、同位置阵容与出手');
+
+{
+  for (const side of ['left', 'right']) {
+    const tp = threePointLine(side);
+    let sweep = tp.bottomAngle - tp.topAngle;
+    if (tp.anticlockwise) {
+      while (sweep > 0) sweep -= Math.PI * 2;
+    } else {
+      while (sweep < 0) sweep += Math.PI * 2;
+    }
+    for (let i = 0; i <= 24; i++) {
+      const a = tp.topAngle + sweep * i / 24;
+      const x = tp.hoop.x + Math.cos(a) * tp.radius;
+      const y = tp.hoop.y + Math.sin(a) * tp.radius;
+      assert.ok(x >= 32 && x <= 608 && y >= 72 && y <= 328, side + ' 三分弧在边线内');
+    }
+    const mid = tp.topAngle + sweep / 2;
+    assert.ok(Math.sign(Math.cos(mid)) === (side === 'left' ? 1 : -1), side + ' 三分弧朝向场内');
+    assert.ok(tp.topY >= 72 && tp.bottomY <= 328 && tp.topX > 32 && tp.topX < 608 && tp.bottomX > 32 && tp.bottomX < 608,
+      side + ' 三分线直段和连接点都在场内');
+  }
+}
+console.log('✓ 三分线完整留在边线内并朝向场内');

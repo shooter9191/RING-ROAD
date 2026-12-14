@@ -1049,6 +1049,25 @@ function drawCrowd(g, t, colors = {}, hype = 0) {
   }
 }
 
+/** 三分线：底线直段接朝场内的圆弧，整条线留在边线以内。 */
+export function threePointLine(side) {
+  const hoop = HOOPS[side];
+  const radius = 142;
+  const baselineX = side === 'right' ? FLOOR.x + FLOOR.w - 8 : FLOOR.x + 8;
+  const topY = FLOOR.y + 24;
+  const bottomY = FLOOR.y + FLOOR.h - 24;
+  const dx = y => Math.sqrt(Math.max(0, radius * radius - (y - hoop.y) ** 2));
+  const dir = side === 'right' ? -1 : 1;
+  const topX = hoop.x + dir * dx(topY);
+  const bottomX = hoop.x + dir * dx(bottomY);
+  return {
+    hoop, radius, baselineX, topY, bottomY, topX, bottomX,
+    topAngle: Math.atan2(topY - hoop.y, topX - hoop.x),
+    bottomAngle: Math.atan2(bottomY - hoop.y, bottomX - hoop.x),
+    anticlockwise: side === 'right',
+  };
+}
+
 function drawCourt(g, colors) {
   // 观众席到地板之间的暗带
   g.fillStyle = '#0b0f14';
@@ -1092,11 +1111,14 @@ function drawCourt(g, colors) {
   g.stroke();
   // 禁区 + 三分
   for (const side of ['left', 'right']) {
-    const hoop = HOOPS[side];
     const paintX = side === 'right' ? W - 24 - 150 : 24;
     g.strokeRect(paintX + 8, FLOOR.y + 88, 142, 96);
+    const tp = threePointLine(side);
     g.beginPath();
-    g.arc(hoop.x, hoop.y, 142, side === 'right' ? Math.PI * 0.62 : Math.PI * 0.38, side === 'right' ? Math.PI * 1.38 : Math.PI * 1.62);
+    g.moveTo(tp.baselineX, tp.topY);
+    g.lineTo(tp.topX, tp.topY);
+    g.arc(tp.hoop.x, tp.hoop.y, tp.radius, tp.topAngle, tp.bottomAngle, tp.anticlockwise);
+    g.lineTo(tp.baselineX, tp.bottomY);
     g.stroke();
   }
   // 球场地板边缘
