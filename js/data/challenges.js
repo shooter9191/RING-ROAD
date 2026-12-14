@@ -1,6 +1,7 @@
 // 挑战模式：给同一套玩法换一组约束，用来当难度档位。
 // 每项都只影响「能不能选到谁 / 有多少钱」，不碰比赛引擎的数值。
 import { overallOf } from '../sim/ratings.js';
+import { hashStr } from '../ui/hash.js';
 
 const BASE_CAP = 140;
 
@@ -139,14 +140,6 @@ export function dailyChallenge(now = new Date()) {
   };
 }
 
-function hashStr(s) {
-  let h = 2166136261;
-  for (let i = 0; i < String(s).length; i++) {
-    h ^= String(s).charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
 
 /** ISO 周：2026-W50 */
 function isoWeek(now = new Date()) {

@@ -6,6 +6,7 @@
 //   膝盖和手肘用两段 IK 解出来，姿势之间线性混合。
 // 所以站立 → 跑动 → 运球 → 起跳投篮 → 扣篮 → 落地是连续过渡的，不会一帧一个造型硬切。
 // 最后一球回放用同一个渲染器画近景，和全场是同一套小人。
+import { hashStr } from './hash.js';
 import { el } from './dom.js';
 import { lookOf } from '../data/player-looks.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
@@ -62,14 +63,6 @@ const GRAVITY = 900;
 const IDENTITY_VIEW = { z: 1, ox: 0, oy: 0 };
 const POP_FONT = '"Barlow Condensed","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif';
 
-function hashStr(s) {
-  let h = 2166136261;
-  for (let i = 0; i < String(s).length; i++) {
-    h ^= String(s).charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
 
 function px(v) { return Math.round(v); }
 function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }

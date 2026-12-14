@@ -1,4 +1,5 @@
 // 休赛期向导：老化 → 续约 → 选秀 → 补位 → 交易 → 开始下一季
+import { hashStr } from '../ui/hash.js';
 import { el, toast, rng, clamp } from '../ui/dom.js';
 import { appBar, money, sectionTitle } from '../ui/chrome.js';
 import { jerseySvg } from '../ui/cards.js';
@@ -14,11 +15,6 @@ import {
   maybeRetireJersey, legacyScore, JERSEY_THRESHOLD, endDynasty, DYNASTY_MAX_SEASONS, flushHonors,
 } from '../dynasty.js';
 
-function hashStr(s) {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return h >>> 0;
-}
 
 const SCOUT_TIERS = [
   { id: 'phys', cost: 3, spread: 8, acc: 0.6, name: '体测', desc: '三项区间 ±8' },

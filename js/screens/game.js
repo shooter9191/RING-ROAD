@@ -1,4 +1,5 @@
 // 比赛界面：分节推进 + 节间决策 + 最后三分钟的临场选择。
+import { hashStr } from '../ui/hash.js';
 import { el, toast, modal, sleep, rng } from '../ui/dom.js';
 import { appBar } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
@@ -173,15 +174,6 @@ function tempRunFromLineup(run, lineup) {
   return temp;
 }
 
-function hashStr(s) {  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return h >>> 0;
-}
-
-function makeOpponentFor(team, gIdx, run) {
-  return makeOpponent(team, activePool(run), (run.seed ^ (gIdx * 2654435761)) >>> 0);
-}
-void makeOpponentFor;
 
 /* ---------------------------------------------------------------- 骨架 */
 

@@ -2,6 +2,7 @@
 // 没有真实身高数据，按位置 + 稳定哈希生成；明星用人工外观覆盖，保证一眼能认。
 import { SKIN_BY_ID } from './player-skin.js';
 import { POOL_BY_ID } from './players.js';
+import { hashStr } from '../ui/hash.js';
 
 const STARS = {
   'Michael Jordan': { h: 1.98, build: 0.95, skin: 3, hair: 'bald', accessory: 'none', signature: 'fadeaway' },
@@ -70,14 +71,6 @@ const STAR_STYLE = {
   'Kawhi Leonard': { hair: 'braids', beard: 'full' },
 };
 
-function hashStr(s) {
-  let h = 2166136261;
-  for (let i = 0; i < String(s).length; i++) {
-    h ^= String(s).charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
 
 export function lookOf(p) {
   // 场上名单里的球员只带 id 和中文名，英文名 / 年代要回原始资料里查。
