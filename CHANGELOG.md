@@ -1,5 +1,9 @@
 # 改动记录
 
+## 2026-12-15 临场 5v5 动作与战术
+
+- 持球人变向换手、压低运球、收球传接，队友分道快下、清侧、借掩护外弹或顺下，防守会追过掩护、换防和补位。跑速适配不同刷新率，慢速长回合能演完，比分和模拟规则不变。
+
 ## 2026-12-14 临场慢下来：每节三回合细演 + 迈腿跑位 + 每节战术带进下一节
 
 - **每节三回合**：`js/screens/game.js` 新增 `QUARTER_PLAYS = 3`、`ensureAnimQuarter` / `animSlotTarget` / `animSlotQuota` / `fastForwardTo` / `advanceQuarter`；每节在 3/4、1/2、1/4 时间窗各细演一个回合（`stepPossession` 用 `simulate(g, { maxPossessions: 1 })`），其余回合直接快进到下一个时间窗。第四节进关键三分钟且前三球已演完时补一球，加时同样每节三球；`runClutch` 也改走 `advanceQuarter`。

@@ -1,0 +1,196 @@
+// 临场五人配合。所有点用「离底线篮筐的纵深，离中路的横移」表示，左右半场共用。
+// 只读本次回合的出手、传球与战术，不参与模拟和抽签。
+const POS = ['PG', 'SG', 'SF', 'PF', 'C'];
+
+const order = (a, b) => POS.indexOf(a.pos) - POS.indexOf(b.pos);
+
+export function createPlay(seq, shot, players, hoop, flank) {
+  const att = seq.side === 'us' ? 1 : -1;
+  const off = players.filter(r => r.side === seq.side).sort(order);
+  const def = players.filter(r => r.side !== seq.side).sort(order);
+  const find = id => off.find(r => r.id === id);
+  const pg = find(seq.handler) || off[0];
+  const fin = find(shot?.by || seq.shooter) || pg;
+  const raw = seq.steps || [];
+  const screen = raw.find(b => b.type === 'screen');
+  const cut = raw.find(b => b.type === 'cut' || (b.type === 'run' && b.by !== pg.id));
+  const paint = seq.off === 'paint';
+  const three = seq.off === 'three';
+  const fast = seq.off === 'fast';
+  const iso = seq.off === 'iso';
+  const turnover = raw.some(b => b.type === 'to');
+  // 内线强攻让终结人掩护后顺下。外线战术让射手绕过掩护。
+  const user = paint ? pg : fin;
+  const free = off.filter(r => r !== pg && r !== fin);
+  const big = paint && pg !== fin ? fin : free.find(r => r.id === screen?.by) || free.at(-1);
+  const wing = free.find(r => r !== big && r.id === cut?.by) || free.find(r => r !== big);
+  const rest = free.filter(r => r !== big && r !== wing);
+  const steps = [];
+  const add = (type, by) => { if (by) steps.push({ type, by: by.id }); };
+  if (!turnover) {
+    if (fast) add('run', fin);
+    if (iso) add('clear', pg);
+    if (cut && !fast && !iso && !three && !paint) add('cut', wing);
+    if (screen && big) {
+      add('screen', big);
+      add('use', user);
+      add(paint ? 'roll' : 'pop', paint ? big : user);
+    }
+    if (iso || (fast && pg === fin)) add('drive', fin);
+  }
+  let last = pg;
+  for (const beat of raw) {
+    if (beat.type === 'pass' && find(beat.to) && last.id !== beat.to) {
+      steps.push({ type: 'pass', from: last.id, to: beat.to });
+      last = find(beat.to);
+    } else if (beat.type === 'to') steps.push(beat);
+  }
+  if (shot && last !== fin) steps.push({ type: 'pass', from: last.id, to: fin.id });
+
+  const point = (depth, lane) => [hoop.x - att * depth, 200 + flank * lane];
+  const outside = shot?.pts >= 3;
+  const finish = outside ? point(three ? 163 : 156, iso ? 34 : 65)
+    : paint || fast ? point(52, 31) : iso ? point(110, 43) : point(97, 48);
+  function mark(r, depth, lane, burst = false) {
+    if (!r) return;
+    [r.tx, r.ty] = point(depth, lane);
+    r.burst = burst;
+  }
+
+  const pairs = new Map(def.map((r, i) => [r, off[i]]));
+  const guard = o => def.find(r => pairs.get(r) === o);
+  let switched = false;
+  let action;
+  function target(beat) {
+    action = beat.type;
+    for (const r of off) {
+      r.burst = false;
+      r.screening = false;
+    }
+    if (action === 'setup') {
+      mark(pg, fast ? 221 : 204, iso ? 42 : -8, fast);
+      if (fin !== pg) mark(fin, fast ? 126 : 79, 83, fast);
+      if (big !== fin) mark(big, fast ? 105 : 113, fast ? -9 : 19, fast);
+      mark(wing, 132, -61, fast);
+      mark(rest[0], 42, -83);
+      mark(rest[1], 191, -80);
+      if (iso) {
+        mark(big, 48, -18);
+        mark(wing, 148, -68);
+        mark(rest[1], 210, -55);
+      }
+      if (paint && big === fin) mark(big, 99, 43);
+    } else if (action === 'clear') {
+      mark(pg, 166, 69);
+      mark(wing, 102, -50, true);
+      mark(big, 44, -4);
+      mark(rest[1], 188, -77);
+    } else if (action === 'run') {
+      mark(pg, 136, 0, true);
+      if (fin !== pg) mark(fin, outside ? 159 : 76, outside ? 68 : 51, true);
+      mark(wing, 82, -75, true);
+      mark(big, 49, -12, true);
+      mark(rest[0], 175, -65);
+    } else if (action === 'cut') {
+      mark(wing, 71, -24, true);
+      mark(pg, 171, -31);
+      mark(rest[0], 92, -88);
+    } else if (action === 'screen' || action === 'use') {
+      const using = action === 'use';
+      const onBall = user === pg;
+      mark(big, onBall ? 139 : 106, onBall ? 15 : 36, !using);
+      big.screening = true;
+      if (onBall) mark(pg, using ? 136 : 171, using ? 51 : 18, using);
+      else {
+        mark(pg, using ? 183 : 195, using ? -3 : -24);
+        mark(fin, using ? 119 : 75, using ? 65 : 57, true);
+      }
+      // 弱侧有人切入，底角球员随之上提，腾出篮下。
+      if (three || paint) {
+        mark(wing, using ? 62 : 98, using ? -31 : -48, true);
+        mark(rest[0], using ? 131 : 89, -86);
+        mark(rest[1], 201, -61);
+      }
+      if (using && seq.def === 'switch' && !switched) {
+        const a = guard(big), b = guard(user);
+        if (a && b) { pairs.set(a, user); pairs.set(b, big); switched = true; }
+      }
+    } else if (action === 'roll' || action === 'pop') {
+      mark(big, paint ? 56 : 80, paint ? 22 : 7, true);
+      if (fin !== big) mark(fin, outside ? 163 : 105, outside ? 65 : 61, true);
+      if (pg !== fin) mark(pg, paint ? 142 : 181, paint ? 75 : -21);
+      mark(wing, 34, -73);
+    } else if (action === 'drive') {
+      mark(pg, outside ? 158 : 119, outside ? 35 : 38, true);
+      if (iso) mark(wing, 68, -46);
+    } else if (action === 'pass') {
+      const to = find(beat.to);
+      if (to === fin && !turnover) {
+        // 接到外线出球可以直接投。内线接球后留一步冲筐空间。
+        [to.tx, to.ty] = finish;
+        to.burst = true;
+      }
+      if (beat.from === pg.id && pg !== fin) mark(pg, 195, paint ? 53 : -8);
+    }
+  }
+
+  function defend(holder) {
+    const ball = find(holder) || pg;
+    const pressure = seq.def === 'press';
+    const help = seq.def === 'double' && def.find(r => r !== guard(fin) && pairs.get(r) !== big);
+    const zone = [[150, -46], [150, 46], [70, -73], [70, 73], [44, 0]];
+    for (const [i, r] of def.entries()) {
+      const o = pairs.get(r);
+      if (!o) continue;
+      r.burst = pressure && o === ball;
+      if (seq.def === 'zone') {
+        const [depth, lane] = zone[i];
+        const offset = Math.max(-24, Math.min(24, (ball.y - 200) * 0.34));
+        r.tx = hoop.x - att * depth + (ball.x - (hoop.x - att * 155)) * 0.13;
+        r.ty = 200 + lane + offset;
+      } else if (r === help) {
+        r.tx = fin.x - att * 20;
+        r.ty = fin.y - flank * 26;
+      } else {
+        // 反应跟实际位置走，快攻时先退守篮下。过掩护时盯人挤过，换防延续到出手。
+        const back = pressure ? 21 : o === ball ? 32 : 35;
+        const recover = action === 'setup' && !pressure ? 0.63 : 0;
+        r.tx = o.x + (o.tx - o.x) * recover + att * back;
+        r.ty = o.y + (o.ty - o.y) * recover + (200 - o.y) * (pressure ? 0.08 : 0.19);
+        if (action === 'use' && !switched && o === user && !pressure) {
+          r.tx = big.tx + att * 20;
+          r.ty = big.ty - flank * 22;
+        }
+      }
+      r.tx = Math.max(38, Math.min(602, r.tx));
+      // 防守人不会跑进站稳的掩护者体内。
+      if (big?.screening && o !== big && Math.hypot(r.tx - big.tx, r.ty - big.ty) < 22) {
+        r.tx = big.tx + att * 22;
+      }
+      r.ty = Math.max(106, Math.min(293, r.ty));
+    }
+  }
+  return { steps, target, defend, finish };
+}
+
+// 在移动方向上提前给邻近球员留半步。只调整目标速度，不直接挪动坐标。
+export function spacing(players) {
+  for (const r of players) { r.avoidX = 0; r.avoidY = 0; }
+  for (let i = 0; i < players.length; i++) {
+    const a = players[i];
+    for (let j = i + 1; j < players.length; j++) {
+      const b = players[j];
+      const dx = a.x - b.x + (a.vx - b.vx) * 0.15;
+      const dy = a.y - b.y + (a.vy - b.vy) * 0.15;
+      const gap = Math.hypot(dx, dy * 0.78);
+      const radius = a.side === b.side ? 36 : 27;
+      if (gap >= radius) continue;
+      const push = (radius - gap) * 3.7 / Math.max(1, gap);
+      // 迎面相遇时错开路线，两人沿相反方向让道。
+      const cross = (a.tx - a.x) * (b.tx - b.x) < 0 && Math.abs(dy) < 12;
+      const x = dx * push, y = (dy || 1) * push + (cross ? Math.sign(dy || 1) * 19 : 0);
+      a.avoidX += x; a.avoidY += y;
+      b.avoidX -= x; b.avoidY -= y;
+    }
+  }
+}

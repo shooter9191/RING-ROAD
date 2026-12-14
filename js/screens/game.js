@@ -520,10 +520,14 @@ function courtBusy(c) {
 
 /** 等球场把当前回合演完；玩家暂停/跳过/退出时立刻收手 */
 async function waitCourt(c) {
-  const t0 = performance.now();
+  let stage, since;
   while (alive(c) && courtBusy(c)) {
     if (c.paused) { await sleep(80); continue; }
-    if (performance.now() - t0 > 15000) break;
+    // 慢速换边、掩护再回传可能超过 15 秒。只在同一动作卡住时兜底。
+    const s = c.court.state;
+    const current = s.pass || s.director?.curBeat || s.director || s.shot || s.loose || s.queue[0];
+    if (stage !== current) { stage = current; since = performance.now(); }
+    if (performance.now() - since > 15000) break;
     await sleep(60);
   }
   return alive(c);

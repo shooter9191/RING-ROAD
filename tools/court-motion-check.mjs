@@ -1,0 +1,141 @@
+// 走实际导演、移动、骨骼与球路。只替换 Node 没有的画布、标签和浏览器时钟。
+import assert from 'node:assert/strict';
+import { createPixelCourt } from '../js/ui/court-pixel.js';
+
+let frame;
+let time;
+const noop = () => {};
+const ink = new Proxy({ createLinearGradient: () => ({ addColorStop: noop }) }, {
+  get: (g, k) => g[k] ?? noop,
+});
+function element() {
+  return {
+    append: noop, remove: noop, setAttribute: noop, getContext: () => ink,
+    isConnected: true, style: {}, dataset: {}, querySelector: element, classList: { toggle: noop },
+  };
+}
+globalThis.document = { createElement: element };
+globalThis.requestAnimationFrame = (cb) => { frame = cb; };
+Object.defineProperty(globalThis, 'performance', { value: { now: () => time } });
+function court(hz = 60, positions = ['PG', 'SG', 'SF', 'PF', 'C']) {
+  time = 100;
+  const game = createPixelCourt(element());
+  const team = (key) => positions.map((pos, i) => ({ id: key + i, pos, num: 10 + i, cn: '球员' + i }));
+  game.update({ us: team('a'), them: team('b') });
+  const tick = () => frame(time += 1000 / hz);
+  frame(time);
+  return { ...game, tick, player: (id) => game.state.players.get((id.startsWith('a') ? 'us:' : 'them:') + id) };
+}
+
+function travel(hz) {
+  const { player, tick } = court(hz);
+  const center = player('a4');
+  const start = center.x;
+  for (let i = 0; i < hz; i++) tick();
+  return center.x - start;
+}
+const slow = travel(30);
+const fast = travel(120);
+console.log('1 秒位移 30 / 120 Hz', slow.toFixed(2), fast.toFixed(2));
+assert.ok(slow > 35 && Math.abs(slow - fast) < 2, '跑速不随刷新率翻倍');
+
+{
+  const { player, tick, state } = court();
+  const pg = player('a0');
+  const contacts = [];
+  let floor = false;
+  for (let i = 0; i < 240; i++) {
+    tick();
+    const ball = state.ball;
+    assert.ok(ball && ball.y <= pg.y - 3, '运球不穿地');
+    if (pg.y - ball.y < 6) floor = true;
+    if (pg.y - ball.y > 26) contacts.push((ball.x - pg.x) * pg.dir);
+  }
+  assert.ok(floor && Math.min(...contacts) < -6 && Math.max(...contacts) > 6, '推进中运球有触地和换手');
+}
+
+{
+  const { player, tick, state, directSeq } = court();
+  directSeq({ side: 'us', off: 'balanced', handler: 'a0', shooter: 'a1',
+    steps: [{ type: 'pass', from: 'a0', to: 'a1' }] });
+  let last, passed = false;
+  for (let i = 0; i < 400; i++) {
+    tick();
+    const b = state.ball;
+    assert.ok(b, '传接球不断帧');
+    if (last) assert.ok(Math.hypot(b.x - last.x, b.y - last.y) < 9, '传接球从手到手，球路连续');
+    last = b;
+    if (state.pass) passed = true;
+    if (state.ballHolder === 'a1') {
+      assert.ok(Math.abs(b.x - player('a1').x) < 18);
+      break;
+    }
+  }
+  assert.ok(passed && state.ballHolder === 'a1', '传球到指定接球人');
+}
+console.log('✓ 临场控球、换手与传接球');
+
+// 两侧使用同一套人选与脚本，比较实际站位、球权和出手，而不依赖内部坐标表。
+function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
+  const { player, tick, state, directSeq, setPace } = court(30, samePos ? Array(5).fill('C') : undefined);
+  setPace(pace);
+  if (off === 'paint') state.shotNo = 1; // 覆盖从另一侧顺下的回合
+  const us = side === 'us';
+  const id = (i) => (us ? 'a' : 'b') + i;
+  const attack = (i) => player(id(i));
+  const guard = (i) => player((us ? 'b' : 'a') + i);
+  const handler = id(0);
+  const shooter = off === 'iso' || off === 'balanced' ? handler : id(1);
+  const steps = {
+    three: [{ type: 'screen', by: samePos ? handler : id(4), for: shooter }, { type: 'cut', by: id(2), weak: true }],
+    paint: [{ type: 'screen', by: id(4), for: shooter }, { type: 'cut', by: id(2) }],
+    balanced: [{ type: 'cut', by: id(2), weak: true }, { type: 'pass', from: handler, to: id(2) }],
+    fast: [{ type: 'run', by: handler }, { type: 'run', by: id(2) }],
+    iso: [{ type: 'clear', by: shooter }, { type: 'cut', by: id(2), weak: true }],
+  }[off];
+  if (shooter !== handler) steps.push({ type: 'pass', from: handler, to: shooter });
+  const pts = off === 'three' ? 3 : 2;
+  assert.ok(directSeq({ side, off, def, handler, shooter, steps }, { side, by: shooter, pts, made: off !== 'paint' }));
+  let count = 0, lastPass = false, sent, shot, planted = 0;
+  for (let i = 0; i < 600; i++) {
+    tick();
+    if (state.pass && !lastPass) {
+      count++;
+      sent = [0, 1, 2, 3, 4].map((j) => [attack(j), guard(j)].map((r) => [us ? r.tx : 640 - r.tx, r.ty]));
+    }
+    lastPass = !!state.pass;
+    if (attack(4).screening && !attack(4).moving) planted++;
+    if (state.director && time > 1200) {
+      assert.ok([...state.players.values()].every(r => r.y * state.view.z + state.view.oy <= 360), '阵地进攻近侧跑动不裁脚');
+    }
+    if (state.shot) {
+      assert.equal(state.shot.key, side + ':' + shooter);
+      const r = player(shooter);
+      if (state.shot.kind === 'layup' && time >= state.shot.releaseAt) {
+        for (const d of state.players.values()) {
+          if (d.side !== side) assert.ok(Math.hypot(r.x - d.x, r.y - d.y) > 18, '上篮起跳人和封盖人错开');
+        }
+      }
+      shot = Math.hypot(r.x - (us ? 584 : 56), r.y - 190);
+      assert.ok(r.y * state.view.z + state.view.oy < 358, '近侧出手时整个人都在画面里');
+      if (time < state.shot.releaseAt) assert.ok(state.ball, '起跳到出手之间不能丢球');
+    }
+    if (shot && !state.shot && !state.loose) break;
+  }
+  assert.ok(shot && time < 15100, off + ' 在临场等待时限内完成');
+  return { count, sent, shot, planted };
+}
+
+const right = runPlay('three', 'switch');
+const left = runPlay('three', 'switch', 'them');
+assert.ok(right.planted >= 4, '掩护人停稳，给队友绕过的时间');
+assert.ok(right.sent.flat(2).every((n, i) => Math.abs(n - left.sent.flat(2)[i]) < 1e-6), '左右半场战术镜像');
+const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const wing = right.sent[1][0];
+assert.ok(gap(right.sent[4][1], wing) < gap(right.sent[1][1], wing), '换防后原内线防守人继续跟外弹射手');
+assert.ok(right.shot > 142 && runPlay('paint', 'zone').shot < 80, '外线出手和顺下攻筐落点不同');
+assert.equal(runPlay('balanced', 'man').count, 2, '转传后要回传给出手人');
+assert.equal(runPlay('iso', 'double').count, 0, '拉开单打不强行传球');
+runPlay('fast', 'press', 'them');
+runPlay('three', 'switch', 'us', true, 1.6);
+console.log('✓ 临场攻防、镜像、回传、同位置阵容与出手');
