@@ -229,6 +229,16 @@ body.pd-open{overflow:hidden}
 
 .pd-side{border-left:1px solid var(--line);padding-left:clamp(18px,2.4vw,30px)}
 .pd-blurb{font-size:12.5px;line-height:1.9;color:var(--dim)}
+.pd-persona{
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:7px;margin-top:14px;
+  padding:10px 12px;border:1px solid var(--line);background:rgba(255,255,255,.02);
+  font-size:11.5px;line-height:1.7;color:var(--dim);
+}
+.pd-persona-glyph{color:var(--amber2);font-family:var(--f-disp);font-size:16px;line-height:1}
+.pd-persona b{color:var(--amber2);font-weight:600}
+.pd-persona span:last-child{flex-basis:100%;color:var(--dim2)}
+.pd-rel{margin-top:10px;font-size:11px;line-height:1.8;color:var(--dim)}
+.pd-rel p{margin:2px 0}
 .pd-meta{font-family:var(--f-mono);font-size:10px;color:var(--dim2);margin-top:10px}
 .pd-meta b{color:var(--text);font-weight:500}
 .pd-traits{display:flex;flex-wrap:wrap;gap:5px;margin-top:14px}

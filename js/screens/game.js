@@ -424,6 +424,11 @@ function updateLineups(c) {
 function syncPossession(c) {
   const poss = document.getElementById('cpPoss');
   if (!poss || !c.court) return;
+  const dir = c.court.state.director;
+  if (dir && dir.seq) {
+    poss.textContent = dir.seq.side === 'us' ? '我方进攻' : '对手进攻';
+    return;
+  }
   const q = c.court.state.queue || [];
   const ours = q.length ? q[q.length - 1].side === 'us' : c.court.state.attackRight;
   poss.textContent = ours ? '我方进攻' : '对手进攻';
@@ -445,10 +450,13 @@ function playCourtEvents(c, evs) {
   if (!c.court) return;
   const shots = evs.filter((e) => (e.kind === 'make' || e.kind === 'miss') && e.by).slice(-1);
   for (const s of shots) {
-    c.court.shoot({
+    const shot = {
       side: s.side, by: s.by, made: s.kind === 'make', pts: s.pts || 2,
       blocked: /盖掉/.test(s.text || ''),
-    });
+    };
+    // 5v5 回合导演：先演完传球/挡拆/空切，再把球交给出球人。
+    // 前一段画面还在播时退回原来的排队出球，保证比分不会等画面。
+    if (!(s.seq && c.court.directSeq && c.court.directSeq(s.seq, shot))) c.court.shoot(shot);
   }
   const to = evs.find((e) => e.kind === 'to');
   if (!shots.length && to && !(c.court.state.queue && c.court.state.queue.length)) c.court.setPossession(to.side);
@@ -1286,9 +1294,31 @@ function tacticalBoard() {
   const body = el('div.tac-board');
 
   const cur = el('div.tb-current');
-  cur.innerHTML = `我方：<b>${OFF_TACTICS.find((t) => t.id === g.tactics.us.off)?.name}</b> / <b>${DEF_TACTICS.find((t) => t.id === g.tactics.us.def)?.name}</b>
-    　对面：<b>${OFF_TACTICS.find((t) => t.id === g.tactics.them.off)?.name}</b>`;
+  const paintCurrent = () => {
+    cur.innerHTML = `我方：<b>${OFF_TACTICS.find((t) => t.id === g.tactics.us.off)?.name}</b> / <b>${DEF_TACTICS.find((t) => t.id === g.tactics.us.def)?.name}</b>
+      　对面：<b>${OFF_TACTICS.find((t) => t.id === g.tactics.them.off)?.name}</b>`;
+  };
+  paintCurrent();
   body.append(cur);
+
+  // 临场喊战术：换完从下一回合生效，不打断正在播的镜头
+  const picks = el('div.tb-picks');
+  for (const [kind, list, label] of [['off', OFF_TACTICS, '进攻'], ['def', DEF_TACTICS, '防守']]) {
+    const row = el('div.tb-pick-row');
+    row.append(el('span.tb-pick-label', { text: label }));
+    for (const t of list) {
+      const b = el('button.tb-pick' + (g.tactics.us[kind] === t.id ? '.is-on' : ''), { text: t.short || t.name, title: t.desc });
+      b.onclick = () => {
+        setTactic(g, 'us', kind, t.id);
+        row.querySelectorAll('.tb-pick').forEach((x) => x.classList.toggle('is-on', x === b));
+        paintCurrent();
+        toast(`${label}换成「${t.name}」，下一回合生效`, 'good');
+      };
+      row.append(b);
+    }
+    picks.append(row);
+  }
+  body.append(picks);
 
   // 克制表直接从引擎矩阵生成，避免文案和数值各说各话
   const table = el('table.tac-matrix');

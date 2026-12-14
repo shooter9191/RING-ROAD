@@ -5,6 +5,7 @@ import { POOL } from '../data/players.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { overallOf } from '../sim/ratings.js';
 import { loadDex, frameOf, FRAME_LABEL } from '../ui/dex.js';
+import { personalityOf } from '../data/personalities.js';
 
 const ERA_LABEL = {
   '1960s': '60 年代', '1970s': '70 年代', '1980s': '80 年代', '1990s': '90 年代',
@@ -297,6 +298,12 @@ function openPlayer(rows, index, count, rosterIds) {
     const side = el('div.pd-side');
     side.append(el('h3.pd-h', { text: '生涯' }));
     side.append(el('p.pd-blurb', { text: p.blurb }));
+    const person = personalityOf(p);
+    const pr = el('div.pd-persona');
+    pr.append(el('span.pd-persona-glyph', { text: person.glyph }));
+    pr.append(el('b', { text: person.name }));
+    pr.append(el('span', { text: person.desc }));
+    side.append(pr);
     if (p.peak) side.append(el('p.pd-meta', { html: `巅峰赛季 <b>${p.peak}</b>` }));
     if (p.salary != null) side.append(el('p.pd-meta', { html: `身价 <b>$${p.salary}M</b>` }));
     if (p.traits && p.traits.length) {

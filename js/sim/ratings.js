@@ -4,6 +4,7 @@
 
 import { clamp } from '../ui/dom.js';
 import { SYSTEM_BY_ID, checkSystem } from '../data/systems.js';
+import { personalityOf, personalityPair } from '../data/personalities.js';
 
 export const POS_ORDER = ['PG', 'SG', 'SF', 'PF', 'C'];
 export const POS_CN = { PG: '控卫', SG: '分卫', SF: '小前', PF: '大前', C: '中锋' };
@@ -165,6 +166,11 @@ export function chemistryDetail(roster, lineup) {
     for (let j = i + 1; j < roster.length; j++) pairs.push([roster[i], roster[j]]);
   }
   for (const [a, b] of pairs) {
+    const fit = personalityPair(personalityOf(a), personalityOf(b));
+    if (fit.v) {
+      total += fit.v;
+      notes.push({ kind: fit.v > 0 ? 'good' : 'bad', text: fit.text, v: fit.v });
+    }
     const shared = (a.teams || []).filter((t) => (b.teams || []).includes(t));
     if (shared.length) {
       total += 1.15;

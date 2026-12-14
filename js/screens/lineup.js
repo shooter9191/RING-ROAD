@@ -7,6 +7,7 @@ import { POS_ORDER, POS_CN, teamProfile, fitFactor } from '../sim/ratings.js';
 import { autoLineup, saveState, buildSchedule } from '../state.js';
 import { seedContracts } from '../dynasty.js';
 import { Sfx } from '../ui/audio.js';
+import { personalityOf, personalityPair } from '../data/personalities.js';
 
 let pickSlot = null;
 
@@ -95,7 +96,7 @@ function mainColumn(run, profile, host, app) {
     chip.append(el('span', { text: p.pos }));
     chip.append(el('b', { text: p.cn }));
     chip.append(el('em', { text: p.injury ? `伤停 ${p.injury} 场` : `$${money(p.price)}M` }));
-    chip.onclick = () => playerDetail(p);
+    chip.onclick = () => playerDetail(p, run);
     bench.append(chip);
   }
   if (!benchIds.length) bench.append(el('span.bl', { text: '暂无替补' }));
@@ -429,7 +430,7 @@ function reveal(host, app) {
   };
 }
 
-function playerDetail(p) {
+function playerDetail(p, run) {
   const box = el('div.pdetail');
   const head = el('div.pd-head');
   head.append(playerFace(p, { cls: 'pd-face', num: false }));
@@ -456,6 +457,24 @@ function playerDetail(p) {
   traits.append(el('span.tag', { text: `${p.allstars} 次全明星` }));
   box.append(traits);
   box.append(el('p.pd-blurb', { text: p.blurb }));
+  const persona = personalityOf(p);
+  const pr = el('div.pd-persona');
+  pr.append(el('span.pd-persona-glyph', { text: persona.glyph }));
+  pr.append(el('b', { text: persona.name }));
+  pr.append(el('span', { text: persona.desc }));
+  box.append(pr);
+  // 更衣室关系：队里最合拍和最不对付的人各说一个
+  const mates = (run?.roster || []).filter((x) => x.id !== p.id)
+    .map((x) => ({ x, rel: personalityPair(persona, personalityOf(x)) }))
+    .filter((r) => r.rel.v);
+  if (mates.length) {
+    const best = mates.slice().sort((a, b) => b.rel.v - a.rel.v)[0];
+    const worst = mates.slice().sort((a, b) => a.rel.v - b.rel.v)[0];
+    const rel = el('div.pd-rel');
+    if (best && best.rel.v > 0) rel.append(el('p', { text: `更衣室最合拍：${best.x.cn}——${best.rel.text}` }));
+    if (worst && worst.rel.v < 0) rel.append(el('p', { text: `有点不对付：${worst.x.cn}——${worst.rel.text}` }));
+    if (rel.childNodes.length) box.append(rel);
+  }
   box.append(el('p.pd-money', { html: `身价 <b>$${money(p.salary)}M</b>　你花了 <b>$${money(p.price)}M</b>` }));
   modal({ title: '球员档案', body: box, actions: [{ label: '关闭', kind: 'btn-primary' }] });
 }

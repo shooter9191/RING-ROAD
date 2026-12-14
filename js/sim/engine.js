@@ -7,6 +7,7 @@
 // 数值口径：B 类起始值，靠 tools/calibrate.mjs 的无头批量模拟校准。
 
 import { rng, clamp } from '../ui/dom.js';
+import { hashStr } from '../ui/hash.js';
 import { POS_ORDER } from './ratings.js';
 
 export const OFF_TACTICS = [
@@ -332,6 +333,12 @@ function isClutchTime(game) {
 /* ---------------------------------------------------------------- 单次球权 */
 
 function simPossession(game, side, r) {
+  const ev = simPossessionCore(game, side, r);
+  if (ev) ev.seq = possessionSequence(game, side, ev);
+  return ev;
+}
+
+function simPossessionCore(game, side, r) {
   const other = side === 'us' ? 'them' : 'us';
   const off = onCourtOf(game, side);
   const def = onCourtOf(game, other);
@@ -360,7 +367,7 @@ function simPossession(game, side, r) {
   if (r() < toProb) {
     const culprit = weightedPick(r, off, usageWeights(game, side));
     game.box[culprit.id].to++;
-    return { kind: 'to', side, text: `${culprit.cn} 失误，${tacDef === 'press' ? '被全场紧逼断掉' : '球权易手'}` };
+    return { kind: 'to', side, by: culprit.id, text: `${culprit.cn} 失误，${tacDef === 'press' ? '被全场紧逼断掉' : '球权易手'}` };
   }
 
   // 前场篮板后还能再出手一次
@@ -423,12 +430,14 @@ function simPossession(game, side, r) {
       game.state[shooter.id].form = clamp(st.form + 0.02, 0, 1);
 
       let text = `${shooter.cn} ${isThree ? '三分命中' : '拿下两分'}`;
+      let passerId = null;
       if (r() < 0.58) {
         const others = off.filter((p) => p.id !== shooter.id);
         if (others.length) {
           const passer = weightedPick(r, others, others.map((p) => Math.max(1, p.r.play - 55)));
           game.box[passer.id].ast++;
           text += `（${passer.cn} 助攻）`;
+          passerId = passer.id;
         }
       }
       if (andOne) {
@@ -442,7 +451,7 @@ function simPossession(game, side, r) {
         text += '，加罚';
       }
       if (isThree) st.hot = clamp(st.hot + 0.2, -1, 1);
-      return { kind: 'make', side, pts, andOne, by: shooter.id, text };
+      return { kind: 'make', side, pts, andOne, by: shooter.id, passerId, text };
     }
 
     game.state[shooter.id].form = clamp(st.form - 0.008, 0, 1);
@@ -478,6 +487,64 @@ function simPossession(game, side, r) {
     return { kind: 'miss', side, attempt: isThree ? 3 : 2, by: shooter.id, text };
   }
   return last || { kind: 'miss', side, text: '篮板混战，球权易手' };
+}
+
+/**
+ * 一个回合的 5v5 走位脚本：只依赖本场种子和当前回合，不消耗比赛结果用的随机数。
+ * 画面按它演传球、挡拆、空切，快速模拟仍直接跳过。
+ */
+function possessionSequence(game, side, ev) {
+  if (!ev || !ev.by) return null;
+  const off = onCourtOf(game, side);
+  if (!off.length) return null;
+  const byId = (id) => off.find((p) => p.id === id);
+  const shooter = byId(ev.by) || off[0];
+  const n = hashStr(`${game.seed}|${game.q}|${Math.round(game.clock * 10)}|${side}|${ev.kind}|${ev.by}|${game.possession.us}-${game.possession.them}`);
+  const rr = rng(n);
+  const byPlay = off.slice().sort((a, b) => b.r.play - a.r.play);
+  const offTactic = game.tactics[side]?.off || 'balanced';
+  let handler = (offTactic === 'iso' ? shooter : byPlay[0]) || shooter;
+  if (!handler) handler = shooter;
+  const steps = [];
+  const add = (type, extra = {}) => { if (steps.length < 6) steps.push({ type, ...extra }); };
+  const others = off.filter((p) => p.id !== shooter.id && p.id !== handler.id);
+  const relay = others.find((p) => p.pos === 'SG' || p.pos === 'SF') || others[0] || null;
+
+  if (ev.kind === 'to') {
+    if (shooter.id !== handler.id) add('pass', { from: handler.id, to: shooter.id });
+    add('to', { by: ev.by });
+    return { side, steps, handler: handler.id, shooter: shooter.id };
+  }
+
+  if (offTactic === 'fast') add('run', { by: handler.id });
+  if (offTactic === 'iso') add('clear', { by: shooter.id });
+  if (offTactic === 'three' || offTactic === 'paint') {
+    const big = off.find((p) => p.id !== shooter.id && (p.pos === 'C' || p.pos === 'PF'));
+    add('screen', { by: big ? big.id : (relay ? relay.id : handler.id), for: shooter.id });
+  }
+  if (shooter.id !== handler.id) {
+    if (relay && relay.id !== shooter.id && rr() < 0.62) {
+      add('pass', { from: handler.id, to: relay.id });
+      add('cut', { by: relay.id });
+      add('pass', { from: relay.id, to: shooter.id });
+    } else {
+      add('pass', { from: handler.id, to: shooter.id });
+    }
+  } else if (offTactic === 'paint') {
+    add('drive', { by: shooter.id });
+  } else if (offTactic === 'balanced' && relay && rr() < 0.35) {
+    add('pass', { from: shooter.id, to: relay.id });
+    add('pass', { from: relay.id, to: shooter.id });
+  }
+  add('shot', {
+    by: shooter.id,
+    pts: ev.pts || ev.attempt || 2,
+    made: ev.kind === 'make',
+    kind: ev.kind,
+    block: /盖掉/.test(ev.text || ''),
+    ft: ev.kind === 'ft',
+  });
+  return { side, steps, handler: handler.id, shooter: shooter.id };
 }
 
 /* ---------------------------------------------------------------- 推进 */

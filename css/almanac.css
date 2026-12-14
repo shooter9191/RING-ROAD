@@ -1,0 +1,56 @@
+/* 王朝年鉴 */
+.alm-simple-head{display:flex;align-items:center;justify-content:space-between;padding:18px clamp(16px,4vw,48px)}
+.alm-empty{max-width:520px;margin:12vh auto 0;padding:0 24px;text-align:center}
+.alm-empty h2{font-family:var(--f-disp);font-size:32px;margin-bottom:10px}
+.alm-empty p{font-size:13px;line-height:1.9;color:var(--dim);margin-bottom:20px}
+
+.alm-page{max-width:1180px;margin:0 auto;padding:clamp(16px,2.4vw,30px) clamp(14px,3vw,40px) 60px}
+.alm-hero{border:1px solid var(--line);background:linear-gradient(135deg,rgba(242,178,60,.09),rgba(255,255,255,.01) 60%);padding:clamp(18px,2.6vw,28px)}
+.alm-hero-copy{display:flex;flex-direction:column;gap:6px}
+.alm-kicker{font-family:var(--f-mono);font-size:10px;letter-spacing:.14em;color:var(--dim2)}
+.alm-hero h2{font-family:var(--f-disp);font-size:clamp(30px,4vw,46px);line-height:1.05;color:var(--text)}
+.alm-hero p{font-size:13px;color:var(--dim);line-height:1.7}
+.alm-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:20px}
+.alm-stat{padding:12px 14px;border:1px solid var(--line);background:rgba(0,0,0,.2)}
+.alm-stat span{display:block;font-family:var(--f-mono);font-size:9px;letter-spacing:.12em;color:var(--dim2)}
+.alm-stat b{display:block;font-family:var(--f-disp);font-size:26px;color:var(--amber2);margin:4px 0 2px}
+.alm-stat em{display:block;font-size:10px;font-style:normal;color:var(--dim2)}
+
+.alm-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px;margin-top:22px;align-items:start}
+.alm-card{border:1px solid var(--line);background:rgba(255,255,255,.015);padding:16px 18px;min-width:0}
+.alm-muted{font-size:12px;color:var(--dim2);line-height:1.8;margin-top:8px}
+.alm-games,.alm-records,.alm-moments{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.alm-game{display:flex;gap:10px;align-items:flex-start;padding:7px 8px;border-left:2px solid var(--line2);background:rgba(0,0,0,.16)}
+.alm-game.is-win{border-left-color:var(--green)}
+.alm-game.is-loss{border-left-color:var(--red)}
+.alm-game-no{flex:none;width:34px;font-family:var(--f-mono);font-size:9px;color:var(--dim2);padding-top:3px}
+.alm-game-main{min-width:0;display:flex;flex-direction:column;gap:2px}
+.alm-game-main b{font-size:12px;font-weight:600;color:var(--text)}
+.alm-game-main span{font-size:10.5px;color:var(--dim)}
+.alm-game-main em{font-style:normal;font-family:var(--f-mono);font-size:9px;color:var(--amber2)}
+.alm-game-main i{font-style:normal;font-family:var(--f-mono);font-size:9px;color:var(--dim2);margin-top:2px}
+.alm-record{display:grid;grid-template-columns:88px 1fr;gap:2px 10px;padding:7px 0;border-bottom:1px dashed var(--line)}
+.alm-record:last-child{border-bottom:0}
+.alm-record span{font-family:var(--f-mono);font-size:9px;color:var(--dim2);padding-top:3px}
+.alm-record b{font-family:var(--f-disp);font-size:20px;color:var(--amber2);grid-column:2}
+.alm-record em{grid-column:2;font-style:normal;font-size:10px;color:var(--dim2)}
+.alm-moment{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px dashed var(--line)}
+.alm-moment:last-child{border-bottom:0}
+.alm-moment>b{flex:none;font-family:var(--f-mono);font-size:9px;font-weight:500;color:var(--amber2);padding-top:3px;width:36px}
+.alm-moment>span{min-width:0;display:flex;flex-direction:column;gap:2px}
+.alm-moment strong{font-size:11.5px;font-weight:500;line-height:1.6;color:var(--text)}
+.alm-moment small{font-family:var(--f-mono);font-size:9px;color:var(--dim2)}
+.alm-season{display:grid;grid-template-columns:42px 50px minmax(0,1fr);gap:8px;align-items:center;padding:7px 0;border-bottom:1px dashed var(--line);font-size:11px}
+.alm-season:last-child{border-bottom:0}
+.alm-season b{font-family:var(--f-mono);font-size:10px;color:var(--dim2)}
+.alm-season span{font-family:var(--f-mono);font-size:10.5px;color:var(--text)}
+.alm-season em{font-style:normal;color:var(--dim)}
+.alm-season.is-champion em{color:var(--amber2)}
+.alm-seasons{grid-column:1 / -1}
+
+@media(max-width:820px){
+  .alm-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .alm-grid{grid-template-columns:1fr}
+  .alm-seasons{grid-column:auto}
+  .alm-card{padding:14px}
+}

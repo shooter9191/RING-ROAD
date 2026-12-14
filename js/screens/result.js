@@ -120,6 +120,11 @@ export function render(host, app) {
     stats.append(cell);
   }
   wrap.append(stats);
+  const fixedChallenge = !!(run.period || (run.challenge?.id && run.challenge.id !== 'standard'));
+  const modeWord = run.mode === 'free' ? '自选' : run.period?.type === 'daily' ? '每日' : run.period?.type === 'weekly' ? '每周' : '盲选';
+  wrap.append(el('p.res-seed', {
+    text: `种子 #${run.seed} · ${modeWord}模式 · ${fixedChallenge ? '重开请从标题重新进入同一挑战' : '重开一局会换新种子'}`,
+  }));
   const goal = goalPanel(run, () => render(host, app));
   if (goal) wrap.append(goal);
 
@@ -187,6 +192,12 @@ export function render(host, app) {
   const again = el('button.btn.btn-outline', { text: '重开一局' });
   again.onclick = () => confirmNewRun(() => {
     archive(run, champion);
+    // 每日 / 每周 / 挑战赛的种子是固定的，回标题重新入口，别用随机种子顶掉
+    if (fixedChallenge) {
+      app.state = null;
+      app.go('title');
+      return;
+    }
     app.state = newRun({ mode: run.mode || 'blind' });
     app.state.phase = 'team';
     saveState(app.state);
@@ -223,9 +234,11 @@ export function render(host, app) {
 
   const statsBtn = el('button.btn.btn-outline', { text: '查看数据' });
   statsBtn.onclick = () => { archive(run, champion); app.go('stats'); };
+  const almanacBtn = el('button.btn.btn-outline', { text: '王朝年鉴' });
+  almanacBtn.onclick = () => { archive(run, champion); app.go('almanac'); };
   const home = el('button.btn.btn-outline', { text: '回标题' });
   home.onclick = () => { archive(run, champion); app.state = null; app.go('title'); };
-  actions.append(again, img, share, statsBtn, home);
+  actions.append(again, img, share, statsBtn, almanacBtn, home);
   wrap.append(actions);
   host.append(wrap);
   archive(run, champion);

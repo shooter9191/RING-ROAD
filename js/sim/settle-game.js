@@ -2,6 +2,7 @@ import { accumulateBox, accumulateTeam, finalizeRegular } from '../state.js';
 import { recordMatchup, rollInjury, tickInjuries } from '../dynasty.js';
 import { winner } from './engine.js';
 import { goalFeedback } from './season-goals.js';
+import { recordAlmanacGame } from './almanac.js';
 
 // 临场、托管共用同一本账。季后赛的交手记录和晋级仍由对阵树处理。
 export function settleGame(run, game, fixture) {
@@ -26,11 +27,15 @@ export function settleGame(run, game, fixture) {
   const injuries = tickInjuries(run);
   const hurt = rollInjury(run, (game.seed ^ (us * 31 + them * 17)) >>> 0, playoff);
   const summary = { ...injuries, hurt, feedback: '' };
-  if (playoff) return summary;
+  if (playoff) {
+    recordAlmanacGame(run, game, fixture, { won, playoff: true, oppName: game.oppName });
+    return summary;
+  }
 
   if (hurt) fixture.injuryNote = `${hurt.cn} 伤停 ${hurt.injury} 场`;
   recordMatchup(run, fixture.oppId, fixture.oppName, won);
   fixture.result = { us, them, win: won, quarters: game.quarters };
+  recordAlmanacGame(run, game, fixture, { won, oppName: fixture.oppName });
   season.record[won ? 'w' : 'l']++;
   season.idx++;
   if (season.idx >= season.games.length) finalizeRegular(run);

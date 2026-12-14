@@ -7,6 +7,7 @@ import { LEGEND_TEAMS, CITIES, NICKNAMES, PALETTES } from './data/league.js';
 import { seasonTeams } from './data/teams.js';
 import { corePositions } from './data/systems.js';
 import { filterPool } from './data/challenges.js';
+import { simulateLeague } from './sim/league-life.js';
 
 export const CAP = 140;
 export const ROSTER_SIZE = 8;
@@ -325,25 +326,12 @@ export function buildSchedule(run) {
  *  每场只有一个赢家，胜负总数是自洽的；玩家的 10 场是额外的。
  *  已打的轮次跟着玩家走，排名表才会随赛季推进变化。 */
 export function simulateStandings(run) {
-  const r = rng((run.seed ^ 0xabcdef) >>> 0);
   const rounds = Math.max(0, Math.min(10, run.season.idx || 0));
   const teams = seasonTeams(run);
-  const rec = Object.fromEntries(teams.map((t) => [t.id, { w: 0, l: 0 }]));
   const strength = Object.fromEntries(teams.map((t) => [t.id, (t.off + t.def) / 2]));
 
-  // 圆桌法：15 支队 + 一个轮空位，凑成 16 个位置
-  let list = [...teams.map((t) => t.id), null];
-  for (let round = 0; round < rounds; round++) {
-    for (let i = 0; i < list.length / 2; i++) {
-      const a = list[i];
-      const b = list[list.length - 1 - i];
-      if (!a || !b) continue;
-      const pA = 1 / (1 + Math.exp(-(strength[a] - strength[b]) / 5.5));
-      if (r() < pA) { rec[a].w++; rec[b].l++; } else { rec[b].w++; rec[a].l++; }
-    }
-    // 轮转：第一个位置固定，其余顺移
-    list = [list[0], list[list.length - 1], ...list.slice(1, list.length - 1)];
-  }
+  // 活联盟：每轮状态会波动，连胜/连败也会带一点势头
+  const { rec, formOf } = simulateLeague(teams, strength, run.seed, rounds, run.seasonNo || 1);
 
   let myRating = 0;
   try { myRating = teamProfile(run).overall; } catch (e) { myRating = 0; }
@@ -351,10 +339,12 @@ export function simulateStandings(run) {
   const rows = teams.map((t) => ({
     id: t.id, name: t.name, color: t.color,
     w: rec[t.id].w, l: rec[t.id].l, rating: strength[t.id], me: false,
+    form: formOf[t.id],
   }));
   rows.push({
     id: 'me', name: `${run.team.city}${run.team.name}`, color: run.team.palette.primary,
     w: run.season.record.w, l: run.season.record.l, rating: myRating, me: true,
+    form: null,
   });
   rows.sort((a, b) => (b.w - b.l) - (a.w - a.l) || (b.rating || 0) - (a.rating || 0));
   return rows.map((row, i) => ({ ...row, seed: i + 1 }));

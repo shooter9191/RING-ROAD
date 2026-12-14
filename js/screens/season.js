@@ -4,6 +4,7 @@ import { appBar, sectionTitle } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
 import { teamProfile, overallOf } from '../sim/ratings.js';
 import { simulateStandings, saveState, buildSchedule, oppSeed } from '../state.js';
+import { leagueHeadlines } from '../sim/league-life.js';
 import { makeOpponent, winner, createGame, simulateFull } from '../sim/engine.js';
 import { settleGame } from '../sim/settle-game.js';
 import { GOALS, selectGoal } from '../sim/season-goals.js';
@@ -393,7 +394,7 @@ function standings(run, profile) {
   side.append(sectionTitle('联盟排名', '常规赛结束前八进季后赛'));
   const table = el('div.standings');
   const head = el('div.st-row.st-head');
-  head.append(el('span', { text: '#' }), el('span', { text: '球队' }), el('span', { text: '战绩' }));
+  head.append(el('span', { text: '#' }), el('span', { text: '球队' }), el('span', { text: '战绩' }), el('span', { text: '近况' }));
   table.append(head);
   for (const r of rows) {
     const row = el('div.st-row' + (r.me ? '.is-me' : ''));
@@ -404,9 +405,26 @@ function standings(run, profile) {
     row.append(nm);
     row.append(el('span.st-rec', { text: `${r.w}-${r.l}` }));
     if (r.seed <= 8) row.classList.add('is-playoff');
+    const form = r.form || {};
+    const f = el('span.st-form' + (form.hot ? '.is-hot' : form.cold ? '.is-cold' : ''), {
+      text: form.streak > 0 ? `↑${form.streak} 连胜` : form.streak < 0 ? `↓${-form.streak} 连败` : '—',
+      title: form.label || '',
+    });
+    row.append(f);
     table.append(row);
   }
   side.append(table);
+  const news = leagueHeadlines(rows, run.seasonNo || 1);
+  if (news.length) {
+    const box = el('div.lg-news');
+    box.append(el('div.lg-news-title', { text: '联盟动态' }));
+    for (const n of news) {
+      const item = el('p.lg-news-item');
+      item.append(el('b', { text: n.tag }), document.createTextNode(' · ' + n.text));
+      box.append(item);
+    }
+    side.append(box);
+  }
   side.append(el('p.st-note', { text: `你现在的纸面实力 ${Math.round(profile.overall)}。常规赛只打 10 场，一场的分量很重。` }));
   return side;
 }

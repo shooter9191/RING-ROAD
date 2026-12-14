@@ -1,0 +1,74 @@
+// 活联盟 / 性格 / 王朝年鉴的边界：老档能读、快进能记、新闻不出 undefined。
+import assert from 'node:assert/strict';
+import { newRun, autoLineup, buildSchedule, simulateStandings } from '../js/state.js';
+import { POOL } from '../js/data/players.js';
+import { findTeam } from '../js/data/teams.js';
+import { quickSim } from '../js/screens/season.js';
+import { almanacSummary, recordAlmanacGame } from '../js/sim/almanac.js';
+import { leagueHeadlines } from '../js/sim/league-life.js';
+import { personalityOf, personalityPair } from '../js/data/personalities.js';
+
+const run = newRun({ seed: 24681 });
+run.phase = 'season';
+run.roster = POOL.slice(0, 8).map((p) => ({ ...p }));
+autoLineup(run);
+buildSchedule(run);
+
+const rows = simulateStandings(run);
+assert.ok(rows.length > 8);
+assert.ok(rows.every((r) => r.seed > 0 && r.w >= 0 && r.l >= 0 && (r.me || r.form)));
+assert.deepEqual(simulateStandings(run), rows, '同一种子排名/近况必须稳定');
+const news = leagueHeadlines(rows, run.seasonNo || 1);
+assert.ok(news.length > 0);
+assert.ok(news.every((n) => n.tag && n.text && !/undefined|NaN/.test(n.text)));
+
+const game = run.season.games[0];
+const opp = findTeam(game.oppId);
+const { g } = quickSim(run, opp, game);
+assert.ok(g, '快进应打出比赛');
+const seqEvents = (g.events || []).filter((e) => e.seq);
+assert.ok(seqEvents.length >= 5, '正式比赛应带 5v5 走位脚本');
+const rosterIds = new Set([...g.rosters.us, ...g.rosters.them].map((p) => p.id));
+for (const e of seqEvents) {
+  assert.equal(e.seq.side, e.side, '走位脚本方向必须和事件一致');
+  const last = e.seq.steps.at(-1)?.type;
+  assert.ok(e.seq.steps.length >= 1 && (last === 'shot' || last === 'to'), '脚本应以出手或球权转换收尾');
+  assert.ok(rosterIds.has(e.seq.handler) && rosterIds.has(e.seq.shooter), '脚本球员必须在场上');
+  for (const s of e.seq.steps) for (const k of ['by', 'from', 'to']) {
+    if (s[k]) assert.ok(rosterIds.has(s[k]), '走位步骤引用了不存在的球员');
+  }
+}
+assert.equal(run.season.gameLog.length, 1);
+assert.match(run.season.gameLog[0].oppName, new RegExp(opp.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+let summary = almanacSummary(run);
+assert.equal(summary.gameLog.length, 1);
+assert.ok(summary.seasons.length >= 1);
+
+// 合成一场压哨险胜，验证纪录与瞬间
+const me = run.roster[0];
+const fake = {
+  score: { us: 101, them: 100 },
+  quarters: [{ us: 25, them: 25 }],
+  box: { [me.id]: { pts: 41, orb: 4, drb: 6, ast: 5, stl: 1, blk: 1 } },
+  rosters: { us: run.roster.slice() },
+  lastAttempt: { kind: 'make', clock: 0, side: 'us', pts: 2, by: me.id },
+};
+recordAlmanacGame(run, fake, run.season.games[1], { won: true, oppName: '测试队' });
+summary = almanacSummary(run);
+assert.equal(summary.records.playerHigh.pts, 41);
+assert.ok(summary.moments.some((m) => m.text.includes('压哨')), '压哨绝杀应进年鉴瞬间');
+assert.ok(summary.moments.some((m) => m.text.includes('41')), '40+ 应进年鉴瞬间');
+
+// 没玩过的新档、缺字段的旧档也不能把年鉴页打崩
+const old = { seed: 1, seasonNo: 1, season: {}, roster: [], history: [], phase: 'season' };
+const oldSummary = almanacSummary(old);
+assert.equal(oldSummary.gameLog.length, 0);
+assert.equal(oldSummary.moments.length, 0);
+
+const a = personalityOf(POOL[0]);
+const b = personalityOf(POOL[1]);
+assert.equal(personalityOf(POOL[0]).id, a.id, '同一球员性格必须稳定');
+assert.equal(personalityPair(a, a).v, personalityPair(a, a).v);
+assert.ok(personalityPair(a, b).v >= -0.45 && personalityPair(a, b).v <= 0.4);
+
+console.log('  ✓ 活联盟：近况可复现、新闻完整、老档年鉴可读');
