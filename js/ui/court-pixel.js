@@ -1815,6 +1815,11 @@ export function createPixelCourt(host, opts = {}) {
       else if (sh.far) camYT = CAMY - 13;
     }
     if (live) { zoomT += 0.06; camYT -= 5; }
+    if (sh?.kind === 'jump') {
+      // 远侧出手要给弧线让出上沿，同时留住近侧等篮板的球员。
+      const near = Math.max(...actors.map(r => r.y));
+      zoomT = Math.min(zoomT, (VH / 2 - 6) / Math.max(1, near - camYT));
+    }
     state.camX += (camXT - state.camX) * (1 - Math.exp(-5 * dt));
     state.camY += (camYT - state.camY) * (1 - Math.exp(-3.7 * dt));
     state.camZoom += (zoomT - state.camZoom) * (1 - Math.exp(-3.7 * dt));

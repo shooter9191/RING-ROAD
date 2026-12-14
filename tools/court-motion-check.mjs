@@ -79,7 +79,7 @@ console.log('✓ 临场控球、换手与传接球');
 function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   const { player, tick, state, directSeq, setPace } = court(30, samePos ? Array(5).fill('C') : undefined);
   setPace(pace);
-  if (off === 'paint') state.shotNo = 1; // 覆盖从另一侧顺下的回合
+  if (off === 'paint' || samePos) state.shotNo = 1; // 覆盖从另一侧顺下和远侧投篮
   const us = side === 'us';
   const id = (i) => (us ? 'a' : 'b') + i;
   const attack = (i) => player(id(i));
@@ -118,6 +118,10 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
       }
       shot = Math.hypot(r.x - (us ? 584 : 56), r.y - 190);
       assert.ok(r.y * state.view.z + state.view.oy < 358, '近侧出手时整个人都在画面里');
+      if (pts === 3) {
+        assert.ok([...state.players.values()].every(p => p.y * state.view.z + state.view.oy <= 360),
+          '远侧三分出手时镜头也能容下近侧球员');
+      }
       if (time < state.shot.releaseAt) assert.ok(state.ball, '起跳到出手之间不能丢球');
     }
     if (shot && !state.shot && !state.loose) break;
