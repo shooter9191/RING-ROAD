@@ -1,5 +1,22 @@
 # 改动记录
 
+## 2026-12-15 真实球场贴图 + 中圈队标 + 采样音效 + 腿部动作 + 关键面板修复
+
+- **关键三分钟面板重复日志（截图 bug）**：`js/screens/game.js` 的 `start.onclick` 没有防重入——每点一次「执行关键战术」就再 `append` 一行「打最后这几分钟……」并另开一条 `advanceQuarter` 循环（截图里 5 行 = 点了 5 次）。修法：点一次给 `start.dataset.busy` 并禁用卡片里所有按钮；`runClutch(c, card)` 加 `c.clutchBusy` 重入保护（`try/finally` 复位），状态行只保留一条 `.clutch-running`；`autoBtn` 的自动点击因此也不会再触发第二次。顺手给 `.pc-title span` 加 `white-space:nowrap`。
+- **音效换成真实采样**：`js/ui/audio.js` + `assets/sfx/`（10 个 mp3，约 180 KB，全部 CC0，来源见 `docs/SFX_CREDITS.md`）——`swish` / `rim` / `backboard` / `dribble1-4` / `crowd`（8.3s 循环）/ `cheer1-2`。
+  - 首次 `ensure()` 时 `loadSamples()` 拉取并 `decodeAudioData`（单个失败不影响其它）；`playSample()` 播放采样；采样未就绪、离线、被拦截时，各函数**退回原来的 WebAudio 合成**（原代码保留）。
+  - 底噪：优先用 `crowd.mp3` 循环 + 原 LFO 起伏（`gain = 0.10 + 0.55*level`）；采样晚到用 `swapBed()` 把噪声底噪换掉。
+  - 新增 `Sfx.dribble`、`Sfx.backboard`。触发：`court-pixel.js` 的 `bounceStep()` 每一拍一次 `Sfx.dribble`；普通回合在 `tick` 里球到筐那一刻播 `swish` / `clank` / `backboard`（扣篮、三分再加 `crowd`）；`game.js` 的 `playSounds(c, evs, before, animated)` 细演回合跳过进球声（避免早响/重响），快进时仍直接播；`highlight.js` 每回合的 swish/clank 去掉，交给球场 tick（以前两边都播）。
+- **球场地板换成真实木纹**：`assets/court/floor.webp`（960×960，ambientCG WoodFloor051 Color，CC0）。`court-pixel.js` 的 `drawCourt` 用 `drawImage` 裁切铺满 `FLOOR`、压暗（`rgba(12,8,6,.34)`）再叠原来的高光、主队色禁区、白线；图片没加载或 `import.meta.url` 是 data: URL（离线试播页）时退回纯色木板 + 条纹。
+- **中圈队标**：`state.center` + `setCenter({ home, us:{abbr,name,color}, them })`；`drawCenterLogo` 在中圈画队色圆标 + 缩写 + 队名。`game.js` 按 `sched.home` 传，`highlight.js` 按 `g.home` 传（主场我方、客场对手）。回归：`tools/court-motion-check.mjs` 加中圈主客场用例。
+- **跑步 / 运球 / 防守动作**：
+  - `runCycle` 新增 `toeL/toeR`（`toeAngle`：落地翘脚尖、蹬地压脚尖、摆腿先拖后翘）；抬腿时膝盖前移 `knee`；抬脚 11→12.5、身体起伏 2.4→2.9。`drawSprite` 画鞋改为绕脚踝旋转（`g.save/translate/rotate`）。
+  - `poseRun` 摆臂改成绕身体中线一前一后对称（原左手只在 -12.5..11.5、右手只在 9.5..33.5，半程两手一起甩到胸前像交叉）。
+  - `poseDribble` 跑动时用 `poseRun(…, 0.96)`、空着的手跟着摆臂、脚掌角度同步；随球压低 2.6、髋向球侧偏 3.4、上身多倾 0.05×shift；静止时脚距 15/13。
+  - `poseDefend` 双手从 ±37/35 收到 -26/23：一手举起封投篮、一手放腰侧封路，不再张翅。
+  - 回归：`tools/check-fixes.mjs` 加「脚尖跟着落地翘起 / 蹬地下压」。
+- 验证：7 套测试全绿、`build-dist` 通过（dist 11.0 MB，含新资源）；`?clutch=1` 连点 5 次实测只剩 1 行日志、回合正常推进；本地实机 10 个 mp3 全部解码成功、地板图 200、0 JS 报错。未部署（等社交支线一起上）。
+
 ## 2026-12-15 球队社媒：涨粉、回应流言，把球队做成大球市
 
 - **球队自媒体**：新增 `js/sim/social.js` 与 `js/screens/social.js`，显示粉丝、球市等级、升级进度、本季剩余发帖、工资帽加成和球星引力；`css/social.css` 提供桌面/手机布局，标题栏、赛季页、休赛期、结算页都有入口。粉丝起步 4 万，每季 4 次发帖（赛前喊话、力挺/批评球员、赛季总结），跨季刷新且结果按种子可复现。

@@ -303,6 +303,12 @@ function paintShell(c) {
   // 手机竖屏用 4:3 取景（镜头更近、小人更大），宽屏还是 16:9
   c.court = createPixelCourt(courtHost, { tall: window.matchMedia('(max-width: 680px)').matches });
   c.court.setColors(run.team.palette.primary, team.color || '#888', run.team.abbr, team.color2);
+  // 中圈队标：主场放我方，客场放对手
+  c.court.setCenter?.({
+    home: !!sched.home,
+    us: { abbr: run.team.abbr, name: `${run.team.city || ''}${run.team.name || ''}`, color: run.team.palette.primary },
+    them: { abbr: team.abbr || 'OPP', name: team.name || '对手', color: team.color || '#888' },
+  });
   setSpeed(c, c.speed);
   window.__COURT__ = c.court; // 调试用：控制台里可以直接戳球场
 
@@ -450,9 +456,9 @@ function pushFeed(c, evs) {
 
 /** 把这一段里最后一次出手放进球场队列；没有出手但有失误就把球权换过去 */
 function playCourtEvents(c, evs) {
-  if (!c.court) return;
+  if (!c.court) return false;
   const cue = [...evs].reverse().find((e) => e && e.by && ['make', 'miss', 'ft', 'to'].includes(e.kind));
-  if (!cue) return;
+  if (!cue) return false;
   if (cue.kind === 'ft') {
     c.court.shoot({
       side: cue.side, by: cue.by, ft: true,
@@ -472,6 +478,7 @@ function playCourtEvents(c, evs) {
     }
   }
   syncPossession(c);
+  return cue.kind !== 'to';
 }
 
 /* ---------------------------------------------------------------- 临场节奏 */
@@ -545,10 +552,10 @@ async function stepPossession(c, { stopAtClutch = true } = {}) {
   updateBoard(c);
   updateLineups(c);
   pushFeed(c, evs);
-  playCourtEvents(c, g.courtEvents || evs);
+  const animated = playCourtEvents(c, g.courtEvents || evs);
   const banner = bigPlay(c, evs, before, scoreMilestone(c));
   if (banner) showBanner(c, banner);
-  playSounds(c, evs, before);
+  playSounds(c, evs, before, animated);
   if (!(await waitCourt(c))) return false;
   if (!(await wait(c, speedOf(c).gap))) return false;
   return true;
@@ -700,12 +707,15 @@ function pumpBanner(c) {
   }, 1250);
 }
 
-/** 声音只挑关键的：三分进、被追分、大比分 */
-function playSounds(c, evs, before) {
+/** 声音只挑关键的：进球、三分、被追分、大比分。animated=true 时进球声留给球场在球进筐那一刻出 */
+function playSounds(c, evs, before, animated = false) {
   const g = c.game;
-  const threes = evs.filter((e) => e.kind === 'make' && e.side === 'us' && e.pts >= 3);
-  if (g.score.us > before.us) Sfx.swish(0.35 + Math.min(0.4, (g.score.us - before.us) / 12));
-  if (threes.length) Sfx.crowd(0.5 + Math.min(0.4, threes.length * 0.2));
+  const makes = evs.filter((e) => e.kind === 'make' && e.by);
+  const threes = makes.filter((e) => e.side === 'us' && e.pts >= 3);
+  if (!animated && makes.length) {
+    Sfx.swish(makes.some((e) => e.side === 'us') ? 0.5 + Math.min(0.3, makes.length * 0.12) : 0.42);
+  }
+  if (!animated && threes.length) Sfx.crowd(0.5 + Math.min(0.4, threes.length * 0.2), 1.4);
   else if (g.score.them - before.them >= 6) Sfx.crowd(0.3, 0.8);
   // 底噪跟着场面走：分差越小越吵，我们进球再涨一档
   const lead = Math.abs(g.score.us - g.score.them);
@@ -1015,7 +1025,11 @@ function showClutch(c) {
       : '先挑一种打法。';
   };
   start.onclick = () => {
-    if (!picked) return;
+    if (!picked || start.dataset.busy) return;
+    // 点一次就锁住整张卡：重复点不再叠出多行「打最后这几分钟……」，也不会同时跑两条回合循环
+    start.dataset.busy = '1';
+    start.disabled = true;
+    card.querySelectorAll('button').forEach((x) => { x.disabled = true; });
     g.clutch = { play: picked.id, shooterId, tempo: picked.tempo };
     g.tactics.us.off = picked.id === 'three' ? 'three' : picked.id === 'paint' ? 'paint' : 'iso';
     const r = rng((g.seed ^ 0x2f6b1a3d ^ Math.round(g.clock * 13)) >>> 0);
@@ -1059,11 +1073,13 @@ function autoClutch(c) {
 }
 
 async function runClutch(c, card) {
-  if (!alive(c)) return;
+  if (!alive(c) || c.clutchBusy) return;
+  c.clutchBusy = true;
   const g = c.game;
   if (card) {
+    card.querySelectorAll('.clutch-running').forEach((x) => x.remove());
     card.querySelector('.clutch-row')?.remove();
-    card.append(el('p.pc-sub', { text: '打最后这几分钟……' }));
+    card.append(el('p.pc-sub.clutch-running', { text: '打最后这几分钟……' }));
   }
   g.stage = 'playing';
   const panel = document.getElementById('gamePanel');
@@ -1071,11 +1087,15 @@ async function runClutch(c, card) {
   // 最后一节也按每节三个精华回合走；加时自然接上。
   c.skip = false;
   let guard = 0;
-  while (alive(c) && g.stage !== 'final' && guard++ < 20) {
-    if (g.stage === 'break') nextQuarter(g);
-    await advanceQuarter(c, { stopAtClutch: false });
-    if (!alive(c)) return;
-    if (g.stage === 'break') nextQuarter(g);
+  try {
+    while (alive(c) && g.stage !== 'final' && guard++ < 20) {
+      if (g.stage === 'break') nextQuarter(g);
+      await advanceQuarter(c, { stopAtClutch: false });
+      if (!alive(c)) return;
+      if (g.stage === 'break') nextQuarter(g);
+    }
+  } finally {
+    c.clutchBusy = false;
   }
   panel.classList.remove('is-open');
   panel.innerHTML = '';

@@ -78,6 +78,15 @@ export function gaitForDistance(dist, ws = 1) {
   return w * Math.PI / (2 * RUN_STRIDE * SPRITE * (ws || 1));
 }
 
+// 脚掌角度（弧度）：落地脚跟着地时脚尖翘起，蹬地时脚尖下压，摆腿时先拖后翘。
+// c > 0 是摆动期、c < 0 是支撑期；s 表示这只脚在身前（1）还是身后（-1）。
+function toeAngle(s, c, amt = 1) {
+  const a = c > 0
+    ? -0.14 - 0.29 * s + 0.17 * s * s
+    : 0.06 - 0.26 * s;
+  return a * amt;
+}
+
 /** 跑姿的腿和上下起伏；抽出来做纯函数，方便回归检查左右脚交替和抬脚。 */
 export function runCycle(gait, amt = 1) {
   const g = Number(gait) || 0;
@@ -87,17 +96,27 @@ export function runCycle(gait, amt = 1) {
   const stride = RUN_STRIDE * amt;
   const step = 2 * Math.asin(s) / Math.PI;
   const swing = step * (1.5 - 0.5 * step * step);
-  const lift = 11 * amt;
+  const lift = 12.5 * amt;
+  // 抬脚时膝盖往前提一点，脚不只是在水平方向前后划
+  const knee = Math.max(0, c) * 1.6 * amt;
   return {
-    footL: [-3 + (c > 0 ? swing : step) * stride, -U.ankle - Math.max(0, c) * lift],
-    footR: [3 - (c < 0 ? swing : step) * stride, -U.ankle - Math.max(0, -c) * lift],
-    bob: Math.abs(c) * 2.4 * amt,
+    footL: [-3 + (c > 0 ? swing : step) * stride + knee, -U.ankle - Math.max(0, c) * lift],
+    footR: [3 - (c < 0 ? swing : step) * stride - knee, -U.ankle - Math.max(0, -c) * lift],
+    toeL: toeAngle(s, c, amt),
+    toeR: toeAngle(-s, -c, amt),
+    bob: Math.abs(c) * 2.9 * amt,
   };
 }
 const LAYUP_RELEASE = 0.58;
 const GRAVITY = 900;
 const IDENTITY_VIEW = { z: 1, ox: 0, oy: 0 };
 const POP_FONT = '"Barlow Condensed","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif';
+
+// 真实木地板贴图（ambientCG WoodFloor051，CC0）。加载失败 / 离线打开时退回純色地板。
+const floorTex = typeof Image !== 'undefined' ? new Image() : null;
+if (floorTex) {
+  try { floorTex.src = new URL('../../assets/court/floor.webp', import.meta.url).href; } catch (e) { /* data: URL 内联演示没有相对路径 */ }
+}
 
 
 function px(v) { return Math.round(v); }
@@ -262,6 +281,7 @@ function spec(o) {
   return {
     hipX: 0, hipY, lean, jump: 0, headDx: 0, headDy: 0,
     footL: [-11, -U.ankle], footR: [11, -U.ankle],
+    toeL: 0, toeR: 0,
     kneeL: -1, kneeR: 1, elbowL: -0.2, elbowR: 0.2,
     ball: null,
     ...o,
@@ -301,8 +321,10 @@ function poseRun(gait, ph, amt = 1, sw = 12.5) {
     lean: 0.23 * amt,
     footL: cyc.footL,
     footR: cyc.footR,
-    handL: [-sw + 6 - s * 12 * amt, 18 + s * 7 * amt],
-    handR: [sw + 3 + s * 12 * amt, 18 - s * 7 * amt],
+    toeL: cyc.toeL, toeR: cyc.toeR,
+    // 摆臂围绕身体中线对称地前后甩：一前一后，幅度够大，不在胸口交叉
+    handL: [-8 - s * 16 * amt, 16 + s * 5 * amt],
+    handR: [-4 + s * 16 * amt, 16 - s * 5 * amt],
     elbowL: -1, elbowR: -1, headDx: -3,
     kneeL: 1, kneeR: 1,
   });
@@ -312,7 +334,7 @@ function poseRun(gait, ph, amt = 1, sw = 12.5) {
 function poseDribble(rec, now, ph, sw) {
   const speed = Math.hypot(rec.vx || 0, rec.vy || 0);
   const drive = rec.burst || rec.gather;
-  const run = rec.moving ? poseRun(rec.gait, ph, 0.92, sw) : null;
+  const run = rec.moving ? poseRun(rec.gait, ph, 0.96, sw) : null;
   const cycle = rec.bounce ?? (now / 505 + ph);
   const t = cycle % 1;
   const side = rec.hand || 1;
@@ -326,14 +348,20 @@ function poseDribble(rec, now, ph, sw) {
   const lead = Math.min(1, speed / 43);
   const x = shift * (21 + 4 * (1 - height)) + 4 * lead;
   const pose = spec({
-    hipY: (run ? run.hipY : -45) + (low ? 5 : 1) + 1.8 * (1 - height),
-    hipX: 3 * shift, lean: 0.09 + 0.1 * lead + (low ? 0.07 : 0),
-    headDx: -2 * shift,
-    footL: run ? run.footL : [-13, -U.ankle],
-    footR: run ? run.footR : [12, -U.ankle],
+    hipY: (run ? run.hipY : -45) + (low ? 5 : 1) + 2.6 * (1 - height),
+    hipX: (run ? run.hipX : 0) + 3.4 * shift,
+    lean: 0.09 + 0.1 * lead + (low ? 0.07 : 0) + 0.05 * shift,
+    headDx: -2 * shift, headDy: 0.8 * (1 - height),
+    footL: run ? run.footL : [-15, -U.ankle],
+    footR: run ? run.footR : [13, -U.ankle],
     handL: [-8, 16], handR: [26, 9], elbowL: -1, elbowR: -1,
     kneeL: 1, kneeR: 1, ball: [x, y],
   });
+  if (run) {
+    // 空着的那只手跟着跑步摆臂；持球手再被球拽住。脚掌也跟跑步同相位。
+    pose.handL = run.handL.slice(); pose.handR = run.handR.slice();
+    pose.toeL = run.toeL; pose.toeR = run.toeR;
+  }
   // 手腕下压、松开、迎球。另一只手护球，变向时两臂交换职责。
   for (const sign of [-1, 1]) {
     const hand = sign > 0 ? pose.handR : pose.handL;
@@ -350,6 +378,7 @@ function bounceStep(rec, dt) {
   const prev = rec.bounce || 0;
   rec.bounce = prev + dt * (rec.burst || rec.gather ? 2.55 : 1.68 + Math.min(speed, 55) / 95);
   if (Math.floor(rec.bounce) === Math.floor(prev)) return;
+  Sfx.dribble?.(rec.burst || rec.gather ? 0.55 : 0.42);
   if (rec.cross) rec.hand = -(rec.hand || 1);
   // 急变向优先换手，普通推进隔几拍调整一次，静止时只做护球。
   const lane = Math.sign(rec.vy) * rec.dir;
@@ -376,8 +405,9 @@ function poseDefend(now, ph) {
     lean: 0.12, headDx: -1,
     footL: [-16, -U.ankle - Math.max(0, sh) * 1.6],
     footR: [16, -U.ankle - Math.max(0, -sh) * 1.6],
-    handL: [-37, 9 + sh * 5],
-    handR: [35 - 5 * up, 3 - 12 * up],
+    // 一手举起来封投篮、一手放在腰侧封路：肘弯着，不再像张开翅膀
+    handL: [-26, 8 + sh * 4],
+    handR: [23 - 4 * up, -3 - 10 * up],
     kneeL: -1, kneeR: 1, elbowL: -0.3, elbowR: -1,
   });
 }
@@ -892,13 +922,18 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
       const k1 = [K[0] - (sx / sl) * 3.4 * s, K[1] - (sy / sl) * 3.4 * s];
       strokePoly(g, [k0, k1], legW + 0.8 * s, '#17181d');
     }
-    // 鞋：朝面向方向伸出去一点
+    // 鞋：绕脚踝转一点角度，落地翘脚尖、蹬地压脚尖，跑起来不像两块贴地滑的椭圆
     const sw = 7.8 * s * b.ws; const shh = 3.6 * s * b.hs;
-    const shoeX = N[0] + dir * sw * 0.16;
-    const shoeY = N[1] + shh * 0.14;
+    const toe = (i === 0 ? sp.toeL : sp.toeR) || 0;
+    g.save();
+    g.translate(N[0], N[1]);
+    g.rotate(dir * toe);
+    const shoeX = dir * sw * 0.16;
+    const shoeY = shh * 0.14;
     oval(g, shoeX, shoeY, sw * 0.62, shh * 0.62, sty.shoe, OUTLINE, ow);
     g.strokeStyle = shade(sty.shoe, -0.45); g.lineWidth = Math.max(1, shh * 0.26);
     g.beginPath(); g.moveTo(shoeX - sw * 0.46, shoeY + shh * 0.44); g.lineTo(shoeX + sw * 0.46, shoeY + shh * 0.44); g.stroke();
+    g.restore();
   }
 
   // 短裤：骨盆一块 + 两条大腿上半截（先描边后填，裤腿之间不露黑线）
@@ -1068,16 +1103,52 @@ export function threePointLine(side) {
   };
 }
 
-function drawCourt(g, colors) {
+/** 中圈队标：主场放我方，客场放对手（缩写 + 队名，用队色） */
+function drawCenterLogo(g, center) {
+  const team = center.home ? center.us : center.them;
+  if (!team || !team.abbr) return;
+  const cx = W / 2;
+  const cy = FLOOR.y + FLOOR.h / 2;
+  const col = team.color || '#f2b23c';
+  g.save();
+  g.beginPath(); g.arc(cx, cy, 31, 0, Math.PI * 2);
+  g.fillStyle = shade(col, -0.6); g.fill();
+  g.lineWidth = 3; g.strokeStyle = 'rgba(255,240,214,.55)'; g.stroke();
+  g.beginPath(); g.arc(cx, cy, 26.5, 0, Math.PI * 2);
+  g.lineWidth = 1.1; g.strokeStyle = 'rgba(255,240,214,.32)'; g.stroke();
+  g.font = `900 19px ${POP_FONT}`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#fff6e2';
+  g.fillText(String(team.abbr).slice(0, 4), cx, cy - 2);
+  if (team.name) {
+    g.font = `700 9px ${POP_FONT}`;
+    g.fillStyle = 'rgba(255,240,214,.62)';
+    g.fillText(String(team.name), cx, cy + 45);
+  }
+  g.restore();
+}
+
+function drawCourt(g, colors, center) {
   // 观众席到地板之间的暗带
   g.fillStyle = '#0b0f14';
   g.fillRect(-80, 60, W + 160, 8);
-  // 地板
-  g.fillStyle = '#6b4a2c';
-  g.fillRect(FLOOR.x, FLOOR.y, FLOOR.w, FLOOR.h);
-  for (let i = 0; i < 16; i++) {
-    g.fillStyle = i % 2 ? '#75502f' : '#634428';
-    g.fillRect(FLOOR.x + i * 37, FLOOR.y, 37, FLOOR.h);
+  // 地板：真实木纹贴图；还没载入 / 离线时退回纯色木板
+  if (floorTex && floorTex.complete && floorTex.naturalWidth) {
+    g.save();
+    g.beginPath(); g.rect(FLOOR.x, FLOOR.y, FLOOR.w, FLOOR.h); g.clip();
+    const dh = FLOOR.w * floorTex.naturalHeight / floorTex.naturalWidth;
+    g.drawImage(floorTex, FLOOR.x, FLOOR.y - (dh - FLOOR.h) * 0.42, FLOOR.w, dh);
+    // 压暗：保持暗色场馆的对比，白色边线和小人更显眼
+    g.fillStyle = 'rgba(12,8,6,.34)';
+    g.fillRect(FLOOR.x, FLOOR.y, FLOOR.w, FLOOR.h);
+    g.restore();
+  } else {
+    g.fillStyle = '#6b4a2c';
+    g.fillRect(FLOOR.x, FLOOR.y, FLOOR.w, FLOOR.h);
+    for (let i = 0; i < 16; i++) {
+      g.fillStyle = i % 2 ? '#75502f' : '#634428';
+      g.fillRect(FLOOR.x + i * 37, FLOOR.y, 37, FLOOR.h);
+    }
   }
   // 地板高光
   const gl = g.createLinearGradient(0, FLOOR.y, 0, FLOOR.y + FLOOR.h);
@@ -1125,6 +1196,8 @@ function drawCourt(g, colors) {
   g.strokeStyle = 'rgba(0,0,0,.45)';
   g.lineWidth = 2;
   g.strokeRect(FLOOR.x, FLOOR.y, FLOOR.w, FLOOR.h);
+
+  if (center) drawCenterLogo(g, center);
 
   // 底线外的 LED 广告牌：一条会滚动的灯带，镜头推到篮下时场边不至于一片黑
   const shift = Math.floor(performance.now() / 110) % 6;
@@ -1230,6 +1303,7 @@ export function createPixelCourt(host, opts = {}) {
     tagEls: new Map(),
     director: null,       // 5v5 走位脚本：传球 / 挡拆 / 空切，演完再交给出球
     pass: null,           // 正在空中飞的传球
+    center: null,         // 中圈队标：{ home, us:{abbr,name,color}, them:{abbr,name,color} }
   };
 
   const keyOf = (side, p) => `${side}:${p.id}`;
@@ -1603,6 +1677,10 @@ export function createPixelCourt(host, opts = {}) {
     state.score = score || null;
   }
 
+  function setCenter(center) {
+    state.center = center && center.us && center.them ? center : null;
+  }
+
   // 名字标签用 DOM 画（缩放后依然清晰），但位置由骨骼算出的头顶决定，所以起跳、身高、镜头都对得上
   function labelOf(rec) {
     const p = rec.p;
@@ -1865,7 +1943,7 @@ export function createPixelCourt(host, opts = {}) {
     g.translate(dv.ox, dv.oy);
     g.scale(dv.z, dv.z);
     drawCrowd(g, now, state.colors, state.hype);
-    drawCourt(g, state.colors);
+    drawCourt(g, state.colors, state.center);
     g.restore();
 
     // 球员按 y 排序，靠前的后画；正在扣篮的人最后画，别被篮下的人挡住
@@ -1939,6 +2017,7 @@ export function createPixelCourt(host, opts = {}) {
         }
         if (tt >= 1) {
           if (shot.blocked) {
+            Sfx.backboard?.(0.55);
             state.loose = {
               x: shot.to[0], y: shot.to[1],
               vx: -shot.att * (110 + (hashStr(shot.key) % 50)), vy: -40,
@@ -1957,6 +2036,8 @@ export function createPixelCourt(host, opts = {}) {
               const dunk = shot.kind === 'dunk';
               state.netFlash = 1;
               state.hype = Math.max(state.hype, dunk ? 1 : shot.pts >= 3 ? 0.8 : 0.5);
+              Sfx.swish?.(shot.side === 'us' ? 0.8 : 0.62);
+              if (dunk || shot.pts >= 3) Sfx.crowd?.(shot.side === 'us' ? 0.6 : 0.42, 1.3);
               if (dunk) { state.shake = 1; state.rimKick = 1; state.flash = 0.55; }
               if (shooter) shooter.hotUntil = now + 1500;      // 刚进球的人，名字牌多留一会儿
               state.popups.push({
@@ -1964,6 +2045,7 @@ export function createPixelCourt(host, opts = {}) {
                 color: shot.side === 'us' ? '#ffe38f' : '#ffb3a1', big: dunk,
               });
             } else {
+              Sfx.clank?.(0.6);
               state.rimKick = Math.max(state.rimKick, 0.45);
               // 没进：离筐最近的人跳起来抢篮板
               let reb = null; let rd = 1e9;
@@ -2089,6 +2171,7 @@ export function createPixelCourt(host, opts = {}) {
     setPace,
     setPossession,
     setColors,
+    setCenter,
     setScore,
     attack: () => state.attackRight,
   };

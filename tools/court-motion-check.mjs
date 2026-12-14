@@ -48,6 +48,17 @@ function court(hz = 60, positions = ['PG', 'SG', 'SF', 'PF', 'C']) {
 }
 console.log('✓ 临场回合中连续换人');
 
+{
+  const { setCenter, state } = court();
+  assert.equal(state.center, null, '默认没有中圈队标');
+  setCenter({ home: true, us: { abbr: 'MAM', name: '西雅图猛犸' }, them: { abbr: 'CHI', name: '96 公牛' } });
+  assert.equal(state.center.home, true, '中圈队标记住主客场');
+  assert.equal(state.center.us.abbr, 'MAM', '主场放我方队标');
+  setCenter({ home: false, us: { abbr: 'MAM', name: '西雅图猛犸' }, them: { abbr: 'CHI', name: '96 公牛' } });
+  assert.equal(state.center.home, false, '客场换对手队标');
+}
+console.log('✓ 中圈队标主客场');
+
 function travel(hz) {
   const { player, tick } = court(hz);
   const center = player('a4');

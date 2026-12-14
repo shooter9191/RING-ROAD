@@ -89,6 +89,11 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
   if (run.team && run.team.palette) {
     court.setColors(run.team.palette.primary, (team && team.color) || '#888', usAbbr, team && team.color2);
   }
+  court.setCenter?.({
+    home: !!g.home,
+    us: { abbr: run.team.abbr, name: `${run.team.city || ''}${run.team.name || ''}`, color: run.team.palette.primary },
+    them: { abbr: (team && team.abbr) || 'OPP', name: (team && team.name) || '对手', color: (team && team.color) || '#888' },
+  });
   const onCourt = (side) => {
     const roster = (g.rosters && g.rosters[side]) || [];
     const ids = g.onCourt && g.onCourt[side];
@@ -144,9 +149,8 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
     } else if (e.by) {
       // 球权跟着出手走；上一球还没演完就排队，不会把飞行中的球掐掉
       court.shoot({ side: e.side, by: e.by, made: e.kind === 'make' || (e.kind === 'ft' && e.pts > 0), pts: e.pts || 2 });
-      if (e.kind === 'make') Sfx.swish?.(0.5);
-      else if (e.kind === 'miss') Sfx.clank?.(0.4);
-      else Sfx.tick?.(0.2);
+      // 进球 / 打铁声由球场在球到筐那一刻出（court-pixel 的 tick），这里只留提示音
+      if (e.kind !== 'make' && e.kind !== 'miss') Sfx.tick?.(0.2);
     }
     timers.push(setTimeout(() => runPlay(i + 1), 1300));
   };

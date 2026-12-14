@@ -1,4 +1,5 @@
-// 音效：全部用 WebAudio 现场合成，不加载任何音频文件。
+// 音效：优先播放 assets/sfx 下的 CC0 真实录音（见 docs/SFX_CREDITS.md），
+// 采样没载入 / 离线打不开时退回 WebAudio 现场合成。
 // 浏览器要求先有用户手势才能出声，所以 AudioContext 懒创建。
 
 let ctx = null;
@@ -26,6 +27,7 @@ function ensure() {
   master = ctx.createGain();
   master.gain.value = 0.5;
   master.connect(ctx.destination);
+  loadSamples(ctx);
   return ctx;
 }
 
@@ -40,8 +42,45 @@ function noiseBuffer(c) {
   return buf;
 }
 
+/* ---------- 真实采样：CC0 录音（docs/SFX_CREDITS.md），读不到就继续用下面的合成音 ---------- */
+const SAMPLE_NAMES = ['swish', 'rim', 'backboard', 'dribble1', 'dribble2', 'dribble3', 'dribble4', 'crowd', 'cheer1', 'cheer2'];
+const samples = {};
+let samplesLoading = null;
+
+function loadSamples(c) {
+  if (samplesLoading) return samplesLoading;
+  samplesLoading = (async () => {
+    let base;
+    try { base = new URL('../../assets/sfx/', import.meta.url); } catch (e) { return; }
+    await Promise.all(SAMPLE_NAMES.map(async (name) => {
+      try {
+        const res = await fetch(new URL(`${name}.mp3`, base));
+        if (!res.ok) return;
+        samples[name] = await c.decodeAudioData(await res.arrayBuffer());
+      } catch (e) { /* 单个失败不影响其它，继续用合成音 */ }
+    }));
+    if (wantBed && bed && !bed.sampled && samples.crowd) swapBed();
+  })();
+  return samplesLoading;
+}
+
+/** 播一条采样；还没载入或解码失败返回 false，由调用方退回合成音 */
+function playSample(name, gain = 1) {
+  const c = ensure(); if (!c) return false;
+  if (!samples[name]) { loadSamples(c); return false; }
+  const src = c.createBufferSource();
+  src.buffer = samples[name];
+  src.playbackRate.value = 0.96 + Math.random() * 0.08;
+  const g = c.createGain();
+  g.gain.value = Math.max(0, gain);
+  src.connect(g).connect(master);
+  src.start();
+  return true;
+}
+
 /** 空心入网：一段带通噪声 + 快速衰减 */
 export function swish(gain = 0.5) {
+  if (playSample('swish', gain)) return;
   const c = ensure(); if (!c) return;
   const t = c.currentTime;
   const src = c.createBufferSource();
@@ -60,6 +99,7 @@ export function swish(gain = 0.5) {
 
 /** 打铁：低频闷响 */
 export function clank(gain = 0.4) {
+  if (playSample('rim', gain * 1.2)) return;
   const c = ensure(); if (!c) return;
   const o = c.createOscillator();
   o.type = 'triangle';
@@ -73,8 +113,31 @@ export function clank(gain = 0.4) {
   o.stop(c.currentTime + 0.18);
 }
 
+/** 打板 / 封盖 */
+export function backboard(gain = 0.5) {
+  if (playSample('backboard', gain)) return;
+  clank(gain);
+}
+
+/** 运球拍地：四段不同的拍球采样轮着放，避免每一下都一模一样 */
+export function dribble(gain = 0.5) {
+  if (playSample(`dribble${1 + Math.floor(Math.random() * 4)}`, gain)) return;
+  const c = ensure(); if (!c) return;
+  const o = c.createOscillator();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(120, c.currentTime);
+  o.frequency.exponentialRampToValueAtTime(55, c.currentTime + 0.07);
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.16 * gain, c.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.1);
+  o.connect(g).connect(master);
+  o.start();
+  o.stop(c.currentTime + 0.12);
+}
+
 /** 观众声浪：一段低频噪声缓缓涨起来 */
 export function crowd(gain = 0.6, seconds = 1.1) {
+  if (playSample(Math.random() < 0.5 ? 'cheer1' : 'cheer2', Math.min(1, gain * 0.9))) return;
   const c = ensure(); if (!c) return;
   const t = c.currentTime;
   const src = c.createBufferSource();
@@ -179,35 +242,55 @@ export function heartbeat(gain = 0.6) {
    音量跟着场面冷热走（0 安静 ～ 1 沸腾）。 */
 let bed = null;
 let wantBed = false;
+let bedLevel = 0.3;
+
+/** 采样底噪到了以后，把先前的噪声底噪换成观众席录音 */
+function swapBed() {
+  if (!bed || bed.sampled || !samples.crowd || !ctx) return;
+  const old = bed;
+  bed = null;
+  try { old.g.gain.cancelScheduledValues(ctx.currentTime); old.g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.15); } catch (e) { /* ignore */ }
+  setTimeout(() => { try { old.src.stop(); old.lfo.stop(); } catch (e) { /* 已经停了 */ } }, 700);
+  startAmbience();
+}
 
 export function startAmbience() {
   wantBed = true;
   const c = ensure();
   if (!c || bed) return;
-  const src = c.createBufferSource();
-  src.buffer = noiseBuffer(c);
-  src.loop = true;
-  const bp = c.createBiquadFilter();
-  bp.type = 'bandpass';
-  bp.frequency.value = 640;
-  bp.Q.value = 0.55;
   const g = c.createGain();
   g.gain.setValueAtTime(0.0001, c.currentTime);
   g.gain.exponentialRampToValueAtTime(0.05, c.currentTime + 1.5);
   const lfo = c.createOscillator();
   lfo.frequency.value = 0.11;
   const depth = c.createGain();
-  depth.gain.value = 0.012;
+  depth.gain.value = samples.crowd ? 0.03 : 0.012;
   lfo.connect(depth).connect(g.gain);
-  src.connect(bp).connect(g).connect(master);
+  const src = c.createBufferSource();
+  src.loop = true;
+  let sampled = false;
+  if (samples.crowd) {
+    src.buffer = samples.crowd;
+    src.connect(g).connect(master);
+    sampled = true;
+  } else {
+    src.buffer = noiseBuffer(c);
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 640;
+    bp.Q.value = 0.55;
+    src.connect(bp).connect(g).connect(master);
+  }
   src.start();
   lfo.start();
-  bed = { src, g, lfo };
+  bed = { src, g, lfo, sampled };
+  setAmbience(bedLevel);
 }
 
 export function setAmbience(level) {
+  bedLevel = Math.max(0, Math.min(1, Number(level) || 0));
   if (!bed || !ctx) return;
-  const v = 0.02 + 0.085 * Math.max(0, Math.min(1, level));
+  const v = bed.sampled ? 0.10 + 0.55 * bedLevel : 0.02 + 0.085 * bedLevel;
   bed.g.gain.cancelScheduledValues(ctx.currentTime);
   bed.g.gain.setTargetAtTime(v, ctx.currentTime, 0.7);
 }
@@ -254,7 +337,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 }
 
 export const Sfx = {
-  swish, clank, crowd, buzzer, horn, whistle, tick, heartbeat,
+  swish, clank, backboard, dribble, crowd, buzzer, horn, whistle, tick, heartbeat,
   startAmbience, setAmbience, stopAmbience,
   unlock, isEnabled, setEnabled,
 };

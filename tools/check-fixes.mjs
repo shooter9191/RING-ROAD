@@ -199,6 +199,7 @@ console.log('临场跑位脚步');
   ok('左右脚前后交替迈步', fwd.footL[0] > fwd.footR[0] && back.footR[0] > back.footL[0]);
   ok('跑动相位跟着移动距离累加', gaitForDistance(120, 1) > gaitForDistance(60, 1) && gaitForDistance(60, 1) > 0);
   ok('身体随着步频上下起伏', a.bob > 0 && runCycle(Math.PI / 2, 1).bob < 0.01);
+  ok('脚尖跟着落地翘起 / 蹬地下压', a.toeL < 0 && runCycle(Math.PI * 1.5, 1).toeL > 0 && runCycle(0, 1).toeL !== runCycle(0, 1).toeR);
 }
 
 console.log('逐回合临场与整场快进一致');
