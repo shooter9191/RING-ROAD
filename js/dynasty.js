@@ -297,6 +297,9 @@ export function maybeRetireJersey(run, p) {
     id: p.id,
     num: p.num,
     cn: p.cn,
+    // 留着英文名和年代：穹顶上点开时要靠它画出和场上一样的长相
+    en: p.en,
+    era: p.era,
     pos: p.pos,
     seasons,
     pts: Math.round(p.teamPts || 0),

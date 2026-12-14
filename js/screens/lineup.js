@@ -320,7 +320,7 @@ function reveal(host, app) {
   const run = app.state;
   const ov = el('div.reveal');
   const inner = el('div.reveal-inner');
-  inner.append(el('p.eyebrow', { html: '<i></i>THE REVEAL · 选秀揭晓' }));
+  inner.append(el('p.eyebrow', { html: '<i></i>选秀揭晓' }));
   inner.append(el('h2', { text: '八个名字，一起翻开' }));
   inner.append(el('p.reveal-sub', {
     text: '签满八人，球探报告到此为止。看看这套阵容到底抄到了谁。',

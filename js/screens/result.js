@@ -69,7 +69,7 @@ export function render(host, app) {
         <circle cx="100" cy="74" r="5" fill="#fff8e0" opacity=".9"/>
       </svg>`;
     wrap.append(ring);
-    wrap.append(el('p.eyebrow', { html: '<i></i>WORLD CHAMPIONS' }));
+    wrap.append(el('p.eyebrow', { html: '<i></i>总冠军' }));
     wrap.append(el('h1', { text: `${seasonLabel}冠军` }));
     wrap.append(el('p.res-sub', {
       html: `${run.team.city}${run.team.name} 拿下了这个赛季的总冠军。<br>八个${run.mode === 'free' ? '自选' : '盲选'}的名字，一路打到了最后一场。${career}`,
@@ -80,7 +80,7 @@ export function render(host, app) {
     const series = lastSeries(run);
     const roundIndex = series ? series.roundIndex : 0;
 
-    wrap.append(el('p.eyebrow', { html: '<i></i>SEASON OVER' }));
+    wrap.append(el('p.eyebrow', { html: '<i></i>赛季结束' }));
     wrap.append(el('h1', {
       text: seasonLabel + (missed ? '没能进季后赛' : roundIndex >= 2 ? '总决赛惜败' : `止步${ROUND_CN[roundIndex]}`),
     }));

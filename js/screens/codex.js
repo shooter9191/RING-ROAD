@@ -21,7 +21,7 @@ export function render(host, app) {
   const count = (id) => Number(dex[id] || 0);
 
   const wrap = el('div.codex');
-  wrap.append(el('p.eyebrow', { html: '<i></i>PLAYER CODEX · 球员图鉴' }));
+  wrap.append(el('p.eyebrow', { html: '<i></i>球员图鉴' }));
   const head = el('div.cx-head');
   head.append(el('h1', { text: '两百零二张牌，全在这' }));
   const lit0 = POOL.filter((p) => count(p.id) > 0).length;

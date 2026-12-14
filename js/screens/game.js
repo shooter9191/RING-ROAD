@@ -20,6 +20,7 @@ import {
 } from '../sim/engine.js';
 
 let ctx = null;
+let ambWatch = 0;
 
 /**
  * 这场比赛还在不在屏幕上。
@@ -29,6 +30,18 @@ let ctx = null;
  */
 function alive(c) {
   return !!c && !c.dead && ctx === c && !!document.getElementById('gamePanel');
+}
+
+/** 观众席底噪：开场铺上，人离开比赛界面（或这一局作废）就收 */
+function startAmbienceWatch(c) {
+  Sfx.startAmbience();
+  Sfx.setAmbience(0.3);
+  clearInterval(ambWatch);
+  ambWatch = setInterval(() => {
+    if (alive(c)) return;
+    clearInterval(ambWatch);
+    Sfx.stopAmbience();
+  }, 600);
 }
 
 export function render(host, app, payload = {}) {
@@ -83,6 +96,7 @@ export function render(host, app, payload = {}) {
     },
   }));
   paintShell(ctx);
+  startAmbienceWatch(ctx);
   if (injuryInfo && injuryInfo.subs.length) {
     toast(`${injuryInfo.subs.map((s) => `${s.out} 伤停，${s.in} 顶上`).join('；')}`, '');
   }
@@ -133,6 +147,7 @@ function startExhibition(host, app, run, entry) {
     },
   }));
   paintShell(ctx);
+  startAmbienceWatch(ctx);
   playBlock(ctx, { first: true });
 }
 
@@ -235,6 +250,7 @@ function paintShell(c) {
     c.paused = !c.paused;
     c.pauseBtn.textContent = c.paused ? '继续' : '暂停';
     c.pauseBtn.classList.toggle('is-on', c.paused);
+    Sfx.setAmbience(c.paused ? 0.05 : 0.35);
   };
   c.toBtn = el('button.cp-btn', { text: `叫暂停 ${game.timeouts.us}` });
   c.toBtn.onclick = () => {
@@ -292,16 +308,32 @@ function paintShell(c) {
   const benchRow = el('div.cp-bench', { id: 'cpBench' });
   c.bannerEl = el('div.cp-banner');
   courtPanel.append(cpHead, courtHost, c.bannerEl, benchRow);
-  c.court = createPixelCourt(courtHost);
+  // 手机竖屏用 4:3 取景（镜头更近、小人更大），宽屏还是 16:9
+  c.court = createPixelCourt(courtHost, { tall: window.matchMedia('(max-width: 680px)').matches });
   c.court.setColors(run.team.palette.primary, team.color || '#888', run.team.abbr, team.color2);
   setSpeed(c, c.speed);
   window.__COURT__ = c.court; // 调试用：控制台里可以直接戳球场
 
-  // 实时战报
+  // 比分牌钉在顶栏下面：顶栏在手机上会换行变高，得按实测高度钉，不然比分牌被顶栏盖掉一半
+  const bar = host.querySelector('.appbar');
+  const syncBar = () => {
+    if (bar) document.documentElement.style.setProperty('--appbar-h', `${bar.offsetHeight}px`);
+  };
+  syncBar();
+  if (bar && window.ResizeObserver) new ResizeObserver(syncBar).observe(bar);
+
+  // 实时战报：手机上默认只露最近三条，点一下展开
   const feed = el('div.feed', { id: 'feed' });
+  const feedToggle = el('button.feed-toggle', { text: '展开战报' });
+  feedToggle.onclick = () => {
+    const open = feed.classList.toggle('is-open');
+    feedToggle.textContent = open ? '收起战报' : '展开战报';
+  };
+  const feedBox = el('div.feed-box');
+  feedBox.append(feedToggle, feed);
 
   const midGrid = el('div.game-mid');
-  midGrid.append(courtPanel, feed);
+  midGrid.append(courtPanel, feedBox);
   wrap.append(midGrid);
 
   const panel = el('div.game-panel', { id: 'gamePanel' });
@@ -420,7 +452,12 @@ function pushFeed(c, evs) {
 function playCourtEvents(c, evs) {
   if (!c.court) return;
   const shots = evs.filter((e) => (e.kind === 'make' || e.kind === 'miss') && e.by).slice(-1);
-  for (const s of shots) c.court.shoot({ side: s.side, by: s.by, made: s.kind === 'make', pts: s.pts || 2 });
+  for (const s of shots) {
+    c.court.shoot({
+      side: s.side, by: s.by, made: s.kind === 'make', pts: s.pts || 2,
+      blocked: /盖掉/.test(s.text || ''),
+    });
+  }
   const to = evs.find((e) => e.kind === 'to');
   if (!shots.length && to && !(c.court.state.queue && c.court.state.queue.length)) c.court.setPossession(to.side);
   syncPossession(c);
@@ -502,14 +539,28 @@ function scoreMilestone(c) {
   return null;
 }
 
+/** 大事件横幅：一次只出一条，前一条没播完的先排队，不会两条叠着闪 */
 function showBanner(c, banner) {
   if (!c.bannerEl || !alive(c)) return;
-  c.bannerEl.textContent = banner.text;
-  c.bannerEl.className = `cp-banner is-${banner.cls}`;
+  c.bannerQ = c.bannerQ || [];
+  if (c.bannerQ.length >= 3) c.bannerQ.shift();
+  c.bannerQ.push(banner);
+  if (!c.bannerBusy) pumpBanner(c);
+}
+
+function pumpBanner(c) {
+  const next = (c.bannerQ || []).shift();
+  if (!next || !c.bannerEl || !alive(c)) { c.bannerBusy = false; return; }
+  c.bannerBusy = true;
+  c.bannerEl.textContent = next.text;
+  c.bannerEl.className = `cp-banner is-${next.cls}`;
   void c.bannerEl.offsetWidth;                 // 重启动画
   c.bannerEl.classList.add('is-show');
   clearTimeout(c.bannerTimer);
-  c.bannerTimer = setTimeout(() => { if (c.bannerEl) c.bannerEl.classList.remove('is-show'); }, 1300);
+  c.bannerTimer = setTimeout(() => {
+    if (c.bannerEl) c.bannerEl.classList.remove('is-show');
+    c.bannerTimer = setTimeout(() => pumpBanner(c), 170);
+  }, 1250);
 }
 
 /** 声音只挑关键的：三分进、被追分、大比分 */
@@ -519,6 +570,9 @@ function playSounds(c, evs, before) {
   if (g.score.us > before.us) Sfx.swish(0.35 + Math.min(0.4, (g.score.us - before.us) / 12));
   if (threes.length) Sfx.crowd(0.5 + Math.min(0.4, threes.length * 0.2));
   else if (g.score.them - before.them >= 6) Sfx.crowd(0.3, 0.8);
+  // 底噪跟着场面走：分差越小越吵，我们进球再涨一档
+  const lead = Math.abs(g.score.us - g.score.them);
+  Sfx.setAmbience(0.2 + 0.5 * Math.max(0, 1 - lead / 18) + (g.score.us > before.us ? 0.15 : 0));
 }
 
 /* ---------------------------------------------------------------- 推进 */
@@ -607,6 +661,24 @@ function colorize(e) {
 
 /* ---------------------------------------------------------------- 节间 */
 
+/**
+ * 把球场顶到吸顶栏下面。顶栏和比分牌都是 sticky 的，
+ * 直接 scrollIntoView 会把球场顶到屏幕最上面，控制条就被压在比分牌底下看不见了。
+ */
+function revealCourt() {
+  requestAnimationFrame(() => {
+    const court = document.querySelector('.court-panel');
+    if (!court) return;
+    let sticky = 0;
+    for (const sel of ['.appbar', '.scoreboard']) {
+      const bar = document.querySelector(sel);
+      if (bar) sticky += bar.getBoundingClientRect().height;
+    }
+    const y = court.getBoundingClientRect().top + window.scrollY - sticky - 8;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+  });
+}
+
 function showBreak(c, { timeout = false } = {}) {
   if (!alive(c)) return;
   const g = c.game;
@@ -616,10 +688,7 @@ function showBreak(c, { timeout = false } = {}) {
   panel.classList.add('is-open');
   // 底部抽屉会盖住球场：给页面留出抽屉的高度，并把球场顶到屏幕上方
   document.body.classList.add('panel-open');
-  requestAnimationFrame(() => {
-    const court = document.querySelector('.court-panel');
-    if (court) court.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  });
+  revealCourt();
 
   const card = el('div.panel-card');
   const head = el('div.pc-title');
@@ -749,14 +818,12 @@ function showClutch(c) {
   if (!alive(c)) return;
   const g = c.game;
   Sfx.heartbeat();
+  Sfx.setAmbience(0.9);
   const panel = document.getElementById('gamePanel');
   panel.innerHTML = '';
   panel.classList.add('is-open');
   document.body.classList.add('panel-open');
-  requestAnimationFrame(() => {
-    const court = document.querySelector('.court-panel');
-    if (court) court.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  });
+  revealCourt();
 
   const diff = g.score.us - g.score.them;
   const card = el('div.panel-card.clutch');
@@ -1045,6 +1112,8 @@ async function showFinal(c) {
 
   Sfx.horn();
   setTimeout(() => Sfx.crowd(1, 1.6), 300);
+  Sfx.setAmbience(1);
+  setTimeout(() => Sfx.stopAmbience(), 5000);
   const panel = document.getElementById('gamePanel');
   panel.innerHTML = '';
   panel.classList.add('is-open');

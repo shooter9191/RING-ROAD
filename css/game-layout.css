@@ -6,6 +6,10 @@
   padding:clamp(12px,2vh,22px) clamp(12px,2.6vw,28px) 150px;
 }
 .feed{flex:1 1 auto;max-height:none;min-height:150px}
+/* 大屏（够宽也够高）：把比赛页放宽，球场跟着变大；再宽就收一收，保证一屏放得下 */
+@media (min-width:1400px) and (min-height:1000px){
+  .gamewrap{max-width:1360px}
+}
 @media (max-width:680px){
   .gamewrap{padding-bottom:190px;min-height:calc(100vh - 110px)}
   .feed{min-height:120px}

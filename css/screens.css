@@ -580,6 +580,8 @@
   .lu-bar{flex-wrap:wrap;gap:10px}
   .lu-bar .btn{margin-left:0;width:100%}
   .lu-bar-info{width:100%}
+  /* 训练营的加减键：手机上放大到能放心点 */
+  .tbtn{width:42px;height:42px;font-size:19px;border-radius:8px}
 }
 
 /* 手机端：把资料面板压扁，别把头一屏全占了 */

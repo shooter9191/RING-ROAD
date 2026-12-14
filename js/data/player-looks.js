@@ -1,6 +1,7 @@
 // 球员外观：身高/体型/肤色/发型/配件/招牌动作。
 // 没有真实身高数据，按位置 + 稳定哈希生成；明星用人工外观覆盖，保证一眼能认。
 import { SKIN_BY_ID } from './player-skin.js';
+import { POOL_BY_ID } from './players.js';
 
 const STARS = {
   'Michael Jordan': { h: 1.98, build: 0.95, skin: 3, hair: 'bald', accessory: 'none', signature: 'fadeaway' },
@@ -79,11 +80,18 @@ function hashStr(s) {
 }
 
 export function lookOf(p) {
-  const star = STARS[p.en] || null;
-  const n = hashStr(p.id + p.en);
+  // 场上名单里的球员只带 id 和中文名，英文名 / 年代要回原始资料里查。
+  // 不查的话，明星的手写长相（乔丹的光头、罗德曼的彩发、贾巴尔的护目镜）一个都用不上，
+  // 而且同一个球员在场上和在穹顶里算出来的哈希不一样，长相会对不上。
+  const src = POOL_BY_ID[p.id] || null;
+  const en = p.en || (src && src.en) || '';
+  const star = STARS[en] || null;
+  const n = hashStr(p.id + en);
   const h = star ? star.h : POS_H[p.pos] + ((n % 9) - 4) * 0.012;
-  const build = star ? star.build : 0.8 + ((n >> 4) % 33) / 100;
-  const era = Number(String(p.era || '1990s').slice(0, 4));
+  // 注意用无符号右移：n 有可能超过 2^31，带符号右移会得到负数，取模后变成负下标，
+  // 发型 / 发色 / 鞋袜就全丢了（一半球员因此长得一模一样）。
+  const build = star ? star.build : 0.8 + ((n >>> 4) % 33) / 100;
+  const era = Number(String(p.era || (src && src.era) || '1990s').slice(0, 4));
   const hair = star ? star.hair : (
     era <= 1970 ? (n % 3 === 0 ? 'afro' : 'short') :
     era <= 1980 ? (n % 4 === 0 ? 'afro' : 'short') :
@@ -95,17 +103,17 @@ export function lookOf(p) {
     n % 19 === 0 ? 'sleeve' :
     n % 29 === 0 ? 'goggles' : 'none'
   );
-  const ss = star ? (STAR_STYLE[p.en] || {}) : null;
+  const ss = star ? (STAR_STYLE[en] || {}) : null;
   const style = {
-    hair: (ss && ss.hair) || (hair === 'short' ? SHORT_VARIANT[(n >> 7) % SHORT_VARIANT.length] : hair),
-    hairColor: (ss && ss.hairColor) || (hair === 'dyed' ? '#d45d8e' : HAIR_COLOR[(n >> 11) % HAIR_COLOR.length]),
-    beard: ss && ss.beard != null ? ss.beard : BEARD[(n >> 14) % BEARD.length],
-    brow: ss && ss.brow != null ? ss.brow : ((n >> 17) % 3 === 0 ? 1 : 0),
-    shoe: (ss && ss.shoe) || SHOE[(n >> 19) % SHOE.length],
-    sock: (ss && ss.sock) || SOCK[(n >> 21) % SOCK.length],
-    wrist: ss && ss.wrist != null ? ss.wrist : ((n >> 23) % 4 === 0),
-    knee: ss && ss.knee != null ? ss.knee : ((n >> 25) % 5 === 0),
-    sleeveArm: (n >> 27) % 2,
+    hair: (ss && ss.hair) || (hair === 'short' ? SHORT_VARIANT[(n >>> 7) % SHORT_VARIANT.length] : hair),
+    hairColor: (ss && ss.hairColor) || (hair === 'dyed' ? '#d45d8e' : HAIR_COLOR[(n >>> 11) % HAIR_COLOR.length]),
+    beard: ss && ss.beard != null ? ss.beard : BEARD[(n >>> 14) % BEARD.length],
+    brow: ss && ss.brow != null ? ss.brow : ((n >>> 17) % 3 === 0 ? 1 : 0),
+    shoe: (ss && ss.shoe) || SHOE[(n >>> 19) % SHOE.length],
+    sock: (ss && ss.sock) || SOCK[(n >>> 21) % SOCK.length],
+    wrist: ss && ss.wrist != null ? ss.wrist : ((n >>> 23) % 4 === 0),
+    knee: ss && ss.knee != null ? ss.knee : ((n >>> 25) % 5 === 0),
+    sleeveArm: (n >>> 27) % 2,
   };
   return {
     h,

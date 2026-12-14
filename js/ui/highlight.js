@@ -59,7 +59,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
   const rec = el('span.hl-rec');
   rec.innerHTML = '<i></i>REC';
   head.append(rec);
-  head.append(el('span.hl-title', { text: 'GAME HIGHLIGHTS · 精彩集锦' }));
+  head.append(el('span.hl-title', { text: '精彩集锦' }));
   const finalEl = el('span.hl-final', {
     html: `${usAbbr} <b class="hl-us">–</b> : <b class="hl-them">–</b> ${themAbbr}`,
   });
@@ -84,7 +84,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
   document.body.append(ov);
   document.body.classList.add('hl-open');
 
-  const court = createPixelCourt(courtHost);
+  const court = createPixelCourt(courtHost, { tall: window.matchMedia('(max-width: 680px)').matches });
   if (court.setPace) court.setPace(1.5);          // 集锦要紧凑：动作放快一点
   if (run.team && run.team.palette) {
     court.setColors(run.team.palette.primary, (team && team.color) || '#888', usAbbr, team && team.color2);

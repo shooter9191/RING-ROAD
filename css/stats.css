@@ -9,16 +9,53 @@
 .stats-page .st-head h1{font-size:clamp(30px,4.2vw,46px);letter-spacing:-.02em;margin-top:8px}
 .stats-page .st-head .sub{color:var(--dim);font-size:13.5px;margin-top:10px;max-width:60ch;line-height:1.7}
 
-.stats-page .st-cards{
-  display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;
+/* 本季仪表盘：三层——主指标（战绩 / 得失分 / 走势），副指标压成一行小条 */
+.stats-page .st-dash{
+  display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:10px;
   margin-top:clamp(16px,3vh,26px);
 }
-.stats-page .st-cell{
-  padding:11px 12px;border-radius:8px;border:1px solid var(--line);
-  background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.008));
+.stats-page .st-hero,
+.stats-page .st-scores,
+.stats-page .st-trend{
+  grid-column:span 4;
+  padding:14px 16px;border-radius:10px;border:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.01));
 }
-.stats-page .st-cell span{display:block;font-family:var(--f-mono);font-size:9px;letter-spacing:.14em;color:var(--dim2);text-transform:uppercase}
-.stats-page .st-cell b{display:block;font-size:16px;margin-top:4px;letter-spacing:.01em}
+.stats-page .st-k{display:block;font-family:var(--f-mono);font-size:9px;letter-spacing:.16em;color:var(--dim2);text-transform:uppercase}
+.stats-page .st-note{font-size:11px;color:var(--dim2);margin:8px 0 0;line-height:1.5}
+
+.stats-page .st-record{
+  display:flex;align-items:baseline;gap:6px;margin-top:8px;
+  font-family:var(--f-mono);font-size:clamp(34px,4.2vw,50px);line-height:1;color:var(--amber2);
+}
+.stats-page .st-record i{font-style:normal}
+.stats-page .st-record i.is-loss{color:var(--text)}
+.stats-page .st-record em{font-style:normal;font-size:.55em;color:var(--dim2)}
+.stats-page .st-meter{height:6px;margin-top:12px;border-radius:3px;overflow:hidden;background:rgba(255,255,255,.07)}
+.stats-page .st-meter i{display:block;height:100%;background:linear-gradient(90deg,var(--amber),var(--amber2))}
+
+.stats-page .st-scores{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stats-page .st-stat{
+  display:flex;flex-direction:column;justify-content:space-between;
+  padding:10px 11px;border-radius:8px;border:1px solid rgba(255,255,255,.05);background:rgba(255,255,255,.03);
+}
+.stats-page .st-stat b{font-family:var(--f-mono);font-size:clamp(19px,2.1vw,27px);line-height:1.1;margin-top:10px}
+.stats-page .st-stat.is-good b{color:#6ecf9e}
+.stats-page .st-stat.is-bad b{color:#e2725b}
+
+.stats-page .st-trend-svg{display:block;width:100%;height:auto;aspect-ratio:240 / 76;margin-top:10px}
+.stats-page .st-trend-mid{stroke:rgba(255,255,255,.18);stroke-width:1}
+.stats-page .st-trend-svg rect.is-up{fill:#6ecf9e}
+.stats-page .st-trend-svg rect.is-down{fill:#e2725b}
+.stats-page .st-trend-empty{height:76px;margin-top:10px}
+
+.stats-page .st-chips{grid-column:1 / -1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.stats-page .st-chip{
+  display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+  padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,.015);
+}
+.stats-page .st-chip span{font-family:var(--f-mono);font-size:9px;letter-spacing:.14em;color:var(--dim2);text-transform:uppercase;white-space:nowrap}
+.stats-page .st-chip b{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .stats-page .st-sec{margin-top:clamp(20px,3.4vh,32px)}
 .stats-page .st-title{display:flex;align-items:baseline;gap:12px;margin-bottom:10px;flex-wrap:wrap}
@@ -95,16 +132,45 @@
 }
 
 @media (max-width:1080px){
-  .stats-page .st-cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .stats-page .st-hero,.stats-page .st-scores{grid-column:span 6}
+  .stats-page .st-trend{grid-column:1 / -1}
+  .stats-page .st-chips{grid-template-columns:repeat(2,minmax(0,1fr))}
   .stats-page .st-two{grid-template-columns:1fr}
 }
 @media (max-width:680px){
-  .stats-page .st-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
   .stats-page{padding:16px 12px 120px}
-  .stats-page .st-table{min-width:600px}
-  .stats-page .st-row{grid-template-columns:minmax(120px,1.5fr) repeat(7,minmax(46px,.6fr));font-size:11.5px;padding:7px 9px}
-  .stats-page .st-table.st-league{min-width:620px}
-  .stats-page .st-table.st-league .st-row{grid-template-columns:26px minmax(110px,1.3fr) minmax(80px,1fr) repeat(5,minmax(44px,.55fr))}
-  .stats-page .st-table.st-league .st-row span:nth-child(3){display:none}
+  .stats-page .st-hero,
+  .stats-page .st-scores,
+  .stats-page .st-trend{grid-column:1 / -1}
   .stats-page .bd-date{display:none}
+
+  /* 表格折成卡片：表头隐藏，每格上面补一行小字当表头，不再横向滚 */
+  .stats-page .st-table-wrap{overflow:visible;border:0;border-radius:0}
+  .stats-page .st-table,
+  .stats-page .st-table.st-players,
+  .stats-page .st-table.st-league,
+  .stats-page .st-table.st-history,
+  .stats-page .st-table.st-stars,
+  .stats-page .st-table.st-history-key,
+  .stats-page .st-table.st-rivals{min-width:0;display:grid;gap:8px}
+  .stats-page .st-row.st-head{display:none}
+  .stats-page .st-row,
+  .stats-page .st-table.st-players .st-row,
+  .stats-page .st-table.st-league .st-row,
+  .stats-page .st-table.st-history .st-row,
+  .stats-page .st-table.st-stars .st-row,
+  .stats-page .st-table.st-history-key .st-row,
+  .stats-page .st-table.st-rivals .st-row{
+    grid-template-columns:repeat(4,minmax(0,1fr));gap:7px 8px;
+    padding:10px 11px;font-size:12px;
+    border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.02);
+  }
+  .stats-page .st-row:nth-child(even){background:rgba(255,255,255,.02)}
+  .stats-page .st-row span:not(.st-name){text-align:left;font-size:12px;color:var(--text)}
+  .stats-page .st-row span:not(.st-name)::before{
+    content:attr(data-k);display:block;margin-bottom:2px;
+    font-size:8.5px;letter-spacing:.1em;color:var(--dim2);
+  }
+  /* 球员名独占第一行，后面的数字按三列铺开 */
+  .stats-page .st-row > .st-name{order:-1;grid-column:1 / -1;font-size:13.5px}
 }

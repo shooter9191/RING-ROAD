@@ -117,7 +117,7 @@ function paint(host, app) {
 
   const wrap = el('div.trade');
   const head = el('div.tr-head');
-  head.append(el('p.eyebrow', { html: '<i></i>TRADE DEADLINE' }));
+  head.append(el('p.eyebrow', { html: '<i></i>交易截止日' }));
   head.append(el('h1', { text: '赛季中段，电话开始响' }));
   head.append(el('p.sub', { text: '交易截止日之前只有一次机会。换进来的人要能补上你最缺的那一块，否则不如不动。' }));
   wrap.append(head);

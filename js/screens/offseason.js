@@ -90,7 +90,7 @@ function paint(host, app) {
 function head(run) {
   const h = el('div.off-head');
   const last = run.history?.[run.history.length - 1];
-  h.append(el('p.eyebrow', { html: '<i></i>OFFSEASON · 休赛期' }));
+  h.append(el('p.eyebrow', { html: '<i></i>休赛期' }));
   h.append(el('h1', { text: last?.champion ? '举起奖杯之后' : '赛季结束了' }));
   const c = run.career || { w: 0, l: 0, titles: 0, seasons: 1 };
   const resultText = last ? (last.result || (last.champion ? '总冠军' : last.eliminated ? '止步季后赛' : '赛季结束')) : '';
@@ -594,7 +594,7 @@ function honorsCeremony(host, list) {
   ov.setAttribute('role', 'dialog');
   ov.setAttribute('aria-modal', 'true');
   const inner = el('div.hc-inner');
-  inner.append(el('p.eyebrow', { html: '<i></i>RING OF HONOR · 穹顶' }));
+  inner.append(el('p.eyebrow', { html: '<i></i>穹顶' }));
   inner.append(el('h2', { text: list.length > 1 ? '他们的球衣，一起升上穹顶' : '球衣升上穹顶' }));
   inner.append(el('p.hc-sub', { text: '从今天起，这件球衣挂在穹顶。' }));
 

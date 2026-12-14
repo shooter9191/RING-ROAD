@@ -70,6 +70,11 @@ export const App = {
   go(name, payload) {
     const target = document.getElementById('screen-' + name);
     if (!target) { toast('这个界面还在施工：' + name, 'bad'); return; }
+    // 抽屉开着就走了（节间面板、关键三分钟、终场）：这个标记会一直留在 body 上，
+    // 下一场手机上底部操作栏会被它藏掉。每次换界面都清一次。
+    document.body.classList.remove('panel-open');
+    const stalePanel = document.getElementById('gamePanel');
+    if (stalePanel) { stalePanel.classList.remove('is-open'); stalePanel.innerHTML = ''; }
     $$('.screen').forEach((s) => s.classList.toggle('is-active', s === target));
     this.screen = name;
     document.body.dataset.screen = name;
@@ -415,11 +420,11 @@ function boot() {
           run.seasonNo = 50;
           run.legacyName = `${run.team.city}${run.team.name}`;
           run.retiredJerseys = [
-            { num: 23, cn: '迈克尔·乔丹', pos: 'SG', seasons: 14, pts: 8200, titles: 5, peak: 99, score: 498, parts: { seasons: 112, titles: 275, points: 103, star: 8 }, when: 14 },
-            { num: 32, cn: '沙克·奥尼尔', pos: 'C', seasons: 11, pts: 6100, titles: 3, peak: 96, score: 337, parts: { seasons: 88, titles: 165, points: 76, star: 8 }, when: 11 },
-            { num: 3, cn: '克里斯·保罗', pos: 'PG', seasons: 13, pts: 5200, titles: 2, peak: 93, score: 287, parts: { seasons: 104, titles: 110, points: 65, star: 8 }, when: 13 },
-            { num: 20, cn: '加里·佩顿', pos: 'PG', seasons: 9, pts: 3100, titles: 2, peak: 90, score: 229, parts: { seasons: 72, titles: 110, points: 39, star: 8 }, when: 9 },
-            { num: 44, cn: '兰尼·威尔肯斯', pos: 'PG', seasons: 7, pts: 1800, titles: 1, peak: 88, score: 142, parts: { seasons: 56, titles: 55, points: 23, star: 8 }, when: 7 },
+            { id: 'p074', num: 23, cn: '迈克尔·乔丹', pos: 'SG', seasons: 14, pts: 8200, titles: 5, peak: 99, score: 718, parts: { seasons: 112, titles: 275, points: 103, star: 8, honors: 220 }, honors: { mvps: 3, fmvps: 3, allNba: 8, allstars: 12 }, when: 14 },
+            { id: 'p075', num: 34, cn: '沙克·奥尼尔', pos: 'C', seasons: 11, pts: 6100, titles: 3, peak: 96, score: 471, parts: { seasons: 88, titles: 165, points: 76, star: 8, honors: 134 }, honors: { mvps: 1, fmvps: 2, allNba: 6, allstars: 10 }, when: 11 },
+            { id: 'p133', num: 3, cn: '克里斯·保罗', pos: 'PG', seasons: 13, pts: 5200, titles: 2, peak: 93, score: 360, parts: { seasons: 104, titles: 110, points: 65, star: 8, honors: 73 }, honors: { mvps: 0, fmvps: 0, allNba: 5, allstars: 11 }, when: 13 },
+            { id: 'p079', num: 20, cn: '加里·佩顿', pos: 'PG', seasons: 9, pts: 3100, titles: 2, peak: 90, score: 274, parts: { seasons: 72, titles: 110, points: 39, star: 8, honors: 45 }, honors: { mvps: 0, fmvps: 0, allNba: 3, allstars: 7 }, when: 9 },
+            { id: 'p014', num: 44, cn: '兰尼·威尔肯斯', pos: 'PG', seasons: 7, pts: 1800, titles: 1, peak: 88, score: 162, parts: { seasons: 56, titles: 55, points: 23, star: 8, honors: 20 }, honors: { mvps: 0, fmvps: 0, allNba: 1, allstars: 4 }, when: 7 },
           ];
           endDynasty(run);
         }

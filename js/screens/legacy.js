@@ -3,10 +3,11 @@ import { el, toast } from '../ui/dom.js';
 import { money } from '../ui/chrome.js';
 import { saveState, loadState, pushRecord, newRun, CAP } from '../state.js';
 import { confirmNewRun } from '../ui/cover.js';
-import { endDynasty, DYNASTY_MAX_SEASONS, jerseyParts } from '../dynasty.js';
+import { endDynasty, DYNASTY_MAX_SEASONS } from '../dynasty.js';
 import { fetchTop, submitScore, submitChallenge, renderBoard } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
 import { buildDynastyCard, shareCard } from '../ui/share-card.js';
+import { raftersScene } from '../ui/rafters.js';
 
 export function render(host, app) {
   const run = app.state;
@@ -21,14 +22,18 @@ function paint(host, app) {
   host.innerHTML = '';
 
   const wrap = el('div.legacy' + (L.score > 0 ? '.has-score' : ''));
+  // 背景水印用球队缩写；旗帜墙用球队主色
+  wrap.dataset.wm = run.team.abbr || '';
+  const primary = (run.team.palette && run.team.palette.primary) || '#f2b23c';
+  const secondary = (run.team.palette && run.team.palette.secondary) || '#1b1f27';
 
-  wrap.append(el('p.eyebrow', { html: '<i></i>DYNASTY COMPLETE · 王朝终结' }));
+  wrap.append(el('p.eyebrow', { html: '<i></i>王朝终结' }));
 
   const head = el('div.lg-head');
   const left = el('div.lg-left');
   left.append(el('h1', { text: run.dynastyEnded && L.seasons < DYNASTY_MAX_SEASONS ? '你给这段王朝收了尾' : '五十年，够了' }));
   left.append(el('p.sub', {
-    text: `从扩张队到第 ${L.seasons} 季。穹顶上挂着的每一件球衣，都按「季数×8 + 冠军×55 + 队史得分÷80 + 巅峰≥88 再加 8」算出评分，加起来就是这个分数。`,
+    text: `从扩张队到第 ${L.seasons} 季。穹顶上的每一件球衣，都按季数、冠军、队史得分、巅峰和个人荣誉折算成评分，加起来就是穹顶总分。`,
   }));
   head.append(left);
 
@@ -38,6 +43,17 @@ function paint(host, app) {
   score.append(el('em', { text: L.jerseys ? `${L.jerseys} 件球衣` : '没有球衣退役' }));
   head.append(score);
   wrap.append(head);
+
+  // 穹顶：先看这面墙，再看下面的数字
+  const sec = el('section.lg-sec');
+  sec.append(el('h2', { text: '穹顶' }));
+  if (L.rafters.length) sec.append(el('p.lg-sec-hint', { text: '点一下旗帜，看这件球衣的来历' }));
+  sec.append(raftersScene(L.rafters, {
+    color: primary,
+    color2: secondary,
+    empty: '这段王朝没有球衣退役。下次多打几年，把传奇留在穹顶上。',
+  }));
+  wrap.append(sec);
 
   const chips = el('div.lg-chips');
   const chip = (k, v) => {
@@ -52,33 +68,6 @@ function paint(host, app) {
   chips.append(chip('球衣', L.jerseys));
   chips.append(chip('最高单件', L.best ? `${L.best} 分` : '—'));
   wrap.append(chips);
-
-  // 穹顶
-  if (L.rafters.length) {
-    const sec = el('section.lg-sec');
-    sec.append(el('h2', { text: '穹顶' }));
-    const row = el('div.rafters-row');
-    for (const j of L.rafters) {
-      const card = el('div.rafter-jersey');
-      const parts = jerseyParts(j);
-      card.append(el('span.rj-num', { text: String(j.num) }));
-      card.append(el('b', { text: j.cn }));
-      card.append(el('span.rj-meta', { text: `${j.seasons} 季 · ${j.titles} 冠` }));
-      card.append(el('span.rj-pts', { text: `队史 ${j.pts} 分` }));
-      if (j.parts) {
-        const line = el('span.rj-line', {
-          text: `${parts.seasons}+${parts.titles}+${parts.points}+${parts.star}+${parts.honors || 0}=${j.score}`,
-        });
-        line.title = `评分 = 季数×8(${parts.seasons}) + 冠军×55(${parts.titles}) + 队史得分÷80(${parts.points}) + 巅峰≥88(${parts.star}，巅峰 ${j.peak}) + 个人荣誉(${parts.honors || 0})`;
-        card.append(line);
-      } else {
-        card.append(el('span.rj-line', { text: `评分 ${j.score}` }));
-      }
-      row.append(card);
-    }
-    sec.append(row);
-    wrap.append(sec);
-  }
 
   // 自动上传：不用手动点，名字直接用首页取的那个（「老郑的西雅图猛犸」）
   const form = el('div.lg-upload');

@@ -228,7 +228,7 @@ function paint(host, app) {
 
   const wrap = el('div.playoffs');
   const head = el('div.po-head');
-  head.append(el('p.eyebrow', { html: `<i></i>PLAYOFFS · ${ROUNDS[b.round].name}` }));
+  head.append(el('p.eyebrow', { html: `<i></i>季后赛 · ${ROUNDS[b.round].name}` }));
   head.append(el('h1', { text: b.round === 2 ? '最后四场胜利' : '八强淘汰赛' }));
   head.append(el('p.sub', { text: b.round === 2 ? '总决赛，七战四胜。' : '五战三胜。输掉三场就回家。' }));
   wrap.append(head);

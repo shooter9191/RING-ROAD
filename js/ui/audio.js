@@ -5,6 +5,9 @@ let ctx = null;
 let master = null;
 let enabled = true;
 let sharedNoise = null;
+// 浏览器规定：没有用户手势之前不能出声。没有手势就一个音都不建，
+// 免得控制台刷「AudioContext was not allowed to start」。
+let gesture = false;
 
 try {
   const saved = localStorage.getItem('r2r.sfx');
@@ -12,7 +15,7 @@ try {
 } catch (e) { /* ignore */ }
 
 function ensure() {
-  if (!enabled) return null;
+  if (!enabled || !gesture) return null;
   if (ctx) {
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     return ctx;
@@ -171,6 +174,57 @@ export function heartbeat(gain = 0.6) {
   });
 }
 
+/* ---------- 现场底噪 ----------
+   比赛进行时一直铺着的观众席：一条循环的带通噪声 + 缓慢起伏，
+   音量跟着场面冷热走（0 安静 ～ 1 沸腾）。 */
+let bed = null;
+let wantBed = false;
+
+export function startAmbience() {
+  wantBed = true;
+  const c = ensure();
+  if (!c || bed) return;
+  const src = c.createBufferSource();
+  src.buffer = noiseBuffer(c);
+  src.loop = true;
+  const bp = c.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = 640;
+  bp.Q.value = 0.55;
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.0001, c.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.05, c.currentTime + 1.5);
+  const lfo = c.createOscillator();
+  lfo.frequency.value = 0.11;
+  const depth = c.createGain();
+  depth.gain.value = 0.012;
+  lfo.connect(depth).connect(g.gain);
+  src.connect(bp).connect(g).connect(master);
+  src.start();
+  lfo.start();
+  bed = { src, g, lfo };
+}
+
+export function setAmbience(level) {
+  if (!bed || !ctx) return;
+  const v = 0.02 + 0.085 * Math.max(0, Math.min(1, level));
+  bed.g.gain.cancelScheduledValues(ctx.currentTime);
+  bed.g.gain.setTargetAtTime(v, ctx.currentTime, 0.7);
+}
+
+export function stopAmbience() {
+  wantBed = false;
+  if (!bed) return;
+  const { src, g, lfo } = bed;
+  bed = null;
+  const t = ctx.currentTime;
+  g.gain.cancelScheduledValues(t);
+  g.gain.setTargetAtTime(0.0001, t, 0.3);
+  setTimeout(() => {
+    try { src.stop(); lfo.stop(); } catch (e) { /* 已经停了 */ }
+  }, 1200);
+}
+
 export function isEnabled() { return enabled; }
 export function setEnabled(v) {
   enabled = !!v;
@@ -182,8 +236,25 @@ export function setEnabled(v) {
 
 /** 第一次用户手势时调用，解锁音频 */
 export function unlock() {
+  gesture = true;
   const c = ensure();
   if (c && c.state === 'suspended') c.resume().catch(() => {});
 }
 
-export const Sfx = { swish, clank, crowd, buzzer, horn, whistle, tick, heartbeat, unlock, isEnabled, setEnabled };
+// 任何一次点按 / 按键都算「用户已经动过手」，之后才允许建 AudioContext
+if (typeof window !== 'undefined' && window.addEventListener) {
+  const onGesture = () => {
+    gesture = true;
+    // 比赛早就开了、底噪却因为还没手势没铺上：现在补上
+    if (wantBed && !bed) startAmbience();
+  };
+  for (const ev of ['pointerdown', 'keydown', 'touchend']) {
+    window.addEventListener(ev, onGesture, { capture: true, passive: true });
+  }
+}
+
+export const Sfx = {
+  swish, clank, crowd, buzzer, horn, whistle, tick, heartbeat,
+  startAmbience, setAmbience, stopAmbience,
+  unlock, isEnabled, setEnabled,
+};

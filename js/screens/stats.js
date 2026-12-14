@@ -6,10 +6,12 @@ import {
   playerAverages, leagueLeaders, championBoard, recordBoard, loadRecords, CAP, saveState,
 } from '../state.js';
 import { loadUnlocked, ACHIEVEMENTS } from '../data/achievements.js';
-import { jerseyParts, leagueStarBoard } from '../dynasty.js';
+import { leagueStarBoard } from '../dynasty.js';
+import { raftersScene } from '../ui/rafters.js';
 
 const fmt1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
 const pct = (v) => `${Math.round(v * 100)}%`;
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export function render(host, app) {
   const run = app.state;
@@ -26,7 +28,7 @@ export function render(host, app) {
   }
 
   const head = el('div.st-head');
-  head.append(el('p.eyebrow', { html: '<i></i>DATA &amp; HALL OF FAME' }));
+  head.append(el('p.eyebrow', { html: '<i></i>数据与名人堂' }));
   head.append(el('h1', { text: '数据馆' }));
   head.append(el('p.sub', {
     text: run
@@ -36,7 +38,7 @@ export function render(host, app) {
   wrap.append(head);
 
   if (run) {
-    wrap.append(teamSummary(run));
+    wrap.append(teamDashboard(run));
     if ((run.retiredJerseys || []).length) wrap.append(raftersSection(run));
     if ((run.history || []).length) wrap.append(dynastyHistory(run));
     wrap.append(playerTable(run));
@@ -65,27 +67,119 @@ function backTo(app, run) {
   app.go('title');
 }
 
-function teamSummary(run) {
+/** 本季仪表盘：战绩、得失分、分差走势是主指标，场次/纸面/工资帽/连胜是副指标 */
+function teamDashboard(run) {
   const prof = teamProfile(run);
   const t = run.stats?.team || { pts: 0, opp: 0, games: 0 };
   const g = Math.max(1, t.games);
-  const cards = el('div.st-cards');
-  const items = [
-    ['战绩', `${run.season.record.w} - ${run.season.record.l}`],
-    ['场次', String(t.games)],
-    ['场均得分', fmt1(t.pts / g)],
-    ['场均失分', fmt1(t.opp / g)],
-    ['净胜', `${t.pts - t.opp >= 0 ? '+' : ''}${fmt1((t.pts - t.opp) / g)}`],
-    ['纸面实力', String(Math.round(prof.overall))],
-    ['工资帽', `$${fmt1((run.baseCap || CAP) - run.cap)}M / $${run.baseCap || CAP}M`],
-  ];
-  for (const [k, v] of items) {
-    const c = el('div.st-cell');
-    c.append(el('span', { text: k }));
-    c.append(el('b', { text: v }));
-    cards.append(c);
-  }
-  return cards;
+  const rec = run.season?.record || { w: 0, l: 0 };
+  const played = rec.w + rec.l;
+  const rate = played ? Math.round((rec.w / played) * 100) : 0;
+  const ppg = t.pts / g;
+  const oppg = t.opp / g;
+  const diff = ppg - oppg;
+  const games = (run.season?.games || []).filter((x) => x.result);
+
+  const dash = el('div.st-dash');
+
+  // 主指标一：战绩
+  const hero = el('div.st-hero');
+  hero.append(el('span.st-k', { text: '战绩' }));
+  const big = el('b.st-record');
+  big.append(el('i', { text: String(rec.w) }), el('em', { text: '-' }), el('i.is-loss', { text: String(rec.l) }));
+  hero.append(big);
+  const meter = el('div.st-meter');
+  const fill = el('i');
+  fill.style.width = `${rate}%`;
+  meter.append(fill);
+  hero.append(meter);
+  hero.append(el('p.st-note', { text: played ? `胜率 ${rate}% · 常规赛 ${played} 场` : '常规赛还没开打' }));
+  dash.append(hero);
+
+  // 主指标二：场均得失分
+  const scores = el('div.st-scores');
+  const stat = (k, v, cls) => {
+    const c = el('div.st-stat' + (cls ? '.' + cls : ''));
+    c.append(el('span.st-k', { text: k }), el('b', { text: v }));
+    return c;
+  };
+  scores.append(stat('场均得分', t.games ? fmt1(ppg) : '—'));
+  scores.append(stat('场均失分', t.games ? fmt1(oppg) : '—'));
+  scores.append(stat('净胜', t.games ? `${diff >= 0 ? '+' : ''}${fmt1(diff)}` : '—', !t.games ? '' : diff >= 0 ? 'is-good' : 'is-bad'));
+  dash.append(scores);
+
+  // 主指标三：每场分差走势
+  const trend = el('div.st-trend');
+  trend.append(el('span.st-k', { text: '本季分差' }));
+  trend.append(trendChart(games));
+  const last5 = games.slice(-5);
+  const last5w = last5.filter((x) => x.result.win).length;
+  trend.append(el('p.st-note', {
+    text: games.length
+      ? `近 ${last5.length} 场 ${last5w} 胜 ${last5.length - last5w} 负${streakText(games) ? ` · ${streakText(games)}` : ''}`
+      : '打完一场之后，这里会画出每场的分差。',
+  }));
+  dash.append(trend);
+
+  // 副指标
+  const chips = el('div.st-chips');
+  const chip = (k, v) => {
+    const c = el('div.st-chip');
+    c.append(el('span', { text: k }), el('b', { text: v }));
+    return c;
+  };
+  chips.append(chip('已打场次', String(t.games)));
+  chips.append(chip('纸面实力', String(Math.round(prof.overall))));
+  chips.append(chip('工资帽', `$${fmt1((run.baseCap || CAP) - run.cap)}M / $${run.baseCap || CAP}M`));
+  chips.append(chip('当前走势', streakText(games) || '—'));
+  dash.append(chips);
+  return dash;
+}
+
+function streakText(games) {
+  if (!games.length) return '';
+  const last = !!games[games.length - 1].result.win;
+  let n = 0;
+  for (let i = games.length - 1; i >= 0 && !!games[i].result.win === last; i--) n++;
+  return `${n} 连${last ? '胜' : '负'}`;
+}
+
+/** 分差柱状图：赢的往上、输的往下，鼠标停上去能看比分 */
+function trendChart(games) {
+  if (!games.length) return el('div.st-trend-empty');
+  const W = 240;
+  const H = 76;
+  const mid = 38;
+  const max = Math.max(6, ...games.map((x) => Math.abs(x.result.us - x.result.them)));
+  const step = (W - 8) / games.length;
+  const bw = Math.max(6, Math.min(18, Math.floor(step) - 3));
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('class', 'st-trend-svg');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', '本季每场分差');
+  const line = document.createElementNS(SVG_NS, 'line');
+  line.setAttribute('x1', '0');
+  line.setAttribute('x2', String(W));
+  line.setAttribute('y1', String(mid));
+  line.setAttribute('y2', String(mid));
+  line.setAttribute('class', 'st-trend-mid');
+  svg.append(line);
+  games.forEach((x, i) => {
+    const d = x.result.us - x.result.them;
+    const h = Math.max(2, Math.round((Math.abs(d) / max) * (mid - 6)));
+    const rect = document.createElementNS(SVG_NS, 'rect');
+    rect.setAttribute('x', (4 + i * step + (step - bw) / 2).toFixed(1));
+    rect.setAttribute('y', String(d >= 0 ? mid - h : mid));
+    rect.setAttribute('width', String(bw));
+    rect.setAttribute('height', String(h));
+    rect.setAttribute('class', d >= 0 ? 'is-up' : 'is-down');
+    const tip = document.createElementNS(SVG_NS, 'title');
+    tip.textContent = `${x.oppName || '对手'} ${x.result.us}-${x.result.them}（${d >= 0 ? '+' : ''}${d}）`;
+    rect.append(tip);
+    svg.append(rect);
+  });
+  return svg;
 }
 
 function table(headers, rows, cls = '') {
@@ -96,10 +190,14 @@ function table(headers, rows, cls = '') {
   grid.append(head);
   for (const r of rows) {
     const row = el('div.st-row');
-    for (const cell of r) {
-      if (cell instanceof Node) row.append(cell);
-      else row.append(el('span', { text: String(cell) }));
-    }
+    r.forEach((cell, i) => {
+      let node;
+      if (cell instanceof Node) node = cell;
+      else node = el('span', { text: String(cell) });
+      // 手机上表格会折成卡片，靠它给每个数字补回表头
+      node.dataset.k = headers[i] || '';
+      row.append(node);
+    });
     grid.append(row);
   }
   box.append(grid);
@@ -111,31 +209,13 @@ function raftersSection(run) {
   const sec = el('section.st-sec');
   const title = el('div.st-title');
   title.append(el('h2', { text: '穹顶' }));
-  title.append(el('span', { text: `${run.retiredJerseys.length} 件球衣挂在这里` }));
+  title.append(el('span', { text: `${run.retiredJerseys.length} 件球衣挂在这里 · 点一下旗帜看来历` }));
   sec.append(title);
   const scoreLine = el('p.st-rafter-score');
   scoreLine.innerHTML = `王朝总分 <b>${run.retiredJerseys.reduce((s, j) => s + (j.score || 0), 0)}</b>　<span>（每件球衣的队史评分之和，50 季或提前收尾时结算）</span>`;
   sec.append(scoreLine);
-  const row = el('div.rafters-row');
-  for (const j of run.retiredJerseys) {
-    const card = el('div.rafter-jersey');
-    const parts = jerseyParts(j);
-    card.append(el('span.rj-num', { text: String(j.num) }));
-    card.append(el('b', { text: j.cn }));
-    card.append(el('span.rj-meta', { text: `${j.seasons} 季 · ${j.titles} 冠` }));
-    card.append(el('span.rj-pts', { text: `队史 ${j.pts} 分` }));
-    if (j.parts) {
-      const line = el('span.rj-line', {
-        text: `${parts.seasons}+${parts.titles}+${parts.points}+${parts.star}+${parts.honors || 0}=${j.score}`,
-      });
-      line.title = `评分 = 季数×8(${parts.seasons}) + 冠军×55(${parts.titles}) + 队史得分÷80(${parts.points}) + 巅峰≥88(${parts.star}，巅峰 ${j.peak}) + 个人荣誉(${parts.honors || 0})`;
-      card.append(line);
-    } else {
-      card.append(el('span.rj-line', { text: `评分 ${j.score}` }));
-    }
-    row.append(card);
-  }
-  sec.append(row);
+  const pal = (run.team && run.team.palette) || {};
+  sec.append(raftersScene(run.retiredJerseys, { color: pal.primary || '#f2b23c', color2: pal.secondary || '#1b1f27' }));
   return sec;
 }
 

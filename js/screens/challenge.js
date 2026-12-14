@@ -16,7 +16,7 @@ export function render(host, app) {
   if (run) flushHonors(run);
 
   const wrap = el('div.challenge');
-  wrap.append(el('p.eyebrow', { html: '<i></i>CHALLENGE THE DYNASTY · 挑战王朝' }));
+  wrap.append(el('p.eyebrow', { html: '<i></i>挑战王朝' }));
   const head = el('div.ch-head');
   head.append(el('h1', { text: '打一场别人的最强赛季' }));
   head.append(el('p.sub', {
