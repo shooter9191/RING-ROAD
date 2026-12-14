@@ -39,6 +39,8 @@ for (const e of seqEvents) {
   }
 }
 assert.equal(run.season.gameLog.length, 1);
+const meRow = simulateStandings(run).find((r) => r.me);
+assert.ok(meRow.form, '玩家队的近况应来自真实战绩');
 assert.match(run.season.gameLog[0].oppName, new RegExp(opp.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 let summary = almanacSummary(run);
 assert.equal(summary.gameLog.length, 1);

@@ -7,7 +7,7 @@ import { LEGEND_TEAMS, CITIES, NICKNAMES, PALETTES } from './data/league.js';
 import { seasonTeams } from './data/teams.js';
 import { corePositions } from './data/systems.js';
 import { filterPool } from './data/challenges.js';
-import { simulateLeague } from './sim/league-life.js';
+import { simulateLeague, formSummary } from './sim/league-life.js';
 
 export const CAP = 140;
 export const ROSTER_SIZE = 8;
@@ -341,10 +341,19 @@ export function simulateStandings(run) {
     w: rec[t.id].w, l: rec[t.id].l, rating: strength[t.id], me: false,
     form: formOf[t.id],
   }));
+  const myLast5 = [];
+  let myStreak = 0;
+  for (const g of run.season.games || []) {
+    if (!g.result) continue;
+    const win = !!g.result.win;
+    myLast5.push(win ? 'w' : 'l');
+    if (myLast5.length > 5) myLast5.shift();
+    myStreak = win ? (myStreak > 0 ? myStreak + 1 : 1) : (myStreak < 0 ? myStreak - 1 : -1);
+  }
   rows.push({
     id: 'me', name: `${run.team.city}${run.team.name}`, color: run.team.palette.primary,
     w: run.season.record.w, l: run.season.record.l, rating: myRating, me: true,
-    form: null,
+    form: myLast5.length ? formSummary(myLast5, myStreak) : null,
   });
   rows.sort((a, b) => (b.w - b.l) - (a.w - a.l) || (b.rating || 0) - (a.rating || 0));
   return rows.map((row, i) => ({ ...row, seed: i + 1 }));

@@ -8,6 +8,18 @@ function formDelta(seed, seasonNo, round, id) {
   return (n - 0.5) * 3.2;
 }
 
+/** 连胜 + 近五场合成一份近况；传奇队和玩家队共用。 */
+export function formSummary(last5, streak) {
+  const wins5 = last5.filter((x) => x === 'w').length;
+  return {
+    streak,
+    last5,
+    label: streak >= 2 ? `${streak} 连胜` : streak <= -2 ? `${-streak} 连败` : last5.length ? `近 5 场 ${wins5}-${last5.length - wins5}` : '赛季未开打',
+    hot: streak >= 3 || (last5.length >= 4 && wins5 >= 4),
+    cold: streak <= -3 || (last5.length >= 4 && wins5 <= 1),
+  };
+}
+
 /** 完成前 rounds 轮圆桌联赛，返回战绩、连胜、近五场。 */
 export function simulateLeague(teams, strength, seed, rounds, seasonNo = 1) {
   const rec = Object.fromEntries(teams.map((t) => [t.id, { w: 0, l: 0 }]));
@@ -44,16 +56,7 @@ export function simulateLeague(teams, strength, seed, rounds, seasonNo = 1) {
   }
   const formOf = {};
   for (const t of teams) {
-    const st = streak[t.id];
-    const l5 = last5[t.id];
-    const wins5 = l5.filter((x) => x === 'w').length;
-    formOf[t.id] = {
-      streak: st,
-      last5: l5,
-      label: st >= 2 ? `${st} 连胜` : st <= -2 ? `${-st} 连败` : l5.length ? `近 5 场 ${wins5}-${l5.length - wins5}` : '赛季未开打',
-      hot: st >= 3 || (l5.length >= 4 && wins5 >= 4),
-      cold: st <= -3 || (l5.length >= 4 && wins5 <= 1),
-    };
+    formOf[t.id] = formSummary(last5[t.id], streak[t.id]);
   }
   return { rec, formOf };
 }
