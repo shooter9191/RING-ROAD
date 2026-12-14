@@ -64,6 +64,27 @@ export function playerRunSpeed(pace = 1) {
   const p = Number.isFinite(Number(pace)) ? Number(pace) : 1;
   return 116 * Math.max(0.94, Math.min(1.1, 0.98 + (p - 1) * 0.06));
 }
+const RUN_STRIDE = 22;                 // 跑动时脚在身体前后摆动的幅度（骨骼单位）
+
+/** 跑动相位按实际走过的距离累加：脚落地那一下往后蹬，身体才往前，不靠人在冰上滑。 */
+export function gaitForDistance(dist, ws = 1) {
+  const w = Math.max(0, Number(dist) || 0);
+  return w * Math.PI / (2 * RUN_STRIDE * SPRITE * (ws || 1));
+}
+
+/** 跑姿的腿和上下起伏；抽出来做纯函数，方便回归检查左右脚交替和抬脚。 */
+export function runCycle(gait, amt = 1) {
+  const g = Number(gait) || 0;
+  const s = Math.sin(g);
+  const c = Math.cos(g);
+  const stride = RUN_STRIDE * amt;
+  const lift = 14 * amt;
+  return {
+    footL: [-3 + s * stride, -U.ankle - Math.max(0, c) * lift],
+    footR: [3 - s * stride, -U.ankle - Math.max(0, -c) * lift],
+    bob: Math.abs(c) * 2.4 * amt,
+  };
+}
 const LAYUP_RELEASE = 0.58;
 const GRAVITY = 900;
 const IDENTITY_VIEW = { z: 1, ox: 0, oy: 0 };
@@ -261,26 +282,28 @@ function poseIdle(now, ph, sw = 12.5) {
   });
 }
 
-function poseRun(now, ph, amt = 1, sw = 12.5) {
-  const f = now / 88 + ph * 6.283;
+function poseRun(gait, ph, amt = 1, sw = 12.5) {
+  const f = (gait || 0) + ph * 6.283;
   const s = Math.sin(f); const c = Math.cos(f);
+  const cyc = runCycle(f, amt);
   return spec({
-    hipY: -46.5 - Math.abs(c) * 1.6,
-    lean: 0.2 * amt,
-    footL: [-3 + s * 13, -U.ankle - Math.max(0, c) * 10],
-    footR: [3 - s * 13, -U.ankle - Math.max(0, -c) * 10],
-    handL: [-(sw + 0.5) - s * 5, 27 - Math.max(0, s) * 3],
-    handR: [sw + 0.5 + s * 5, 27 - Math.max(0, -s) * 3],
+    hipY: -46.3 - cyc.bob,
+    hipX: s * 1.8 * amt,
+    lean: 0.23 * amt,
+    footL: cyc.footL,
+    footR: cyc.footR,
+    handL: [-(sw + 0.5) - s * 7.5 * amt, 27 - Math.max(0, -s) * 4.5 * amt],
+    handR: [sw + 0.5 + s * 7.5 * amt, 27 - Math.max(0, s) * 4.5 * amt],
     kneeL: 1, kneeR: 1,
   });
 }
 
-function poseDribble(now, ph, moving) {
+function poseDribble(now, ph, moving, gait = 0, sw = 12.5) {
   const f = now / 150 + ph * 6.283;
   const b = Math.abs(Math.sin(f));               // 球离地多高（0 落地，1 回到手上）
-  const run = moving ? poseRun(now, ph, 0.7) : null;
+  const run = moving ? poseRun(gait, ph, 0.85, sw) : null;
   return spec({
-    hipY: (moving ? -45.5 : -44.5) + b * 1.2,
+    hipY: (run ? run.hipY : -44.5) + b * 1.2,
     lean: moving ? 0.2 : 0.14,
     footL: run ? run.footL : [-10, -U.ankle],
     footR: run ? run.footR : [9, -U.ankle],
@@ -439,8 +462,8 @@ function targetPose(rec, now) {
     return poseContest(k, !!rec.block);
   }
   if (rec.rebStart) return poseRebound((now - rec.rebStart) / (rec.rebDur || 640));
-  if (rec.hasBall) return poseDribble(now, ph, rec.moving);
-  if (rec.moving) return poseRun(now, ph, 1, sw);
+  if (rec.hasBall) return poseDribble(now, ph, rec.moving, rec.gait || 0, sw);
+  if (rec.moving) return poseRun(rec.gait || 0, ph, 1, sw);
   if (rec.defending) return poseDefend(now, ph);
   return poseIdle(now, ph, sw);
 }
@@ -716,7 +739,9 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
 
   if (!opt.freeze || !rec.pose) {
     const target = targetPose(rec, now);
-    rec.pose = rec.pose ? lerpPose(rec.pose, target, opt.blend || 0.3) : target;
+    // 跑动时少压一点平滑，脚步才不会被过渡糊成滑行
+    const blend = rec.moving ? Math.max(opt.blend || 0.3, 0.55) : (opt.blend || 0.3);
+    rec.pose = rec.pose ? lerpPose(rec.pose, target, blend) : target;
   }
   const sp = rec.pose;
   const j = jointsOf(sp, b);
@@ -1088,7 +1113,7 @@ export function createPixelCourt(host, opts = {}) {
           id: p.id, side, num: p.num, pos: p.pos,
           x: side === 'us' ? 280 : 360, y: 240,
           tx: 320, ty: 240, dir: 1,
-          phase: (hashStr(p.id) % 100) / 20,
+          phase: (hashStr(p.id) % 100) / 20, gait: 0,
           pose: null, moving: false, defending: false,
           shooting: false, contesting: false, hasBall: false,
           ball: null, lastBall: null, headTop: null,
@@ -1699,7 +1724,10 @@ export function createPixelCourt(host, opts = {}) {
       const speed = playerRunSpeed(pace) * (rec.gather ? 1.22 : 1) * (rec.rebStart ? 1.22 : 1);
       const ease = Math.min(1, 0.5 + dist / 140);
       const stepLen = Math.min(dist, speed * ease * dt);
-      if (dist > 0.01) { rec.x += (dx / dist) * stepLen; rec.y += (dy / dist) * stepLen; }
+      if (dist > 0.01) {
+        rec.x += (dx / dist) * stepLen; rec.y += (dy / dist) * stepLen;
+        rec.gait = (rec.gait || 0) + gaitForDistance(stepLen, rec.body ? rec.body.ws : 1);
+      }
       if (Math.abs(dx) > 1.5) rec.dir = dx > 0 ? 1 : -1;
       else if (!rec.moving && !rec.shooting && !rec.contesting) rec.dir = rec.defending ? -att : att;
       if (rec.shooting && now - rec.shootStart > (rec.shootDur || SHOT_ANIM)) rec.shooting = false;
@@ -2228,7 +2256,7 @@ export function playClutchShot({
       };
     const mk = (o) => ({
       pose: null, moving: false, hasBall: false, defending: false, shooting: false, contesting: false,
-      ball: null, lastBall: null, headTop: null, dir: 1, phase: 0, ...o,
+      ball: null, lastBall: null, headTop: null, dir: 1, phase: 0, gait: 0, ...o,
     });
     const shooter = mk({
       id: player ? player.id : 'shooter', num: player ? player.num : 0,
@@ -2301,9 +2329,14 @@ export function playClutchShot({
       const dt = Math.min(0.05, Math.max(0, (real - lastReal) / 1000));
       lastReal = real;
       const drive = smooth(0, T_DRIVE, T);
-      shooter.x = 118 + drive * 112;
-      def.x = 232 + drive * 92;
+      const shX = 118 + drive * 112;
+      const defX = 232 + drive * 92;
       shooter.moving = T < T_DRIVE - 40;
+      def.moving = T < T_DRIVE - 40;
+      if (shooter.moving) shooter.gait = (shooter.gait || 0) + gaitForDistance(Math.abs(shX - shooter.x), shooter.body.ws);
+      if (def.moving) def.gait = (def.gait || 0) + gaitForDistance(Math.abs(defX - def.x), def.body.ws);
+      shooter.x = shX;
+      def.x = defX;
       shooter.hasBall = T < T_SHOOT;
       shooter.shooting = T >= T_SHOOT;
       shooter.shootStart = T_SHOOT; shooter.shootDur = shootDur;
@@ -2312,7 +2345,6 @@ export function playClutchShot({
       def.contestStart = T_CONTEST; def.contestDur = 900;
       def.forceContestK = clutchContestPose(T, T_CONTEST, arrive);
       def.defending = T < T_CONTEST;
-      def.moving = T < T_DRIVE - 40;
 
       // 镜头：先盯着人，球出手后跟着球往筐那边带；进球那一下震一震。
       // 取景要同时装下「出手的人、球路的最高点、篮筐」，所以只轻轻推近，不跟着球上下晃
