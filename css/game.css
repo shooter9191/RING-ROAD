@@ -361,6 +361,10 @@
 .feed-line i.us{background:var(--amber)}
 .feed-line i.them{background:#7a8b99}
 .feed-line b{font-family:var(--f-mono);font-size:10.5px;color:var(--amber2);margin-left:2px}
+.feed-line .ft{
+  font-family:var(--f-mono);font-size:9px;letter-spacing:.06em;color:var(--dim2);
+  flex:none;min-width:54px;font-variant-numeric:tabular-nums;
+}
 @keyframes feedIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 
 .game-panel{position:fixed;left:0;right:0;bottom:0;z-index:55;padding:0 clamp(12px,3vw,26px) calc(14px + env(safe-area-inset-bottom));display:none}
@@ -410,6 +414,31 @@ body.panel-open .court-panel{margin-top:0}
 .bs-row .bs-name{font-family:var(--f-body);text-align:left;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bs-row.bs-head span{font-size:9px;letter-spacing:.14em;color:var(--dim2);text-transform:uppercase}
 .bs-row:nth-child(even){background:rgba(255,255,255,.02)}
+
+/* 终场：本场最佳 */
+.potg{
+  display:flex;align-items:center;gap:12px;margin:2px 0 12px;padding:8px 10px;
+  border:1px solid var(--line);border-radius:10px;
+  background:linear-gradient(90deg, rgba(255,255,255,.045), rgba(255,255,255,.01));
+}
+.potg-face{
+  width:72px;height:72px;flex:none;border-radius:8px;overflow:hidden;
+  border:1px solid rgba(255,255,255,.14);background:#101318;
+}
+.potg-info{display:flex;flex-direction:column;gap:2px;min-width:0}
+.potg-kicker{font-family:var(--f-mono);font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--amber)}
+.potg-info b{font-size:17px;letter-spacing:.02em;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.potg-line{font-family:var(--f-mono);font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+
+/* 终场：技术统计切换 */
+.bs-tabs{display:flex;gap:6px;margin-top:4px}
+.bs-tab{
+  appearance:none;border:1px solid var(--line);border-radius:6px;background:transparent;
+  color:var(--dim2);font-family:var(--f-mono);font-size:10px;letter-spacing:.08em;
+  padding:3px 10px;cursor:pointer;
+}
+.bs-tab:hover{color:var(--text)}
+.bs-tab.is-on{color:var(--amber2);border-color:color-mix(in srgb, var(--amber) 50%, transparent);background:color-mix(in srgb, var(--amber) 12%, transparent)}
 
 .subs{padding-top:4px}
 .subs-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:8px}
@@ -634,3 +663,8 @@ body.hl-open{overflow:hidden}
   .pc-meta b{font-size:15px}
   .pc-tag b{font-size:11px}
 }
+
+/* 本场里程碑 */
+.miles{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.miles-label{font-family:var(--f-mono);font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim2)}
+.mile{font-family:var(--f-mono);font-size:10.5px;padding:3px 9px;border-radius:10px;color:var(--amber2);border:1px solid color-mix(in srgb, var(--amber) 45%, transparent);background:color-mix(in srgb, var(--amber) 10%, transparent)}

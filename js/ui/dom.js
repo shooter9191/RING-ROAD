@@ -90,7 +90,7 @@ export function closeModal() {
   }
 }
 
-export function modal({ title, body, actions = [], wide = false, dismissible = true }) {
+export function modal({ title, body, actions = [], wide = false, dismissible = true, onClose = null }) {
   const root = $('#modalRoot');
   if (!root) return { close() {}, box: null, root: null };
   if (activeModalClose) closeModal();
@@ -98,12 +98,16 @@ export function modal({ title, body, actions = [], wide = false, dismissible = t
   const onKey = (e) => {
     if (dismissible && e.key === 'Escape') { e.preventDefault(); close(); }
   };
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
     root.classList.remove('is-open');
     root.innerHTML = '';
     document.body.classList.remove('modal-open');
     document.removeEventListener('keydown', onKey);
     if (activeModalClose === close) activeModalClose = null;
+    if (onClose) { try { onClose(); } catch (e) { /* 关闭回调出错不该影响弹窗 */ } }
   };
 
   const box = el('div.modal' + (wide ? '.modal-wide' : ''));

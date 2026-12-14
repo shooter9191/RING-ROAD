@@ -13,6 +13,9 @@ export const ACHIEVEMENTS = [
   { id: 'no-star', name: '平民冠军', desc: '阵容里没有 90 分以上的球员还夺冠', icon: '✧' },
   { id: 'cinderella', name: '灰姑娘', desc: '以第 7 或第 8 种子夺冠', icon: '☾' },
   { id: 'champion', name: '冠军', desc: '捧起总冠军奖杯', icon: '♛' },
+  { id: 'forty', name: '得分机器', desc: '有球员单场拿到 40 分', icon: '✸' },
+  { id: 'triple-double', name: '三双', desc: '有球员单场打出三双', icon: '❖' },
+  { id: 'buzzer', name: '压哨绝杀', desc: '终场前 1 秒内投进制胜球', icon: '⌛' },
 ];
 
 const KEY = 'r2r.ach';
@@ -42,6 +45,9 @@ export function checkAchievements(run) {
   if (stats.sweep) add('sweep');
   if (stats.comeback) add('comeback');
   if ((stats.bestScore || 0) >= 130) add('shootout');
+  if (stats.forty > 0) add('forty');
+  if (stats['triple-double'] > 0) add('triple-double');
+  if (stats.buzzer > 0) add('buzzer');
   if ((run.roster || []).some((p) => (p.discount || 0) >= 8)) add('bargain');
   if (!run.trades || !run.trades.done) {
     if (run.phase === 'result' || run.champion) add('iron-run');

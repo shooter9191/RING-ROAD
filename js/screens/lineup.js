@@ -1,7 +1,7 @@
 // 阵容与构筑：揭晓八个人、排首发、选体系、花训练点。
 import { el, toast, modal, closeModal } from '../ui/dom.js';
 import { lighten, darken } from '../ui/cards.js';
-import { playerFace } from '../ui/photo.js';
+import { playerFace, setSpriteColor } from '../ui/photo.js';
 import { appBar, money, statBar, sectionTitle } from '../ui/chrome.js';
 import { POS_ORDER, POS_CN, teamProfile, fitFactor } from '../sim/ratings.js';
 import { autoLineup, saveState, buildSchedule } from '../state.js';
@@ -16,6 +16,8 @@ export function render(host, app) {
   if (run.phase === 'draft') { app.go('draft'); return; }
   if (!run.lineup.starters.length) autoLineup(run);
   pickSlot = null;
+  // 没照片的球员用比赛里的像素小人当头像，球衣颜色跟场上保持一致
+  setSpriteColor(run.team && run.team.palette ? run.team.palette.primary : '#f2b23c');
 
   host.innerHTML = '';
   paint(host, app);

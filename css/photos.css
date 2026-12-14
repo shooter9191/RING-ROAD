@@ -1,6 +1,6 @@
 /* =========================================================
-   球员头像（真人 cutout / 球衣艺术兜底）
-   由 js/ui/photo.js 生成：.face.has-photo 或 .face.is-art
+   球员头像（真人 cutout / 比赛里的像素小人 / 球衣艺术兜底）
+   由 js/ui/photo.js 生成：.face.has-photo、.face.is-sprite 或 .face.is-art
    ========================================================= */
 .face{
   position:relative;
@@ -13,6 +13,21 @@
   filter:drop-shadow(0 8px 16px rgba(0,0,0,.55)) contrast(1.04) saturate(.98);
   z-index:1;
 }
+/* 没照片：比赛里那个像素小人。画布按 1:1 显示（不缩放），像素块才是干净的 */
+.face.is-sprite{
+  background:radial-gradient(ellipse 72% 62% at 50% 60%, color-mix(in srgb, var(--team, #666) 34%, transparent), transparent 74%);
+}
+.face.is-sprite > canvas{
+  display:block;flex:none;max-width:100%;
+  image-rendering:pixelated;
+  filter:drop-shadow(0 4px 6px rgba(0,0,0,.45));
+}
+.face.is-sprite .face-num{top:2px;bottom:auto}
+.sc-face.is-sprite{height:96px}
+.rc-face.is-sprite{height:92px}
+.pd-face.is-sprite{width:72px;height:72px}
+.chip-face.is-sprite{width:26px;height:26px}
+.pc-portrait.is-sprite{width:50px;height:50px}
 /* 没照片：保留原来的球衣艺术图（按高度铺满，别缩成一小块） */
 .face.is-art > svg{width:auto;height:100%;max-width:100%;filter:drop-shadow(0 6px 10px rgba(0,0,0,.5))}
 .face.is-art{background:radial-gradient(ellipse 60% 45% at 50% 78%, color-mix(in srgb, var(--team, #666) 22%, transparent), transparent 70%)}
@@ -51,9 +66,11 @@
 .pd-face{width:68px;height:72px;flex:none;border-radius:8px;background:rgba(255,255,255,.04)}
 .pd-face.is-art::after{content:none}
 
-/* 窄屏：首发卡照片别太高 */
+/* 窄屏：首发卡照片别太高（像素小人保持 1:1，不跟着缩） */
 @media (max-width:680px){
   .sc-face{height:84px}
   .rc-face{height:76px}
   .rc-face.is-art{height:70px}
+  .sc-face.is-sprite{height:96px}
+  .rc-face.is-sprite{height:92px}
 }

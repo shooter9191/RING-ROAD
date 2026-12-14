@@ -2,6 +2,7 @@
    球场渲染
    ========================================================= */
 .court-panel{
+  position:relative;
   margin-top:14px;border:1px solid var(--line);border-radius:12px;overflow:hidden;
   background:linear-gradient(180deg,#0f1216,#0a0c10);
 }
@@ -20,11 +21,50 @@
 }
 .cp-note{color:#ffb3a6}
 .cp-note b{color:#ff8a6a;font-family:var(--f-mono)}
+/* 势头：谁在连续得分（≥6-0 才亮） */
+.cp-run{font-family:var(--f-mono);font-size:9.5px;letter-spacing:.06em;padding:2px 8px;border-radius:10px;border:1px solid var(--line);white-space:nowrap}
+.cp-run:empty{display:none}
+.cp-run.is-us{color:var(--amber2);border-color:color-mix(in srgb, var(--amber) 50%, transparent);background:color-mix(in srgb, var(--amber) 12%, transparent)}
+.cp-run.is-them{color:#ffb3a6;border-color:rgba(255,138,106,.45);background:rgba(255,138,106,.08)}
 .cp-spacer{margin-left:auto}
 .cp-legend{display:flex;align-items:center;gap:10px;font-family:var(--f-mono);font-size:9px;letter-spacing:.08em}
 .cp-legend i{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:4px;vertical-align:middle}
 .cp-legend .u i{background:var(--us)}
 .cp-legend .t i{background:var(--them)}
+
+/* 临场控制条：倍速 / 暂停 / 叫暂停 / 跳过本节 */
+.cp-ctl{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cp-speed{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.cp-speed button{
+  appearance:none;border:0;background:transparent;color:var(--dim2);
+  font-family:var(--f-mono);font-size:10px;letter-spacing:.06em;
+  padding:3px 9px;cursor:pointer;line-height:1.5;
+}
+.cp-speed button + button{border-left:1px solid var(--line)}
+.cp-speed button:hover{color:var(--text);background:rgba(255,255,255,.04)}
+.cp-speed button.is-on{background:color-mix(in srgb, var(--amber) 16%, transparent);color:var(--amber2)}
+.cp-btn{
+  appearance:none;border:1px solid var(--line);border-radius:6px;background:rgba(255,255,255,.03);
+  color:var(--dim);font-family:var(--f-mono);font-size:10px;letter-spacing:.04em;
+  padding:3px 9px;cursor:pointer;line-height:1.5;white-space:nowrap;
+}
+.cp-btn:hover{color:var(--text);border-color:var(--line2);background:rgba(255,255,255,.06)}
+.cp-btn.is-on{color:var(--amber2);border-color:color-mix(in srgb, var(--amber) 50%, transparent);background:color-mix(in srgb, var(--amber) 14%, transparent)}
+.cp-btn:disabled{opacity:.4;cursor:default}
+
+/* 大事件横幅：盖在球场上沿，反超 / 一波流 / 三分时弹一下 */
+.cp-banner{
+  position:absolute;left:50%;top:46px;z-index:4;
+  transform:translate(-50%,-8px) scale(.94);opacity:0;pointer-events:none;
+  padding:6px 16px;border-radius:6px;
+  font-family:var(--f-disp);font-weight:900;font-size:clamp(14px,1.9vw,20px);letter-spacing:.06em;white-space:nowrap;
+  color:#fff;background:rgba(10,12,16,.84);border:1px solid rgba(255,255,255,.18);
+  box-shadow:0 8px 24px -10px #000;
+  transition:opacity .16s ease, transform .22s cubic-bezier(.2,.9,.3,1.2);
+}
+.cp-banner.is-show{opacity:1;transform:translate(-50%,0) scale(1)}
+.cp-banner.is-us{color:#ffe08a;border-color:color-mix(in srgb, var(--amber) 60%, transparent)}
+.cp-banner.is-them{color:#ffb3a6;border-color:rgba(255,138,106,.5)}
 
 .court-svg{display:block;width:100%;height:auto;background:#08090b}
 .court-svg text{user-select:none}

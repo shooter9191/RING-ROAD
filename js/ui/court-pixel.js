@@ -8,7 +8,7 @@
 // 最后一球回放用同一个渲染器画进 480×270 的缓冲再整数倍放大，近景和全场是同一种像素味。
 import { el } from './dom.js';
 import { lookOf } from '../data/player-looks.js';
-import { playerFace } from './photo.js';
+import { PLAYER_PHOTOS } from '../data/player-photos.js';
 
 const W = 640;
 const H = 360;
@@ -135,6 +135,7 @@ const DIGITS = {
   7: ['111', '001', '001', '010', '010'],
   8: ['111', '101', '111', '101', '111'],
   9: ['111', '101', '111', '001', '111'],
+  '+': ['000', '010', '111', '010', '000'],
 };
 function drawDigits(g, text, cx, cy, color, cell = 1) {
   const str = String(text ?? '').slice(0, 2);
@@ -547,10 +548,12 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
 
   // 影子：跳得越高越小越淡
   const shk = Math.max(0.35, 1 - jumpPx / (46 * z));
-  g.fillStyle = `rgba(0,0,0,${(0.42 * shk).toFixed(3)})`;
-  g.beginPath();
-  g.ellipse(px(cx), px(rec.y * z + view.oy) + 1, 10 * b.ws * s * shk, 2.6 * s * shk, 0, 0, Math.PI * 2);
-  g.fill();
+  if (!opt.noShadow) {
+    g.fillStyle = `rgba(0,0,0,${(0.42 * shk).toFixed(3)})`;
+    g.beginPath();
+    g.ellipse(px(cx), px(rec.y * z + view.oy) + 1, 10 * b.ws * s * shk, 2.6 * s * shk, 0, 0, Math.PI * 2);
+    g.fill();
+  }
 
   // 腿：屏幕左侧那条压暗一点，两条腿才分得开
   const legs = [[j.hpL, j.knL, j.anL], [j.hpR, j.knR, j.anR]];
@@ -713,22 +716,29 @@ function drawBall(g, x, y, r = 4, spin = 0) {
 
 /* ---------- 球场 ---------- */
 
-function drawCrowd(g, t) {
+function drawCrowd(g, t, colors = {}) {
   g.fillStyle = '#070a0d';
   g.fillRect(-80, 0, W + 160, 64);
-  for (let y = 3; y < 60; y += 4) {
-    for (let x = -80; x < W + 80; x += 4) {
+  // 四排观众：一个个小人坐出来的看台，主队色居多，偶尔有人举手
+  const home = colors.us || '#f2b23c';
+  const shirts = ['#2a313c', '#353e4b', '#20262f', '#3a2f28', '#2d3a34'];
+  g.globalAlpha = 0.6;
+  for (let row = 0; row < 4; row++) {
+    const y = 6 + row * 13;
+    for (let x = -78 + (row % 2) * 4; x < W + 80; x += 8) {
       const n = (x * 17 + y * 11 + ((x * y) % 13) + 8000) % 23;
-      if (n < 3) g.fillStyle = '#171d25';
-      else if (n < 7) g.fillStyle = '#0e1319';
-      else if (n < 10) g.fillStyle = '#20242c';
-      else if (n < 12) g.fillStyle = '#2a1d17';
-      else continue;
-      g.fillRect(x, y, 3, 2);
+      if (n > 19) continue;                                   // 空座
+      const up = Math.sin(t / 460 + x * 0.41 + row * 1.7) > 0.94;
+      g.fillStyle = SKIN[n % SKIN.length];
+      g.fillRect(x + 1, y + (up ? -1 : 0), 3, 3);             // 头
+      g.fillStyle = n % 6 === 3 ? home : shirts[n % 5];
+      g.fillRect(x, y + 3, 5, 4);                             // 肩
+      if (up) g.fillRect(x + 4, y - 1, 1, 4);                 // 举起的手
     }
   }
-  g.fillStyle = 'rgba(255,255,255,.045)';
-  for (let y = 16; y < 64; y += 16) g.fillRect(-80, y, W + 160, 1);
+  g.globalAlpha = 1;
+  g.fillStyle = 'rgba(255,255,255,.05)';
+  for (let y = 17; y < 64; y += 13) g.fillRect(-80, y, W + 160, 1);
   const flash = Math.sin(t / 180) > 0.93;
   if (flash) {
     for (let i = 0; i < 12; i++) {
@@ -792,6 +802,21 @@ function drawCourt(g, colors) {
   g.strokeStyle = 'rgba(0,0,0,.45)';
   g.lineWidth = 2;
   g.strokeRect(FLOOR.x, FLOOR.y, FLOOR.w, FLOOR.h);
+
+  // 底线外的 LED 广告牌：一条会滚动的灯带，镜头推到篮下时场边不至于一片黑
+  const shift = Math.floor(performance.now() / 110) % 6;
+  for (const side of ['left', 'right']) {
+    const x = side === 'right' ? FLOOR.x + FLOOR.w + 7 : FLOOR.x - 13;
+    g.fillStyle = '#0d1116';
+    g.fillRect(x - 1, FLOOR.y + 4, 8, FLOOR.h - 8);
+    for (let i = 0; i < 22; i++) {
+      const on = (i + shift) % 6 < 3;
+      g.fillStyle = on ? tint : '#1b212a';
+      g.globalAlpha = on ? 0.9 : 1;
+      g.fillRect(x, FLOOR.y + 8 + i * 12, 6, 9);
+      g.globalAlpha = 1;
+    }
+  }
 }
 
 /** 篮架：立柱在场外落地，篮板和篮筐按小人比例抬高，球是往「空中的筐」里投的 */
@@ -857,6 +882,9 @@ export function createPixelCourt(host) {
     loose: null,         // 进球后落地 / 砸框弹出来的球
     netFlash: 0,
     score: null,
+    queue: [],            // 还没开演的出手：上一球没演完也不会把飞行中的球掐掉
+    pace: 1,              // 动作倍速：越大越快（集锦 1.5，临场慢速 1.15）
+    popups: [],           // 进球飘字（+2 / +3）
     camX: 430,
     camY: 144,
     camZoom: 1.3,
@@ -955,7 +983,18 @@ export function createPixelCourt(host) {
     if (wasRight !== state.attackRight) snapAll();
   }
 
-  function shoot({ side, by, made, pts = 2 }) {
+  /** 出手先排队：一次塞好几球也不会互相打断，tick 里按顺序开演 */
+  function shoot(o) {
+    if (state.queue.length >= 5) state.queue.shift();
+    state.queue.push(o || {});
+  }
+
+  function setPace(k) {
+    state.pace = Math.max(0.25, Math.min(6, Number(k) || 1));
+  }
+
+  function startShot({ side, by, made, pts = 2 }) {
+    const pace = state.pace || 1;
     const wasRight = state.attackRight;
     state.attackRight = side === 'us';
     if (wasRight !== state.attackRight) {
@@ -975,7 +1014,7 @@ export function createPixelCourt(host) {
     const hoop = HOOPS[hoopSide];
     shooter.shooting = true;
     shooter.shootStart = now;
-    shooter.shootDur = SHOT_ANIM;
+    shooter.shootDur = SHOT_ANIM / pace;
     shooter.dir = att;
     state.ballHolder = null;
     state.loose = null;
@@ -990,8 +1029,8 @@ export function createPixelCourt(host) {
     }
     if (best) {
       best.contesting = true;
-      best.contestStart = now + 140;
-      best.contestDur = 860;
+      best.contestStart = now + 140 / pace;
+      best.contestDur = 860 / pace;
       best.dir = -att;
     }
 
@@ -999,8 +1038,8 @@ export function createPixelCourt(host) {
     const dist = Math.hypot(to[0] - shooter.x, to[1] - (shooter.y - 80));
     state.shot = {
       key, side, made: !!made, pts, hoop: hoopSide, to,
-      releaseAt: now + SHOT_ANIM * SHOT_RELEASE,
-      dur: 360 + dist * 1.1,
+      releaseAt: now + (SHOT_ANIM * SHOT_RELEASE) / pace,
+      dur: (360 + dist * 1.1) / pace,
       arc: 22 + dist * 0.14 + (pts === 3 ? 14 : 0),
       groundY: shooter.y,
       from: null,                       // 出手那一帧才记
@@ -1110,6 +1149,12 @@ export function createPixelCourt(host) {
   function tick(now) {
     if (!canvas.isConnected) return;
     const dt = 1 / 60;
+
+    // 队列里的下一球：等飞行球落地、落地球滚一小会儿再开演
+    if (state.queue.length && !state.shot && (!state.loose || now - state.loose.t0 > 380 / (state.pace || 1))) {
+      startShot(state.queue.shift());
+    }
+
     const att = state.attackRight ? 1 : -1;
 
     for (const rec of state.players.values()) {
@@ -1140,7 +1185,7 @@ export function createPixelCourt(host) {
     g.save();
     g.translate(view.ox, view.oy);
     g.scale(view.z, view.z);
-    drawCrowd(g, now);
+    drawCrowd(g, now, state.colors);
     drawCourt(g, state.colors);
     g.restore();
 
@@ -1184,7 +1229,13 @@ export function createPixelCourt(host) {
             floorY: hoop.y - 4,
             t0: now,
           };
-          if (shot.made) state.netFlash = 1;
+          if (shot.made) {
+            state.netFlash = 1;
+            state.popups.push({
+              text: `+${shot.pts}`, x: shot.to[0], y: shot.to[1] - 16, t0: now,
+              color: shot.side === 'us' ? '#ffe38f' : '#ffb3a1',
+            });
+          }
           state.shot = null;
           ball = null;
         }
@@ -1223,6 +1274,19 @@ export function createPixelCourt(host) {
         if (rec.y > ball.groundY) drawSprite(g, rec, now, view, { freeze: true });
       }
     }
+    // 进球飘字：+2 / +3，1 秒内上飘淡出
+    for (let i = state.popups.length - 1; i >= 0; i--) {
+      const pp = state.popups[i];
+      const age = now - pp.t0;
+      if (age > 1000) { state.popups.splice(i, 1); continue; }
+      const k = age / 1000;
+      const x = pp.x * view.z + view.ox;
+      const y = (pp.y - k * 24) * view.z + view.oy;
+      g.globalAlpha = k < 0.65 ? 1 : Math.max(0, 1 - (k - 0.65) / 0.35);
+      drawDigits(g, pp.text, x + 1, y + 1, '#0a0b0f', 3);
+      drawDigits(g, pp.text, x, y, pp.color, 3);
+      g.globalAlpha = 1;
+    }
     updateNameTags();
 
     if (state.netFlash > 0) state.netFlash = Math.max(0, state.netFlash - dt * 1.8);
@@ -1241,11 +1305,54 @@ export function createPixelCourt(host) {
     node: canvas,
     update,
     shoot,
+    setPace,
     setPossession,
     setColors,
     setScore,
     attack: () => state.attackRight,
   };
+}
+
+/* ---------- 头像：和场上同一个像素小人 ---------- */
+
+/**
+ * 把球员画成一张小图，用的是和比赛画面完全同一套骨骼、发型、胡子、护具和号码。
+ * mode = 'bust' 头肩 / 'head' 只画头 / 'full' 全身。
+ * 画布边长就是 box（CSS 像素，1:1 显示不缩放），所以像素块是干净的。
+ */
+export function playerSprite(p, { color = '#f2b23c', dark, box = 64, mode = 'bust' } = {}) {
+  const cv = el('canvas.px-sprite', { width: box, height: box, style: { width: `${box}px`, height: `${box}px` } });
+  const g = cv.getContext ? cv.getContext('2d') : null;
+  if (!g) return cv;                                  // 没有画布的环境（jsdom）：给个空壳，别炸
+  g.imageSmoothingEnabled = false;
+  const look = lookOf(p);
+  const sty = look.style || DEFAULT_STYLE;
+  const body = bodyOf(look);
+  const rec = {
+    id: p.id, num: p.num, pos: p.pos, look, style: sty, body,
+    color, dark: dark || shade(color, -0.42), dir: 1,
+    x: 0, y: 0, phase: 0, pose: poseIdle(0, 0, body.shoulderW),
+    moving: false, defending: false, shooting: false, contesting: false, hasBall: false,
+    ball: null, lastBall: null, headTop: null,
+  };
+  const j = jointsOf(rec.pose, body);
+  const lift = HAIR_LIFT[sty.hair] || 1.5;
+  const topU = -(j.head[1] - U.headR - lift) * body.hs;      // 头顶离脚底多少 u
+  let s; let oy;
+  if (mode === 'head') {
+    s = (box - 2) / ((U.headR * 2 + lift + 3) * body.hs);
+    oy = box / 2 - j.head[1] * body.hs * s;                  // 头心放正中
+  } else if (mode === 'full') {
+    s = (box - 4) / (topU + 2);
+    oy = box - 2;
+  } else {
+    const cutU = 57;                                          // 胸口以下裁掉，号码刚好完整
+    s = (box - 4) / (topU - cutU * body.hs);
+    oy = box + cutU * body.hs * s;
+  }
+  const ox = box / 2 - j.head[0] * body.ws * s;
+  drawSprite(g, rec, 0, { z: 1, ox, oy }, { scale: s, freeze: true, noShadow: true });
+  return cv;
 }
 
 /* ---------- 最后一球：镜头拉近的像素回放 ---------- */
@@ -1386,7 +1493,19 @@ export function playClutchShot({
 
     const foot = el('div.pc-foot');
     const idBox = el('div.pc-id');
-    if (player) idBox.append(playerFace(player, { cls: 'pc-portrait', num: false }));
+    if (player) {
+      // 有真人照片用照片；没有就用场上那个像素小人，和画面里对上号
+      const face = el('div.face.pc-portrait');
+      const src = PLAYER_PHOTOS[player.id];
+      if (src) {
+        face.classList.add('has-photo');
+        face.append(el('img', { src, alt: `${player.cn} 头像` }));
+      } else {
+        face.classList.add('is-sprite');
+        face.append(playerSprite(player, { color: side === 'us' ? color : oppColor, box: 48, mode: 'head' }));
+      }
+      idBox.append(face);
+    }
     const meta = el('div.pc-meta');
     meta.append(el('b', { text: player ? player.cn : '关键一投' }));
     meta.append(el('span', {

@@ -6,6 +6,8 @@ import { teamProfile } from '../sim/ratings.js';
 import { saveState, simulateStandings, accumulateBox, accumulateTeam } from '../state.js';
 import { activePool, recordMatchup } from '../dynasty.js';
 import { makeOpponent, createGame, simulateFull, winner } from '../sim/engine.js';
+import { showHighlights } from '../ui/highlight.js';
+import { replayFinalShot } from '../ui/final-shot.js';
 
 const ROUNDS = [
   { name: '首轮', bestOf: 5 },
@@ -386,7 +388,10 @@ function actionCard(run, info, host, app) {
   actions.append(play);
 
   const quick = el('button.btn.btn-outline', { text: '模拟这一场' });
-  quick.onclick = () => {
+  quick.onclick = async () => {
+    // 连点两下别把同一场算两次
+    if (quick.disabled) return;
+    quick.disabled = true;
     const opp = makeOpponent(oppTeam, activePool(run), (run.seed ^ (run.bracket.round * 8191 + info.gameNo * 131)) >>> 0);
     const g = createGame({ run, profile, opponent: opp, home: info.home, seed: (run.seed + info.gameNo * 977) >>> 0 });
     simulateFull(g);
@@ -395,12 +400,29 @@ function actionCard(run, info, host, app) {
     accumulateTeam(run, g.score.us, g.score.them);
     const r = recordPlayoffGame(run, won);
     saveState(run);
-    toast(`${won ? '赢' : '输'}了 ${g.score.us}-${g.score.them}`, won ? 'good' : 'bad');
-    if (r.ended) {
-      if (!r.won) { run.phase = 'result'; run.champion = false; run.eliminated = true; saveState(run); app.go('result'); return; }
-    }
-    // 走 render 而不是 paint：render 才会把同轮其他系列赛算完、推进下一轮、弹晋级奖励
-    render(host, app);
+    const done = () => {
+      toast(`${won ? '赢' : '输'}了 ${g.score.us}-${g.score.them}`, won ? 'good' : 'bad');
+      if (r.ended) {
+        if (!r.won) { run.phase = 'result'; run.champion = false; run.eliminated = true; saveState(run); app.go('result'); return; }
+      }
+      // 走 render 而不是 paint：render 才会把同轮其他系列赛算完、推进下一轮、弹晋级奖励
+      render(host, app);
+    };
+    // 和常规赛一样：先放集锦，放完自动接最后一球，全部看完才结算
+    let auto = false;
+    const afterHighlight = async () => {
+      await replayFinalShot(g, run, oppTeam);
+      done();
+    };
+    const hl = showHighlights(g, run, oppTeam, {
+      onFinish: () => {
+        auto = true;
+        if (hl) hl.close();
+        afterHighlight();
+      },
+      onClose: () => { if (!auto) afterHighlight(); },
+    });
+    if (!hl) afterHighlight();
   };
   actions.append(quick);
   card.append(actions);
