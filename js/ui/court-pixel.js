@@ -19,18 +19,18 @@ const FLOOR = { x: 24, y: 64, w: 592, h: 272 };
 const HOOPS = { left: { x: 56, y: 190 }, right: { x: 584, y: 190 } };
 const RIM_H = 116;                         // 篮筐离地高度（小人大约 70~78px 高，筐要明显高过头顶）
 const OFF = {
-  PG: { x: 372, y: 196 },
-  SG: { x: 440, y: 150 },
-  SF: { x: 500, y: 150 },
-  PF: { x: 424, y: 252 },
-  C: { x: 502, y: 222 },
+  PG: { x: 384, y: 196 },
+  SG: { x: 426, y: 132 },
+  SF: { x: 444, y: 266 },
+  PF: { x: 510, y: 124 },
+  C: { x: 512, y: 250 },
 };
 const DEF = {
-  PG: { x: 424, y: 204 },
-  SG: { x: 486, y: 176 },
-  SF: { x: 566, y: 168 },
-  PF: { x: 462, y: 250 },
-  C: { x: 548, y: 222 },
+  PG: { x: 418, y: 202 },
+  SG: { x: 462, y: 150 },
+  SF: { x: 478, y: 250 },
+  PF: { x: 540, y: 136 },
+  C: { x: 542, y: 232 },
 };
 // 出手点（右半场，左半场镜像）：两分站在弧内、三分站在弧外，按位置各给三处轮着来。
 // 出手人先持球跑到点位再起跳——不会有人站在篮下投三分，也不会有人在三分线外「上篮」。
@@ -1127,13 +1127,6 @@ export function createPixelCourt(host, opts = {}) {
     if (head && head._prep) applyPrep(head);
   }
 
-  function snapAll() {
-    for (const rec of state.players.values()) {
-      rec.x = rec.tx;
-      rec.y = rec.ty;
-    }
-  }
-
   function update({ us, them, stamina = {} }) {
     state.us = us || [];
     state.them = them || [];
@@ -1164,8 +1157,6 @@ export function createPixelCourt(host, opts = {}) {
     const list = side === 'us' ? state.us : state.them;
     state.ballHolder = list[0] ? list[0].id : null;
     retarget();
-    // 换边时直接把球员放到新半场，避免球从对面中场飞过来
-    if (wasRight !== state.attackRight) snapAll();
   }
 
   /** 出手先排队：一次塞好几球也不会互相打断，tick 里按顺序开演 */
@@ -1178,47 +1169,170 @@ export function createPixelCourt(host, opts = {}) {
     state.pace = Math.max(0.25, Math.min(6, Number(k) || 1));
   }
 
-  /** 把走位脚本映射到球场：每个动作都是一拍，下一拍目标由基础站位 + 动作偏移组成 */
+  function clampTarget(rec) {
+    rec.tx = Math.max(34, Math.min(W - 34, rec.tx));
+    rec.ty = Math.max(96, Math.min(332, rec.ty));
+  }
+
+  /** 防守站位：盯人跟着自己对位的人，联防/紧逼/包夹/换防各有不同的真实走位 */
+  function setDefenseTargets(off, def, beat) {
+    const seq = state.director.seq;
+    const defTactic = seq.def || 'man';
+    const att = state.attackRight ? 1 : -1;
+    const hoop = HOOPS[state.attackRight ? 'right' : 'left'];
+    const ord = (r) => {
+      const i = POS_ORDER.indexOf(r.p?.pos || 'SF');
+      return i < 0 ? 2 : i;
+    };
+    const offs = off.slice().sort((a, b) => ord(a) - ord(b));
+    const defs = def.slice().sort((a, b) => ord(a) - ord(b));
+    const handler = state.players.get(`${seq.side}:${state.ballHolder || seq.handler}`);
+    const ballX = handler ? handler.x : hoop.x - att * 110;
+
+    if (defTactic === 'zone') {
+      const spots = [
+        [hoop.x - att * 150, 150], [hoop.x - att * 150, 230],
+        [hoop.x - att * 94, 142], [hoop.x - att * 94, 208], [hoop.x - att * 62, 248],
+      ];
+      const shift = Math.max(-18, Math.min(18, (ballX - (hoop.x - att * 115)) * 0.2));
+      defs.forEach((r, i) => {
+        const s = spots[Math.min(i, spots.length - 1)];
+        r.tx = s[0] + shift;
+        r.ty = s[1] - shift * 0.35;
+      });
+      return;
+    }
+
+    if (defTactic === 'press') {
+      const spots = [
+        [hoop.x - att * 220, 176], [hoop.x - att * 208, 128], [hoop.x - att * 214, 238],
+        [hoop.x - att * 160, 156], [hoop.x - att * 156, 226],
+      ];
+      defs.forEach((r, i) => {
+        const s = spots[Math.min(i, spots.length - 1)];
+        r.tx = s[0];
+        r.ty = s[1];
+      });
+      if (handler) { defs[0].tx = handler.x - att * 18; defs[0].ty = handler.y + 4; }
+      return;
+    }
+
+    const pairs = new Map();
+    defs.forEach((r, i) => {
+      const o = offs[Math.min(i, offs.length - 1)];
+      pairs.set(r, o);
+      const toHoopY = o.ty < hoop.y ? 16 : -16;
+      r.tx = o.tx + att * (24 + (i % 3) * 4);
+      r.ty = o.ty + toHoopY + (i % 2 ? 5 : -3);
+    });
+
+    if (defTactic === 'double') {
+      const shooter = state.players.get(`${seq.side}:${seq.shooter}`);
+      if (shooter) {
+        const guard = defs.find((r) => pairs.get(r)?.id === seq.shooter) || defs[0];
+        const helper = defs.find((r) => r !== guard && r.p?.pos !== 'C');
+        if (helper) {
+          helper.tx = shooter.tx - att * 14;
+          helper.ty = shooter.ty + 18;
+        }
+      }
+    }
+    if (defTactic === 'switch' && beat?.type === 'screen') {
+      const by = state.players.get(`${seq.side}:${beat.by}`);
+      const forRec = state.players.get(`${seq.side}:${beat.for || seq.shooter}`);
+      const d1 = defs.find((r) => pairs.get(r) === by);
+      const d2 = defs.find((r) => pairs.get(r) === forRec);
+      if (d1 && d2) {
+        const tx = d1.tx; const ty = d1.ty;
+        d1.tx = d2.tx; d1.ty = d2.ty;
+        d2.tx = tx; d2.ty = ty;
+      }
+    }
+  }
+
+  /** 把走位脚本映射到球场：每拍都有无球跑位；下一拍目标由战术站位 + 动作偏移组成 */
   function directorTargets(beat) {
     if (!beat || !state.director) return;
     const seq = state.director.seq;
     const side = seq.side;
+    const offTactic = seq.off || 'balanced';
     const att = state.attackRight ? 1 : -1;
     const hoop = HOOPS[state.attackRight ? 'right' : 'left'];
     const recOf = (id) => state.players.get(`${side}:${id}`);
     const handler = recOf(seq.handler);
     const shooter = recOf(seq.shooter || seq.handler);
+    const off = [...state.players.values()].filter((r) => r.side === side);
+    const def = [...state.players.values()].filter((r) => r.side !== side);
+    retarget();
+
+    // 先按战术摆开五个人
+    for (const rec of off) {
+      const pos = rec.p?.pos || 'SF';
+      const big = pos === 'PF' || pos === 'C';
+      if (offTactic === 'fast') {
+        rec.tx += att * 34;
+        rec.ty += pos === 'SG' ? -10 : pos === 'SF' ? 12 : 0;
+      } else if (offTactic === 'three') {
+        rec.tx -= att * 10;
+        rec.ty += big ? 0 : pos === 'SG' ? -8 : 8;
+      } else if (offTactic === 'paint') {
+        rec.tx += att * (big ? 26 : 14);
+        rec.ty += (rec.ty - hoop.y) * -0.08;
+      } else if (offTactic === 'iso') {
+        if (rec !== shooter && rec !== handler) {
+          rec.tx -= att * 22;
+          rec.ty += rec.ty < hoop.y ? -18 : 18;
+        }
+      }
+      // 无球的人每拍都在动：提上、空切、拉开；持球人和出手人由下面一拍的动作控制
+      if (rec !== handler && rec !== shooter) {
+        const hv = hashStr(`${seq.side}|${seq.handler}|${state.director.i}|${rec.id}`);
+        rec.tx += ((hv % 37) - 18) * (offTactic === 'iso' ? 0.8 : 1.1);
+        rec.ty += (((hv >> 5) % 31) - 15) * 1.15;
+      }
+    }
+
     if (beat.type === 'screen') {
       const by = recOf(beat.by);
-      if (!by) return;
-      const defSide = side === 'us' ? 'them' : 'us';
-      let near = null; let nd = 1e9;
-      for (const r of state.players.values()) {
-        if (r.side !== defSide) continue;
-        const d = Math.hypot(r.tx - (handler?.tx || by.tx), r.ty - (handler?.ty || by.ty));
-        if (d < nd) { nd = d; near = r; }
+      if (by) {
+        let near = null; let nd = 1e9;
+        for (const r of def) {
+          const d = Math.hypot(r.tx - (handler?.tx || by.tx), r.ty - (handler?.ty || by.ty));
+          if (d < nd) { nd = d; near = r; }
+        }
+        by.tx = near ? near.tx - att * 12 : by.tx;
+        by.ty = near ? near.ty + 8 : by.ty;
+        if (handler) { handler.tx -= att * 10; handler.ty += 8; }
       }
-      by.tx = near ? near.tx + att * 16 : by.tx;
-      by.ty = near ? near.ty + 10 : by.ty;
-      if (handler) { handler.tx -= att * 10; handler.ty += 10; }
     } else if (beat.type === 'cut') {
       const by = recOf(beat.by);
-      if (by) { by.tx = hoop.x - att * 42; by.ty = hoop.y + 38; }
+      if (by) {
+        by.tx = hoop.x - att * 46;
+        by.ty = hoop.y + (beat.weak ? -46 : 38);
+      }
     } else if (beat.type === 'drive') {
       const by = recOf(beat.by);
-      if (by) { by.tx = hoop.x - att * 62; by.ty = hoop.y + 24; }
+      if (by) { by.tx = hoop.x - att * 56; by.ty = hoop.y + 20; }
     } else if (beat.type === 'run') {
-      if (handler) { handler.tx = 390; handler.ty = 214; }
+      const by = recOf(beat.by);
+      if (by) {
+        by.tx = hoop.x - att * 92;
+        by.ty = hoop.y + (by.p?.pos === 'SG' ? -30 : by.p?.pos === 'SF' ? 28 : 12);
+      }
     } else if (beat.type === 'clear') {
-      if (shooter) { shooter.tx = hoop.x - att * 120; shooter.ty = hoop.y - 50; }
+      const by = recOf(beat.by);
+      if (by) { by.tx = hoop.x - att * 112; by.ty = hoop.y - 42; }
     } else if (beat.type === 'pass') {
-      // 接球人往球的方向迎一步
       const to = recOf(beat.to);
-      if (to) { to.tx -= att * 6; to.ty += 4; }
+      if (to) { to.tx -= att * 5; to.ty += 4; }
     }
+
+    for (const rec of off) clampTarget(rec);
+    setDefenseTargets(off, def, beat);
+    for (const rec of def) clampTarget(rec);
   }
 
-  const DIRECTOR_MS = { pass: 360, run: 320, screen: 560, cut: 500, drive: 520, clear: 380, to: 460 };
+  const DIRECTOR_MS = { pass: 460, run: 420, screen: 680, cut: 620, drive: 660, clear: 480, to: 500 };
 
   function startDirectorBeat(now) {
     const d = state.director;
@@ -1269,8 +1383,15 @@ export function createPixelCourt(host, opts = {}) {
     };
     state.ballHolder = seq.handler || null;
     retarget();
-    snapAll();
-    startDirectorBeat(performance.now());
+    // 先让两队从上一个半场跑到自己的站位，再开始传球/挡拆/无球跑位。
+    directorTargets({ type: 'setup' });
+    const now = performance.now();
+    const speed = 205 * (0.8 + (state.pace || 1) * 0.35);
+    let far = 0;
+    for (const r of state.players.values()) {
+      far = Math.max(far, Math.hypot(r.tx - r.x, r.ty - r.y));
+    }
+    state.director.until = now + Math.max(120, Math.min(780, (far / speed) * 700));
     return true;
   }
 
@@ -1288,12 +1409,22 @@ export function createPixelCourt(host, opts = {}) {
     const wasRight = state.attackRight;
     state.attackRight = o.side === 'us';
     state.netFlash = 0;
-    if (wasRight !== state.attackRight) { retarget(); snapAll(); }
+    if (wasRight !== state.attackRight) retarget();
     const shooter = resolve(o.side, o.by);
     if (!shooter) return;
     o.key = `${o.side}:${shooter.id}`;
     const att = state.attackRight ? 1 : -1;
     const hoop = HOOPS[state.attackRight ? 'right' : 'left'];
+    if (o.ft) {
+      o.spot = [hoop.x - att * 172, 190];
+      o.att = att;
+      o.hoop = state.attackRight ? 'right' : 'left';
+      o.def = null;
+      o.kind = 'jump';
+      state.ballHolder = shooter.id;
+      applyPrep(o);
+      return;
+    }
     const pts = o.pts || 2;
     const n = hashStr(`${o.key}#${++state.shotNo}`);
     const table = pts >= 3 ? SPOT3 : SPOT2;
@@ -1341,6 +1472,7 @@ export function createPixelCourt(host, opts = {}) {
       shooter.tx = o.spot[0]; shooter.ty = o.spot[1];
     }
     shooter.gather = true;
+    if (o.ft) { shooter.gather = true; return; }
     const def = o.def && state.players.get(o.def);
     if (def) {
       if (o.kind === 'dunk') { def.tx = hoop.x + att * 14; def.ty = hoop.y + 18; }
@@ -1546,16 +1678,20 @@ export function createPixelCourt(host, opts = {}) {
       else applyPrep(o);
       const sh = state.players.get(o.key);
       const left = sh ? Math.hypot(sh.x - sh.tx, sh.y - sh.ty) : 0;
-      if (left < 9 || now - o._t0 > 520 / pace) { state.queue.shift(); startShot(o); }
+      if (left < 10 || now - o._t0 > 900 / pace) { state.queue.shift(); startShot(o); }
     }
 
     const att = state.attackRight ? 1 : -1;
 
     for (const rec of state.players.values()) {
       const dx = rec.tx - rec.x; const dy = rec.ty - rec.y;
-      rec.moving = Math.hypot(dx, dy) > 1.2;
-      const k = Math.min(1, dt * (rec.gather ? 13 : 8));     // 持球找出手点的人跑得更急
-      rec.x += dx * k; rec.y += dy * k;
+      const dist = Math.hypot(dx, dy);
+      rec.moving = dist > 1.2;
+      // 有上限的移动速度：跨半场要跑将近一秒，不能一瞬间滑到目标点。
+      const speed = 205 * (0.8 + pace * 0.35) * (rec.gather ? 1.35 : 1) * (rec.rebStart ? 1.35 : 1);
+      const ease = Math.min(1, 0.4 + dist / 90);
+      const stepLen = Math.min(dist, speed * ease * dt);
+      if (dist > 0.01) { rec.x += (dx / dist) * stepLen; rec.y += (dy / dist) * stepLen; }
       if (Math.abs(dx) > 1.5) rec.dir = dx > 0 ? 1 : -1;
       else if (!rec.moving && !rec.shooting && !rec.contesting) rec.dir = rec.defending ? -att : att;
       if (rec.shooting && now - rec.shootStart > (rec.shootDur || SHOT_ANIM)) rec.shooting = false;
@@ -1725,6 +1861,11 @@ export function createPixelCourt(host, opts = {}) {
                 reb.rebDur = 640 / pace;
                 reb.dir = att;
               }
+              state.loose.chase = [...state.players.values()]
+                .filter((r) => r !== shooter)
+                .sort((a, b) => Math.hypot(a.x - hoop.x, a.y - hoop.y) - Math.hypot(b.x - hoop.x, b.y - hoop.y))
+                .slice(0, 2)
+                .map((r) => `${r.side}:${r.id}`);
             }
           }
           state.shot = null;
@@ -1733,6 +1874,13 @@ export function createPixelCourt(host, opts = {}) {
       }
     } else if (state.loose) {
       const L = state.loose;
+      for (const key of L.chase || []) {
+        const rec = state.players.get(key);
+        if (rec) {
+          rec.tx = Math.max(34, Math.min(W - 34, L.x));
+          rec.ty = Math.max(96, Math.min(332, L.floorY));
+        }
+      }
       L.vy += GRAVITY * dt;
       L.x += L.vx * dt; L.y += L.vy * dt;
       if (L.y >= L.floorY) {
@@ -1741,7 +1889,7 @@ export function createPixelCourt(host, opts = {}) {
         else { L.vy = 0; L.vx *= 0.9; }
       }
       ball = { x: L.x, y: L.y, spin: (now / 80) % 6.283, groundY: L.floorY + 4 };
-      if (now - L.t0 > 1300) {
+      if (now - L.t0 > 900 / pace) {
         state.loose = null;
         const off = state.attackRight ? state.us : state.them;
         state.ballHolder = off[0] ? off[0].id : null;

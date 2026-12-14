@@ -1,5 +1,14 @@
 # 改动记录
 
+## 2026-12-14 临场更像真比赛：无球跑位 + 不瞬移 + 每节战术带进下一节
+
+- **一回合一次演出**：`js/screens/game.js` 的 `stepPossession` 用 `simulate(g, { maxPossessions: 1 })` 每次推进一个回合，`playCourtEvents` 优先让 `directSeq` 演完传球/挡拆/空切/快攻，再出手；`waitCourt` 等整个回合结束才推进下一个回合。`runClutch` 最后三分钟也走同一条逐回合路径（上限 120 回合），`skip` 只跳过本节剩余时间。
+- **不瞬移**：`js/ui/court-pixel.js` 的移动改为按速度上限连续移动（`speed = 205 * (0.8 + pace*0.35)`，收球/抢篮板略快），不再用原来的指数插值几帧滑到目标；`directSeq` 开演前先让两队从上一半场跑到站位，再开始第一拍；删掉未使用的 `snapAll`。传球变成球在两人之间飞行（`state.pass` 持续 460ms/pace），接球人由脚本指定。
+- **更多无球跑位**：`js/sim/engine.js` 的 `possessionSequence` 按进攻战术生成起手式：快攻 `run` 双人快下、单打 `clear`+弱侧空切、三分 `screen`+空切、内线强攻 `screen`+顺下、平衡/内外结合 `cut`+`screen`；每次传球前最多可走两步无球。防守按人盯人/联防/紧逼/夹击/换防分别站位，紧逼盯持球人，夹击核心合围。`DIRECTOR_MS` 调长到 420–680ms/拍。
+- **战术带进下一节**：`engine.js` 新增 `OFF_TEMPO`/`DEF_TEMPO`，让战术改变真实回合耗时（内线慢、快攻快、紧逼快）；`court-pixel.js` 的站位/脚本/HUD 都按当前 `game.tactics` 取；`game.js` 左上角显示 `我方/对手进攻 · 进攻短名/对面防守短名`，节间和暂停面板提示战术会改变接下来的走位和节奏。
+- **逐回合 = 整场快进**：`simulate` 改为每个回合按当前比分、时间、本节回合数和种子重新定 RNG，逐回合临场与整场快进不再结果分叉；自动轮换改按每节累计回合数（`game.posCount`，每 18 个回合换人），避免 `maxPossessions:1` 时永不触发轮换。`nextQuarter`/加时重置计数。
+- **回归**：`tools/check-fixes.mjs` 新增“逐回合临场与整场快进一致”（比分、分节完全相同）和“5v5 回合脚本含传球/掩护/空切”检查。
+
 ## 2026-12-14 活王朝：5v5 走位 + 活联盟 + 性格 + 王朝年鉴
 
 - **5v5 球权演出**：`js/sim/engine.js` 的 `simPossession` 在核心模拟后附加 `seq`（独立哈希 RNG，不消耗比赛随机数、不改结果）。`possessionSequence` 按战术生成 run / clear / screen / pass / cut / drive / to / shot 步骤；`js/ui/court-pixel.js` 新增 `directSeq`、导演状态机（球在手里、飞行中、无主），按球员 id 找到进攻/防守人，先跑位再出手。`js/screens/game.js` 的 `playCourtEvents` 优先导演节奏，失败才回退普通 `shoot`；导演期间不重置站位，传球/挡拆/空切看得见。

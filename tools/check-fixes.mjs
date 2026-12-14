@@ -5,7 +5,7 @@ import { LEGEND_TEAMS } from '../js/data/league.js';
 import {
   newRun, simulateStandings, autoLineup, dealHand, pickCard, slotRole, ROSTER_SIZE,
 } from '../js/state.js';
-import { makeOpponent, createGame, simulateFull, winner } from '../js/sim/engine.js';
+import { makeOpponent, createGame, simulate, simulateFull, nextQuarter, winner } from '../js/sim/engine.js';
 import { teamProfile } from '../js/sim/ratings.js';
 import { ensureBracket, currentSeries, simOthers } from '../js/screens/bracket.js';
 import { buildOffers } from '../js/screens/trade.js';
@@ -179,6 +179,33 @@ console.log('最后一球动作保持');
   ok('防守者起跳到球到筐一直举手', clutchContestPose(tContest - 1, tContest, arrive) === null
     && Math.abs(clutchContestPose(arrive, tContest, arrive) - 0.45) < 1e-9);
   ok('球到筐后才收手', clutchContestPose(arrive + 300, tContest, arrive) === 1);
+}
+
+console.log('逐回合临场与整场快进一致');
+{
+  const run = newRun({ seed: 7 });
+  run.roster = POOL.slice(0, 8).map((p) => ({ ...p, price: p.salary }));
+  autoLineup(run);
+  const profile = teamProfile(run);
+  const opp = makeOpponent(LEGEND_TEAMS[0], POOL, 11);
+  const a = createGame({ run, profile, opponent: opp, home: true, seed: 77 });
+  simulateFull(a);
+  const b = createGame({ run, profile, opponent: opp, home: true, seed: 77 });
+  b.autoManageUs = true;
+  let guard = 0;
+  let sequences = 0;
+  while (b.stage !== 'final' && guard++ < 400) {
+    if (b.stage === 'break') nextQuarter(b);
+    simulate(b, { maxPossessions: 1, stopAtClutch: false });
+    for (const e of b.courtEvents || []) {
+      if (e.seq?.steps?.some((s) => ['pass', 'screen', 'cut', 'run'].includes(s.type))) sequences++;
+    }
+    if (b.stage === 'break') nextQuarter(b);
+  }
+  ok('逐回合推进能打完整场', b.stage === 'final', `stage=${b.stage}`);
+  ok('临场逐回合结果与快进完全相同', a.score.us === b.score.us && a.score.them === b.score.them
+    && JSON.stringify(a.quarters) === JSON.stringify(b.quarters), `${a.score.us}-${a.score.them} / ${b.score.us}-${b.score.them}`);
+  ok('5v5 回合脚本里真的跑传球 / 掩护 / 空切', sequences > 0, `sequences=${sequences}`);
 }
 
 console.log('');

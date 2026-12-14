@@ -65,6 +65,10 @@ export const MATRIX = {
   iso: { man: 1.07, zone: 0.95, double: 0.87, switch: 1.05, press: 0.94 },
 };
 
+// 战术不只改命中率，也改真实节奏：快攻少落阵地，紧逼把回合数拉起来。
+const OFF_TEMPO = { balanced: 1, three: 0.98, paint: 1.05, fast: 0.9, iso: 1.06 };
+const DEF_TEMPO = { man: 1, zone: 1.02, double: 1.02, switch: 1, press: 0.94 };
+
 /** 从「挑战王朝」的快照造一个对手：名字、位置、能力都是别人那一季的原样 */
 export function teamFromSnapshot(entry) {
   const ps = (entry.players || []).slice(0, 8);
@@ -229,6 +233,7 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
     oppStyle: opponent.style,
     clutchStarted: false,
     possession: { us: 0, them: 0 },
+    posCount: 0,
     // 赛前部署（侦察页选的那一条）与「这一节主打谁」
     plan: plan || null,
     planMods: (plan && plan.mods) || {},
@@ -497,46 +502,68 @@ function possessionSequence(game, side, ev) {
   if (!ev || !ev.by) return null;
   const off = onCourtOf(game, side);
   if (!off.length) return null;
+  const other = side === 'us' ? 'them' : 'us';
   const byId = (id) => off.find((p) => p.id === id);
   const shooter = byId(ev.by) || off[0];
   const n = hashStr(`${game.seed}|${game.q}|${Math.round(game.clock * 10)}|${side}|${ev.kind}|${ev.by}|${game.possession.us}-${game.possession.them}`);
   const rr = rng(n);
   const byPlay = off.slice().sort((a, b) => b.r.play - a.r.play);
   const offTactic = game.tactics[side]?.off || 'balanced';
+  const defTactic = game.tactics[other]?.def || 'man';
   let handler = (offTactic === 'iso' ? shooter : byPlay[0]) || shooter;
   if (!handler) handler = shooter;
   const steps = [];
-  const add = (type, extra = {}) => { if (steps.length < 6) steps.push({ type, ...extra }); };
+  const add = (type, extra = {}) => { if (steps.length < 5) steps.push({ type, ...extra }); };
   const others = off.filter((p) => p.id !== shooter.id && p.id !== handler.id);
   const relay = others.find((p) => p.pos === 'SG' || p.pos === 'SF') || others[0] || null;
+  const big = off.find((p) => p.id !== shooter.id && (p.pos === 'C' || p.pos === 'PF'));
+  const wing = off.find((p) => p.id !== shooter.id && p.id !== handler.id && (p.pos === 'SG' || p.pos === 'SF'));
+  const meta = { side, handler: handler.id, shooter: shooter.id, off: offTactic, def: defTactic };
 
   if (ev.kind === 'to') {
     if (shooter.id !== handler.id) add('pass', { from: handler.id, to: shooter.id });
     add('to', { by: ev.by });
-    return { side, steps, handler: handler.id, shooter: shooter.id };
+    return { ...meta, steps };
   }
 
-  if (offTactic === 'fast') add('run', { by: handler.id });
-  if (offTactic === 'iso') add('clear', { by: shooter.id });
-  if (offTactic === 'three' || offTactic === 'paint') {
-    const big = off.find((p) => p.id !== shooter.id && (p.pos === 'C' || p.pos === 'PF'));
+  // 先让无球的人动起来：不同进攻战术的无球起手式不一样。
+  if (offTactic === 'fast') {
+    add('run', { by: handler.id });
+    if (wing && wing.id !== handler.id) add('run', { by: wing.id });
+  } else if (offTactic === 'iso') {
+    add('clear', { by: shooter.id });
+    if (wing) add('cut', { by: wing.id, weak: true });
+  } else if (offTactic === 'three') {
     add('screen', { by: big ? big.id : (relay ? relay.id : handler.id), for: shooter.id });
+    if (wing) add('cut', { by: wing.id, weak: true });
+  } else if (offTactic === 'paint') {
+    add('screen', { by: big ? big.id : (relay ? relay.id : handler.id), for: shooter.id });
+    if (relay) add('cut', { by: relay.id });
+  } else if (wing) {
+    // 内外结合：无球空切 + 内线提上掩护，球不一定马上到出手人手里。
+    add('cut', { by: wing.id, weak: true });
+    if (big && big.id !== handler.id && big.id !== shooter.id) {
+      add('screen', { by: big.id, for: shooter.id });
+    }
+  } else if (big) {
+    add('screen', { by: big.id, for: shooter.id });
   }
+
   if (shooter.id !== handler.id) {
     if (relay && relay.id !== shooter.id && rr() < 0.62) {
       add('pass', { from: handler.id, to: relay.id });
-      add('cut', { by: relay.id });
       add('pass', { from: relay.id, to: shooter.id });
     } else {
       add('pass', { from: handler.id, to: shooter.id });
     }
-  } else if (offTactic === 'paint') {
+  } else if (offTactic === 'paint' || offTactic === 'fast') {
     add('drive', { by: shooter.id });
-  } else if (offTactic === 'balanced' && relay && rr() < 0.35) {
+  } else if (offTactic === 'balanced' && relay && rr() < 0.45) {
     add('pass', { from: shooter.id, to: relay.id });
-    add('pass', { from: relay.id, to: shooter.id });
   }
-  add('shot', {
+  steps.length = Math.min(steps.length, 5);
+  steps.push({
+    type: 'shot',
     by: shooter.id,
     pts: ev.pts || ev.attempt || 2,
     made: ev.kind === 'make',
@@ -544,14 +571,15 @@ function possessionSequence(game, side, ev) {
     block: /盖掉/.test(ev.text || ''),
     ft: ev.kind === 'ft',
   });
-  return { side, steps, handler: handler.id, shooter: shooter.id };
+  return { ...meta, steps };
 }
 
 /* ---------------------------------------------------------------- 推进 */
 
-export function simulate(game, { stopAtClutch = true, untilClock = null } = {}) {
-  const r = rng((game.seed ^ (game.q * 7919) ^ (game.score.us * 31 + game.score.them * 17) ^ Math.round(game.clock * 7)) >>> 0);
+export function simulate(game, { stopAtClutch = true, untilClock = null, maxPossessions = Infinity } = {}) {
   const events = [];
+  const courtEvents = [];
+  game.courtEvents = courtEvents;
   const emit = (ev) => {
     if (ev) { ev.clock = game.clock; ev.q = game.q; events.push(ev); }
   };
@@ -561,18 +589,29 @@ export function simulate(game, { stopAtClutch = true, untilClock = null } = {}) 
 
   while (game.clock > 0 && guard++ < 500) {
     if (untilClock !== null && game.clock <= untilClock) break;
+    // 每个回合按当前比分/时间/本节回合数定种子：逐回合临场与整节快进走同一条路，结果不会分叉
+    const r = rng((game.seed ^ (game.q * 7919) ^ (game.score.us * 31 + game.score.them * 17)
+      ^ Math.round(game.clock * 7) ^ ((game.posCount || 0) * 104729)) >>> 0);
     const side = nextSide(game);
     const ev = simPossession(game, side, r);
     if (!ev) break;
+    const other = side === 'us' ? 'them' : 'us';
     // 关键两分钟：选「强攻篮下」会把节奏拖慢，「抢三分」会把节奏拉快
-    const tempoMod = game.clutch?.tempo || 1;
+    const tempoMod = (game.clutch?.tempo || 1)
+      * (OFF_TEMPO[game.tactics[side]?.off] || 1)
+      * (DEF_TEMPO[game.tactics[other]?.def] || 1);
     game.clock -= secPer * (0.82 + r() * 0.36) * tempoMod;
     // 文字播报会筛掉投失和罚球，终场镜头必须在筛选之前单独记下。
     if (game.q >= 4 && game.clock <= 120 && ['make', 'miss', 'ft', 'orb'].includes(ev.kind)) {
       game.lastAttempt = ev.kind === 'orb' ? null : { ...ev, q: game.q, clock: Math.max(0, game.clock) };
     }
-    // 每 18 个回合让电脑自己调整一次轮换；玩家托管时才替他换人
-    if (guard % 18 === 0) {
+    // 临场画面要看每个回合，不只是文字播报里留下的进球和失误。
+    if (['make', 'miss', 'ft', 'to'].includes(ev.kind)) {
+      courtEvents.push({ ...ev, clock: Math.max(0, game.clock), q: game.q });
+    }
+    // 每 18 个回合让电脑自己调整一次轮换；按本节累计，保证逐回合临场与整节快进一致
+    game.posCount = (game.posCount || 0) + 1;
+    if (game.posCount % 18 === 0) {
       autoSubs(game, 'them');
       if (game.autoManageUs) autoSubs(game, 'us');
     }
@@ -598,6 +637,7 @@ export function simulate(game, { stopAtClutch = true, untilClock = null } = {}) 
       emit({ kind: 'clutch', text: '最后三分钟，双方分差在 9 分以内。' });
       return events;
     }
+    if (guard >= maxPossessions) break;
   }
 
   if (game.clock <= 0) {
@@ -607,6 +647,7 @@ export function simulate(game, { stopAtClutch = true, untilClock = null } = {}) 
       if (game.score.us === game.score.them) {
         game.q++;
         game.clock = 300;
+        game.posCount = 0;
         game.stage = 'playing';
         game.clutchStarted = true;
         emit({ kind: 'clutch', text: `打平，进入第 ${game.q - 4} 个加时。` });
@@ -633,6 +674,7 @@ export function nextQuarter(game) {
   game.clock = game.q >= 5 ? 300 : 720;
   game.stage = 'playing';
   game.clutchStarted = false;
+  game.posCount = 0;
   game.momentum = 0;
   game.run = { us: 0, them: 0 };
   // 「主打谁」只顶一节，新一节默认回到均衡

@@ -424,14 +424,17 @@ function updateLineups(c) {
 function syncPossession(c) {
   const poss = document.getElementById('cpPoss');
   if (!poss || !c.court) return;
+  const g = c.game;
   const dir = c.court.state.director;
-  if (dir && dir.seq) {
-    poss.textContent = dir.seq.side === 'us' ? '我方进攻' : '对手进攻';
-    return;
-  }
+  const side = dir && dir.seq ? dir.seq.side : null;
   const q = c.court.state.queue || [];
   const ours = q.length ? q[q.length - 1].side === 'us' : c.court.state.attackRight;
-  poss.textContent = ours ? '我方进攻' : '对手进攻';
+  const attackSide = side || (ours ? 'us' : 'them');
+  const offId = g.tactics[attackSide].off;
+  const defId = g.tactics[attackSide === 'us' ? 'them' : 'us'].def;
+  const off = OFF_TACTICS.find((t) => t.id === offId);
+  const def = DEF_TACTICS.find((t) => t.id === defId);
+  poss.textContent = `${attackSide === 'us' ? '我方' : '对手'}进攻 · ${off ? (off.short || off.name) : ''}/${def ? (def.short || def.name) : ''}`;
 }
 
 function pushFeed(c, evs) {
@@ -448,27 +451,35 @@ function pushFeed(c, evs) {
 /** 把这一段里最后一次出手放进球场队列；没有出手但有失误就把球权换过去 */
 function playCourtEvents(c, evs) {
   if (!c.court) return;
-  const shots = evs.filter((e) => (e.kind === 'make' || e.kind === 'miss') && e.by).slice(-1);
-  for (const s of shots) {
-    const shot = {
-      side: s.side, by: s.by, made: s.kind === 'make', pts: s.pts || 2,
-      blocked: /盖掉/.test(s.text || ''),
+  const cue = [...evs].reverse().find((e) => e && e.by && ['make', 'miss', 'ft', 'to'].includes(e.kind));
+  if (!cue) return;
+  if (cue.kind === 'ft') {
+    c.court.shoot({
+      side: cue.side, by: cue.by, ft: true,
+      made: (cue.pts || 0) > 0, pts: Math.max(1, cue.pts || 1),
+    });
+  } else {
+    const shot = cue.kind === 'to' ? null : {
+      side: cue.side, by: cue.by, made: cue.kind === 'make',
+      pts: cue.pts || cue.attempt || 2,
+      blocked: /盖掉/.test(cue.text || ''),
     };
     // 5v5 回合导演：先演完传球/挡拆/空切，再把球交给出球人。
-    // 前一段画面还在播时退回原来的排队出球，保证比分不会等画面。
-    if (!(s.seq && c.court.directSeq && c.court.directSeq(s.seq, shot))) c.court.shoot(shot);
+    // 一段里有多球时只演最后一球，比分已经算好了，画面不再回头补旧球。
+    if (!(cue.seq && c.court.directSeq && c.court.directSeq(cue.seq, shot))) {
+      if (cue.kind === 'to') c.court.setPossession(cue.side);
+      else c.court.shoot(shot);
+    }
   }
-  const to = evs.find((e) => e.kind === 'to');
-  if (!shots.length && to && !(c.court.state.queue && c.court.state.queue.length)) c.court.setPossession(to.side);
   syncPossession(c);
 }
 
 /* ---------------------------------------------------------------- 临场节奏 */
 
 const SPEEDS = [
-  { label: '慢', step: 60, pace: 1.15, gap: 1500, tip: '一球一球看' },
-  { label: '中', step: 90, pace: 1.9, gap: 760, tip: '正常转播节奏' },
-  { label: '快', step: 180, pace: 2.8, gap: 330, tip: '只看比分' },
+  { label: '慢', step: 60, pace: 1.25, gap: 220, tip: '一球一球看' },
+  { label: '中', step: 90, pace: 1.95, gap: 140, tip: '正常转播节奏' },
+  { label: '快', step: 180, pace: 3.1, gap: 60, tip: '只看比分' },
 ];
 
 function loadSpeed() {
@@ -499,6 +510,44 @@ async function wait(c, ms) {
     left -= step;
   }
   return alive(c);
+}
+
+/** 球场这一回合还没演完（走位、传球、出手、落地都算） */
+function courtBusy(c) {
+  const s = c.court && c.court.state;
+  return !!(s && (s.director || s.pass || s.shot || s.loose || (s.queue && s.queue.length)));
+}
+
+/** 等球场把当前回合演完；玩家暂停/跳过/退出时立刻收手 */
+async function waitCourt(c) {
+  const t0 = performance.now();
+  while (alive(c) && courtBusy(c)) {
+    if (c.paused) { await sleep(80); continue; }
+    if (performance.now() - t0 > 15000) break;
+    await sleep(60);
+  }
+  return alive(c);
+}
+
+/** 推进一个回合：先模拟，再让球场把整回合演完，接着才走下一个回合 */
+async function stepPossession(c, { stopAtClutch = true } = {}) {
+  const g = c.game;
+  const before = {
+    us: g.score.us, them: g.score.them, lead: g.score.us - g.score.them,
+    runUs: (g.run || { us: 0 }).us, runThem: (g.run || { them: 0 }).them,
+  };
+  c.ptsBefore = pointsOf(g);
+  const evs = simulate(g, { maxPossessions: 1, stopAtClutch });
+  updateBoard(c);
+  updateLineups(c);
+  pushFeed(c, evs);
+  playCourtEvents(c, g.courtEvents || evs);
+  const banner = bigPlay(c, evs, before, scoreMilestone(c));
+  if (banner) showBanner(c, banner);
+  playSounds(c, evs, before);
+  if (!(await waitCourt(c))) return false;
+  if (!(await wait(c, speedOf(c).gap))) return false;
+  return true;
 }
 
 /** 这一段有没有值得拉横幅的事：反超 / 被反超 / 一波流 / 得分里程碑 / 关键三分 / 抢断 / 压哨 */
@@ -585,32 +634,16 @@ async function playBlock(c, { first = false } = {}) {
   const panel = document.getElementById('gamePanel');
   panel.innerHTML = '';
 
-  // 一节拆成若干小段（慢 12 段 / 中 8 段 / 快 4 段）：比分一段一段滚，球场上一球一球演
-  const STEP = speedOf(c).step;
-  const targets = [];
-  for (let t = g.clock - STEP; t > 0; t -= STEP) targets.push(t);
-  targets.push(0);
-
-  for (const t of targets) {
-    if (g.stage === 'clutch' || g.stage === 'final') break;
-    const before = {
-      us: g.score.us, them: g.score.them, lead: g.score.us - g.score.them,
-      runUs: (g.run || { us: 0 }).us, runThem: (g.run || { them: 0 }).them,
-    };
-    c.ptsBefore = pointsOf(g);
-    const evs = simulate(g, { untilClock: t === 0 ? null : t, stopAtClutch: true });
-    updateBoard(c);
-    updateLineups(c);
-    pushFeed(c, evs);
-    playCourtEvents(c, evs);
-    const banner = bigPlay(c, evs, before, scoreMilestone(c));
-    if (banner) showBanner(c, banner);
-    playSounds(c, evs, before);
-    if (!(await wait(c, first ? 1000 : speedOf(c).gap))) return;   // 玩家已经退出这局
+  if (first) {
+    if (!(await wait(c, 900))) return;   // 开场先让观众和球场入画
     first = false;
-    if (c.wantTimeout || c.skip) break;
-    if (g.stage === 'clutch' || g.stage === 'final') break;
-    if (g.clock <= 0) break;
+  }
+
+  // 一回合一次模拟、一次动画：每一次进攻都真的从后场发起到出手，而不是只演一段里的最后一球。
+  let guard = 0;
+  while (alive(c) && g.stage === 'playing' && g.clock > 0
+    && !c.skip && !c.wantTimeout && guard++ < 240) {
+    if (!(await stepPossession(c, { stopAtClutch: true }))) return;
   }
 
   // 跳过本节：把这一节剩下的时间一口气算完（关键三分钟的决策点照样保留）
@@ -719,7 +752,8 @@ function showBreak(c, { timeout = false } = {}) {
     if (!bestOff || v > bestOff.v) bestOff = { v, name: o.name };
   }
   const intel = el('div.break-intel');
-  intel.innerHTML = `对面在打 <b>${theirOff ? theirOff.name : '—'}</b>，防 <b>${theirDef ? theirDef.name : '人盯人'}</b>　<span class="bi-tip">用「${bestOff.name}」能压住（+${Math.round((bestOff.v - 1) * 100)}%）</span>`;
+  intel.innerHTML = `对面在打 <b>${theirOff ? theirOff.name : '—'}</b>，防 <b>${theirDef ? theirDef.name : '人盯人'}</b>　<span class="bi-tip">用「${bestOff.name}」能压住（+${Math.round((bestOff.v - 1) * 100)}%）</span>`
+    + `<span class="bi-tip">选好的攻防会直接改变接下来的走位和节奏</span>`;
   card.append(intel);
 
   // 这一节主打谁：只倾斜球权，不加命中——喂给手热的人是赚，喂错是亏
@@ -953,31 +987,13 @@ async function runClutch(c, card) {
   g.stage = 'playing';
   const panel = document.getElementById('gamePanel');
 
-  const steps = g.clock > 90 ? [90, 30, 0] : [30, 0];
-  for (const t of steps) {
-    if (g.stage === 'final') break;
-    const before = {
-      us: g.score.us, them: g.score.them, lead: g.score.us - g.score.them,
-      runUs: (g.run || { us: 0 }).us, runThem: (g.run || { them: 0 }).them,
-    };
-    c.ptsBefore = pointsOf(g);
-    const evs = simulate(g, { untilClock: t === 0 ? null : Math.max(t, 0), stopAtClutch: false });
-    updateBoard(c);
-    updateLineups(c);
-    pushFeed(c, evs);
-    playCourtEvents(c, evs);
-    const banner = bigPlay(c, evs, before, scoreMilestone(c));
-    if (banner) showBanner(c, banner);
-    playSounds(c, evs, before);
-    if (!(await wait(c, speedOf(c).gap))) return; // 玩家已经退出这局
-  }
-  // 加时
+  // 最后一节同样一回合一次：加时也在循环里自然接上。
+  c.skip = false;
   let guard = 0;
-  while (g.stage !== 'final' && guard++ < 6) {
-    if (g.stage === 'break') { nextQuarter(g); }
-    simulate(g, { stopAtClutch: false });
+  while (alive(c) && g.stage !== 'final' && guard++ < 120) {
     if (g.stage === 'break') nextQuarter(g);
-    updateBoard(c);
+    if (!(await stepPossession(c, { stopAtClutch: false }))) return;
+    if (g.stage === 'break') nextQuarter(g);
   }
   panel.classList.remove('is-open');
   panel.innerHTML = '';
