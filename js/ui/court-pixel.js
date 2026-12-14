@@ -58,6 +58,12 @@ const SHOT_RELEASE = 0.5;                  // 动作走到这个比例时球出�
 const DUNK_ANIM = 1000;                    // 扣篮动作总时长（运一步 → 收球 → 腾空 → 砸筐 → 落地）
 const DUNK_RELEASE = 0.64;                 // 动作走到这个比例时球离手砸进筐
 const LAYUP_ANIM = 860;                    // 上篮：运一步 → 起跳 → 挑篮 → 落地
+
+/** 球员跑动速度（像素/秒）：慢/中/快只轻微变化，避免为了赶时间把无球跑位拉成瞬移。 */
+export function playerRunSpeed(pace = 1) {
+  const p = Number.isFinite(Number(pace)) ? Number(pace) : 1;
+  return 116 * Math.max(0.94, Math.min(1.1, 0.98 + (p - 1) * 0.06));
+}
 const LAYUP_RELEASE = 0.58;
 const GRAVITY = 900;
 const IDENTITY_VIEW = { z: 1, ox: 0, oy: 0 };
@@ -1332,7 +1338,8 @@ export function createPixelCourt(host, opts = {}) {
     for (const rec of def) clampTarget(rec);
   }
 
-  const DIRECTOR_MS = { pass: 460, run: 420, screen: 680, cut: 620, drive: 660, clear: 480, to: 500 };
+  const DIRECTOR_MS = { pass: 650, run: 800, screen: 1200, cut: 1050, drive: 1100, clear: 850, to: 700 };
+  const beatTempo = () => Math.max(0.85, Math.min(1.6, state.pace || 1));
 
   function startDirectorBeat(now) {
     const d = state.director;
@@ -1350,7 +1357,7 @@ export function createPixelCourt(host, opts = {}) {
     const side = d.seq.side;
     directorTargets(beat);
     if (beat.type === 'pass') {
-      state.pass = { fromId: beat.from, toId: beat.to, t0: now, dur: (DIRECTOR_MS.pass / (state.pace || 1)) };
+      state.pass = { fromId: beat.from, toId: beat.to, t0: now, dur: (DIRECTOR_MS.pass / beatTempo()) };
       state.ballHolder = null;
       d.nextHolder = beat.to;
       d.seq.handler = beat.to;
@@ -1359,7 +1366,7 @@ export function createPixelCourt(host, opts = {}) {
     } else if (state.ballHolder == null) {
       state.ballHolder = d.seq.handler;
     }
-    d.until = now + (DIRECTOR_MS[beat.type] || 420) / (state.pace || 1);
+    d.until = now + (DIRECTOR_MS[beat.type] || 800) / beatTempo();
   }
 
   /** 5v5 回合导演：先演传球/挡拆/空切，演完再执行真正的出手 */
@@ -1386,12 +1393,13 @@ export function createPixelCourt(host, opts = {}) {
     // 先让两队从上一个半场跑到自己的站位，再开始传球/挡拆/无球跑位。
     directorTargets({ type: 'setup' });
     const now = performance.now();
-    const speed = 205 * (0.8 + (state.pace || 1) * 0.35);
+    const speed = playerRunSpeed(state.pace || 1);
     let far = 0;
     for (const r of state.players.values()) {
       far = Math.max(far, Math.hypot(r.tx - r.x, r.ty - r.y));
     }
-    state.director.until = now + Math.max(120, Math.min(780, (far / speed) * 700));
+    // 跑到位再开始战术，不能卡个上限把半场距离硬剪成几百毫秒。
+    state.director.until = now + Math.max(160, (far / speed) * 1000 + 120);
     return true;
   }
 
@@ -1678,7 +1686,7 @@ export function createPixelCourt(host, opts = {}) {
       else applyPrep(o);
       const sh = state.players.get(o.key);
       const left = sh ? Math.hypot(sh.x - sh.tx, sh.y - sh.ty) : 0;
-      if (left < 10 || now - o._t0 > 900 / pace) { state.queue.shift(); startShot(o); }
+      if (left < 10 || now - o._t0 > 6000) { state.queue.shift(); startShot(o); }
     }
 
     const att = state.attackRight ? 1 : -1;
@@ -1687,9 +1695,9 @@ export function createPixelCourt(host, opts = {}) {
       const dx = rec.tx - rec.x; const dy = rec.ty - rec.y;
       const dist = Math.hypot(dx, dy);
       rec.moving = dist > 1.2;
-      // 有上限的移动速度：跨半场要跑将近一秒，不能一瞬间滑到目标点。
-      const speed = 205 * (0.8 + pace * 0.35) * (rec.gather ? 1.35 : 1) * (rec.rebStart ? 1.35 : 1);
-      const ease = Math.min(1, 0.4 + dist / 90);
+      // 用正常跑动速度；加速只给收球出手/抢篮板，不随倍速放大成瞬移。
+      const speed = playerRunSpeed(pace) * (rec.gather ? 1.22 : 1) * (rec.rebStart ? 1.22 : 1);
+      const ease = Math.min(1, 0.5 + dist / 140);
       const stepLen = Math.min(dist, speed * ease * dt);
       if (dist > 0.01) { rec.x += (dx / dist) * stepLen; rec.y += (dy / dist) * stepLen; }
       if (Math.abs(dx) > 1.5) rec.dir = dx > 0 ? 1 : -1;

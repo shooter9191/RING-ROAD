@@ -9,7 +9,7 @@ import { makeOpponent, createGame, simulate, simulateFull, nextQuarter, winner }
 import { teamProfile } from '../js/sim/ratings.js';
 import { ensureBracket, currentSeries, simOthers } from '../js/screens/bracket.js';
 import { buildOffers } from '../js/screens/trade.js';
-import { clutchFollowPose, clutchContestPose } from '../js/ui/court-pixel.js';
+import { clutchFollowPose, clutchContestPose, playerRunSpeed } from '../js/ui/court-pixel.js';
 
 let failed = 0;
 function ok(name, cond, extra = '') {
@@ -179,6 +179,12 @@ console.log('最后一球动作保持');
   ok('防守者起跳到球到筐一直举手', clutchContestPose(tContest - 1, tContest, arrive) === null
     && Math.abs(clutchContestPose(arrive, tContest, arrive) - 0.45) < 1e-9);
   ok('球到筐后才收手', clutchContestPose(arrive + 300, tContest, arrive) === 1);
+}
+
+console.log('临场跑位速度');
+{
+  const speeds = [0.9, 1.1, 1.6].map((p) => playerRunSpeed(p));
+  ok('倍速切换也不会把跑位拉成瞬移', speeds.every((v) => v >= 94 && v <= 128), speeds.map((v) => v.toFixed(1)).join('/'));
 }
 
 console.log('逐回合临场与整场快进一致');

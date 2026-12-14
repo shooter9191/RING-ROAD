@@ -1,13 +1,14 @@
 # 改动记录
 
-## 2026-12-14 临场更像真比赛：无球跑位 + 不瞬移 + 每节战术带进下一节
+## 2026-12-14 临场慢下来：每节三回合细演 + 正常跑位 + 每节战术带进下一节
 
-- **一回合一次演出**：`js/screens/game.js` 的 `stepPossession` 用 `simulate(g, { maxPossessions: 1 })` 每次推进一个回合，`playCourtEvents` 优先让 `directSeq` 演完传球/挡拆/空切/快攻，再出手；`waitCourt` 等整个回合结束才推进下一个回合。`runClutch` 最后三分钟也走同一条逐回合路径（上限 120 回合），`skip` 只跳过本节剩余时间。
-- **不瞬移**：`js/ui/court-pixel.js` 的移动改为按速度上限连续移动（`speed = 205 * (0.8 + pace*0.35)`，收球/抢篮板略快），不再用原来的指数插值几帧滑到目标；`directSeq` 开演前先让两队从上一半场跑到站位，再开始第一拍；删掉未使用的 `snapAll`。传球变成球在两人之间飞行（`state.pass` 持续 460ms/pace），接球人由脚本指定。
-- **更多无球跑位**：`js/sim/engine.js` 的 `possessionSequence` 按进攻战术生成起手式：快攻 `run` 双人快下、单打 `clear`+弱侧空切、三分 `screen`+空切、内线强攻 `screen`+顺下、平衡/内外结合 `cut`+`screen`；每次传球前最多可走两步无球。防守按人盯人/联防/紧逼/夹击/换防分别站位，紧逼盯持球人，夹击核心合围。`DIRECTOR_MS` 调长到 420–680ms/拍。
+- **每节三回合**：`js/screens/game.js` 新增 `QUARTER_PLAYS = 3`、`ensureAnimQuarter` / `animSlotTarget` / `animSlotQuota` / `fastForwardTo` / `advanceQuarter`；每节在 3/4、1/2、1/4 时间窗各细演一个回合（`stepPossession` 用 `simulate(g, { maxPossessions: 1 })`），其余回合直接快进到下一个时间窗。第四节进关键三分钟且前三球已演完时补一球，加时同样每节三球；`runClutch` 也改走 `advanceQuarter`。
+- **不瞬移**：`js/ui/court-pixel.js` 的移动改为 `playerRunSpeed(pace)` 约 116px/s（慢/中/快约 113/114/118），收球/抢篮板只乘 1.22，不再用原来的指数插值或随倍速放大的速度；`directSeq` 先让两队从上一半场跑到站位（按实际最远距离等待，不截断），再开始第一拍。`DIRECTOR_MS` 放慢到 650–1200ms/拍（按节奏缩放），起跳前等持球人跑到出手点；传球是球在两人之间飞，接球人由脚本指定。
+- **一回合一次演出**：`playCourtEvents` 优先让 `directSeq` 演完传球/挡拆/空切/快攻，再出手；`waitCourt` 等整个回合结束才推进下一个回合。`skip` 只跳过本节剩余时间。
+- **更多无球跑位**：`js/sim/engine.js` 的 `possessionSequence` 按进攻战术生成起手式：快攻 `run` 双人快下、单打 `clear`+弱侧空切、三分 `screen`+空切、内线强攻 `screen`+顺下、平衡/内外结合 `cut`+`screen`；每次传球前最多可走两步无球。防守按人盯人/联防/紧逼/夹击/换防分别站位，紧逼盯持球人，夹击核心合围。
 - **战术带进下一节**：`engine.js` 新增 `OFF_TEMPO`/`DEF_TEMPO`，让战术改变真实回合耗时（内线慢、快攻快、紧逼快）；`court-pixel.js` 的站位/脚本/HUD 都按当前 `game.tactics` 取；`game.js` 左上角显示 `我方/对手进攻 · 进攻短名/对面防守短名`，节间和暂停面板提示战术会改变接下来的走位和节奏。
 - **逐回合 = 整场快进**：`simulate` 改为每个回合按当前比分、时间、本节回合数和种子重新定 RNG，逐回合临场与整场快进不再结果分叉；自动轮换改按每节累计回合数（`game.posCount`，每 18 个回合换人），避免 `maxPossessions:1` 时永不触发轮换。`nextQuarter`/加时重置计数。
-- **回归**：`tools/check-fixes.mjs` 新增“逐回合临场与整场快进一致”（比分、分节完全相同）和“5v5 回合脚本含传球/掩护/空切”检查。
+- **回归**：`tools/check-fixes.mjs` 新增“逐回合临场与整场快进一致”（比分、分节完全相同）、“5v5 回合脚本含传球/掩护/空切”和“跑位速度不随倍速变成瞬移”检查；浏览器验证每节恰好细演三回合、两次进攻间隔约 10 秒、最大移动速度约 129px/s、第二节战术选择生效，并自动跑完整场到终场。
 
 ## 2026-12-14 活王朝：5v5 走位 + 活联盟 + 性格 + 王朝年鉴
 

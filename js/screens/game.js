@@ -477,9 +477,9 @@ function playCourtEvents(c, evs) {
 /* ---------------------------------------------------------------- 临场节奏 */
 
 const SPEEDS = [
-  { label: '慢', step: 60, pace: 1.25, gap: 220, tip: '一球一球看' },
-  { label: '中', step: 90, pace: 1.95, gap: 140, tip: '正常转播节奏' },
-  { label: '快', step: 180, pace: 3.1, gap: 60, tip: '只看比分' },
+  { label: '慢', step: 60, pace: 0.9, gap: 240, tip: '细看三次精华回合' },
+  { label: '中', step: 90, pace: 1.1, gap: 140, tip: '正常转播节奏' },
+  { label: '快', step: 180, pace: 1.6, gap: 60, tip: '快进跳到精华回合' },
 ];
 
 function loadSpeed() {
@@ -548,6 +548,90 @@ async function stepPossession(c, { stopAtClutch = true } = {}) {
   if (!(await waitCourt(c))) return false;
   if (!(await wait(c, speedOf(c).gap))) return false;
   return true;
+}
+
+const QUARTER_PLAYS = 3;
+
+/** 每节重新开始数 3 个精华回合；进入加时也是新的一节。 */
+function ensureAnimQuarter(c, g) {
+  if (c.animQ === g.q) return;
+  c.animQ = g.q;
+  c.animUsed = 0;
+  c.animSpan = g.clock > 0 ? g.clock : (g.q >= 5 ? 300 : 720);
+}
+
+/** 每节的三个时间窗：0.75 / 0.5 / 0.25；第 4 个是关键时刻补演的那一球。 */
+function animSlotTarget(c, g, slot) {
+  if (slot >= QUARTER_PLAYS) return null;
+  const span = c.animSpan || (g.q >= 5 ? 300 : 720);
+  return Math.max(0, span * [0.75, 0.5, 0.25][slot]);
+}
+
+function animSlotQuota(c, g) {
+  // 前三球演完才进关键三分钟时，再补一球；不能让关键时刻只剩快进。
+  if (g.q === 4 && g.clutchStarted && c.animUsed >= QUARTER_PLAYS) return QUARTER_PLAYS + 1;
+  return QUARTER_PLAYS;
+}
+
+/** 把一段时间快进到 target（或本节结束/关键三分钟），只更新比分和战报，不演走位。 */
+async function fastForwardTo(c, target, stopAtClutch) {
+  const g = c.game;
+  if (!alive(c) || g.stage !== 'playing' || g.clock <= 0) return false;
+  if (target !== null && g.clock <= target) return true;
+  const before = {
+    us: g.score.us, them: g.score.them, lead: g.score.us - g.score.them,
+    runUs: (g.run || { us: 0 }).us, runThem: (g.run || { them: 0 }).them,
+  };
+  c.ptsBefore = pointsOf(g);
+  const evs = simulate(g, { untilClock: target, stopAtClutch });
+  updateBoard(c);
+  updateLineups(c);
+  pushFeed(c, evs);
+  const banner = bigPlay(c, evs, before, scoreMilestone(c));
+  if (banner) showBanner(c, banner);
+  playSounds(c, evs, before);
+  if (!(await wait(c, 70))) return false;
+  return true;
+}
+
+/**
+ * 推进这一节：只在三个时间点各细演一个回合，其余回合快进。
+ * 关键三分钟由 playBlock/runClutch 接手；加时也是每节三球。
+ */
+async function advanceQuarter(c, { stopAtClutch = true } = {}) {
+  const g = c.game;
+  if (!alive(c) || g.stage !== 'playing' || g.clock <= 0) return;
+  ensureAnimQuarter(c, g);
+  const quota = animSlotQuota(c, g);
+  while (c.animUsed < quota) {
+    if (!alive(c) || g.stage !== 'playing' || g.clock <= 0) return;
+    if (c.skip) {
+      if (!stopAtClutch) {
+        c.skip = false;
+        await fastForwardTo(c, null, false);
+      }
+      return;
+    }
+    if (c.wantTimeout) break;
+    const target = animSlotTarget(c, g, c.animUsed);
+    if (target !== null && g.clock > target) {
+      if (!(await fastForwardTo(c, target, stopAtClutch))) return;
+      if (!alive(c) || g.stage !== 'playing' || g.clock <= 0) return;
+      if (c.skip) {
+        if (!stopAtClutch) {
+          c.skip = false;
+          await fastForwardTo(c, null, false);
+        }
+        return;
+      }
+      if (c.wantTimeout) break;
+    }
+    if (!(await stepPossession(c, { stopAtClutch }))) return;
+    c.animUsed++;
+    if (!alive(c) || g.stage !== 'playing' || g.q !== c.animQ) return;
+  }
+  if (!alive(c) || g.stage !== 'playing' || g.clock <= 0 || c.wantTimeout) return;
+  await fastForwardTo(c, null, stopAtClutch);
 }
 
 /** 这一段有没有值得拉横幅的事：反超 / 被反超 / 一波流 / 得分里程碑 / 关键三分 / 抢断 / 压哨 */
@@ -639,19 +723,12 @@ async function playBlock(c, { first = false } = {}) {
     first = false;
   }
 
-  // 一回合一次模拟、一次动画：每一次进攻都真的从后场发起到出手，而不是只演一段里的最后一球。
-  let guard = 0;
-  while (alive(c) && g.stage === 'playing' && g.clock > 0
-    && !c.skip && !c.wantTimeout && guard++ < 240) {
-    if (!(await stepPossession(c, { stopAtClutch: true }))) return;
-  }
-
-  // 跳过本节：把这一节剩下的时间一口气算完（关键三分钟的决策点照样保留）
-  if (c.skip && g.stage !== 'clutch' && g.stage !== 'final' && g.clock > 0) {
-    const evs = simulate(g, { untilClock: null, stopAtClutch: true });
-    updateBoard(c);
-    updateLineups(c);
-    pushFeed(c, evs);
+  // 一节只细演三个回合，其余时间快进（关键三分钟会暂停等玩家决定）
+  await advanceQuarter(c, { stopAtClutch: true });
+  if (!alive(c)) return;
+  if (c.skip && g.stage === 'playing' && g.clock > 0) {
+    await fastForwardTo(c, null, true);
+    if (!alive(c)) return;
   }
   c.skip = false;
 
@@ -987,12 +1064,13 @@ async function runClutch(c, card) {
   g.stage = 'playing';
   const panel = document.getElementById('gamePanel');
 
-  // 最后一节同样一回合一次：加时也在循环里自然接上。
+  // 最后一节也按每节三个精华回合走；加时自然接上。
   c.skip = false;
   let guard = 0;
-  while (alive(c) && g.stage !== 'final' && guard++ < 120) {
+  while (alive(c) && g.stage !== 'final' && guard++ < 20) {
     if (g.stage === 'break') nextQuarter(g);
-    if (!(await stepPossession(c, { stopAtClutch: false }))) return;
+    await advanceQuarter(c, { stopAtClutch: false });
+    if (!alive(c)) return;
     if (g.stage === 'break') nextQuarter(g);
   }
   panel.classList.remove('is-open');
