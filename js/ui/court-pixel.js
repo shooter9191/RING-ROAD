@@ -59,10 +59,10 @@ const DUNK_ANIM = 1000;                    // 扣篮动作总时长（运一步 
 const DUNK_RELEASE = 0.64;                 // 动作走到这个比例时球离手砸进筐
 const LAYUP_ANIM = 860;                    // 上篮：运一步 → 起跳 → 挑篮 → 落地
 
-/** 球员跑动速度（像素/秒）：大约半场 3 秒，慢/中/快只轻微变化，别让无球跑位跑成赶路。 */
+/** 球员跑动速度（像素/秒）：大约半场 4 秒，慢/中/快只轻微变化，别让无球跑位跑成赶路。 */
 export function playerRunSpeed(pace = 1) {
   const p = Number.isFinite(Number(pace)) ? Number(pace) : 1;
-  return 58 * Math.max(0.94, Math.min(1.1, 0.98 + (p - 1) * 0.06));
+  return 46 * Math.max(0.94, Math.min(1.1, 0.98 + (p - 1) * 0.06));
 }
 const RUN_STRIDE = 22;                 // 跑动时脚在身体前后摆动的幅度（骨骼单位）
 
@@ -1333,7 +1333,6 @@ export function createPixelCourt(host, opts = {}) {
         }
         by.tx = near ? near.tx - att * 12 : by.tx;
         by.ty = near ? near.ty + 8 : by.ty;
-        if (handler) { handler.tx -= att * 10; handler.ty += 8; }
       }
     } else if (beat.type === 'cut') {
       const by = recOf(beat.by);
@@ -1358,12 +1357,18 @@ export function createPixelCourt(host, opts = {}) {
       if (to) { to.tx -= att * 5; to.ty += 4; }
     }
 
+    // 持球人别在原地拍球等战术：掩护/空切/快下时从当前位置继续朝篮筐推进。
+    if (handler && beat.by !== seq.handler && (beat.type === 'screen' || beat.type === 'cut' || beat.type === 'run')) {
+      handler.tx = handler.x + att * 40;
+      handler.ty = handler.y + (handler.y < hoop.y ? 10 : -10);
+    }
+
     for (const rec of off) clampTarget(rec);
     setDefenseTargets(off, def, beat);
     for (const rec of def) clampTarget(rec);
   }
 
-  const DIRECTOR_MS = { pass: 650, run: 800, screen: 1200, cut: 1050, drive: 1100, clear: 850, to: 700 };
+  const DIRECTOR_MS = { pass: 650, run: 800, screen: 1000, cut: 850, drive: 1100, clear: 850, to: 700 };
   const beatTempo = () => Math.max(0.85, Math.min(1.6, state.pace || 1));
 
   function startDirectorBeat(now) {
@@ -1423,8 +1428,10 @@ export function createPixelCourt(host, opts = {}) {
     for (const r of state.players.values()) {
       far = Math.max(far, Math.hypot(r.tx - r.x, r.ty - r.y));
     }
-    // 跑到位再开始战术，不能卡个上限把半场距离硬剪成几百毫秒。
-    state.director.until = now + Math.max(160, (far / speed) * 1000 + 120);
+    // 持球人跑到自己的站位就开打，不等最慢的无球人；其他人边跑边进入战术。
+    const holder = state.players.get(`${seq.side}:${seq.handler}`);
+    const waitDist = holder ? Math.hypot(holder.tx - holder.x, holder.ty - holder.y) : far;
+    state.director.until = now + Math.max(120, (waitDist / speed) * 1000 + 60);
     return true;
   }
 
