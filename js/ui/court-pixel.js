@@ -66,6 +66,11 @@ export function playerRunSpeed(pace = 1) {
 }
 const RUN_STRIDE = 22;                 // 跑动时脚在身体前后摆动的幅度（骨骼单位）
 
+// 到位判断：至少演 minMs，到位才提前；没到位最多等到 maxMs
+export function beatGate(elapsed, ready, minMs, maxMs) {
+  return elapsed >= maxMs || (ready && elapsed >= minMs);
+}
+
 /** 跑动相位按实际走过的距离累加：脚落地那一下往后蹬，身体才往前，不靠人在冰上滑。 */
 export function gaitForDistance(dist, ws = 1) {
   const w = Math.max(0, Number(dist) || 0);
@@ -1113,7 +1118,7 @@ export function createPixelCourt(host, opts = {}) {
           id: p.id, side, num: p.num, pos: p.pos,
           x: side === 'us' ? 280 : 360, y: 240,
           tx: 320, ty: 240, dir: 1,
-          phase: (hashStr(p.id) % 100) / 20, gait: 0,
+          phase: (hashStr(p.id) % 100) / 20, gait: 0, vx: 0, vy: 0,
           pose: null, moving: false, defending: false,
           shooting: false, contesting: false, hasBall: false,
           ball: null, lastBall: null, headTop: null,
@@ -1368,8 +1373,34 @@ export function createPixelCourt(host, opts = {}) {
     for (const rec of def) clampTarget(rec);
   }
 
-  const DIRECTOR_MS = { pass: 650, run: 800, screen: 1000, cut: 850, drive: 1100, clear: 850, to: 700 };
+  const DIRECTOR_MS = { pass: 650, to: 700 };
+  const BEAT_MAX_MS = 2600;   // 无球跑位到位就结束这一拍，跑不到位最多等这么久
   const beatTempo = () => Math.max(0.85, Math.min(1.6, state.pace || 1));
+
+  // 这一拍的人到位就提前结束；传球/失误按球的飞行时间走
+  function beatReady(d, now) {
+    const beat = d.curBeat;
+    if (!beat || beat.type === 'pass' || beat.type === 'to') return false;
+    const rec = state.players.get(`${d.seq.side}:${beat.by}`);
+    const ready = !rec || Math.hypot(rec.tx - rec.x, rec.ty - rec.y) < 8;
+    const tempo = beatTempo();
+    return beatGate(now - (d.beatStart || 0), ready, 620 / tempo, BEAT_MAX_MS / tempo);
+  }
+
+  // 等队友落位或等战术动作到位时，持球人继续小步运球，不站着等
+  function nudgeHandler(d, setup) {
+    if (!d || !state.ballHolder || state.pass || state.shot || state.loose) return;
+    const seq = d.seq;
+    if (state.ballHolder !== seq.handler) return;
+    const rec = state.players.get(`${seq.side}:${seq.handler}`);
+    if (!rec || Math.hypot(rec.tx - rec.x, rec.ty - rec.y) > 4) return;
+    if (!setup && d.curBeat && d.curBeat.by === seq.handler) return;
+    const att = state.attackRight ? 1 : -1;
+    const hoop = HOOPS[state.attackRight ? 'right' : 'left'];
+    rec.tx = rec.x + att * 16;
+    rec.ty = rec.y + (rec.y < hoop.y ? 4 : -4);
+    clampTarget(rec);
+  }
 
   function startDirectorBeat(now) {
     const d = state.director;
@@ -1385,6 +1416,8 @@ export function createPixelCourt(host, opts = {}) {
     }
     const beat = d.steps[d.i++];
     const side = d.seq.side;
+    d.setup = false;
+    d.curBeat = beat;
     directorTargets(beat);
     if (beat.type === 'pass') {
       state.pass = { fromId: beat.from, toId: beat.to, t0: now, dur: (DIRECTOR_MS.pass / beatTempo()) };
@@ -1396,7 +1429,10 @@ export function createPixelCourt(host, opts = {}) {
     } else if (state.ballHolder == null) {
       state.ballHolder = d.seq.handler;
     }
-    d.until = now + (DIRECTOR_MS[beat.type] || 800) / beatTempo();
+    const tempo = beatTempo();
+    d.beatStart = now;
+    d.beatMin = now + 620 / tempo;
+    d.until = now + (beat.type === 'pass' || beat.type === 'to' ? (DIRECTOR_MS[beat.type] || 700) : BEAT_MAX_MS) / tempo;
   }
 
   /** 5v5 回合导演：先演传球/挡拆/空切，演完再执行真正的出手 */
@@ -1416,22 +1452,21 @@ export function createPixelCourt(host, opts = {}) {
       steps,
       i: 0,
       until: 0,
+      setup: true,
+      holderReady: false,
+      curBeat: null,
+      beatMin: 0,
       nextHolder: seq.handler,
     };
     state.ballHolder = seq.handler || null;
     retarget();
-    // 先让两队从上一个半场跑到自己的站位，再开始传球/挡拆/无球跑位。
+    // 先让两队跑向站位；持球人到弧顶就立刻开战术，队友边跑边进入自己的动作。
     directorTargets({ type: 'setup' });
     const now = performance.now();
     const speed = playerRunSpeed(state.pace || 1);
-    let far = 0;
-    for (const r of state.players.values()) {
-      far = Math.max(far, Math.hypot(r.tx - r.x, r.ty - r.y));
-    }
-    // 持球人跑到自己的站位就开打，不等最慢的无球人；其他人边跑边进入战术。
     const holder = state.players.get(`${seq.side}:${seq.handler}`);
-    const waitDist = holder ? Math.hypot(holder.tx - holder.x, holder.ty - holder.y) : far;
-    state.director.until = now + Math.max(120, (waitDist / speed) * 1000 + 60);
+    const waitDist = holder ? Math.hypot(holder.tx - holder.x, holder.ty - holder.y) : 0;
+    state.director.until = now + Math.max(800, (waitDist / speed) * 1000 + 800);
     return true;
   }
 
@@ -1701,13 +1736,23 @@ export function createPixelCourt(host, opts = {}) {
 
     // 5v5 导演：按拍推进传球、挡拆和空切
     if (state.director) {
-      if (!state.director.until) startDirectorBeat(now);
-      else if (now >= state.director.until) {
-        if (state.pass) {
-          state.pass = null;
-          state.ballHolder = state.director?.nextHolder || state.director?.seq?.handler || state.ballHolder;
+      const d = state.director;
+      if (d.setup) {
+        const holder = state.players.get(`${d.seq.side}:${d.seq.handler}`);
+        if (holder && !d.holderReady && Math.hypot(holder.tx - holder.x, holder.ty - holder.y) < 6) {
+          d.holderReady = true;
         }
-        if (state.director) startDirectorBeat(now);
+        if (d.holderReady || now >= d.until) startDirectorBeat(now);
+      } else if (!d.until) startDirectorBeat(now);
+      else {
+        nudgeHandler(d, false);
+        if (now >= d.until || beatReady(d, now)) {
+          if (state.pass) {
+            state.pass = null;
+            state.ballHolder = d.nextHolder || d.seq.handler || state.ballHolder;
+          }
+          if (state.director) startDirectorBeat(now);
+        }
       }
     }
 
@@ -1726,14 +1771,36 @@ export function createPixelCourt(host, opts = {}) {
     for (const rec of state.players.values()) {
       const dx = rec.tx - rec.x; const dy = rec.ty - rec.y;
       const dist = Math.hypot(dx, dy);
-      rec.moving = dist > 1.2;
+      const oldV = Math.hypot(rec.vx || 0, rec.vy || 0);
+      rec.moving = dist > 1.2 || oldV > 4;
       // 用正常跑动速度；加速只给收球出手/抢篮板，不随倍速放大成瞬移。
       const speed = playerRunSpeed(pace) * (rec.gather ? 1.22 : 1) * (rec.rebStart ? 1.22 : 1);
       const ease = Math.min(1, 0.5 + dist / 140);
-      const stepLen = Math.min(dist, speed * ease * dt);
-      if (dist > 0.01) {
-        rec.x += (dx / dist) * stepLen; rec.y += (dy / dist) * stepLen;
-        rec.gait = (rec.gait || 0) + gaitForDistance(stepLen, rec.body ? rec.body.ws : 1);
+      const wantV = dist > 0.01 ? speed * ease : 0;
+      const wantX = dist > 0.01 ? (dx / dist) * wantV : 0;
+      const wantY = dist > 0.01 ? (dy / dist) * wantV : 0;
+      // 速度慢慢加上去、慢慢收住，变向不瞬间硬拐。
+      const k = 1 - Math.exp(-dt * 8);
+      let vx = (rec.vx || 0) + (wantX - (rec.vx || 0)) * k;
+      let vy = (rec.vy || 0) + (wantY - (rec.vy || 0)) * k;
+      const vlen = Math.hypot(vx, vy);
+      if (vlen > speed) { vx = vx / vlen * speed; vy = vy / vlen * speed; }
+      let stepX = vx * dt; let stepY = vy * dt;
+      let moved = Math.hypot(stepX, stepY);
+      if (dist <= 1.2) {
+        stepX = dx; stepY = dy;
+        rec.x = rec.tx; rec.y = rec.ty;
+        rec.vx = 0; rec.vy = 0;
+        moved = dist;
+      } else if (stepX * dx + stepY * dy >= dist * dist) {
+        stepX = dx; stepY = dy;
+        rec.x = rec.tx; rec.y = rec.ty;
+        rec.vx = 0; rec.vy = 0;
+        moved = dist;
+      } else if (moved > 0.001) {
+        rec.x += stepX; rec.y += stepY;
+        rec.vx = vx; rec.vy = vy;
+        rec.gait = (rec.gait || 0) + gaitForDistance(moved, rec.body ? rec.body.ws : 1);
       }
       if (Math.abs(dx) > 1.5) rec.dir = dx > 0 ? 1 : -1;
       else if (!rec.moving && !rec.shooting && !rec.contesting) rec.dir = rec.defending ? -att : att;

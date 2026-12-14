@@ -9,7 +9,7 @@ import { makeOpponent, createGame, simulate, simulateFull, nextQuarter, winner }
 import { teamProfile } from '../js/sim/ratings.js';
 import { ensureBracket, currentSeries, simOthers } from '../js/screens/bracket.js';
 import { buildOffers } from '../js/screens/trade.js';
-import { clutchFollowPose, clutchContestPose, playerRunSpeed, gaitForDistance, runCycle } from '../js/ui/court-pixel.js';
+import { clutchFollowPose, clutchContestPose, playerRunSpeed, gaitForDistance, runCycle, beatGate } from '../js/ui/court-pixel.js';
 
 let failed = 0;
 function ok(name, cond, extra = '') {
@@ -185,6 +185,8 @@ console.log('临场跑位速度');
 {
   const speeds = [0.9, 1.1, 1.6].map((p) => playerRunSpeed(p));
   ok('倍速切换也不会把跑位拉成瞬移', speeds.every((v) => v >= 40 && v <= 54), speeds.map((v) => v.toFixed(1)).join('/'));
+  ok('跑位到位才提前切下一拍', !beatGate(400, true, 620, 2600) && beatGate(650, true, 620, 2600));
+  ok('跑位没到位也不会无限等', !beatGate(2000, false, 620, 2600) && beatGate(2600, false, 620, 2600));
 }
 
 console.log('临场跑位脚步');

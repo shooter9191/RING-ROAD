@@ -3,7 +3,8 @@
 ## 2026-12-14 临场慢下来：每节三回合细演 + 迈腿跑位 + 每节战术带进下一节
 
 - **每节三回合**：`js/screens/game.js` 新增 `QUARTER_PLAYS = 3`、`ensureAnimQuarter` / `animSlotTarget` / `animSlotQuota` / `fastForwardTo` / `advanceQuarter`；每节在 3/4、1/2、1/4 时间窗各细演一个回合（`stepPossession` 用 `simulate(g, { maxPossessions: 1 })`），其余回合直接快进到下一个时间窗。第四节进关键三分钟且前三球已演完时补一球，加时同样每节三球；`runClutch` 也改走 `advanceQuarter`。
-- **不瞬移**：`js/ui/court-pixel.js` 的移动改为 `playerRunSpeed(pace)` 约 46px/s（慢/中/快约 45–47，约半场 4 秒），收球/抢篮板只乘 1.22，不再用原来的指数插值或随倍速放大的速度；`directSeq` 先让持球人跑到自己站位就开始第一拍，不等最慢的无球人；持球人在掩护/空切/快下拍从当前位置继续朝篮筐推进运球，不再原地拍球等人。`DIRECTOR_MS` 调为 650–1100ms/拍（掩护 1000、空切 850，按节奏缩放），起跳前等持球人跑到出手点；传球是球在两人之间飞，接球人由脚本指定。
+- **不瞬移**：`js/ui/court-pixel.js` 的移动改为 `playerRunSpeed(pace)` 约 46px/s（慢/中/快约 45–47，约半场 4 秒），收球/抢篮板只乘 1.22，不再用原来的指数插值或随倍速放大的速度；`directSeq` 先让持球人跑到自己站位就开第一拍，不等最慢的无球人；持球人在掩护/空切/快下拍从当前位置继续朝篮筐推进运球，不再原地拍球等人。`DIRECTOR_MS` 只保留传球 650ms、失误 700ms，`BEAT_MAX_MS = 2600`：每一拍在 `beatReady`／`beatGate` 里至少演 620ms，做动作的人跑到目标 8px 内就提前切下一拍，否则最多等 2600ms；起跳前等持球人跑到出手点；传球是球在两人之间飞，接球人由脚本指定。
+- **跑位节奏**：`tick` 里 `d.setup` 只等持球人到自己的弧顶站位（`holderReady`）或兜底时间到，队友边跑边进入动作，不再等全体队友落位；非 setup 拍里 `nudgeHandler` 只在持球人非当前动作人时给一个小步推进目标（16px），避免原地拍球。普通球员移动改为速度插值（`k = 1 - exp(-dt*8)`、`ease = 0.5 + dist/140`），起步/收步/变向平滑，实际移动距离累加 `gait`。
 - **腿部跑步动画**：`court-pixel.js` 新增 `gaitForDistance` / `runCycle`，`poseRun` 的左右腿按跑动相位交替迈步、抬脚屈膝（摆幅 22u、抬脚 14u），手臂反向摆动、躯干前倾并随步频起伏；`tick` 用每帧实际走过的距离累加 `rec.gait`，角色不是滑行，步频与移动距离对齐。最后一球回放的运球推进也累加 `gait`。跑动时姿势混合提高，避免脚步被过渡糊掉。
 - **一回合一次演出**：`playCourtEvents` 优先让 `directSeq` 演完传球/挡拆/空切/快攻，再出手；`waitCourt` 等整个回合结束才推进下一个回合。`skip` 只跳过本节剩余时间。
 - **更多无球跑位**：`js/sim/engine.js` 的 `possessionSequence` 按进攻战术生成起手式：快攻 `run` 双人快下、单打 `clear`+弱侧空切、三分 `screen`+空切、内线强攻 `screen`+顺下、平衡/内外结合 `cut`+`screen`；每次传球前最多可走两步无球。防守按人盯人/联防/紧逼/夹击/换防分别站位，紧逼盯持球人，夹击核心合围。
