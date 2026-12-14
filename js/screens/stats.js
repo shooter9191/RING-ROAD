@@ -3,11 +3,12 @@ import { el } from '../ui/dom.js';
 import { appBar } from '../ui/chrome.js';
 import { teamProfile } from '../sim/ratings.js';
 import {
-  playerAverages, leagueLeaders, championBoard, recordBoard, loadRecords, CAP, saveState,
+  playerAverages, leagueLeaders, championBoard, recordBoard, loadRecords, saveState,
 } from '../state.js';
 import { loadUnlocked, ACHIEVEMENTS } from '../data/achievements.js';
 import { leagueStarBoard } from '../dynasty.js';
 import { raftersScene } from '../ui/rafters.js';
+import { capLimit, fmtFans, socialFollowers } from '../sim/social.js';
 
 const fmt1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
 const pct = (v) => `${Math.round(v * 100)}%`;
@@ -130,7 +131,8 @@ function teamDashboard(run) {
   };
   chips.append(chip('已打场次', String(t.games)));
   chips.append(chip('纸面实力', String(Math.round(prof.overall))));
-  chips.append(chip('工资帽', `$${fmt1((run.baseCap || CAP) - run.cap)}M / $${run.baseCap || CAP}M`));
+  chips.append(chip('工资帽', `$${fmt1(capLimit(run) - run.cap)}M / $${fmt1(capLimit(run))}M`));
+  chips.append(chip('球迷', fmtFans(socialFollowers(run))));
   chips.append(chip('当前走势', streakText(games) || '—'));
   dash.append(chips);
   return dash;

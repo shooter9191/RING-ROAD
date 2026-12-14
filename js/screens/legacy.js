@@ -1,18 +1,21 @@
 // 王朝结算：50 季（或自己收尾）之后，把穹顶上的球衣换算成分数，可以传排行榜。
 import { el, toast } from '../ui/dom.js';
 import { money } from '../ui/chrome.js';
-import { saveState, loadState, pushRecord, newRun, CAP } from '../state.js';
+import { saveState, loadState, pushRecord, newRun } from '../state.js';
 import { confirmNewRun } from '../ui/cover.js';
 import { endDynasty, DYNASTY_MAX_SEASONS } from '../dynasty.js';
 import { fetchTop, submitScore, submitChallenge, renderBoard } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
 import { buildDynastyCard, shareCard } from '../ui/share-card.js';
 import { raftersScene } from '../ui/rafters.js';
+import { capLimit } from '../sim/social.js';
+import { checkAchievements } from '../data/achievements.js';
 
 export function render(host, app) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
   if (!run.legacy) endDynasty(run);
+  checkAchievements(run);
   paint(host, app);
 }
 
@@ -185,7 +188,7 @@ function archive(run) {
     // 补传时靠它精确定位这一条（没有 ts 就只能整批标记，会把没传上去的也标成已传）
     ts: Date.now(),
     champion: (L.titles || 0) > 0,
-    spent: Math.round(((run.baseCap || CAP) - run.cap) * 10) / 10,
+    spent: Math.round((capLimit(run) - run.cap) * 10) / 10,
     wins: run.career?.w || 0,
     losses: run.career?.l || 0,
     season: L.seasons || 0,

@@ -9,6 +9,7 @@ import { CHAMPION_TEAMS } from './data/champions.js';
 import { seasonTeams } from './data/teams.js';
 import { makeRookieClass, makeFreeAgents } from './data/rookies.js';
 import { buildSchedule } from './state.js';
+import { advanceSocialSeason, marketStarFreeAgents, capLimit } from './sim/social.js';
 
 const BASE_CAP = 140;
 const DIMS = ['off', 'def', 'play', 'reb', 'phys', 'clutch'];
@@ -464,6 +465,7 @@ export function runOffseason(run) {
   run.career.l += l;
   run.career.seasons += 1;
   if (run.champion) run.career.titles += 1;
+  advanceSocialSeason(run);
 
   // 记下老化前的纸面实力，休赛期结束好对比
   run.paperBefore = Math.round(teamProfile(run).overall * 10) / 10;
@@ -584,6 +586,9 @@ export function runOffseason(run) {
       freshEntrant: true,
     });
   }
+  // 大球市：球市等级越高，越有超级明星愿意主动来投
+  const marketStars = marketStarFreeAgents(run, fa);
+  for (const p of marketStars) fa.push(p);
   fa.sort((a, b) => b.overall - a.overall);
 
   // 王朝编年史：每季留一条，数据馆里能一季一季翻
@@ -605,7 +610,7 @@ export function runOffseason(run) {
       ppg: Math.round(((run.stats?.team?.pts || 0) / games) * 10) / 10,
       opp: Math.round(((run.stats?.team?.opp || 0) / games) * 10) / 10,
       paper: run.paperBefore,
-      cap: Math.round(((run.baseCap || 0) - (run.cap || 0)) * 10) / 10,
+      cap: Math.round((capLimit(run) - (run.cap || 0)) * 10) / 10,
       awards: awards.map((a) => ({ cn: a.cn, label: a.label, kind: a.kind })),
       jerseys: honored.map((j) => ({ cn: j.cn, num: j.num })),
       top: rows.slice(0, 3).map((r) => ({ cn: nameOf(r.id), ppg: Math.round(r.ppg * 10) / 10, rpg: Math.round(r.rpg * 10) / 10, apg: Math.round(r.apg * 10) / 10 })),
@@ -633,7 +638,7 @@ export function runOffseason(run) {
 
 /** 剩余工资帽 = 工资帽 - 名单里所有合同的价钱 */
 export function recomputeCap(run) {
-  const base = run.baseCap || BASE_CAP;
+  const base = capLimit(run);
   const spent = (run.roster || []).reduce((s, p) => s + (p.price || 0), 0);
   // 球探报告也是要花钱的：从本季工资帽里扣
   const scout = run.scoutSpend || 0;

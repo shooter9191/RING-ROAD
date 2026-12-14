@@ -3,6 +3,7 @@
 import { el, toast, modal } from './dom.js';
 import { teamLabel } from './player.js';
 import { CAP, ROSTER_SIZE } from '../state.js';
+import { capLimit } from '../sim/social.js';
 
 export function money(v) {
   const n = Math.round(v * 10) / 10;
@@ -27,7 +28,7 @@ export function appBar(run, { step = '', right = [], onExit, exit } = {}) {
   bar.append(brand);
 
   // 工资帽（挑战模式可能把帽改小）
-  const baseCap = run.baseCap || CAP;
+  const baseCap = capLimit(run) || CAP;
   const spent = baseCap - run.cap;
   const pct = Math.max(0, Math.min(1, spent / baseCap));
   const cap = el('div.capbar');

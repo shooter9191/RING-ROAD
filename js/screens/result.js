@@ -10,6 +10,7 @@ import { buildShareCard, shareCard } from '../ui/share-card.js';
 import { checkAchievements, loadUnlocked, ACHIEVEMENTS } from '../data/achievements.js';
 import { markCleared, loadCleared } from '../data/challenges.js';
 import { submitDaily } from '../ui/online.js';
+import { advanceSocialSeason, marketSummary, capLimit, fmtFans } from '../sim/social.js';
 
 const ROUND_CN = ['首轮', '半决赛', '总决赛'];
 
@@ -31,6 +32,8 @@ export function render(host, app) {
   if (!run) { app.go('title'); return; }
   const champion = !!run.champion;
   const profile = teamProfile(run);
+  advanceSocialSeason(run);
+  const social = marketSummary(run);
 
   // 条件链：拿冠军就算通关，记在本机（解锁下一关）
   if (champion && run.challenge && run.challenge.id && run.challenge.id !== 'standard') {
@@ -112,6 +115,7 @@ export function render(host, app) {
     ['体系', profile.system.name],
     ['默契', `${profile.chem >= 0 ? '+' : ''}${profile.chem.toFixed(1)}`],
     ['队内最强', best ? best.cn : '—'],
+    ['球迷', fmtFans(social.followers)],
   ];
   for (const [k, v] of items) {
     const cell = el('div.res-cell');
@@ -234,11 +238,13 @@ export function render(host, app) {
 
   const statsBtn = el('button.btn.btn-outline', { text: '查看数据' });
   statsBtn.onclick = () => { archive(run, champion); app.go('stats'); };
+  const socialBtn = el('button.btn.btn-outline', { text: '球队社媒' });
+  socialBtn.onclick = () => { archive(run, champion); app.go('social'); };
   const almanacBtn = el('button.btn.btn-outline', { text: '王朝年鉴' });
   almanacBtn.onclick = () => { archive(run, champion); app.go('almanac'); };
   const home = el('button.btn.btn-outline', { text: '回标题' });
   home.onclick = () => { archive(run, champion); app.state = null; app.go('title'); };
-  actions.append(again, img, share, statsBtn, almanacBtn, home);
+  actions.append(again, img, share, statsBtn, socialBtn, almanacBtn, home);
   wrap.append(actions);
   host.append(wrap);
   archive(run, champion);
@@ -303,7 +309,7 @@ function archive(run, champion) {
     result: champion ? '总冠军' : `常规赛 ${run.season.record.w}-${run.season.record.l}`,
     date: new Date().toLocaleDateString('zh-CN'),
     champion: !!champion,
-    spent: Math.round(((run.baseCap || CAP) - run.cap) * 10) / 10,
+    spent: Math.round((capLimit(run) - run.cap) * 10) / 10,
     wins: run.season.record.w,
     losses: run.season.record.l,
     seed: run.season.seed || null,

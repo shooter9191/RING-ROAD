@@ -1,0 +1,97 @@
+/* 球队社媒：粉丝、球市、发帖与流言 */
+.soc-page{max-width:1180px;margin:0 auto;padding:clamp(16px,2.4vw,30px) clamp(14px,3vw,40px) 64px}
+.soc-head h1{font-family:var(--f-disp);font-size:clamp(32px,4.4vw,52px);line-height:1.04;letter-spacing:-.02em;margin:6px 0 8px;overflow-wrap:anywhere}
+.soc-head .sub{color:var(--dim);font-size:13px;line-height:1.8;max-width:640px}
+
+.soc-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px;align-items:stretch;margin-top:20px;padding:clamp(18px,2.6vw,26px);border:1px solid var(--line);background:linear-gradient(135deg,color-mix(in srgb,var(--amber) 10%,transparent),rgba(255,255,255,.01) 62%)}
+.soc-fans{min-width:0;display:flex;flex-direction:column;gap:4px}
+.soc-k{font-family:var(--f-mono);font-size:9px;letter-spacing:.16em;color:var(--dim2);text-transform:uppercase}
+.soc-big{font-family:var(--f-disp);font-size:clamp(44px,6vw,66px);line-height:1;color:var(--amber2);font-weight:700;overflow-wrap:anywhere}
+.soc-tierline{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin-top:2px}
+.soc-tierline em{font-style:normal;font-family:var(--f-mono);font-size:11px;color:var(--amber2);border:1px solid color-mix(in srgb,var(--amber) 42%,transparent);padding:2px 7px;border-radius:4px}
+.soc-tierline span{font-size:11px;color:var(--dim)}
+.soc-progress{height:7px;margin-top:12px;background:rgba(255,255,255,.08);border-radius:2px;overflow:hidden}
+.soc-progress i{display:block;height:100%;background:linear-gradient(90deg,var(--amber),var(--amber2));border-radius:2px;transition:width .25s ease}
+.soc-next{margin:6px 0 0;font-size:11px;color:var(--dim2)}
+.soc-marketline{margin:5px 0 0;font-size:11px;line-height:1.6;color:var(--dim);border-top:1px dashed var(--line);padding-top:7px;overflow-wrap:anywhere}
+
+.soc-perks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.soc-perk{padding:12px 13px;border:1px solid var(--line);background:rgba(0,0,0,.2);min-width:0;display:flex;flex-direction:column;gap:4px}
+.soc-perk.is-on{border-color:color-mix(in srgb,var(--amber) 38%,transparent);background:color-mix(in srgb,var(--amber) 6%,transparent)}
+.soc-perk span{font-family:var(--f-mono);font-size:9px;letter-spacing:.1em;color:var(--dim2)}
+.soc-perk b{font-family:var(--f-mono);font-size:17px;color:var(--text);line-height:1.25}
+.soc-perk em{font-style:normal;font-size:10px;line-height:1.5;color:var(--dim)}
+.soc-perk.is-on em{color:var(--amber2)}
+
+.soc-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start;margin-top:20px}
+.soc-main,.soc-side{min-width:0;display:flex;flex-direction:column;gap:14px}
+.soc-sec{border:1px solid var(--line);background:rgba(255,255,255,.015);padding:16px 18px;min-width:0}
+.soc-sec .sec-title{margin-bottom:12px}
+.soc-actions{display:flex;flex-wrap:wrap;gap:8px}
+.soc-sub{margin:18px 0 8px;font-family:var(--f-mono);font-size:10px;letter-spacing:.12em;color:var(--dim2);font-weight:500}
+.soc-players{display:flex;flex-direction:column;gap:6px}
+.soc-player{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--line);background:rgba(0,0,0,.16);min-width:0}
+.soc-pinfo{min-width:0;display:flex;flex-direction:column;gap:2px}
+.soc-pinfo b{font-size:12.5px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
+.soc-pinfo span{font-family:var(--f-mono);font-size:9.5px;color:var(--dim2);line-height:1.45}
+.soc-pacts{display:flex;gap:6px;flex:none}
+.soc-critic{color:#e8b09a;border-color:rgba(224,138,106,.35)}
+.soc-critic:hover{border-color:rgba(224,138,106,.6);background:rgba(224,138,106,.08)}
+.soc-help{margin:12px 0 0;font-size:11px;line-height:1.8;color:var(--dim2)}
+
+.soc-rumors{display:flex;flex-direction:column;gap:10px}
+.soc-rumor{padding:12px 13px;border:1px solid var(--line);border-left:2px solid var(--line2);background:rgba(0,0,0,.16);min-width:0}
+.soc-rumor.is-hot{border-left-color:var(--amber)}
+.soc-rumor-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px}
+.soc-source{font-size:11px;font-weight:600;color:var(--text)}
+.soc-trust{font-family:var(--f-mono);font-size:9px;padding:1px 6px;border-radius:3px;border:1px solid var(--line2);color:var(--dim)}
+.soc-trust.is-high{color:var(--amber2);border-color:color-mix(in srgb,var(--amber) 45%,transparent)}
+.soc-trust.is-low{color:var(--dim2)}
+.soc-kind{margin-left:auto;font-family:var(--f-mono);font-size:9px;color:var(--dim2)}
+.soc-rumor h3{margin:0 0 4px;font-size:13px;line-height:1.45;color:var(--text);font-weight:600;overflow-wrap:anywhere}
+.soc-rumor p{margin:0;font-size:11.5px;line-height:1.75;color:var(--dim);overflow-wrap:anywhere}
+.soc-rumor-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;padding-top:8px;border-top:1px dashed var(--line)}
+.soc-rumor-meta > span{font-family:var(--f-mono);font-size:9.5px;color:var(--dim2);overflow-wrap:anywhere}
+.soc-replied{font-style:normal;font-family:var(--f-mono);font-size:9.5px;color:#8ddcb8}
+
+.soc-pulse{display:flex;flex-direction:column;gap:6px}
+.soc-pulse-row{display:flex;align-items:flex-start;gap:8px;padding:7px 8px;border-left:2px solid var(--line2);background:rgba(0,0,0,.16)}
+.soc-pulse-tag{flex:none;font-family:var(--f-mono);font-size:9px;font-weight:600;padding:2px 5px;border-radius:3px;margin-top:1px}
+.soc-pulse-tag.is-win{color:var(--green);background:rgba(67,196,137,.12)}
+.soc-pulse-tag.is-loss{color:var(--red);background:rgba(224,90,69,.12)}
+.soc-pulse-row > div{min-width:0;display:flex;flex-direction:column;gap:2px}
+.soc-pulse-row b{font-size:11.5px;font-weight:500;color:var(--text);overflow-wrap:anywhere}
+.soc-pulse-row span:last-child{font-size:10px;line-height:1.55;color:var(--dim2)}
+
+.soc-feed-list{display:flex;flex-direction:column;gap:10px}
+.soc-post{padding:12px 13px;border:1px solid var(--line);border-left:2px solid var(--line2);background:rgba(0,0,0,.16);min-width:0}
+.soc-post.is-good{border-left-color:rgba(67,196,137,.55)}
+.soc-post.is-hot{border-left-color:rgba(224,138,106,.65)}
+.soc-post.is-gold{border-left-color:var(--amber);background:color-mix(in srgb,var(--amber) 5%,transparent)}
+.soc-post-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px}
+.soc-tag{font-family:var(--f-mono);font-size:9px;color:var(--amber2);border:1px solid color-mix(in srgb,var(--amber) 35%,transparent);padding:1px 6px;border-radius:3px}
+.soc-post-top time{font-family:var(--f-mono);font-size:9px;color:var(--dim2)}
+.soc-gain{margin-left:auto;font-family:var(--f-mono);font-size:10px;font-weight:500;color:#8ddcb8}
+.soc-post h3{margin:0 0 4px;font-size:13px;line-height:1.5;color:var(--text);font-weight:600;overflow-wrap:anywhere}
+.soc-post p{margin:0;font-size:11.5px;line-height:1.8;color:var(--dim);overflow-wrap:anywhere}
+.soc-comments{display:flex;flex-direction:column;gap:4px;margin-top:9px;padding-top:8px;border-top:1px dashed var(--line)}
+.soc-comment{font-size:10.5px;line-height:1.6;color:var(--dim2)}
+.soc-comment::before{content:"› ";color:var(--amber)}
+
+.soc-foot{margin:20px 0 0;font-size:10.5px;line-height:1.8;color:var(--dim2)}
+.tr-rumors{margin-top:28px}
+
+@media(max-width:820px){
+  .soc-hero{grid-template-columns:1fr}
+  .soc-grid{grid-template-columns:1fr}
+  .soc-sec{padding:14px}
+  .soc-page{padding-bottom:48px}
+}
+@media(max-width:520px){
+  .soc-perks{grid-template-columns:1fr}
+  .soc-player{flex-wrap:wrap}
+  .soc-pacts{width:100%;justify-content:flex-end}
+  .soc-actions .btn{flex:1 1 auto;justify-content:center}
+  .soc-rumor-meta{align-items:flex-start}
+  .soc-kind{margin-left:0}
+}

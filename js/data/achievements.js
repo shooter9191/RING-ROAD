@@ -16,6 +16,14 @@ export const ACHIEVEMENTS = [
   { id: 'forty', name: '得分机器', desc: '有球员单场拿到 40 分', icon: '✸' },
   { id: 'triple-double', name: '三双', desc: '有球员单场打出三双', icon: '❖' },
   { id: 'buzzer', name: '压哨绝杀', desc: '终场前 1 秒内投进制胜球', icon: '⌛' },
+  { id: 'social-first', name: '开门营业', desc: '发出第一条球队社媒', icon: '✎' },
+  { id: 'social-100k', name: '十万球迷', desc: '球队社媒粉丝达到 10 万', icon: '◉' },
+  { id: 'social-1m', name: '百万流量', desc: '球队社媒粉丝达到 100 万', icon: '✦' },
+  { id: 'market-big', name: '大球市', desc: '把球队经营到 250 万粉丝，成为大球市', icon: '⌂' },
+  { id: 'social-30m', name: '顶流豪门', desc: '球队社媒粉丝达到 3000 万', icon: '♕' },
+  { id: 'dynasty-10', name: '十年树木', desc: '带队打满 10 个赛季', icon: 'Ⅹ' },
+  { id: 'dynasty-50', name: '半世纪', desc: '带队打满 50 个赛季', icon: 'Ⅼ' },
+  { id: 'dynasty-50-social', name: '半世纪顶流', desc: '打满 50 个赛季并拥有 3000 万粉丝', icon: '★' },
 ];
 
 const KEY = 'r2r.ach';
@@ -58,6 +66,17 @@ export function checkAchievements(run) {
     if (maxOvr < 90) add('no-star');
     if (run.season.seed >= 7) add('cinderella');
   }
+  const social = run.social || {};
+  const followers = Number(social.followers) || 0;
+  if ((social.posts || 0) > 0) add('social-first');
+  if (followers >= 100000) add('social-100k');
+  if (followers >= 1000000) add('social-1m');
+  if (followers >= 2500000) add('market-big');
+  if (followers >= 30000000) add('social-30m');
+  const seasonsDone = Math.max(run.career?.seasons || 0, run.phase === 'result' ? (run.seasonNo || 1) : 0);
+  if (seasonsDone >= 10) add('dynasty-10');
+  if (seasonsDone >= 50) add('dynasty-50');
+  if (seasonsDone >= 50 && followers >= 30000000) add('dynasty-50-social');
   saveUnlocked([...have]);
   return hit.map((id) => ACHIEVEMENTS.find((a) => a.id === id)).filter(Boolean);
 }

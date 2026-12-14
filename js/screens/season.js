@@ -38,6 +38,7 @@ function paint(host, app) {
       { label: `${run.season.record.w} 胜 ${run.season.record.l} 负` },
       { label: '阵容', onClick: () => app.go('lineup') },
       { label: '数据', onClick: () => app.go('stats') },
+      { label: '社媒', onClick: () => { saveState(run); app.go('social'); } },
       tradeOpen ? { label: '交易 · 未使用', onClick: () => app.go('trade') } : null,
     ].filter(Boolean),
     onExit: () => { saveState(run); app.go('title'); },

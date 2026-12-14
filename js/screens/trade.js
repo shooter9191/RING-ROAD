@@ -9,6 +9,7 @@ import { saveState } from '../state.js';
 import { maybeRetireJersey, flushHonors } from '../dynasty.js';
 import { bumpDex } from '../ui/dex.js';
 import { makeFreeAgents } from '../data/rookies.js';
+import { renderRumorList } from './social.js';
 
 export function render(host, app) {
   const run = app.state;
@@ -203,6 +204,13 @@ function paint(host, app) {
 
   // 买断市场
   wrap.append(buyoutSection(run, app));
+
+  const rumors = el('section.tr-rumors');
+  rumors.append(sectionTitle('流言与回应', '跟队记者和球探都在猜这笔交易。公开回应能涨粉，也能让球迷知道球队的态度。'));
+  const rumorBox = el('div.soc-rumors');
+  renderRumorList(rumorBox, run, run.trades.offers, () => paint(host, app));
+  rumors.append(rumorBox);
+  wrap.append(rumors);
 
   // 三份报价都谈不成的时候，得让人一眼看到出路
   const locked = run.roster.filter((p) => p.locked);

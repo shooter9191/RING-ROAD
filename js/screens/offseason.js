@@ -10,6 +10,7 @@ import { saveState, ROSTER_SIZE } from '../state.js';
 import { buildOffers, offerPlayer } from './trade.js';
 import { makeWalkOn } from '../data/rookies.js';
 import { bumpDex } from '../ui/dex.js';
+import { marketSummary, capLimit } from '../sim/social.js';
 import {
   resign, release, signPlayer, startNextSeason, canStartSeason, recomputeCap, refreshLineup,
   maybeRetireJersey, legacyScore, JERSEY_THRESHOLD, endDynasty, DYNASTY_MAX_SEASONS, flushHonors,
@@ -70,7 +71,10 @@ function paint(host, app) {
 
   host.append(appBar(run, {
     step: `休赛期 · 第 ${off.seasonNo} / ${DYNASTY_MAX_SEASONS} 季结束`,
-    right: [{ label: `王朝 ${run.career?.seasons || 1} 季` }],
+    right: [
+      { label: `王朝 ${run.career?.seasons || 1} 季` },
+      { label: '球队社媒', onClick: () => { saveState(run); app.go('social'); } },
+    ],
     onExit: () => { saveState(run); app.go('title'); },
   }));
 
@@ -366,8 +370,18 @@ function fillStep(run, off, host, app) {
     return sec;
   }
   sec.append(overCapBar(run, off, host, app));
+  const market = marketSummary(run);
+  if (market.tier.starSlots > 0) {
+    sec.append(el('p.off-note', {
+      text: `${market.tier.name}：本季有 ${market.tier.starSlots} 位超级明星愿意听报价（带「球星来投」标记），大球市还让工资帽多出 $${money(market.capBonus)}M。`,
+    }));
+  }
   const list = el('div.draft-list');
-  for (const p of (off.fa || []).slice(0, 6)) {
+  const visibleFa = [
+    ...(off.fa || []).filter((p) => p.marketStar),
+    ...(off.fa || []).filter((p) => !p.marketStar),
+  ].slice(0, 6);
+  for (const p of visibleFa) {
     const card = el('button.draft-card');
     const top = el('div.dc-top');
     top.append(el('span.of-pos', { text: p.pos }));
@@ -375,7 +389,9 @@ function fillStep(run, off, host, app) {
     top.append(el('span.dc-ovr', { text: String(Math.round(p.overall)) }));
     top.append(el('span.dc-price', { text: `$${money(p.salary)}M` }));
     card.append(top);
-    card.append(el('span.dc-meta', { text: `${p.age} 岁 · 自由球员${p.freshEntrant ? ' · 本季新登场' : ''}` }));
+    card.append(el('span.dc-meta', {
+      text: `${p.age} 岁 · ${p.marketStar ? `球星来投${p.marketNote ? `（${p.marketNote}）` : ''}` : '自由球员'}${p.freshEntrant ? ' · 本季新登场' : ''}`,
+    }));
     card.onclick = () => {
       const res = signPlayer(run, p, { overCap: !!off.overCap });
       if (!res.ok) { toast(res.msg, 'bad'); return; }
@@ -517,7 +533,7 @@ function readyStep(run, off) {
     list.append(row);
   }
   sec.append(list);
-  sec.append(el('p.off-note', { text: `工资帽剩余 $${money(run.cap)}M（本赛季帽 $${money(run.baseCap || 140)}M）。` }));
+  sec.append(el('p.off-note', { text: `工资帽剩余 $${money(run.cap)}M（本赛季帽 $${money(capLimit(run))}M）。` }));
 
   // 超帽 / 名单不满的提醒：能开季，但要说清代价
   const gate = canStartSeason(run);

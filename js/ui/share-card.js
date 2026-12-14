@@ -4,6 +4,7 @@
 import { SYSTEM_BY_ID } from '../data/systems.js';
 import { ROLE_CN } from '../state.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
+import { capLimit } from '../sim/social.js';
 
 const W = 1080;
 const H = 1440;
@@ -103,7 +104,7 @@ export async function buildShareCard(run, champion) {
   g.font = `400 24px ${FONT}`;
   g.fillText('常规赛战绩', 80, 508);
 
-  const spent = Math.round(((run.baseCap || 140) - run.cap) * 10) / 10;
+  const spent = Math.round((capLimit(run) - run.cap) * 10) / 10;
   g.textAlign = 'right';
   g.fillStyle = '#e9e7e1';
   g.font = `600 44px ${NUM}`;

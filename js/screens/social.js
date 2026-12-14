@@ -1,0 +1,254 @@
+// 球队社媒：涨粉、发帖、回应流言，把球队经营成大球市。
+import { el, toast } from '../ui/dom.js';
+import { appBar, money, sectionTitle } from '../ui/chrome.js';
+import { saveState } from '../state.js';
+import { overallOf } from '../sim/ratings.js';
+import { checkAchievements } from '../data/achievements.js';
+import {
+  ensureSocial, marketSummary, fmtFans, SOCIAL_POSTS_PER_SEASON,
+  postHype, supportPlayer, criticizePlayer, postSeasonWrap,
+  getRumors, respondRumor,
+} from '../sim/social.js';
+
+function backTarget(run) {
+  if (run.phase === 'result') return ['result', '回到结算'];
+  if (run.phase === 'offseason' && run.offseason) return ['offseason', '回到休赛期'];
+  if (run.phase === 'legacy') return ['legacy', '回到王朝结算'];
+  if (run.phase === 'season') return ['season', '回到赛季'];
+  return ['title', '回到标题'];
+}
+
+function announceAchievements(run) {
+  const fresh = checkAchievements(run);
+  if (fresh.length) toast(`解锁成就：${fresh.map((a) => a.name).join('、')}`, 'good');
+}
+
+export function render(host, app) {
+  const run = app.state;
+  if (!run) { app.go('title'); return; }
+  paint(host, app);
+}
+
+function paint(host, app) {
+  const run = app.state;
+  const s = ensureSocial(run);
+  const social = marketSummary(run);
+  const seasonNo = run.seasonNo || 1;
+  const canWrap = (run.champion || run.offseason || ['result', 'offseason', 'legacy'].includes(run.phase))
+    && s.wrapSeason !== seasonNo;
+  const [back, backLabel] = backTarget(run);
+
+  host.innerHTML = '';
+  const wrap = el('div.soc-page');
+  wrap.append(appBar(run, {
+    step: `球队社媒 · 第 ${seasonNo} 季`,
+    right: [{ label: backLabel, onClick: () => { saveState(run); app.go(back); } }],
+  }));
+
+  const head = el('div.soc-head');
+  head.append(el('p.eyebrow', { html: '<i></i>球队自媒体' }));
+  head.append(el('h1', { text: '把球队做成一座城' }));
+  head.append(el('p.sub', { text: '发帖涨粉，回应交易流言。粉丝越多，球市越大——工资帽更高，超级明星也更愿意来投。' }));
+  wrap.append(head);
+
+  const hero = el('div.soc-hero');
+  const fans = el('div.soc-fans');
+  fans.append(el('span.soc-k', { text: '球迷总数' }));
+  fans.append(el('b.soc-big', { text: fmtFans(social.followers) }));
+  const tierLine = el('div.soc-tierline');
+  tierLine.append(el('em', { text: social.tier.name }));
+  tierLine.append(el('span', { text: social.tier.desc }));
+  fans.append(tierLine);
+  const track = el('div.soc-progress');
+  const fill = el('i');
+  fill.style.width = `${Math.max(0, Math.min(100, Math.round(social.progress * 100)))}%`;
+  track.append(fill);
+  fans.append(track);
+  fans.append(el('p.soc-next', {
+    text: social.next
+      ? `距离「${social.next.name}」还差 ${fmtFans(social.next.min - social.followers)}`
+      : '已经站在联盟商业价值的顶端。',
+  }));
+  fans.append(el('p.soc-marketline', {
+    text: `主场热度：上座率 ${social.attendancePct}% · 门票与周边约 $${money(social.gateM)}M/季`,
+  }));
+  hero.append(fans);
+
+  const perks = el('div.soc-perks');
+  const perk = (k, v, note, on = false) => {
+    const cell = el('div.soc-perk' + (on ? '.is-on' : ''));
+    cell.append(el('span', { text: k }));
+    cell.append(el('b', { text: v }));
+    if (note) cell.append(el('em', { text: note }));
+    return cell;
+  };
+  perks.append(perk('球市工资帽', `+$${money(social.capBonus)}M`, `本季帽 $${money(social.capLimit)}M`, social.capBonus > 0));
+  perks.append(perk('本季发帖', `${social.postsLeft} / ${SOCIAL_POSTS_PER_SEASON}`, '每季刷新 4 次', social.postsLeft > 0));
+  perks.append(perk('球星引力', social.tier.starSlots ? `每季 ${social.tier.starSlots} 位` : '还没开启', social.tier.starSlots ? '自由市场主动来投' : '升到「全国热门」开启', social.tier.starSlots > 0));
+  hero.append(perks);
+  wrap.append(hero);
+
+  const act = (res) => {
+    if (!res?.ok) { toast(res?.msg || '没发出去', 'bad'); return; }
+    saveState(run);
+    toast(res.msg || '发出去了', 'good');
+    announceAchievements(run);
+    paint(host, app);
+  };
+
+  const grid = el('div.soc-grid');
+  const mainCol = el('div.soc-main');
+
+  const ops = el('section.soc-sec');
+  ops.append(sectionTitle('运营台', `本季还剩 ${social.postsLeft} 次发帖。发帖会立刻涨粉；球迷也爱看你怎么回应流言。`));
+  const actions = el('div.soc-actions');
+  const hype = el('button.btn.btn-primary', { text: '发一条赛前喊话' });
+  hype.disabled = social.postsLeft <= 0;
+  hype.onclick = () => act(postHype(run));
+  actions.append(hype);
+  if (canWrap) {
+    const wrapBtn = el('button.btn.btn-outline', { text: '发赛季总结' });
+    wrapBtn.disabled = social.postsLeft <= 0;
+    wrapBtn.onclick = () => act(postSeasonWrap(run));
+    actions.append(wrapBtn);
+  }
+  ops.append(actions);
+
+  ops.append(el('h3.soc-sub', { text: '球员风向' }));
+  const rosterList = el('div.soc-players');
+  for (const p of run.roster || []) {
+    const row = el('div.soc-player');
+    const info = el('div.soc-pinfo');
+    info.append(el('b', { text: p.cn }));
+    info.append(el('span', {
+      text: `${p.pos} · 综合 ${Math.round(p.overall || overallOf(p.r))} · $${money(p.price ?? p.salary ?? 0)}M`,
+    }));
+    row.append(info);
+    const pacts = el('div.soc-pacts');
+    const sup = el('button.btn.btn-outline.btn-sm', { text: '力挺', onclick: () => act(supportPlayer(run, p.id)) });
+    const cri = el('button.btn.btn-outline.btn-sm.soc-critic', { text: '点名批评', onclick: () => act(criticizePlayer(run, p.id)) });
+    sup.disabled = social.postsLeft <= 0;
+    cri.disabled = social.postsLeft <= 0;
+    pacts.append(sup, cri);
+    row.append(pacts);
+    rosterList.append(row);
+  }
+  if (!run.roster?.length) rosterList.append(el('p.off-empty', { text: '名单里还没有球员。' }));
+  ops.append(rosterList);
+  ops.append(el('p.soc-help', {
+    text: '支持球员和点名批评都能涨粉；批评更刺激流量，但别指望每次都被点赞。赛季结束后按战绩、季后赛和冠军再结算一次球迷增长。',
+  }));
+  mainCol.append(ops);
+
+  const sideCol = el('div.soc-side');
+
+  const rumorsSec = el('section.soc-sec');
+  rumorsSec.append(sectionTitle('交易流言', '跟队记者、联盟消息人士和匿名球探的消息，可信度有高有低。公开回应能涨粉。'));
+  const rumorBox = el('div.soc-rumors');
+  const offers = run.trades?.offers?.length ? run.trades.offers : null;
+  renderRumorList(rumorBox, run, offers, () => paint(host, app));
+  rumorsSec.append(rumorBox);
+  if (run.phase === 'season' && run.season?.idx >= 5 && !run.trades?.done) {
+    rumorsSec.append(el('button.btn.btn-ghost.btn-sm', {
+      text: '去交易市场看完整报价',
+      onclick: () => { saveState(run); app.go('trade'); },
+    }));
+  }
+  sideCol.append(rumorsSec);
+
+  const pulse = recentPulse(run);
+  if (pulse) sideCol.append(pulse);
+
+  const feedSec = el('section.soc-sec');
+  feedSec.append(sectionTitle('最新动态', '你发出的帖子、赛季结算和官方回应都收在这里。'));
+  const feedList = el('div.soc-feed-list');
+  if (!s.feed.length) {
+    feedList.append(el('p.off-empty', { text: '还没有发过帖子。先发一条赛前喊话，把第一批球迷拉进来。' }));
+  }
+  for (const it of s.feed.slice(0, 8)) {
+    const card = el('article.soc-post' + (it.tone === 'gold' ? '.is-gold' : it.tone === 'good' ? '.is-good' : it.tone === 'hot' ? '.is-hot' : ''));
+    const top = el('div.soc-post-top');
+    top.append(el('span.soc-tag', { text: it.tag || '动态' }));
+    top.append(el('time', { text: `第 ${it.seasonNo} 季` }));
+    if (it.gain) top.append(el('b.soc-gain', { text: `+${fmtFans(it.gain)}` }));
+    card.append(top);
+    card.append(el('h3', { text: it.title }));
+    card.append(el('p', { text: it.text }));
+    if (it.comments?.length) {
+      const cm = el('div.soc-comments');
+      for (const c of it.comments) cm.append(el('span.soc-comment', { text: c }));
+      card.append(cm);
+    }
+    feedList.append(card);
+  }
+  feedSec.append(feedList);
+  sideCol.append(feedSec);
+
+  grid.append(mainCol, sideCol);
+  wrap.append(grid);
+  wrap.append(el('p.soc-foot', {
+    text: `球市等级：${social.tier.name}（${fmtFans(social.followers)}）。球迷带来的收入折算成球市工资帽：升到下一级会立刻多出可用帽；上座率与门票/周边是同一套球市热度的估算。球星来投会在休赛期「补齐名单」里出现。`,
+  }));
+  host.append(wrap);
+}
+
+function recentPulse(run) {
+  const done = (run.season?.games || []).filter((g) => g.result).slice(-2).reverse();
+  if (!done.length) return null;
+  const sec = el('section.soc-sec');
+  sec.append(sectionTitle('赛后风向', '最近两场的评论区，球迷正在讨论。'));
+  const box = el('div.soc-pulse');
+  for (const g of done) {
+    const win = !!g.result.win;
+    const row = el('div.soc-pulse-row');
+    row.append(el('span.soc-pulse-tag' + (win ? '.is-win' : '.is-loss'), { text: win ? '胜' : '负' }));
+    const txt = el('div');
+    txt.append(el('b', { text: `${g.home ? '主' : '客'} vs ${g.oppName || '对手'} ${g.result.us}-${g.result.them}` }));
+    txt.append(el('span', {
+      text: win ? '评论区：这场硬仗拿下了，下一场继续冲。' : '评论区：问题出在哪？下一场见真章。',
+    }));
+    row.append(txt);
+    box.append(row);
+  }
+  sec.append(box);
+  return sec;
+}
+
+/** 交易流言列表，社媒页和交易页共用；offers 传当前交易报价，不传则显示联盟流言。 */
+export function renderRumorList(host, run, offers, onChange) {
+  host.innerHTML = '';
+  const rumors = getRumors(run, offers);
+  if (!rumors.length) {
+    host.append(el('p.off-empty', { text: '现在没有新的流言。' }));
+    return;
+  }
+  for (const r of rumors) {
+    const card = el('article.soc-rumor' + (r.trust === '高' ? '.is-hot' : ''));
+    const top = el('div.soc-rumor-top');
+    top.append(el('span.soc-source', { text: r.source }));
+    const trust = el('span.soc-trust' + (r.trust === '高' ? '.is-high' : r.trust === '低' ? '.is-low' : ''), { text: `可信度 ${r.trust}` });
+    top.append(trust);
+    top.append(el('span.soc-kind', { text: r.kind === 'offer' ? '报价流言' : '球员动向' }));
+    card.append(top);
+    card.append(el('h3', { text: r.headline }));
+    card.append(el('p', { text: r.text }));
+    const meta = el('div.soc-rumor-meta');
+    meta.append(el('span', { text: r.asking }));
+    if (r.replied) {
+      meta.append(el('em.soc-replied', { text: `已回应 · +${fmtFans(r.replied.gain)}` }));
+    } else {
+      const btn = el('button.btn.btn-outline.btn-sm', { text: '公开回应' });
+      btn.onclick = () => {
+        const res = respondRumor(run, r);
+        if (!res.ok) { toast(res.msg, 'bad'); return; }
+        saveState(run);
+        toast(res.msg, 'good');
+        announceAchievements(run);
+        onChange?.();
+      };
+      meta.append(btn);
+    }
+    card.append(meta);
+    host.append(card);
+  }
+}

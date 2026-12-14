@@ -25,6 +25,7 @@ import * as challengeScreen from './screens/challenge.js';
 import * as codexScreen from './screens/codex.js';
 import * as changelogScreen from './screens/changelog.js';
 import * as almanacScreen from './screens/almanac.js';
+import * as socialScreen from './screens/social.js';
 import { ensureBracket } from './screens/bracket.js';
 import { Sfx } from './ui/audio.js';
 
@@ -45,6 +46,7 @@ const SCREENS = {
   codex: codexScreen,
   changelog: changelogScreen,
   almanac: almanacScreen,
+  social: socialScreen,
 };
 
 
@@ -322,6 +324,12 @@ function wireTitle() {
     else if (act === 'rank') rankModal();
     else if (act === 'changelog') App.go('changelog');
     else if (act === 'almanac') App.go('almanac');
+    else if (act === 'social') {
+      const s = App.state || loadState();
+      if (!s) { toast('先开一局王朝', 'bad'); return; }
+      if (!App.state) App.state = s;
+      App.go('social');
+    }
     else if (act === 'challenge') App.go('challenge');
     else if (act === 'codex') App.go('codex');
     else if (act === 'resume') resumeRun();
