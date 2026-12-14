@@ -287,13 +287,16 @@ function poseDribble(now, ph, moving) {
 
 function poseDefend(now, ph) {
   const sh = Math.sin(now / 270 + ph * 6.283);
+  const side = ph < 0.5 ? 1 : -1;
+  const up = 28 + Math.abs(sh) * 4;
   return spec({
-    hipY: -45.5 + Math.abs(sh) * 1.2,
-    lean: 0.05,
-    footL: [-14, -U.ankle - Math.max(0, sh) * 2.5],
-    footR: [14, -U.ankle - Math.max(0, -sh) * 2.5],
-    handL: [-37, 8 + sh * 3],
-    handR: [37, -6 - sh * 3],
+    hipY: -43.5 + Math.abs(sh) * 1.2,
+    lean: side * 0.055,
+    footL: [-16, -U.ankle - Math.max(0, sh) * 2.5],
+    footR: [16, -U.ankle - Math.max(0, -sh) * 2.5],
+    handL: side < 0 ? [-17, 7 - up] : [-35, 7 + sh * 2],
+    handR: side > 0 ? [17, 7 - up] : [35, 7 - sh * 2],
+    kneeL: 1, kneeR: 1,
   });
 }
 
@@ -416,17 +419,43 @@ function targetPose(rec, now) {
   const ph = rec.phase || 0;
   const sw = rec.body ? rec.body.shoulderW : 12.5;
   if (rec.shooting) {
-    const k = (now - rec.shootStart) / (rec.shootDur || SHOT_ANIM);
+    const k = rec.forceShootK != null
+      ? rec.forceShootK
+      : (now - rec.shootStart) / (rec.shootDur || SHOT_ANIM);
     if (rec.dunk) return poseDunk(k, now, ph, rec.dunkJump);
     if (rec.layup) return poseLayup(k, now, ph);
     return poseShoot(k, rec.look && rec.look.signature);
   }
-  if (rec.contesting) return poseContest((now - rec.contestStart) / (rec.contestDur || 820), !!rec.block);
+  if (rec.contesting) {
+    const k = rec.forceContestK != null
+      ? rec.forceContestK
+      : (now - rec.contestStart) / (rec.contestDur || 820);
+    return poseContest(k, !!rec.block);
+  }
   if (rec.rebStart) return poseRebound((now - rec.rebStart) / (rec.rebDur || 640));
   if (rec.hasBall) return poseDribble(now, ph, rec.moving);
   if (rec.moving) return poseRun(now, ph, 1, sw);
   if (rec.defending) return poseDefend(now, ph);
   return poseIdle(now, ph, sw);
+}
+
+// 最后一球回放：出手后到球到筐，投篮者保持跟随动作；防守者保持举手封盖到球到筐。
+// 抽成纯函数，方便回归检查，不和 DOM / 渲染绑死。
+const CLUTCH_FOLLOW_K = 0.74;
+const CLUTCH_CONTEST_K = 0.45;
+
+export function clutchFollowPose(T, tShoot, releaseAt, arrive) {
+  if (T < tShoot) return null;
+  if (T < releaseAt) return SHOT_RELEASE * (T - tShoot) / Math.max(1, releaseAt - tShoot);
+  if (T < arrive) return SHOT_RELEASE + (CLUTCH_FOLLOW_K - SHOT_RELEASE) * (T - releaseAt) / Math.max(1, arrive - releaseAt);
+  return CLUTCH_FOLLOW_K;
+}
+
+export function clutchContestPose(T, tContest, arrive) {
+  if (T < tContest) return null;
+  if (T >= arrive + 260) return 1;
+  if (T >= arrive) return CLUTCH_CONTEST_K;
+  return CLUTCH_CONTEST_K * smooth(tContest, Math.min(arrive, tContest + 260), T);
 }
 
 /** 由姿势解出全部关节（朝向为右的本地坐标，最后整体镜像） */
@@ -1992,8 +2021,10 @@ export function playClutchShot({
       shooter.hasBall = T < T_SHOOT;
       shooter.shooting = T >= T_SHOOT;
       shooter.shootStart = T_SHOOT; shooter.shootDur = shootDur;
+      shooter.forceShootK = clutchFollowPose(T, T_SHOOT, releaseAt, arrive);
       def.contesting = T >= T_CONTEST;
       def.contestStart = T_CONTEST; def.contestDur = 900;
+      def.forceContestK = clutchContestPose(T, T_CONTEST, arrive);
       def.defending = T < T_CONTEST;
       def.moving = T < T_DRIVE - 40;
 

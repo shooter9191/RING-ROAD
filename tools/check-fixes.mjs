@@ -9,6 +9,7 @@ import { makeOpponent, createGame, simulateFull, winner } from '../js/sim/engine
 import { teamProfile } from '../js/sim/ratings.js';
 import { ensureBracket, currentSeries, simOthers } from '../js/screens/bracket.js';
 import { buildOffers } from '../js/screens/trade.js';
+import { clutchFollowPose, clutchContestPose } from '../js/ui/court-pixel.js';
 
 let failed = 0;
 function ok(name, cond, extra = '') {
@@ -166,6 +167,18 @@ console.log('引擎冒烟：300 场无 NaN / 无平局');
   const avgUs = totalUs / 300, avgThem = totalThem / 300;
   ok('比分在合理区间', avgUs > 90 && avgUs < 135 && avgThem > 90 && avgThem < 135, `${avgUs.toFixed(1)} - ${avgThem.toFixed(1)}`);
   console.log(`    场均 ${avgUs.toFixed(1)} - ${avgThem.toFixed(1)}`);
+}
+
+console.log('最后一球动作保持');
+{
+  const tShoot = 620, releaseAt = 1170, arrive = 2270, tContest = 880;
+  ok('出手前不出手', clutchFollowPose(tShoot - 1, tShoot, releaseAt, arrive) === null);
+  ok('出手瞬间跟上', clutchFollowPose(releaseAt, tShoot, releaseAt, arrive) === 0.5);
+  ok('球到筐前投篮者保持跟随动作', Math.abs(clutchFollowPose(arrive, tShoot, releaseAt, arrive) - 0.74) < 1e-9);
+  ok('球到筐后仍保持跟随动作', clutchFollowPose(arrive + 300, tShoot, releaseAt, arrive) === 0.74);
+  ok('防守者起跳到球到筐一直举手', clutchContestPose(tContest - 1, tContest, arrive) === null
+    && Math.abs(clutchContestPose(arrive, tContest, arrive) - 0.45) < 1e-9);
+  ok('球到筐后才收手', clutchContestPose(arrive + 300, tContest, arrive) === 1);
 }
 
 console.log('');

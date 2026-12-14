@@ -625,6 +625,7 @@ body.hl-open{overflow:hidden}
 .hl-court .court-pixel{width:100%;height:100%;object-fit:contain;border:0}
 @media (max-width:680px){
   .court-pixel{min-height:180px}
+  .court-pixel-wrap .court-pixel{aspect-ratio:4/3}
   .cpx-tag{font-size:10px;padding:2px 5px 2px 4px}
   .cpx-tag[data-mode="num"]{font-size:9px;padding:1px 3px}
 }
