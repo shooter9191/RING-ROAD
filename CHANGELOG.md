@@ -3,7 +3,7 @@
 ## 2026-12-14 活王朝：5v5 走位 + 活联盟 + 性格 + 王朝年鉴
 
 - **5v5 球权演出**：`js/sim/engine.js` 的 `simPossession` 在核心模拟后附加 `seq`（独立哈希 RNG，不消耗比赛随机数、不改结果）。`possessionSequence` 按战术生成 run / clear / screen / pass / cut / drive / to / shot 步骤；`js/ui/court-pixel.js` 新增 `directSeq`、导演状态机（球在手里、飞行中、无主），按球员 id 找到进攻/防守人，先跑位再出手。`js/screens/game.js` 的 `playCourtEvents` 优先导演节奏，失败才回退普通 `shoot`；导演期间不重置站位，传球/挡拆/空切看得见。
-- **活联盟**：`js/sim/league-life.js` 用联盟赛程哈希生成每队近五场、连胜/连败、手热/手冷；`simulateStandings` 复用该结果并生成领跑、状态、我们、新生代五条新闻。赛季排名表新增“近况”，赛季页新增联盟动态。
+- **活联盟**：`js/sim/league-life.js` 用联盟赛程哈希生成每队近五场、连胜/连败、手热/手冷；`simulateStandings` 复用该结果并生成领跑、状态、我们、新生代五条新闻；玩家队的近况由 `season.games` 的真实赛果计算。赛季排名表新增“近况”，赛季页新增联盟动态。
 - **球员性格与关系**：`js/data/personalities.js` 稳定给出 8 种更衣室性格，`personalityPair` 按领袖/杀手/冷静/活宝/火药桶/独行侠/学院派/硬汉算合拍或不对付；`ratings.js` 把关系写进默契明细，阵容和球员图鉴详情页显示性格与最佳/最差搭档。
 - **王朝年鉴**：`js/sim/almanac.js` 记录每场比分、最佳球员、队史纪录、40+、三双、压哨、险胜/惜败和连胜；`js/screens/almanac.js` + `css/almanac.css` 显示本季比赛、纪录、瞬间、赛季履历，旧档首次读取自动补齐；标题栏、结算页都加入口。
 - **重开与种子**：结算页显示种子/模式；每日、每周和挑战赛“重开一局”回标题重新入口，不覆盖固定种子。
