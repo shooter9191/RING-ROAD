@@ -27,6 +27,27 @@ function court(hz = 60, positions = ['PG', 'SG', 'SF', 'PF', 'C']) {
   return { ...game, tick, player: (id) => game.state.players.get((id.startsWith('a') ? 'us:' : 'them:') + id) };
 }
 
+{
+  const { state, tick, update, directSeq, player } = court(30);
+  const steps = [{ type: 'screen', by: 'a4', for: 'a1' }, { type: 'pass', from: 'a0', to: 'a1' }];
+  directSeq({ side: 'us', off: 'three', def: 'man', handler: 'a0', shooter: 'a1', steps },
+    { side: 'us', by: 'a1', pts: 3, made: true });
+  for (let i = 0; i < 30; i++) tick();
+  const replace = (list, id, next) => list.map(p => p.id === id ? { ...p, id: next } : p);
+  const us = replace(state.us, 'a4', 'a5');
+  update({ us, them: state.them });
+  update({ us: replace(us, 'a1', 'a6'), them: state.them });
+  let shot;
+  for (let i = 0; i < 500; i++) {
+    tick();
+    if (state.shot) shot = state.shot.key;
+    if (shot && !state.shot && !state.loose) break;
+  }
+  assert.equal(shot, 'us:a1', '回合中换下掩护人和射手，当前回合仍由原射手完成');
+  assert.ok(player('a5') && player('a6') && !player('a4') && !player('a1'), '落地后应用最后一次换人');
+}
+console.log('✓ 临场回合中连续换人');
+
 function travel(hz) {
   const { player, tick } = court(hz);
   const center = player('a4');

@@ -1268,21 +1268,23 @@ export function createPixelCourt(host, opts = {}) {
     if (head && head._prep) applyPrep(head);
   }
 
+  const busy = () => state.director || state.shot || state.pass || state.loose || state.queue.length;
+  let pendingLineup;
   function update({ us, them, stamina = {} }) {
+    // 比赛已结算这个回合。演到一半换人时保留原来的场上对象，落地再同步最新阵容。
+    if (busy()) {
+      pendingLineup = { us, them, stamina };
+      return;
+    }
+    pendingLineup = null;
     state.us = us || [];
     state.them = them || [];
     state.stamina = stamina || {};
     sync(state.us, 'us');
     sync(state.them, 'them');
-    // 导播脚本期间不要每帧把战术站位盖回去
-    if (!state.director && !state.shot && !state.queue.length) retarget();
-    // 球权换了以后，持球人必须属于当前进攻方
-    const attackSide = state.attackRight ? 'us' : 'them';
+    retarget();
     const list = state.attackRight ? state.us : state.them;
-    const holder = state.ballHolder && !state.pass
-      ? state.players.get(`${attackSide}:${state.ballHolder}`)
-      : null;
-    if (!holder && list[0] && !state.director && !state.pass) state.ballHolder = list[0].id;
+    if (!list.some(p => p.id === state.ballHolder)) state.ballHolder = list[0]?.id ?? null;
   }
 
   function setPossession(side) {
@@ -1293,6 +1295,7 @@ export function createPixelCourt(host, opts = {}) {
     state.trail.length = 0;
     state.director = null;
     state.pass = null;
+    if (pendingLineup && !busy()) update(pendingLineup);
     for (const o of state.queue) o._prep = false;
     const list = side === 'us' ? state.us : state.them;
     state.ballHolder = list[0] ? list[0].id : null;
@@ -1381,7 +1384,7 @@ export function createPixelCourt(host, opts = {}) {
   function directSeq(seq, shot = null) {
     if (!seq || !seq.side) return false;
     // 前一球 / 上一段走位还没演完：这一球按普通方式排队，别把画面掐断
-    if (state.director || state.queue.length || state.shot || state.loose) return false;
+    if (busy()) return false;
     if (!state.players.has(`${seq.side}:${seq.handler}`)) return false;
     state.attackRight = seq.side === 'us';
     state.queue.length = 0;
@@ -2042,6 +2045,7 @@ export function createPixelCourt(host, opts = {}) {
       g.fillRect(0, 0, W * RS, VH * RS);
     }
     updateNameTags(now);
+    if (pendingLineup && !busy()) update(pendingLineup);
 
     if (state.netFlash > 0) state.netFlash = Math.max(0, state.netFlash - dt * 1.8);
   }
