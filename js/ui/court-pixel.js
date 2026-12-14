@@ -59,10 +59,10 @@ const DUNK_ANIM = 1000;                    // 扣篮动作总时长（运一步 
 const DUNK_RELEASE = 0.64;                 // 动作走到这个比例时球离手砸进筐
 const LAYUP_ANIM = 860;                    // 上篮：运一步 → 起跳 → 挑篮 → 落地
 
-/** 球员跑动速度（像素/秒）：慢/中/快只轻微变化，避免为了赶时间把无球跑位拉成瞬移。 */
+/** 球员跑动速度（像素/秒）：大约半场 3 秒，慢/中/快只轻微变化，别让无球跑位跑成赶路。 */
 export function playerRunSpeed(pace = 1) {
   const p = Number.isFinite(Number(pace)) ? Number(pace) : 1;
-  return 116 * Math.max(0.94, Math.min(1.1, 0.98 + (p - 1) * 0.06));
+  return 58 * Math.max(0.94, Math.min(1.1, 0.98 + (p - 1) * 0.06));
 }
 const RUN_STRIDE = 22;                 // 跑动时脚在身体前后摆动的幅度（骨骼单位）
 

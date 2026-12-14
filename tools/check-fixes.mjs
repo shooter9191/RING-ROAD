@@ -184,7 +184,7 @@ console.log('最后一球动作保持');
 console.log('临场跑位速度');
 {
   const speeds = [0.9, 1.1, 1.6].map((p) => playerRunSpeed(p));
-  ok('倍速切换也不会把跑位拉成瞬移', speeds.every((v) => v >= 94 && v <= 128), speeds.map((v) => v.toFixed(1)).join('/'));
+  ok('倍速切换也不会把跑位拉成瞬移', speeds.every((v) => v >= 50 && v <= 66), speeds.map((v) => v.toFixed(1)).join('/'));
 }
 
 console.log('临场跑位脚步');
