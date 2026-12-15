@@ -1,5 +1,6 @@
 node_modules/
 dist/
+/Ring-Road-202.html
 .tools/
 .wrangler/
 docs/screenshots/

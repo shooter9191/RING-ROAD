@@ -415,16 +415,36 @@ function updateLineups(c) {
   }
 }
 
+const ACTIONS = {
+  setup: '落位组织', cut: '无球空切', screen: '上前掩护', use: '借掩护',
+  roll: '顺下攻筐', pop: '外弹接应', drive: '持球突破', run: '快攻',
+  clear: '拉开单打', pass: '传球', to: '持球受压', shot: '出手',
+};
+
 /** 球权标签：队列里还排着球就按最后一球算，不然按场上正在打的那边算 */
 function syncPossession(c) {
   const poss = document.getElementById('cpPoss');
   if (!poss || !c.court) return;
   const g = c.game;
   const dir = c.court.state.director;
+  const flow = c.court.state.transition;
+  if (flow) {
+    const team = c.court.state.attackRight ? '我方' : '对手';
+    const action = flow.phase === 'push' ? '推进过半场'
+      : flow.kind === 'make' ? '底线发球'
+      : flow.kind === 'to' ? '失误反击' : flow.phase === 'recover' ? '保护篮板' : '一传快攻';
+    poss.textContent = team + ' · ' + action;
+    return;
+  }
   const side = dir && dir.seq ? dir.seq.side : null;
   const q = c.court.state.queue || [];
   const ours = q.length ? q[q.length - 1].side === 'us' : c.court.state.attackRight;
   const attackSide = side || (ours ? 'us' : 'them');
+  const action = ACTIONS[dir?.setup ? 'setup' : dir?.curBeat?.type] || (c.court.state.shot && ACTIONS.shot);
+  if (action) {
+    poss.textContent = (attackSide === 'us' ? '我方' : '对手') + ' · ' + action;
+    return;
+  }
   const offId = g.tactics[attackSide].off;
   const defId = g.tactics[attackSide === 'us' ? 'them' : 'us'].def;
   const off = OFF_TACTICS.find((t) => t.id === offId);
@@ -437,7 +457,7 @@ function pushFeed(c, evs) {
   if (!feed) return;
   for (const e of evs) {
     if (!e || !e.text) continue;
-    const stamp = e.q ? `<span class="ft">${e.q > 4 ? `OT${e.q - 4}` : `Q${e.q}`} ${clockText(Math.max(0, Math.round(e.clock || 0)))}</span>` : '';
+    const stamp = e.q ? `<span class="ft">${e.q > 4 ? `OT${e.q - 4}` : `Q${e.q}`} ${clockText(e.clock || 0)}</span>` : '';
     feed.prepend(el('div.feed-line', { html: `${stamp}${colorize(e)}` }));
   }
   while (feed.children.length > 9) feed.lastElementChild.remove();
@@ -448,21 +468,27 @@ function playCourtEvents(c, evs) {
   if (!c.court) return false;
   const cue = [...evs].reverse().find((e) => e && e.by && ['make', 'miss', 'ft', 'to'].includes(e.kind));
   if (!cue) return false;
+  const endPeriod = cue.clock === 0;
+  if (c.cut) {
+    c.court.cutTo(cue.side);
+    c.cut = false;
+  }
   if (cue.kind === 'ft') {
     c.court.shoot({
-      side: cue.side, by: cue.by, ft: true,
+      side: cue.side, by: cue.by, ft: true, endPeriod,
       made: (cue.pts || 0) > 0, pts: Math.max(1, cue.pts || 1),
     });
   } else {
     const shot = cue.kind === 'to' ? null : {
       side: cue.side, by: cue.by, made: cue.kind === 'make',
+      rebounder: cue.rebounder, endPeriod,
       pts: cue.pts || cue.attempt || 2,
       blocked: /盖掉/.test(cue.text || ''),
     };
     // 5v5 回合导演：先演完传球/挡拆/空切，再把球交给出球人。
     // 一段里有多球时只演最后一球，比分已经算好了，画面不再回头补旧球。
-    if (!(cue.seq && c.court.directSeq && c.court.directSeq(cue.seq, shot))) {
-      if (cue.kind === 'to') c.court.setPossession(cue.side);
+    if (!(cue.seq && c.court.directSeq && c.court.directSeq({ ...cue.seq, endPeriod }, shot))) {
+      if (cue.kind === 'to') c.court.setPossession(cue.side === 'us' ? 'them' : 'us');
       else c.court.shoot(shot);
     }
   }
@@ -520,7 +546,7 @@ async function wait(c, ms) {
 /** 球场这一回合还没演完（走位、传球、出手、落地都算） */
 function courtBusy(c) {
   const s = c.court && c.court.state;
-  return !!(s && (s.director || s.pass || s.shot || s.loose || (s.queue && s.queue.length)));
+  return !!(s && (s.transition || s.director || s.pass || s.shot || s.loose || (s.queue && s.queue.length)));
 }
 
 // 转播栏跟随场上球权，球在空中时保留出球人。引擎可能已经换人，须读球场自己的名单。
@@ -538,17 +564,28 @@ function showHandler(c, s) {
 }
 
 /** 等球场把当前回合演完；玩家暂停/跳过/退出时立刻收手 */
-async function waitCourt(c) {
-  let stage, since;
+async function waitCourt(c, report) {
+  let stage, since, phase;
   while (alive(c) && courtBusy(c)) {
     if (c.paused) { await sleep(40); continue; }
     // 慢速换边、掩护再回传可能超过 15 秒。只在同一动作卡住时兜底。
     const s = c.court.state;
+    if (report && (s.loose || s.transition)) { report(); report = null; }
+    const changed = phase !== s.transition?.phase;
+    if (changed) {
+      phase = s.transition?.phase;
+      c.handlerPlayer = null;
+      c.handler.innerHTML = '';
+    }
     showHandler(c, s);
-    const current = s.pass || s.director?.curBeat || s.director || s.shot || s.loose || s.queue[0];
-    if (stage !== current) { stage = current; since = s.lastFrame ?? 0; }
+    const current = s.pass || s.director?.curBeat || s.director || s.shot || s.transition || s.loose || s.queue[0];
+    if (changed || stage !== current) { stage = current; since = s.lastFrame ?? 0; syncPossession(c); }
     if (s.lastFrame - since > 15000) { c.court.cancelPlay(); break; }
     await sleep(32);
+  }
+  if (alive(c)) {
+    report?.();
+    syncPossession(c);
   }
   c.handlerPlayer = null;
   c.handler.innerHTML = '';
@@ -564,15 +601,17 @@ async function stepPossession(c, { stopAtClutch = true } = {}) {
   };
   c.ptsBefore = pointsOf(g);
   const evs = simulate(g, { maxPossessions: 1, stopAtClutch });
-  updateBoard(c);
-  pushFeed(c, evs);
   const animated = playCourtEvents(c, g.courtEvents || evs);
   // 引擎可能在该球之后自动换人，先用这次进攻的原阵容开演。
   updateLineups(c);
-  const banner = bigPlay(c, evs, before, scoreMilestone(c));
-  if (banner) showBanner(c, banner);
-  playSounds(c, evs, before, animated);
-  if (!(await waitCourt(c))) return false;
+  // 模拟先结算，转播等球落筐或失误发生后再揭晓结果。
+  if (!(await waitCourt(c, () => {
+    updateBoard(c);
+    pushFeed(c, evs);
+    const banner = bigPlay(c, evs, before, scoreMilestone(c));
+    if (banner) showBanner(c, banner);
+    playSounds(c, evs, before, animated);
+  }))) return false;
   if (!(await wait(c, speedOf(c).gap))) return false;
   return true;
 }
@@ -611,13 +650,16 @@ async function fastForwardTo(c, target, stopAtClutch) {
   };
   c.ptsBefore = pointsOf(g);
   const evs = simulate(g, { untilClock: target, stopAtClutch });
+  c.cut = true;
   updateBoard(c);
   updateLineups(c);
   pushFeed(c, evs);
   const banner = bigPlay(c, evs, before, scoreMilestone(c));
   if (banner) showBanner(c, banner);
   playSounds(c, evs, before);
-  if (!(await wait(c, 70))) return false;
+  const poss = document.getElementById('cpPoss');
+  if (poss) poss.textContent = '快进至 ' + clockText(Math.max(0, g.clock));
+  if (!(await wait(c, 480 / speedOf(c).rate))) return false;
   return true;
 }
 

@@ -34,4 +34,3 @@ let html=read('index.html').replace(/<link rel="stylesheet" href="(css\/.*?\.css
   .replace('<script type="module" src="js/main.js"></script>',()=>'<script>const db=new Map();window.previewStore={getItem:k=>db.get(k)??null,setItem:(k,v)=>db.set(k,String(v)),removeItem:k=>db.delete(k),clear:()=>db.clear()};const nativeFetch=window.fetch.bind(window);window.fetch=(url,o)=>String(url).startsWith("data:")?nativeFetch(url,o):Promise.reject(Error("offline"));window.photoData='+JSON.stringify(files('players'))+'</script><script type="importmap">'+JSON.stringify({imports})+'</script><script type="module">'+readFileSync('tools/preview202/gallery.js','utf8')+'</script>');
 assert.ok(imports['ui/court-pixel.js'] && html.includes('importmap'));
 writeFileSync('Ring-Road-202.html',html);
-

@@ -4,6 +4,52 @@ const POS = ['PG', 'SG', 'SF', 'PF', 'C'];
 
 const order = (a, b) => POS.indexOf(a.pos) - POS.indexOf(b.pos);
 
+// 以新进攻方的底线为原点。先分道跑开，发球人和接应后卫最后跟进。
+export function startBreak(players, side, kind, ball, rebounder) {
+  const off = players.filter(r => r.side === side).sort(order);
+  const def = players.filter(r => r.side !== side).sort(order);
+  if (off.length < 2) return null;
+  const x = value => side === 'us' ? value : 640 - value;
+  const spot = (r, depth, y) => { r.tx = x(depth); r.ty = y; };
+  const nearest = r => Math.hypot(r.x - ball.x, r.y - ball.floorY);
+  const pg = [...off].sort((a, b) => (b.p.r?.play || 0) - (a.p.r?.play || 0))[0];
+  const pickup = off.find(r => r.id === rebounder) || off
+    .filter(r => kind !== 'make' || r !== pg).sort((a, b) => nearest(a) - nearest(b))[0];
+  const guard = kind === 'to' || pickup === pg ? pickup : pg;
+  const runners = off.filter(r => r !== guard && r !== pickup).sort((a, b) => a.y - b.y);
+  for (const r of players) {
+    r.defending = r.side !== side;
+    r.screening = r.gather = r.burst = false;
+  }
+  // 先护筐，再落两侧，留一人在弧顶接球压迫。按所在侧分配，减少交叉跑动。
+  const safety = [...def].sort((a, b) => x(b.x) - x(a.x))[0];
+  if (safety) spot(safety, 541, 191);
+  const lanes = [[465, 124], [399, 175], [488, 225], [441, 275]];
+  const cover = def.filter(r => r !== safety).sort((a, b) => a.y - b.y);
+  cover.forEach((r, i) => spot(r, ...lanes[i]));
+  const routes = runners.length === 4
+    ? [[466, 104], [370, 144], [504, 198], [464, 289]]
+    : [[466, 104], [504, 198], [464, 289]];
+  runners.forEach((r, i) => spot(r, ...routes[i]));
+  const outlet = Math.min(303, Math.max(144, x(ball.x) + 76));
+  if (guard !== pickup) spot(guard, outlet, guard.y < 190 ? 145 : 242);
+  return {
+    kind, pickup, guard, phase: 'recover',
+    baseline() { spot(pickup, 14, 217); },
+    advance() {
+      if (pickup !== guard) spot(pickup, 345, 246);
+      spot(guard, 374, 191);
+    },
+    contain() {
+      // 第一线在中圈后拦球，两翼收在进攻人和篮筐之间。
+      if (cover[1]) spot(cover[1], Math.max(368, x(guard.x) + 34), guard.y + (190 - guard.y) * 0.35);
+      if (cover[0] && runners.length) spot(cover[0], Math.max(435, x(runners[0].x) + 29), 131);
+      if (cover[3] && runners.length) spot(cover[3], Math.max(435, x(runners.at(-1).x) + 29), 263);
+    },
+    crossed() { return x(guard.x) >= 350; },
+  };
+}
+
 export function createPlay(seq, shot, players, hoop, flank) {
   const att = seq.side === 'us' ? 1 : -1;
   const off = players.filter(r => r.side === seq.side).sort(order);

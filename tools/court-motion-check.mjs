@@ -105,7 +105,7 @@ console.log('✓ 扣篮音效、罚球线与对手身份');
   for (let i = 0; i < 500; i++) {
     tick();
     if (state.shot) shot = state.shot.key;
-    if (shot && !state.shot && !state.loose) break;
+    if (shot && !state.shot && !state.loose && !state.transition) break;
   }
   assert.equal(shot, 'us:a1', '回合中换下掩护人和射手，当前回合仍由原射手完成');
   assert.ok(player('a5') && player('a6') && !player('a4') && !player('a1'), '落地后应用最后一次换人');
@@ -178,7 +178,7 @@ function duration(rate) {
   game.directSeq({ side: 'us', off: 'balanced', handler: 'a0', shooter: 'a1',
     steps: [{ type: 'pass', from: 'a0', to: 'a1' }] }, { side: 'us', by: 'a1', pts: 2, made: true });
   const s = game.state;
-  while (s.director || s.pass || s.shot || s.loose || s.queue.length) {
+  while (s.director || s.pass || s.shot || s.loose || s.transition || s.queue.length) {
     game.tick();
     assert.ok(time < 30000);
   }
@@ -187,6 +187,59 @@ function duration(rate) {
 const durations = [0.75, 1.25, 2.5].map(duration);
 assert.ok(durations[0] > durations[1] * 1.4 && durations[1] > durations[2] * 1.7);
 console.log('✓ 同一回合慢、中、快耗时（毫秒）', ...durations);
+
+// 用真正的投篮、落筐和失误触发转换，不能让原进攻方捡回球。
+for (const side of ['us', 'them']) {
+  for (const kind of ['make', 'miss', 'to', 'buzzer', 'dunk']) {
+    const game = court(60, Array(5).fill('C'));
+    const { state: s, tick } = game;
+    const right = side === 'them';
+    const by = right ? 'b0' : 'a0';
+    const next = right ? 'us' : 'them';
+    const forward = x => right ? x : 640 - x;
+    const reb = right ? 'a3' : 'b3';
+    game.directSeq({ side, handler: by, shooter: by, off: kind === 'dunk' ? 'paint' : 'balanced',
+      steps: kind === 'to' ? [{ type: 'to', by }] : [] },
+      kind === 'to' ? null : { side, by, made: kind !== 'miss', pts: kind === 'dunk' ? 2 : 3, rebounder: reb, endPeriod: kind === 'buzzer' });
+    let start, passed = false, caught = false;
+    const players = [...s.players.values()];
+    for (let i = 0; i < 1200; i++) {
+      tick();
+      if (s.transition) {
+        if (kind === 'dunk' && !start) {
+          const rimGuard = players.find(r => r.side === next && r !== s.transition.pickup && r !== s.transition.guard);
+          rimGuard.contesting = true;
+          rimGuard.contestStart = s.lastFrame;
+          rimGuard.contestDur = 180;
+        }
+        if (!start) {
+          start = time;
+          assert.equal(s.attackRight, right);
+          assert.ok(players.filter(r => r.side === side).every(r => r.defending && forward(r.tx) > 320), '五人立即退防');
+          assert.ok(players.filter(r => r.side === next && forward(r.tx) > 320).length >= 3, '两翼和中路先下');
+          const x = players.map(r => r.x);
+          game.setPaused(true); tick(); tick(); game.setPaused(false);
+          assert.deepEqual(players.map(r => r.x), x);
+        }
+        assert.ok(s.ball, '转换期间篮球不消失');
+        assert.ok(players.filter(r => r.side === next && forward(r.tx) > 320).length >= 3, '封盖落地后继续跟进');
+        if (s.ballHolder === reb) caught = true;
+        if (s.pass) {
+          if (kind === 'make') assert.ok(forward(s.pass.from.x) < 24, '底线外发球');
+          passed = true;
+        }
+        assert.ok(time - start < 8000, '不能卡住');
+      }
+      if (!s.transition && !s.director && !s.shot && !s.loose && !s.queue.length) break;
+    }
+    if (kind === 'buzzer') { assert.ok(!start); continue; }
+    assert.ok(start && !s.transition, kind + ' 需要完成攻防转换');
+    if (kind === 'make') assert.ok(passed);
+    if (kind === 'miss') assert.ok(caught, '记录篮板的球员接到球');
+    assert.ok(forward(s.players.get(next + ':' + s.ballHolder).x) > 320, '新持球人推进过半场');
+  }
+}
+console.log('✓ 双向退防、底线发球、指定篮板、失误、过半场、暂停和节末');
 
 // 两侧使用同一套人选与脚本，比较实际站位、球权和出手，而不依赖内部坐标表。
 function runPlay(off, def, side = 'us', samePos = false, pace = 1) {

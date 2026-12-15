@@ -499,7 +499,7 @@ function simPossessionCore(game, side, r) {
       game.box[blocker.id].blk++;
       text = `${shooter.cn} 出手被 ${blocker.cn} 盖掉`;
     }
-    return { kind: 'miss', side, attempt: isThree ? 3 : 2, by: shooter.id, text };
+    return { kind: 'miss', side, attempt: isThree ? 3 : 2, by: shooter.id, rebounder: rebounder.id, text };
   }
   return last || { kind: 'miss', side, text: '篮板混战，球权易手' };
 }

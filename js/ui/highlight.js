@@ -84,7 +84,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
   document.body.append(ov);
   document.body.classList.add('hl-open');
 
-  const court = createPixelCourt(courtHost, { tall: window.matchMedia('(max-width: 680px)').matches });
+  const court = createPixelCourt(courtHost, { highlight: true, tall: window.matchMedia('(max-width: 680px)').matches });
   if (court.setPace) court.setPace(1.5);          // 集锦要紧凑：动作放快一点
   if (run.team && run.team.palette) {
     court.setColors(run.team.palette.primary, (team && team.color) || '#888', usAbbr, team && team.color2);
