@@ -205,7 +205,7 @@ function summaryStep(run, off) {
 function resignStep(run, off, host, app) {
   const sec = el('section.off-sec');
   const exp = (run.roster || []).filter((p) => off.expiring.includes(p.id));
-  sec.append(sectionTitle('合同到期', '合同年限到了，得重新谈。续约价 = 原工资 ×1.1（每年行情都在涨），球市等级还能打 0–5% 折扣，这笔钱会一直占着工资帽。'));
+  sec.append(sectionTitle('合同到期', '合同年限到了，得重新谈。续约价 = 原工资 ×1.1（每年行情都在涨），球市等级还能打 0–4% 折扣，这笔钱会一直占着工资帽。'));
   if (!exp.length) {
     sec.append(el('p.off-empty', { text: '没有到期的合同。' }));
     return sec;

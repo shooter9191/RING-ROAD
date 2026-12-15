@@ -448,7 +448,7 @@ export function marketMul(run) {
   return Math.round(Math.min(1.32, 1 + (s - 1) * 0.011) * 1000) / 1000;
 }
 
-/** 续约价：原价 ×1.1 ×行情，再按球市等级打折（每级 1%，最高 5%） */
+/** 续约价：原价 ×1.1 ×行情，再按球市等级打折（每级 1%，最高 4%） */
 export function resignPriceOf(run, p) {
   return Math.round(salaryOf(p) * 1.1 * marketMul(run) * (1 - marketDiscount(run)) * 2) / 2;
 }

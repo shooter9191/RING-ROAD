@@ -1,5 +1,5 @@
 // 入口：界面切换、全局状态、标题页。
-import { $, $$, el, toast, modal, closeModal } from './ui/dom.js';
+import { $, $$, el, toast, modal } from './ui/dom.js';
 import { refreshCover, editManager, confirmNewRun } from './ui/cover.js';
 import { POOL } from './data/players.js';
 import { newRun, loadState, saveState, clearSave, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, CAP, ROSTER_SIZE } from './state.js';
@@ -85,7 +85,7 @@ export const App = {
     // 队伍配色接管主题：有局就上球队色，标题页回到品牌金
     if (name === 'title' || !this.state || !this.state.team) applyGoldTheme();
     else applyTeamTheme(this.state);
-    if (name === 'title') { refreshCover(); renderRecover(); }
+    if (name === 'title') { renderModeHall(); refreshCover(); renderRecover(); }
     const mod = SCREENS[name];
     if (mod && mod.render) mod.render(target, this, payload || {});
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -106,6 +106,126 @@ function startRun(mode = 'blind', challengeId = 'standard') {
   App.go('team');
 }
 
+/** 首页模式大厅：把标准局 / 挑战链 / 每日每周 / 娱乐局分开摆出来 */
+function renderModeHall() {
+  const host = $('#modeHall');
+  if (!host) return;
+  host.innerHTML = '';
+  const cleared = loadCleared();
+  const today = dailyChallenge();
+  const week = weeklyChallenge();
+  const chain = CHALLENGES.filter((c) => c.group === 'challenge');
+  const casual = CHALLENGES.filter((c) => c.group === 'casual');
+  const chainDone = chain.filter((c) => cleared.has(c.id)).length;
+  const casualDone = casual.filter((c) => cleared.has(c.id)).length;
+
+  const main = el('div.mode-main');
+  main.append(el('button.mode-card.mode-card-standard', { type: 'button', 'data-act': 'start' }, [
+    el('span.mode-kicker', { text: '王朝主线' }),
+    el('b.mode-name', { text: '标准王朝' }),
+    el('span.mode-desc', { text: '盲选 8 位历史传奇，最多 15 季。一年年打下去，按穹顶总分上王朝榜。' }),
+    el('span.mode-meta', { text: '盲选 · 最多 15 季 · 王朝排行榜' }),
+    el('span.mode-cta', { text: '开启王朝' }),
+  ]));
+
+  const chainPanel = el('section.mode-panel.mode-chain');
+  const chainHead = el('div.mode-panel-head');
+  const chainTitle = el('div');
+  chainTitle.append(
+    el('span.mode-kicker', { text: '挑战链 · 盲选 · 单赛季' }),
+    el('h3.mode-panel-title', { text: '一关一关打上去' }),
+  );
+  chainHead.append(chainTitle, el('span.mode-progress', { text: `${chainDone}/${chain.length} 已通关` }));
+  const chainRules = {
+    'chain-cap': '工资帽 $110M',
+    'chain-nostar': '$110M · 无 86+ 超巨',
+    'chain-twin': '双塔内线 · $120M',
+    'chain-old': '60–70 年代 · $125M',
+  };
+  const chainSteps = el('div.chain-steps');
+  for (const [i, ch] of chain.entries()) {
+    const done = cleared.has(ch.id);
+    const unlocked = isUnlocked(ch, cleared);
+    const state = done ? '✓ 已通关' : unlocked ? '可挑战' : '未解锁';
+    const step = el('button.chain-step' + (done ? '.is-done' : unlocked ? '.is-next' : '.is-locked'), {
+      type: 'button',
+      'data-act': 'mode-run',
+      'data-challenge': ch.id,
+      disabled: !unlocked,
+      title: ch.desc,
+    }, [
+      el('span.chain-top', {}, [
+        el('span.chain-no', { text: `0${i + 1}` }),
+        el('span.chain-state', { text: state }),
+      ]),
+      el('b.chain-name', { text: ch.name.replace(/^链[一二三四]\s*·\s*/, '') }),
+      el('span.chain-rule', { text: chainRules[ch.id] || ch.level }),
+    ]);
+    chainSteps.append(step);
+  }
+  chainPanel.append(chainHead, chainSteps);
+  main.append(chainPanel);
+
+  const period = el('div.mode-period');
+  const periodCard = (ch, opt) => {
+    const card = el('div.mode-card.mode-card-period');
+    const rule = el('span.mode-rule', { id: opt.id, text: opt.rule });
+    card.append(
+      el('button.mode-card-main', { type: 'button', 'data-act': opt.act }, [
+        el('span.mode-kicker', { text: opt.meta }),
+        el('b.mode-name', { text: ch.name }),
+        rule,
+        el('span.mode-cta', { text: opt.cta }),
+      ]),
+      el('button.mode-board', { type: 'button', 'data-act': opt.boardAct, text: opt.boardLabel }),
+    );
+    return card;
+  };
+  period.append(
+    periodCard(today, {
+      id: 'dailyRule', act: 'daily', meta: '每日 · 只打 1 季', rule: `今日条件：${today.dailyLabel}`,
+      cta: '接受今日挑战', boardAct: 'daily-board', boardLabel: '看看今日种子榜',
+    }),
+    periodCard(week, {
+      act: 'weekly', meta: '每周 · 连打 5 季', rule: `本周条件：${week.weeklyLabel}`,
+      cta: '开始本周冲刺', boardAct: 'weekly-board', boardLabel: '看看本周冲刺榜',
+    }),
+  );
+  main.append(period);
+  host.append(main);
+
+  const casualPanel = el('section.mode-panel.mode-casual');
+  const casualHead = el('div.mode-panel-head');
+  const casualTitle = el('div');
+  casualTitle.append(
+    el('span.mode-kicker', { text: '娱乐局 · 自选 · 单赛季' }),
+    el('h3.mode-panel-title', { text: '自选阵容，随便玩' }),
+  );
+  casualHead.append(casualTitle, el('span.mode-progress', { text: `${casualDone}/${casual.length} 枚徽章` }));
+  const casualRules = {
+    free: '全池 202 人 · $140M 自选',
+    'tight-cap': '工资帽压到 $110M',
+    'era-90s': '只选 80–90 年代',
+    'no-superstar': '86 分以上不出场',
+  };
+  const casualGrid = el('div.casual-grid');
+  for (const ch of casual) {
+    const done = cleared.has(ch.id);
+    casualGrid.append(el('button.casual-card' + (done ? '.is-done' : ''), {
+      type: 'button', 'data-act': 'mode-run', 'data-challenge': ch.id, title: ch.desc,
+    }, [
+      el('span.casual-top', {}, [
+        el('span.casual-badge', { text: done ? '✓ 已点亮' : '自选' }),
+        el('span.casual-level', { text: ch.level }),
+      ]),
+      el('b.casual-name', { text: ch.name }),
+      el('span.casual-desc', { text: casualRules[ch.id] || ch.desc }),
+    ]));
+  }
+  casualPanel.append(casualHead, casualGrid);
+  host.append(casualPanel);
+}
+
 /** 排行榜弹窗：所有上传过的王朝成绩 */
 function rankModal() {
   const body = el('div.rank-body');
@@ -114,70 +234,6 @@ function rankModal() {
   modal({ title: '王朝排行榜', body, actions: [{ label: '关闭' }], wide: true });
   renderBoard(board, { top: [], online: false });
   fetchTop().then(({ top, online, msg }) => renderBoard(board, { top, online, note: msg }));
-}
-
-/** 开局前挑一个玩法：标准局 / 每日每周 / 挑战（盲选）/ 娱乐局（自选） */
-function challengeModal() {
-  const body = el('div.ch-list');
-  const cleared = loadCleared();
-  const groups = [
-    { id: 'standard', title: '标准局', note: '盲选 · 一个王朝最多 15 季 · 上王朝排行榜' },
-    { id: 'period', title: '每日 / 每周', note: '盲选 · 固定种子 · 上种子榜（每日 1 季、每周 5 季，打完即结束）' },
-    { id: 'challenge', title: '挑战 · 条件链', note: '盲选 · 单赛季 · 夺冠通关并解锁下一关，点亮徽章' },
-    { id: 'casual', title: '娱乐局', note: '自选 · 单赛季 · 夺冠算通关并点亮徽章，不上排行榜' },
-  ];
-  for (const g of groups) {
-    const list = CHALLENGES.filter((c) => (c.group || 'standard') === g.id);
-    if (!list.length) continue;
-    const head = el('div.ch-group');
-    head.append(el('b', { text: g.title }));
-    head.append(el('span', { text: g.note }));
-    body.append(head);
-    for (const ch of list) {
-      const daily = ch.id === 'daily' ? dailyChallenge() : null;
-      const weekly = ch.id === 'weekly' ? weeklyChallenge() : null;
-      const live = daily || weekly;
-      const done = cleared.has(ch.id);
-      const unlocked = isUnlocked(ch, cleared);
-      const card = el('button.ch-card' + (done ? '.is-cleared' : '') + (unlocked ? '' : '.is-locked'));
-      const top = el('div.ch-top');
-      top.append(el('b', { text: ch.name }));
-      if (done) top.append(el('span.ch-done', { text: '✓ 已通关' }));
-      top.append(el('span.ch-tag', { text: daily ? '今天' : weekly ? '本周' : ch.tag }));
-      top.append(el('em.ch-level', { text: ch.level }));
-      card.append(top);
-      card.append(el('p.ch-desc', {
-        text: unlocked
-          ? (live ? live.desc : ch.desc)
-          : `先通关「${(CHALLENGE_BY_ID[ch.requires] || {}).name || ch.requires}」才能解锁`,
-      }));
-      card.disabled = !unlocked;
-      card.onclick = () => {
-        if (!unlocked) return;
-        closeModal();
-        confirmNewRun(() => startRun(ch.free ? 'free' : 'blind', ch.id));
-      };
-      body.append(card);
-    }
-    if (g.id === 'period') {
-      const links = el('div.seed-links');
-      const today = dailyChallenge();
-      const week = weeklyChallenge();
-      const dailyBtn = el('button.btn.btn-outline.btn-sm', { text: '今日种子榜' });
-      dailyBtn.onclick = () => { closeModal(); seedBoard('daily', today.dailyKey, '今日种子榜'); };
-      const weeklyBtn = el('button.btn.btn-outline.btn-sm', { text: '本周冲刺榜' });
-      weeklyBtn.onclick = () => { closeModal(); seedBoard('weekly', week.weeklyKey, '本周冲刺榜'); };
-      links.append(dailyBtn, weeklyBtn);
-      body.append(links);
-    }
-  }
-
-  modal({
-    title: '开一局',
-    body,
-    actions: [{ label: '再想想' }],
-    wide: true,
-  });
 }
 
 /** 每日 / 每周种子榜 */
@@ -317,22 +373,28 @@ function wireTitle() {
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
     const act = btn.dataset.act;
-    if (act === 'start') { Sfx.unlock(); Sfx.tick(); challengeModal(); }
+    if (act === 'start') { Sfx.unlock(); Sfx.tick(); confirmNewRun(() => startRun('blind', 'standard')); }
     else if (act === 'profile') editManager();
-    else if (act === 'daily') {
+    else if (act === 'daily' || act === 'weekly') {
       Sfx.unlock();
+      Sfx.tick();
+      confirmNewRun(() => startRun('blind', act));
+    }
+    else if (act === 'daily-board') {
       const today = dailyChallenge();
-      modal({
-        title: today.name, body: today.desc,
-        actions: [
-          { label: '返回' },
-          { label: '今日种子榜', keepOpen: true, onClick: () => seedBoard('daily', today.dailyKey, '今日种子榜') },
-          { label: '接受挑战', kind: 'btn-primary', keepOpen: true, onClick: () => {
-            closeModal();
-            confirmNewRun(() => startRun('blind', 'daily'));
-          } },
-        ],
-      });
+      seedBoard('daily', today.dailyKey, '今日种子榜');
+    }
+    else if (act === 'weekly-board') {
+      const week = weeklyChallenge();
+      seedBoard('weekly', week.weeklyKey, '本周冲刺榜');
+    }
+    else if (act === 'mode-run') {
+      const ch = CHALLENGE_BY_ID[btn.dataset.challenge];
+      if (!ch) return;
+      if (!isUnlocked(ch, loadCleared())) { toast('先通关上一关', 'bad'); return; }
+      Sfx.unlock();
+      Sfx.tick();
+      confirmNewRun(() => startRun(ch.free ? 'free' : 'blind', ch.id));
     }
     else if (act === 'help') helpModal();
     else if (act === 'onboard') showOnboarding({ force: true });
@@ -360,6 +422,7 @@ function wireTitle() {
 }
 
 function boot() {
+  renderModeHall();
   refreshCover();
   renderTicker();
   renderRecover();

@@ -9,11 +9,11 @@ export const SHORT_MODE_FOLLOWERS = 90000; // 单赛季 / 每日 / 每周：起�
 export const SOCIAL_POSTS_PER_SEASON = 4;
 
 export const MARKET_TIERS = [
-  { id: 0, name: '本地新军', min: 0, capBonus: 0, starSlots: 0, discount: 0, desc: '先把球馆坐满，再谈市场。' },
-  { id: 1, name: '地区劲旅', min: 100000, capBonus: 1, starSlots: 0, discount: 0, desc: '周边城市开始穿你的球衣。' },
-  { id: 2, name: '全国热门', min: 500000, capBonus: 2, starSlots: 1, discount: 0.03, desc: '每季会有一位球星愿意来投。' },
-  { id: 3, name: '大球市', min: 2500000, capBonus: 3, starSlots: 2, discount: 0.06, desc: '自由市场和镜头都会往这里靠。' },
-  { id: 4, name: '超级大球市', min: 10000000, capBonus: 4, starSlots: 3, discount: 0.1, desc: '超级明星开始主动递话。' },
+  { id: 0, name: '本地新军', min: 0, capBonus: 0, starSlots: 0, desc: '先把球馆坐满，再谈市场。' },
+  { id: 1, name: '地区劲旅', min: 100000, capBonus: 1, starSlots: 0, desc: '周边城市开始穿你的球衣。' },
+  { id: 2, name: '全国热门', min: 500000, capBonus: 2, starSlots: 1, desc: '每季会有一位球星愿意来投。' },
+  { id: 3, name: '大球市', min: 2500000, capBonus: 3, starSlots: 2, desc: '自由市场和镜头都会往这里靠。' },
+  { id: 4, name: '超级大球市', min: 10000000, capBonus: 4, starSlots: 3, desc: '超级明星开始主动递话。' },
 ];
 
 const BASE_CAP = 140;
@@ -96,12 +96,12 @@ export function capLimit(run) {
   return round1(base + socialCapBonus(run));
 }
 
-/** 球市等级带来的续约 / 自由球员折扣：每级 1%，最高 5% */
+/** 球市等级带来的续约 / 自由球员折扣：每级 1%，最高 4% */
 export function marketDiscount(run) {
   return marketTierOf(run).id * 0.01;
 }
 
-/** 主场进攻加成：基础 +1.2，球市每级再 +0.6（最高 4.2） */
+/** 主场进攻加成：基础 +1.2，球市每级再 +0.6（最高 3.6） */
 export function homeMarketBoost(run) {
   return 1.2 + marketTierOf(run).id * 0.6;
 }
@@ -516,15 +516,14 @@ export function marketStarFreeAgents(run, fa = []) {
     .sort((a, b) => overallOf(b.r) - overallOf(a.r) || String(a.id).localeCompare(String(b.id)))
     .slice(0, Math.min(20, Math.max(tier.starSlots * 4, 8)))
     .sort((a, b) => hashStr(`${run.seed ?? 0}:${season}:star:${a.id}`) - hashStr(`${run.seed ?? 0}:${season}:star:${b.id}`));
-  const discount = tier.discount || 0;
   return pool.slice(0, Math.min(tier.starSlots, pool.length)).map((p) => ({
     ...p,
     r: { ...p.r },
-    salary: Math.round(salaryOf(p) * (1 - discount) * 2) / 2,
+    salary: Math.round(salaryOf(p) * 2) / 2,
     overall: round1(overallOf(p.r)),
     age: 23 + (hashStr(`${run.seed ?? 0}:${season}:age:${p.id}`) % 7),
     fa: true,
     marketStar: true,
-    marketNote: `${tier.name}吸引力：${discount ? `薪资少付 ${Math.round(discount * 100)}%` : '愿意听报价'}`,
+    marketNote: `${tier.name}：愿意听报价`,
   }));
 }

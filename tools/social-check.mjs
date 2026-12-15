@@ -7,6 +7,8 @@ import {
   SOCIAL_BASE_FOLLOWERS, SHORT_MODE_FOLLOWERS, SOCIAL_POSTS_PER_SEASON,
 } from '../js/sim/social.js';
 import { ACHIEVEMENTS, checkAchievements } from '../js/data/achievements.js';
+import { salaryOf } from '../js/sim/ratings.js';
+import { POOL } from '../js/data/players.js';
 
 function makeRun(over = {}) {
   return {
@@ -129,7 +131,10 @@ function makeRun(over = {}) {
   const starsB = marketStarFreeAgents(makeRun({ social: { ...run.social, feed: [], rumorReplies: {} } }), []);
   assert.equal(starsA.length, 2);
   assert.deepEqual(starsA.map((p) => p.id), starsB.map((p) => p.id));
-  assert.ok(starsA.every((p) => p.marketStar && p.overall >= 83 && /少付/.test(p.marketNote)));
+  assert.ok(starsA.every((p) => p.marketStar && p.overall >= 83 && /愿意听报价/.test(p.marketNote)));
+  const starBase = starsA[0];
+  const starSrc = POOL.find((p) => p.id === starBase.id);
+  assert.equal(starBase.salary, Math.round(salaryOf(starSrc) * 2) / 2, '球星来投不预扣球市折扣');
 }
 
 // 赛季结算只结算一次，冠军涨粉更多且有赛季帖子；总结不能重复发

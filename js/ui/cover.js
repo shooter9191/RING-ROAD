@@ -15,12 +15,17 @@ function summary(run) {
 }
 
 export function refreshCover() {
-  $('#managerName').textContent = loadNick() || '经理签名';
-  $('#poolCount').textContent = POOL.length;
-  $('#dailyRule').textContent = dailyChallenge().dailyLabel;
+  const manager = $('#managerName');
+  if (manager) manager.textContent = loadNick() || '经理签名';
+  const pool = $('#poolCount');
+  if (pool) pool.textContent = POOL.length;
+  const daily = $('#dailyRule');
+  if (daily) daily.textContent = `今日条件：${dailyChallenge().dailyLabel}`;
   const run = loadState();
-  $('#resumeMeta').textContent = run ? summary(run) : '';
-  $('.cover-resume').hidden = !run;
+  const meta = $('#resumeMeta');
+  if (meta) meta.textContent = run ? summary(run) : '';
+  const resume = $('.cover-resume');
+  if (resume) resume.hidden = !run;
 }
 
 export function editManager() {
