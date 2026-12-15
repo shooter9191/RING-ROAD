@@ -5,19 +5,10 @@
 //
 // ⚠️ 验签用客户端原样发来的值（见 _util.js 的说明），规范化放到验签之后。
 
-import { json, cors, verify, rateLimit, kvReady, bad } from './_util.js';
+import { json, cors, verify, rateLimit, kvReady, readRows, bad } from './_util.js';
 
 const KEY = 'pvp';
 const MAX_ROWS = 200;
-
-async function readAll(env) {
-  try {
-    const raw = await env.LB.get(KEY, 'json');
-    return Array.isArray(raw) ? raw : [];
-  } catch (e) {
-    return [];
-  }
-}
 
 const clampStr = (v, max) => String(v == null ? '' : v).slice(0, max);
 const num = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)));
@@ -27,7 +18,8 @@ export async function onRequestGet({ request, env }) {
   if (!kvReady(env)) return bad('kv not bound', 500);
   const url = new URL(request.url);
   const teamId = url.searchParams.get('teamId');
-  const all = await readAll(env);
+  const all = await readRows(env, KEY);
+  if (!all) return bad('榜单暂时读不到，请稍后重试', 503);
   // 同一个人用同一套阵容打同一支队只留最好的一次（KV 最终一致，读的时候兜底）
   const best = new Map();
   for (const r of all) {
@@ -83,7 +75,8 @@ export async function onRequestPost({ request, env }) {
   };
   const rl = await rateLimit(env, String(body.device), 'record', 30);
   if (!rl.ok) return bad('daily limit reached', 429);
-  const all = await readAll(env);
+  const all = await readRows(env, KEY);
+  if (!all) return bad('榜单暂时读不到，请稍后重试', 503);
   // 同一个人用同一套阵容打同一支队，只记最好的一次
   const same = all.find((r) => r.teamId === row.teamId && r.by === row.by && r.lineName === row.lineName);
   if (same) {

@@ -7,22 +7,13 @@
 //
 // ⚠️ 验签用客户端原样发来的值（见 _util.js 的说明），规范化放到验签之后。
 
-import { json, cors, verify, rateLimit, kvReady, bad } from './_util.js';
+import { json, cors, verify, rateLimit, kvReady, readRows, bad } from './_util.js';
 
 const MAX_ROWS = 50;
 const MAX_SCORE = 100000;
 const DAILY_LIMIT = 5;
 
 const boardKey = (period, key) => `seed:${period}:${key}`;
-
-async function readBoard(env, key) {
-  try {
-    const raw = await env.LB.get(key, 'json');
-    return Array.isArray(raw) ? raw : [];
-  } catch (e) {
-    return [];
-  }
-}
 
 function clampStr(v, max) {
   return String(v == null ? '' : v).slice(0, max);
@@ -61,7 +52,9 @@ export async function onRequestGet({ request, env }) {
   const period = u.searchParams.get('period') || '';
   const key = u.searchParams.get('key') || '';
   if (!validKey(period, key)) return json({ ok: false, msg: 'bad period/key' }, 400);
-  const top = sortTop(dedupeByDevice(await readBoard(env, boardKey(period, key)))).slice(0, MAX_ROWS);
+  const rows = await readRows(env, boardKey(period, key));
+  if (!rows) return bad('榜单暂时读不到，请稍后重试', 503);
+  const top = sortTop(dedupeByDevice(rows)).slice(0, MAX_ROWS);
   return json({ ok: true, period, key, top });
 }
 
@@ -106,7 +99,9 @@ export async function onRequestPost({ request, env }) {
   if (!rl.ok) return bad('daily limit reached', 429);
 
   const k = boardKey(period, key);
-  const top = sortTop(dedupeByDevice(await readBoard(env, k))).slice(0, MAX_ROWS);
+  const rows = await readRows(env, k);
+  if (!rows) return bad('榜单暂时读不到，请稍后重试', 503);
+  const top = sortTop(dedupeByDevice(rows)).slice(0, MAX_ROWS);
   const old = top.find((r) => r.device === body.device);
   if (old && (old.score || 0) >= score) {
     return json({ ok: true, dup: true, id: old.id, rank: rankOf(top, old.id), top });

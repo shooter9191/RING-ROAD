@@ -230,33 +230,26 @@ function paintShell(c) {
   const ctl = el('div.cp-ctl');
   const speedBox = el('div.cp-speed');
   c.speedBtns = SPEEDS.map((sp, i) => {
-    const b = el('button', { text: sp.label, title: `${sp.label}速：${sp.tip}` });
+    const b = el('button', { text: sp.label, title: `${sp.label}速 · ${sp.rate}×` });
     b.onclick = () => setSpeed(c, i);
     speedBox.append(b);
     return b;
   });
   c.pauseBtn = el('button.cp-btn', { text: '暂停' });
-  c.pauseBtn.onclick = () => {
-    c.paused = !c.paused;
-    c.pauseBtn.textContent = c.paused ? '继续' : '暂停';
-    c.pauseBtn.classList.toggle('is-on', c.paused);
-    Sfx.setAmbience(c.paused ? 0.05 : 0.35);
-  };
+  c.pauseBtn.onclick = () => pausePlayback(c, !c.paused);
   c.toBtn = el('button.cp-btn', { text: `叫暂停 ${game.timeouts.us}` });
   c.toBtn.onclick = () => {
     if (game.timeouts.us <= 0) { toast('暂停用完了', 'bad'); return; }
     c.wantTimeout = true;
-    c.paused = false;
-    c.pauseBtn.textContent = '暂停';
-    c.pauseBtn.classList.remove('is-on');
-    toast('这一球打完就吹暂停', '');
+    pausePlayback(c, false);
+    c.court.cancelPlay();
   };
   c.skipBtn = el('button.cp-btn', { text: '跳过本节' });
   c.skipBtn.onclick = () => {
     c.skip = true;
-    c.paused = false;
-    c.pauseBtn.textContent = '暂停';
-    c.pauseBtn.classList.remove('is-on');
+    c.wantTimeout = false;
+    pausePlayback(c, false);
+    c.court.cancelPlay();
   };
   // 托管：自动换人、自动过节间、关键三分钟用默认战术；随时可以接管
   c.autoBtn = el('button.cp-btn', { text: '托管', title: '托管：自动换人、自动过节间，关键三分钟用默认战术；随时可以接管' });
@@ -277,12 +270,10 @@ function paintShell(c) {
     const st = game.stage;
     if (st === 'final' || st === 'clutch') { toast('现在不能换人', 'bad'); return; }
     if (document.querySelector('#modalRoot.is-open')) return;
-    const wasPaused = c.paused;
-    c.paused = true;
+    const wasPaused = !!c.paused;
+    pausePlayback(c, true);
     openSubs(c, () => {
-      c.paused = wasPaused;
-      c.pauseBtn.textContent = c.paused ? '继续' : '暂停';
-      c.pauseBtn.classList.toggle('is-on', c.paused);
+      pausePlayback(c, wasPaused);
       updateLineups(c);
     });
   };
@@ -482,16 +473,24 @@ function playCourtEvents(c, evs) {
 /* ---------------------------------------------------------------- 临场节奏 */
 
 const SPEEDS = [
-  { label: '慢', step: 60, pace: 0.9, gap: 240, tip: '细看三次精华回合' },
-  { label: '中', step: 90, pace: 1.1, gap: 140, tip: '正常转播节奏' },
-  { label: '快', step: 180, pace: 1.6, gap: 60, tip: '快进跳到精华回合' },
+  { label: '慢', rate: 0.75, gap: 240 },
+  { label: '中', rate: 1.25, gap: 140 },
+  { label: '快', rate: 2.5, gap: 60 },
 ];
+
+function pausePlayback(c, paused) {
+  c.paused = paused;
+  c.court.setPaused(paused);
+  c.pauseBtn.textContent = paused ? '继续' : '暂停';
+  c.pauseBtn.classList.toggle('is-on', paused);
+  Sfx.setAmbience(paused ? 0.05 : 0.35);
+}
 
 function loadSpeed() {
   try {
-    const v = Number(localStorage.getItem('rr.speed'));
-    return Number.isInteger(v) && v >= 0 && v < SPEEDS.length ? v : 0;
-  } catch { return 0; }
+    const v = Number(localStorage.getItem('rr.speed') ?? 1);
+    return Number.isInteger(v) && v >= 0 && v < SPEEDS.length ? v : 1;
+  } catch { return 1; }
 }
 
 function speedOf(c) { return SPEEDS[c.speed] || SPEEDS[0]; }
@@ -499,7 +498,7 @@ function speedOf(c) { return SPEEDS[c.speed] || SPEEDS[0]; }
 function setSpeed(c, i) {
   c.speed = i;
   const sp = speedOf(c);
-  if (c.court && c.court.setPace) c.court.setPace(sp.pace);
+  c.court.setPlaybackRate(sp.rate);
   if (c.speedBtns) c.speedBtns.forEach((b, k) => b.classList.toggle('is-on', k === i));
   try { localStorage.setItem('rr.speed', String(i)); } catch { /* 无痕模式：记不住就算了 */ }
 }
@@ -507,10 +506,11 @@ function setSpeed(c, i) {
 /** 等 ms 毫秒；暂停期间不走表，玩家退出这局就返回 false */
 async function wait(c, ms) {
   let left = ms;
-  while (left > 0) {
+  while (left > 0 || c.paused) {
     if (!alive(c)) return false;
-    if (c.paused) { await sleep(120); continue; }
-    const step = Math.min(left, 120);
+    if (c.skip || c.wantTimeout) break;
+    if (c.paused) { await sleep(40); continue; }
+    const step = Math.min(left, 40);
     await sleep(step);
     left -= step;
   }
@@ -541,14 +541,14 @@ function showHandler(c, s) {
 async function waitCourt(c) {
   let stage, since;
   while (alive(c) && courtBusy(c)) {
-    if (c.paused) { await sleep(80); continue; }
+    if (c.paused) { await sleep(40); continue; }
     // 慢速换边、掩护再回传可能超过 15 秒。只在同一动作卡住时兜底。
     const s = c.court.state;
     showHandler(c, s);
     const current = s.pass || s.director?.curBeat || s.director || s.shot || s.loose || s.queue[0];
-    if (stage !== current) { stage = current; since = performance.now(); }
-    if (performance.now() - since > 15000) break;
-    await sleep(60);
+    if (stage !== current) { stage = current; since = s.lastFrame ?? 0; }
+    if (s.lastFrame - since > 15000) { c.court.cancelPlay(); break; }
+    await sleep(32);
   }
   c.handlerPlayer = null;
   c.handler.innerHTML = '';

@@ -1,0 +1,85 @@
+// 真实客户端、签名和 Pages handler，存储只在内存里。禁止发外部请求。
+import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
+import { loadState, newRun, saveState } from '../js/state.js';
+import { maybeSubmitPeriod } from '../js/screens/result.js';
+import * as board from '../functions/api/leaderboard.js';
+import * as daily from '../functions/api/daily.js';
+import * as teams from '../functions/api/teams.js';
+import * as records from '../functions/api/records.js';
+import { fetchTop, submitScore, fetchDaily, submitDaily, fetchChallenges, submitChallenge, fetchRecords, submitRecord } from '../js/ui/online.js';
+
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
+const local = new Map();
+globalThis.localStorage = { getItem: k => local.get(k), setItem: (k, v) => local.set(k, v) };
+globalThis.location = new URL('http://127.0.0.1:5178/');
+const data = new Map();
+const env = { LB: {
+  get: async (key, type) => type === 'json' ? JSON.parse(data.get(key) ?? 'null') : data.get(key),
+  put: async (key, value) => data.set(key, value),
+} };
+const serve = async (url, init) => {
+  const request = new Request(url, init);
+  const api = { leaderboard: board, daily, teams, records }[new URL(url).pathname.split('/').at(-1)];
+  const run = request.method === 'POST' ? api.onRequestPost : api.onRequestGet;
+  return run({ request, env });
+};
+globalThis.fetch = serve;
+assert.equal((await fetchTop()).online, true, '空榜也是联网成功');
+const row = { key: 'test', name: '回归测试', score: 740, seasons: 15, titles: 1, jerseys: 4, best: 230 };
+assert.equal((await submitScore(row)).rank, 1);
+assert.equal((await submitScore(row)).dup, true);
+assert.equal((await fetchTop()).top[0].name, row.name);
+for (const [period, key, seasons] of [['daily', '2026-12-15', 1], ['weekly', '2026-W51', 5]]) {
+  const res = await submitDaily({ ...row, period, key, seasons, wins: 7, losses: 3, team: '主队' });
+  assert.equal(res.rank, 1, res.msg);
+  assert.equal((await fetchDaily(period, key)).top[0].score, row.score);
+}
+const players = ['PG', 'SG', 'SF', 'PF', 'C'].map(pos => ({ cn: pos, pos }));
+const team = await submitChallenge({ ...row, seasonNo: 1, paper: 90, w: 7, l: 3, players });
+assert.equal(team.ok, true);
+assert.equal((await fetchChallenges()).top[0].id, team.id);
+const record = await submitRecord({ teamId: team.id, by: row.name, margin: 105, us: 144, them: 39 });
+assert.equal(record.ok, true);
+assert.equal((await fetchRecords(team.id)).records[0].margin, 105);
+console.log('✓ 王朝榜、日榜、周榜、挑战殿堂和战绩签名提交及读回，空榜和重复提交');
+
+const get = env.LB.get;
+env.LB.get = async () => { throw Error('unavailable'); };
+const down = await fetchTop();
+assert.equal(down.online, false, '存储故障不可伪装成在线空榜');
+assert.equal(down.top[0].score, row.score, '读失败保留缓存');
+assert.equal((await submitScore(row)).ok, false, '读取失败禁止覆盖原榜');
+assert.equal((await fetchDaily('daily', '2026-12-15')).online, false);
+assert.equal((await fetchChallenges()).online, false);
+assert.equal((await fetchRecords()).online, false);
+env.LB.get = get;
+let attempts = 0;
+globalThis.fetch = async (...args) => {
+  if (++attempts === 1) throw TypeError('failed to fetch');
+  return serve(...args);
+};
+assert.equal((await fetchTop()).online, true, '短暂断网自动重试');
+globalThis.fetch = async () => new Response('<html>首页</html>', { headers: { 'content-type': 'text/html' } });
+assert.match((await fetchDaily('daily', '2026-12-15')).msg, /网页/);
+let posts = 0;
+globalThis.fetch = async () => { posts++; throw TypeError('failed to fetch'); };
+assert.equal((await submitScore(row)).ok, false);
+assert.equal(posts, 1, '写请求不自动重放');
+const duplicate = await submitScore(row);
+assert.equal(duplicate.rank, 1, '重复补传失败仍显示同一条本地排名');
+assert.equal(duplicate.top[0].id, duplicate.id);
+console.log('✓ 存储故障保留原榜、读取重试、网页误响应、写入不重放');
+
+globalThis.document = { querySelector: () => null };
+globalThis.fetch = serve;
+const run = newRun({ seed: 17 });
+run.period = { type: 'daily', key: '2026-12-15' };
+run.periodPosted = { daily: 'posting' };
+saveState(run);
+const pending = maybeSubmitPeriod(run, false);
+saveState(newRun({ seed: 18 }));
+await pending;
+assert.equal(run.periodPosted.daily, true, '刷新后旧的上传中标记不能永久拦住提交');
+assert.equal(loadState().seed, 18, '旧请求返回不能覆盖新王朝');
+console.log('✓ 日榜中断恢复及新存档保护');

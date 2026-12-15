@@ -1472,6 +1472,29 @@ export function createPixelCourt(host, opts = {}) {
     state.pace = Math.max(0.25, Math.min(6, Number(k) || 1));
   }
 
+  // 临场回放用一只可停的钟。集锦仍按原来的 setPace 单独压缩动作。
+  let courtTime = performance.now();
+  let previousFrame;
+  let playbackRate = 1;
+  let paused = false;
+  function setPaused(value) {
+    if (paused !== value) previousFrame = undefined;
+    paused = value;
+  }
+
+  function cancelPlay() {
+    // 该球已经记入比分。清掉剩下的演出，防止下一节又响篮筐声。
+    state.queue.length = state.popups.length = 0;
+    state.shake = state.rimKick = state.flash = 0;
+    state.ball = null;
+    setPossession(state.attackRight ? 'us' : 'them');
+    for (const r of state.players.values()) {
+      r.shooting = r.contesting = r.burst = r.gather = r.screening = false;
+      r.rebStart = r.hotUntil = 0;
+      r.control = r.pose = null;
+    }
+  }
+
   const DIRECTOR_MS = { pass: 650, to: 700 };
   const BEAT_MAX_MS = 2600;   // 无球跑位到位就结束这一拍，跑不到位最多等这么久
   const beatTempo = () => Math.max(0.85, Math.min(1.6, state.pace || 1));
@@ -1569,7 +1592,7 @@ export function createPixelCourt(host, opts = {}) {
     retarget();
     // 先让两队跑向站位；持球人到弧顶就立刻开战术，队友边跑边进入自己的动作。
     play.target({ type: 'setup' });
-    const now = performance.now();
+    const now = courtTime;
     const speed = playerRunSpeed(state.pace || 1);
     const holder = state.players.get(`${seq.side}:${seq.handler}`);
     const waitDist = holder ? Math.hypot(holder.tx - holder.x, holder.ty - holder.y) : 0;
@@ -1676,7 +1699,7 @@ export function createPixelCourt(host, opts = {}) {
   function startShot(o) {
     const shooter = state.players.get(o.key);
     if (!shooter) return;
-    const now = performance.now();
+    const now = courtTime;
     const pace = state.pace || 1;
     const att = o.att;
     const hoop = HOOPS[o.hoop];
@@ -1775,7 +1798,7 @@ export function createPixelCourt(host, opts = {}) {
     return seg.length > 5 ? `${seg.slice(0, 4)}…` : seg;
   }
 
-  function updateNameTags(now = performance.now()) {
+  function updateNameTags(now = courtTime) {
     const cw = canvas.clientWidth || W;
     const ch = canvas.clientHeight || (W * VH) / W;
     // 画布可能是 object-fit: contain，标签要按实际显示区域换算，否则会整体偏
@@ -2223,7 +2246,12 @@ export function createPixelCourt(host, opts = {}) {
   state.ballHolder = null;
 
   function loop(now) {
-    tick(now);
+    if (!paused) {
+      const elapsed = previousFrame == null ? 0 : Math.max(0, now - previousFrame);
+      previousFrame = now;
+      courtTime += Math.min(80, elapsed * playbackRate);
+      tick(courtTime);
+    }
     if (canvas.isConnected) requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
@@ -2235,6 +2263,9 @@ export function createPixelCourt(host, opts = {}) {
     directSeq,
     shoot,
     setPace,
+    setPlaybackRate(rate) { playbackRate = rate; },
+    setPaused,
+    cancelPlay,
     setPossession,
     setColors,
     setCenter,

@@ -5,7 +5,7 @@ import { saveState, loadState, pushRecord, newRun } from '../state.js';
 import { confirmNewRun } from '../ui/cover.js';
 import { endDynasty, DYNASTY_MAX_SEASONS } from '../dynasty.js';
 import { isRankedRun, applyChallenge, CHALLENGE_BY_ID } from '../data/challenges.js';
-import { fetchTop, submitScore, submitChallenge, renderBoard } from '../ui/online.js';
+import { loadBoard, submitScore, submitChallenge, renderBoard } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
 import { buildDynastyCard, shareCard } from '../ui/share-card.js';
 import { raftersScene } from '../ui/rafters.js';
@@ -86,18 +86,16 @@ function paint(host, app) {
 
   const isDev = new URLSearchParams(location.search).get('dev') === '1';
   const autoUpload = async () => {
-    if (isDev) { hint.textContent = '调试模式：不上传'; fetchTop().then(({ top, online }) => renderBoard(board, { top, online })); return; }
+    if (isDev) { hint.textContent = '调试模式：不上传'; return loadBoard(board); }
     // 只有标准局进王朝排行榜；自选/挑战等非标准局只在本地留档
     if (!isRankedRun(run)) {
       hint.textContent = '非标准局（自选 / 挑战）不计入王朝排行榜。';
-      fetchTop().then(({ top, online }) => renderBoard(board, { top, online }));
-      return;
+      return loadBoard(board);
     }
     // 已经传过就不再重复提交，只把榜单拉下来
     if (run.legacySubmitted) {
       hint.textContent = '这个王朝已经上传过了（不会重复占榜）';
-      fetchTop().then(({ top, online }) => renderBoard(board, { top, online }));
-      return;
+      return loadBoard(board);
     }
     hint.textContent = '上传中…';
     const res = await submitScore({
@@ -129,7 +127,8 @@ function paint(host, app) {
       // 排行榜请求返回时，玩家可能已另开王朝，旧结果不能覆盖新存档。
       const saved = loadState();
       if (saved?.createdAt === run.createdAt && saved?.seed === run.seed) saveState(run);
-      hint.textContent = res.dup ? `已经传过了（第 ${res.rank || '?'} 名，不会重复占榜）` : `已上榜${res.rank ? `：第 ${res.rank} 名` : ''}`;
+      hint.textContent = res.dup ? `已经传过了（第 ${res.rank || '?'} 名，不会重复占榜）`
+        : res.rank ? `已上榜：第 ${res.rank} 名` : '成绩已提交，未进入前 50 名';
       toast(res.dup ? '这个王朝已经传过了' : '成绩已自动上传', 'good');
       renderBoard(board, { top: res.top, online: true, highlightId: res.id });
       return;
@@ -143,7 +142,8 @@ function paint(host, app) {
       hint.textContent = `没连上排行榜（${res.msg || '网络不可用'}），成绩只存在本机；回首页可以补传。`;
       toast('没联上网，成绩只存在本机', 'bad');
     }
-    renderBoard(board, { top: res.top || [], online: false, highlightId: res.id });
+    if (res.rejected) return loadBoard(board);
+    renderBoard(board, { top: res.top || [], online: false, highlightId: res.id, note: res.msg });
   };
   autoUpload();
 

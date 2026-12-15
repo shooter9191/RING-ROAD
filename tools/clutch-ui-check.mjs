@@ -77,6 +77,29 @@ function fourthQuarter(clock) {
   return game;
 }
 {
+  const game = start();
+  const court = window.__COURT__.state;
+  await until(() => court.shot && court.lastFrame > court.shot.releaseAt, '等待球离手');
+  button('暂停').click();
+  const ball = { ...court.ball };
+  const count = game.posCount;
+  const pausedAt = time;
+  await until(() => time - pausedAt > 18000, '长暂停');
+  assert.deepEqual(court.ball, ball, '暂停立即定格空中的球');
+  assert.equal(game.posCount, count);
+  button('继续').click();
+  await until(() => court.ball?.x !== ball.x, '继续后球从原处飞行');
+  assert.ok(court.shot, '恢复不跳到回合末尾');
+  button('暂停').click();
+  button('跳过本节').click();
+  const skippedAt = time;
+  await until(() => game.stage === 'break', '立即进入节间');
+  assert.ok(time - skippedAt <= 200, '跳过不等进球动画');
+  assert.ok(!court.shot && !court.pass && !court.director && !court.loose && !court.queue.length);
+  assert.equal(game.quarters.length, 1);
+}
+console.log('✓ 空中暂停、长暂停后续播、暂停时跳过本节');
+{
   const game = fourthQuarter(1);
   await until(() => $('.clutch') || $('.final'), '读秒结束后结算');
   assert.equal(game.stage, 'final', '计时归零时不再等待战术选择');

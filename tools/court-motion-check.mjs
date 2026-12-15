@@ -159,6 +159,23 @@ assert.ok(slow > 35 && Math.abs(slow - fast) < 2, '跑速不随刷新率翻倍')
 }
 console.log('✓ 临场控球、换手与传接球');
 
+// 同一套传接球到投篮落地，测量整段占用的真实时间。
+function duration(rate) {
+  const game = court();
+  game.setPlaybackRate(rate);
+  game.directSeq({ side: 'us', off: 'balanced', handler: 'a0', shooter: 'a1',
+    steps: [{ type: 'pass', from: 'a0', to: 'a1' }] }, { side: 'us', by: 'a1', pts: 2, made: true });
+  const s = game.state;
+  while (s.director || s.pass || s.shot || s.loose || s.queue.length) {
+    game.tick();
+    assert.ok(time < 30000);
+  }
+  return Math.round(time - 100);
+}
+const durations = [0.75, 1.25, 2.5].map(duration);
+assert.ok(durations[0] > durations[1] * 1.4 && durations[1] > durations[2] * 1.7);
+console.log('✓ 同一回合慢、中、快耗时（毫秒）', ...durations);
+
 // 两侧使用同一套人选与脚本，比较实际站位、球权和出手，而不依赖内部坐标表。
 function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   const { player, tick, state, directSeq, setPace } = court(30, samePos ? Array(5).fill('C') : undefined);

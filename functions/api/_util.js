@@ -52,6 +52,17 @@ export function kvReady(env) {
   return !!(env && env.LB && typeof env.LB.get === 'function' && typeof env.LB.put === 'function');
 }
 
+// 只有键尚不存在才是空榜。读取异常时阻止后续写入覆盖已有成绩。
+export async function readRows(env, key) {
+  try {
+    const rows = await env.LB.get(key, 'json');
+    if (rows == null) return [];
+    return Array.isArray(rows) ? rows : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 统一的错误响应 */
 export function bad(msg, status = 400) {
   return json({ ok: false, msg }, status);

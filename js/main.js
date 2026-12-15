@@ -5,7 +5,7 @@ import { POOL } from './data/players.js';
 import { newRun, loadState, saveState, clearSave, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, CAP, ROSTER_SIZE } from './state.js';
 import { CHALLENGES, CHALLENGE_BY_ID, applyChallenge, dailyChallenge, weeklyChallenge, loadCleared, isUnlocked } from './data/challenges.js';
 import { runOffseason, endDynasty, seedContracts } from './dynasty.js';
-import { fetchTop, fetchDaily, renderBoard } from './ui/online.js';
+import { loadBoard, fetchDaily } from './ui/online.js';
 import { showOnboarding } from './ui/onboarding.js';
 import { pendingDynasties, reupload, markUploaded } from './ui/recover.js';
 import { applyTeamTheme, applyGoldTheme } from './ui/theme.js';
@@ -252,8 +252,7 @@ function rankModal() {
   const board = el('div.lb-wrap');
   body.append(board);
   modal({ title: '王朝排行榜', body, actions: [{ label: '关闭' }], wide: true });
-  renderBoard(board, { top: [], online: false });
-  fetchTop().then(({ top, online, msg }) => renderBoard(board, { top, online, note: msg }));
+  loadBoard(board);
 }
 
 /** 每日 / 每周种子榜 */
@@ -265,6 +264,7 @@ function seedBoard(period, key, title) {
     body.innerHTML = '';
     if (!online) {
       body.append(el('p.ch-empty', { text: `种子榜没拉到（${msg || '未联网'}），稍后再试。` }));
+      body.append(el('button.btn.btn-outline', { text: '重新连接', onclick: () => seedBoard(period, key, title) }));
       return;
     }
     if (!top.length) {
@@ -272,7 +272,7 @@ function seedBoard(period, key, title) {
       return;
     }
     const list = el('div.seed-rows');
-    top.slice(0, 20).forEach((r, i) => {
+    top.slice(0, 50).forEach((r, i) => {
       const row = el('div.seed-row');
       row.append(el('span.seed-rank', { text: String(i + 1) }));
       const info = el('div.seed-info');

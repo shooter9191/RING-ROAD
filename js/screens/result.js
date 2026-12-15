@@ -4,7 +4,7 @@ import { confirmNewRun } from '../ui/cover.js';
 import { goalPanel, trainingModal } from '../ui/season-goals.js';
 import { goalProgress } from '../sim/season-goals.js';
 import { teamProfile, overallOf } from '../sim/ratings.js';
-import { saveState, pushRecord, newRun, CAP } from '../state.js';
+import { loadState, saveState, pushRecord, newRun, CAP } from '../state.js';
 import { runOffseason } from '../dynasty.js';
 import { buildShareCard, shareCard } from '../ui/share-card.js';
 import { checkAchievements, loadUnlocked, ACHIEVEMENTS } from '../data/achievements.js';
@@ -283,11 +283,14 @@ export function render(host, app) {
   maybeSubmitPeriod(run, champion);
 }
 
+// 上传中只记在当前页面。刷新或退出后可以重试，只有成功才写入存档。
+const posting = new WeakSet();
+
 /** 每日（第 1 季）/ 每周（第 5 季）种子榜自动提交 */
-function maybeSubmitPeriod(run, champion) {
+export function maybeSubmitPeriod(run, champion) {
   const p = run.period;
   if (!p || !p.key) return;
-  if (run.periodPosted && run.periodPosted[p.type]) return;
+  if (run.periodPosted?.[p.type] === true || posting.has(run)) return;
   const seasonNo = run.seasonNo || 1;
   if (p.type === 'daily' && seasonNo !== 1) return;
   if (p.type === 'weekly' && seasonNo < 5) return;
@@ -301,15 +304,14 @@ function maybeSubmitPeriod(run, champion) {
   const score = weekly
     ? Math.round(wins * 40 + titles * 300 + Math.max(0, 25 - losses) * 4)
     : Math.round(wins * 100 + (champion ? 1000 : 0) + Math.max(0, 10 - losses) * 10);
-  // 服务端会先 clamp 这些字段再验签，客户端必须用同样的截断
+  // 先截断姓名和队名，再按发送值签名。
   const name = (run.legacyName || `${run.team.city}${run.team.name}`).slice(0, 24);
   const team = String(run.team.abbr || '').slice(0, 12);
   const seasons = weekly ? 5 : 1;
 
   run.periodPosted = run.periodPosted || {};
-  run.periodPosted[p.type] = 'posting';
-  saveState(run);
-  submitDaily({
+  posting.add(run);
+  return submitDaily({
     period: p.type,
     key: p.key,
     name,
@@ -320,17 +322,18 @@ function maybeSubmitPeriod(run, champion) {
     champion: champion ? 1 : 0,
     seasons,
   }).then((res) => {
-    if (res.ok) {
-      run.periodPosted[p.type] = true;
-      saveState(run);
-      const label = p.type === 'daily' ? '今日种子榜' : '本周冲刺榜';
-      toast(res.dup ? `已经在${label}上（第 ${res.rank} 名）` : `上了${label}：第 ${res.rank} 名`, 'good');
-    } else {
-      delete run.periodPosted[p.type];
-      saveState(run);
-      toast(res.rejected ? `种子榜没接收：${res.msg}` : '种子榜没联上，成绩留在本地', 'bad');
+    if (!res.ok) {
+      toast(`种子榜未提交成功（${res.msg}），成绩留在本地`, 'bad');
+      return;
     }
-  });
+    run.periodPosted[p.type] = true;
+    const saved = loadState();
+    if (saved?.seed !== run.seed || saved.createdAt !== run.createdAt) return;
+    saved.periodPosted = { ...saved.periodPosted, [p.type]: true };
+    saveState(saved);
+    const label = p.type === 'daily' ? '今日种子榜' : '本周冲刺榜';
+    toast(res.rank ? `${label}第 ${res.rank} 名` : `成绩已提交，未进入${label}前 50 名`, 'good');
+  }).finally(() => posting.delete(run));
 }
 
 function archive(run, champion) {

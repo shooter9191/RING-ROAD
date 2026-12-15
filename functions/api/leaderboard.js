@@ -10,7 +10,7 @@
 //
 // ⚠️ 验签用客户端原样发来的值（见 _util.js 的说明），规范化放到验签之后。
 
-import { json, cors, verify, rateLimit, kvReady, bad } from './_util.js';
+import { json, cors, verify, rateLimit, kvReady, readRows, bad } from './_util.js';
 
 const KEY = 'scores'; // 注意：和 /api/teams 的 'teams' 分开，不然两张榜会互相覆盖
 const MAX_ROWS = 50;
@@ -20,15 +20,6 @@ const MAX_JERSEYS = 55;
 const MAX_BEST = 2000;
 const MAX_SEASONS = 50;
 const DAILY_LIMIT = 10;
-
-async function readTop(env) {
-  try {
-    const raw = await env.LB.get(KEY, 'json');
-    return Array.isArray(raw) ? raw : [];
-  } catch (e) {
-    return [];
-  }
-}
 
 function clampStr(v, max) {
   return String(v == null ? '' : v).slice(0, max);
@@ -56,11 +47,9 @@ function dedupe(list) {
 
 export async function onRequestGet({ env }) {
   if (!kvReady(env)) return bad('kv not bound', 500);
-  const raw = await readTop(env);
+  const raw = await readRows(env, KEY);
+  if (!raw) return bad('榜单暂时读不到，请稍后重试', 503);
   const clean = dedupe(raw).sort((a, b) => b.score - a.score || a.ts - b.ts);
-  if (clean.length !== raw.length) {
-    try { await env.LB.put(KEY, JSON.stringify(clean.slice(0, MAX_ROWS))); } catch (e) { /* 忽略 */ }
-  }
   return json({ ok: true, top: clean.slice(0, MAX_ROWS) });
 }
 
@@ -119,7 +108,8 @@ export async function onRequestPost({ request, env }) {
     ts: Date.now(),
   };
 
-  const top = await readTop(env);
+  const top = await readRows(env, KEY);
+  if (!top) return bad('榜单暂时读不到，请稍后重试', 503);
   const sorted = () => top.slice().sort((a, b) => b.score - a.score || a.ts - b.ts);
   // 去重：同一个存档、或者同名同分同季，都不重复占榜
   const dup = top.find((r) => (row.key && r.key === row.key)

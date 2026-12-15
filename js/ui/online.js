@@ -17,13 +17,9 @@ function apiBase() {
   try {
     const override = localStorage.getItem('r2r.api'); // 想连别的后端：localStorage.setItem('r2r.api', 'https://…')
     if (override) return override.replace(/\/+$/, '');
-    const { protocol, hostname } = location;
-    // Pages 自己的域名（含预览分支）：同源，省一次跨域
-    if (protocol === 'https:' && /(^|\.)pages\.dev$/.test(hostname)) return '';
-    return PROD_ORIGIN;
-  } catch (e) {
-    return '';
-  }
+  } catch { /* 禁用本地存储时仍然可以读榜 */ }
+  const host = globalThis.location?.hostname || '';
+  return /(^|\.)ring-road-13k\.pages\.dev$/.test(host) ? '' : PROD_ORIGIN;
 }
 
 const API = '/api/leaderboard';
@@ -53,20 +49,30 @@ function saveLocal(list) {
  * 统一的请求出口：把「没联上网」「服务端拒绝」「服务端炸了」分清楚。
  * 返回 { reached, ok, data?, rejected?, status?, msg? }
  */
-async function request(path, init) {
+async function request(path, init, retry = !init.method) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), retry ? 5000 : 9000);
   let r;
+  let j;
   try {
-    r = await fetch(apiBase() + path, init);
+    r = await fetch(apiBase() + path, { ...init, signal: controller.signal });
+    const text = await r.text();
+    try { j = JSON.parse(text); } catch { /* 下方区分网页和非 JSON 错误 */ }
+    if (r.ok && !j && text.trimStart().startsWith('<')) {
+      return { reached: true, ok: false, status: r.status, msg: '接口返回了网页，请检查榜单服务是否已上线' };
+    }
   } catch (e) {
-    return { reached: false, ok: false, msg: '没联上网' };
+    if (retry) return request(path, init, false);
+    return { reached: false, ok: false, msg: controller.signal.aborted ? '连接超时' : '暂时连不上榜单服务' };
+  } finally {
+    clearTimeout(timer);
   }
-  let j = null;
-  try { j = await r.json(); } catch (e) { j = null; }
+  if (retry && [502, 503, 504].includes(r.status)) return request(path, init, false);
   if (r.ok && j && j.ok) return { reached: true, ok: true, data: j };
   // 服务端明确说了不行（验签失败 / 数值不合理 / 限流 / 没绑 KV）
   if (j && j.ok === false) return { reached: true, ok: false, rejected: true, status: r.status, msg: j.msg || '被拒绝' };
   // 拿到的是 HTML 错误页之类的：服务器出问题了，不是玩家没网
-  return { reached: true, ok: false, status: r.status, msg: `服务器返回 ${r.status}` };
+  return { reached: true, ok: false, status: r.status, msg: r.ok ? '榜单数据格式异常' : `服务器返回 ${r.status}` };
 }
 
 export async function fetchTop() {
@@ -75,7 +81,7 @@ export async function fetchTop() {
     saveLocal(res.data.top);
     return { online: true, top: res.data.top, msg: '' };
   }
-  return { online: false, top: localTop(), msg: res.msg || '' };
+  return { online: false, top: localTop(), msg: res.msg || '榜单数据格式异常' };
 }
 
 export async function submitScore(row) {
@@ -109,7 +115,7 @@ export async function submitScore(row) {
   const list = localTop();
   const mine = { ...payload, id: 'local-' + Date.now(), ts: Date.now() };
   const at = payload.key ? list.findIndex((x) => x.key === payload.key) : -1;
-  if (at >= 0) list[at] = { ...mine, id: list[at].id };
+  if (at >= 0) { mine.id = list[at].id; list[at] = mine; }
   else list.push(mine);
   list.sort((a, b) => b.score - a.score);
   saveLocal(list);
@@ -120,7 +126,7 @@ export async function submitScore(row) {
 export async function fetchChallenges() {
   const res = await request(TEAM_API, { cache: 'no-store' });
   if (res.ok && Array.isArray(res.data.top)) return { online: true, top: res.data.top, msg: '' };
-  return { online: false, top: [], msg: res.msg || '' };
+  return { online: false, top: [], msg: res.msg || '榜单数据格式异常' };
 }
 
 export async function submitChallenge(entry) {
@@ -186,7 +192,7 @@ export async function fetchDaily(period, key) {
   const url = `${SEED_API}?period=${encodeURIComponent(period)}&key=${encodeURIComponent(key)}`;
   const res = await request(url, { cache: 'no-store' });
   if (res.ok && Array.isArray(res.data.top)) return { online: true, top: res.data.top, msg: '' };
-  return { online: false, top: [], msg: res.msg || '' };
+  return { online: false, top: [], msg: res.msg || '榜单数据格式异常' };
 }
 
 /** 提交一条种子成绩；签名顺序必须和 functions/api/daily.js 一致 */
@@ -219,6 +225,19 @@ export async function submitDaily(row) {
 }
 
 const fmt = (n) => Number(n || 0).toLocaleString('zh-CN');
+export async function loadBoard(host) {
+  host.textContent = '正在连接王朝排行榜…';
+  const { top, online, msg } = await fetchTop();
+  renderBoard(host, { top, online, note: msg });
+  if (!online) {
+    const retry = document.createElement('button');
+    retry.className = 'btn btn-outline btn-sm';
+    retry.textContent = '重新连接';
+    retry.onclick = () => loadBoard(host);
+    host.append(retry);
+  }
+}
+
 /** 渲染榜单到容器里。note：拉不到时把真实原因写出来，别一律说成「未联网」 */
 export function renderBoard(host, { top, online, highlightId, note } = {}) {
   host.innerHTML = '';
@@ -236,10 +255,10 @@ export function renderBoard(host, { top, online, highlightId, note } = {}) {
   if (!top || !top.length) {
     const empty = document.createElement('p');
     empty.className = 'lb-empty';
-    empty.textContent = '还没有人上传。第一个王朝就是第一行。';
+    empty.textContent = online ? '已连接，暂时没有上榜成绩。完成标准王朝后会自动上传。' : '本机暂无缓存记录。';
     list.append(empty);
   } else {
-    top.slice(0, 20).forEach((row, i) => {
+    top.slice(0, 50).forEach((row, i) => {
       const el = document.createElement('div');
       el.className = 'lb-row';
       if (highlightId && row.id === highlightId) el.classList.add('is-me');
