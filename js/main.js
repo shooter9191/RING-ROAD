@@ -117,67 +117,80 @@ function modeModal(kind) {
     const chain = CHALLENGES.filter((c) => c.group === 'challenge');
     const chainDone = chain.filter((c) => cleared.has(c.id)).length;
     const chainRules = {
-      'chain-cap': '工资帽 $110M',
-      'chain-nostar': '$110M · 无 86+ 超巨',
-      'chain-twin': '双塔内线 · $120M',
-      'chain-old': '60–70 年代 · $125M',
+      'chain-cap': { chips: ['工资帽 $110M'], note: '八个人怎么分这口饭。' },
+      'chain-nostar': { chips: ['$110M 工资帽', '无 86+ 超巨'], note: '只能靠体系和深度赢球。' },
+      'chain-twin': { chips: ['双塔内线', '$120M 工资帽'], note: '核心位置是大前和中锋，外线得靠捡。' },
+      'chain-old': { chips: ['60–70 年代', '$125M 工资帽'], note: '没有三分，只有肌肉和内线。' },
     };
-    body.append(el('div.ch-group', {}, [
-      el('b', { text: '挑战链' }),
-      el('span', { text: `盲选 · 单赛季 · 一关一关打上去（${chainDone}/${chain.length} 已通关）` }),
-    ]));
-    const chainGrid = el('div.mode-pick-grid');
+    body.append(el('p.mode-lead', { text: '盲选 8 人，单赛季夺冠才算通关。过了这一关，下一关才开门。' }));
+    const progress = el('div.chain-progress');
+    const bar = el('div.chain-progress-bar');
+    bar.append(el('i', { style: { width: `${chain.length ? (chainDone / chain.length) * 100 : 0}%` } }));
+    progress.append(
+      el('span', { text: '挑战进度' }),
+      bar,
+      el('b', { text: `${chainDone} / ${chain.length}` }),
+    );
+    body.append(progress);
+    const list = el('div.chain-list');
+    list.append(el('span.chain-track'));
     for (const [i, ch] of chain.entries()) {
       const done = cleared.has(ch.id);
       const unlocked = isUnlocked(ch, cleared);
-      chainGrid.append(el('button.ch-card' + (done ? '.is-cleared' : unlocked ? '' : '.is-locked'), {
+      const meta = chainRules[ch.id] || { chips: [ch.level], note: ch.desc };
+      const card = el('button.chain-card' + (done ? '.is-cleared' : unlocked ? '.is-open' : '.is-locked'), {
         type: 'button',
         'data-act': 'mode-run',
         'data-challenge': ch.id,
         disabled: !unlocked,
         title: ch.desc,
-      }, [
-        el('div.ch-top', {}, [
-          el('b', { text: ch.name.replace(/^链[一二三四]\s*·\s*/, '') }),
-          el('span.ch-tag', { text: `0${i + 1}` }),
-          el('em.ch-level', { text: done ? '已通关' : unlocked ? '可挑战' : '未解锁' }),
-        ]),
-        el('div.ch-desc', { text: chainRules[ch.id] || ch.level }),
-      ]));
+      });
+      const content = el('span.chain-content');
+      const head = el('span.chain-head');
+      head.append(el('b', { text: ch.name.replace(/^链[一二三四]\s*·\s*/, '') }));
+      head.append(el('em.chain-state', { text: done ? '已通关' : unlocked ? '可挑战' : '未解锁' }));
+      content.append(head);
+      const chips = el('span.chain-chips');
+      chips.append(el('span', { text: '盲选' }));
+      for (const chip of meta.chips) chips.append(el('span', { text: chip }));
+      content.append(chips);
+      content.append(el('span.chain-note', { text: meta.note }));
+      card.append(
+        el('span.chain-mile', {}, [el('span', { text: String(i + 1).padStart(2, '0') })]),
+        content,
+        el('span.chain-go'),
+      );
+      list.append(card);
     }
-    body.append(chainGrid);
+    body.append(list);
   } else if (kind === 'period') {
     title = '每日 / 每周挑战';
     const today = dailyChallenge();
     const week = weeklyChallenge();
-    body.append(el('div.ch-group', {}, [
-      el('b', { text: '固定种子' }),
-      el('span', { text: '同一期同样的条件，和全联盟比一比' }),
-    ]));
+    body.append(el('p.mode-lead', { text: '同一期、同一套条件。盲选组队，打完按种子榜计分。' }));
     const periodGrid = el('div.mode-pick-grid');
     const periodCard = (ch, opt) => {
-      const card = el('div.ch-card.mode-pick-period');
-      card.append(
-        el('button.mode-pick-period-main', { type: 'button', 'data-act': opt.act }, [
-          el('div.ch-top', {}, [
-            el('b', { text: ch.name }),
-            el('em.ch-level', { text: opt.meta }),
-          ]),
-          el('div.ch-desc', { text: opt.rule }),
-          el('span.mode-pick-cta', { text: opt.cta }),
-        ]),
-        el('button.mode-pick-board', { type: 'button', 'data-act': opt.boardAct, text: opt.boardLabel }),
-      );
+      const card = el('article.period-card.is-' + opt.tone);
+      const top = el('div.period-top');
+      top.append(el('span.period-flag', { text: opt.meta }), el('span.period-no', { text: opt.no }));
+      const rule = el('p.period-rule');
+      rule.append(el('span', { text: opt.ruleLabel }), el('b', { text: opt.ruleValue }));
+      const start = el('button.period-action', { type: 'button', 'data-act': opt.act });
+      start.append(el('span', { text: opt.cta }), el('i', { text: '→' }));
+      const board = el('button.period-board', { type: 'button', 'data-act': opt.boardAct, text: opt.boardLabel });
+      card.append(top, el('h4', { text: ch.name }), rule, start, board);
       return card;
     };
     periodGrid.append(
       periodCard(today, {
-        act: 'daily', meta: '每日 · 只打 1 季', rule: `今日条件：${today.dailyLabel}`,
-        cta: '接受今日挑战', boardAct: 'daily-board', boardLabel: '看看今日种子榜',
+        tone: 'daily', meta: '每日 · 只打 1 季', no: '01', ruleLabel: '今日条件',
+        ruleValue: today.dailyLabel, cta: '接受今日挑战', act: 'daily',
+        boardAct: 'daily-board', boardLabel: '看看今日种子榜',
       }),
       periodCard(week, {
-        act: 'weekly', meta: '每周 · 连打 5 季', rule: `本周条件：${week.weeklyLabel}`,
-        cta: '开始本周冲刺', boardAct: 'weekly-board', boardLabel: '看看本周冲刺榜',
+        tone: 'weekly', meta: '每周 · 连打 5 季', no: '02', ruleLabel: '本周条件',
+        ruleValue: week.weeklyLabel, cta: '开始本周冲刺', act: 'weekly',
+        boardAct: 'weekly-board', boardLabel: '看看本周冲刺榜',
       }),
     );
     body.append(periodGrid);
@@ -190,38 +203,44 @@ function modeModal(kind) {
       'era-90s': '只选 80–90 年代',
       'no-superstar': '86 分以上不出场',
     };
-    body.append(el('div.ch-group', {}, [
+    body.append(el('p.mode-lead', { text: '自选 8 人，单赛季定胜负。四档玩法随便挑，夺冠点亮徽章。' }));
+    body.append(el('div.mode-section-head', {}, [
       el('b', { text: '娱乐局' }),
       el('span', { text: '自选阵容 · 单赛季 · 夺冠点亮徽章' }),
     ]));
-    const casualGrid = el('div.mode-pick-grid');
+    const casualGrid = el('div.mode-pick-grid.casual-grid');
     for (const ch of casual) {
       const done = cleared.has(ch.id);
-      casualGrid.append(el('button.ch-card' + (done ? '.is-cleared' : ''), {
+      const card = el('button.casual-card' + (done ? '.is-cleared' : ''), {
         type: 'button', 'data-act': 'mode-run', 'data-challenge': ch.id, title: ch.desc,
-      }, [
-        el('div.ch-top', {}, [
-          el('b', { text: ch.name }),
-          el('em.ch-level', { text: done ? '已点亮' : ch.level }),
-        ]),
-        el('div.ch-desc', { text: casualRules[ch.id] || ch.desc }),
-      ]));
+      });
+      const main = el('span.casual-main');
+      main.append(
+        el('b', { text: ch.name }),
+        el('span.casual-rule', { text: casualRules[ch.id] || ch.desc }),
+      );
+      card.append(main, el('em.casual-state', { text: done ? '已点亮' : '自选' }));
+      casualGrid.append(card);
     }
     body.append(casualGrid);
-    body.append(el('div.ch-group', {}, [
+    body.append(el('div.mode-section-head', {}, [
       el('b', { text: '玩家阵容' }),
       el('span', { text: '挑战其他玩家的最强赛季阵容' }),
     ]));
-    const onlineGrid = el('div.mode-pick-grid');
-    onlineGrid.append(el('button.ch-card.mode-pick-online', { type: 'button', 'data-act': 'challenge' }, [
-      el('div.ch-top', {}, [
-        el('b', { text: '挑战王朝' }),
-        el('span.ch-tag', { text: '玩家阵容' }),
-        el('em.ch-level', { text: '联机' }),
-      ]),
-      el('div.ch-desc', { text: '迎战其他玩家的阵容。看看你的选秀眼光，打不打得过别人手里的队。' }),
-    ]));
-    body.append(onlineGrid);
+    const online = el('button.online-card', { type: 'button', 'data-act': 'challenge' });
+    const onlineMain = el('span.online-main');
+    const onlineTitle = el('span.online-title');
+    onlineTitle.append(el('b', { text: '挑战王朝' }), el('span.ch-tag', { text: '玩家阵容' }));
+    onlineMain.append(
+      onlineTitle,
+      el('span.online-desc', { text: '迎战其他玩家的阵容。看看你的选秀眼光，打不打得过别人手里的队。' }),
+    );
+    online.append(
+      el('span.online-mark', { text: 'VS' }),
+      onlineMain,
+      el('span.online-cta', { text: '联机' }),
+    );
+    body.append(online);
   }
 
   modal({ title, body, wide: true, actions: [{ label: '关闭' }] });
