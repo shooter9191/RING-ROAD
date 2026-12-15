@@ -5,7 +5,19 @@ import { makeOpponent, teamFromSnapshot } from '../js/sim/engine.js';
 import { POOL } from '../js/data/players.js';
 import { lookOf } from '../js/data/player-looks.js';
 import { hasPhoto } from '../js/ui/photo.js';
-import { createPixelCourt, threePointLine } from '../js/ui/court-pixel.js';
+import { createPixelCourt, threePointLine, ik2 } from '../js/ui/court-pixel.js';
+
+// 手腕经过肩膀前方时，肘不能突然从身体一侧跳到另一侧。
+for (const side of [-1, 1]) {
+  let prev;
+  for (let i = -30; i <= 30; i++) {
+    const a = ik2(0, 0, side * 10, 10 + i / 4, 15, 15, side, 1);
+    const b = ik2(0, 0, -side * 10, 10 + i / 4, 15, 15, -side, 1);
+    assert.ok(Math.abs(a.jx + b.jx) < 1e-6 && Math.abs(a.jy - b.jy) < 1e-6, '双臂镜像');
+    if (prev) assert.ok(Math.hypot(a.jx - prev.jx, a.jy - prev.jy) < 2, '肘部连续');
+    prev = a;
+  }
+}
 
 let frame;
 let time;
@@ -200,6 +212,13 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   let count = 0, lastPass = false, sent, shot, planted = 0;
   for (let i = 0; i < 600; i++) {
     tick();
+    const actors = [...state.players.values()];
+    for (const [n, a] of actors.entries()) {
+      for (const b of actors.slice(n + 1)) {
+        const gap = Math.hypot(a.x - b.x, (a.y - b.y) * 0.8);
+        assert.ok(gap >= 21, `${off} 第 ${i} 帧 ${a.id} / ${b.id} 身体重叠，间距 ${gap}`);
+      }
+    }
     if (state.pass && !lastPass) {
       count++;
       sent = [0, 1, 2, 3, 4].map((j) => [attack(j), guard(j)].map((r) => [us ? r.tx : 640 - r.tx, r.ty]));
@@ -231,6 +250,19 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   return { count, sent, shot, planted };
 }
 
+// 无球直跑时，两只手分别以自己的肩为基准，半个周期后互换摆幅。
+{
+  const { state, tick, directSeq, player } = court();
+  directSeq({ side: 'us', off: 'fast', handler: 'a0', shooter: 'a1', steps: [] });
+  for (let i = 0; i < 32; i++) {
+    tick();
+    const r = player('a1');
+    if (i < 8 || !r.moving || r.exchange || state.shot) continue;
+    const p = r.pose;
+    const middle = (p.handL[0] + p.handR[0]) / 2 - 28 * Math.sin(p.lean);
+    assert.ok(Math.abs(middle - 5) < 0.1, '左右手的平均位置保持在肩前，不能一起甩到身后');
+  }
+}
 const right = runPlay('three', 'switch');
 const left = runPlay('three', 'switch', 'them');
 assert.ok(right.planted >= 4, '掩护人停稳，给队友绕过的时间');

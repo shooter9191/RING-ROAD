@@ -633,6 +633,8 @@ body.hl-open{overflow:hidden}
 /* ---------- 全场像素比赛画面 ---------- */
 .court-pixel-wrap{position:relative;width:100%}
 .court-pixel-tags{position:absolute;inset:0;z-index:3;overflow:hidden;pointer-events:none}
+/* 比赛中只追踪当前动作。暂停后可以查看两队全部号码和名字。 */
+.court-pixel-tags:not(.is-paused) .cpx-tag:not(.is-hot){visibility:hidden}
 .cpx-tag{
   position:absolute;display:flex;align-items:center;gap:4px;
   transform:translate(-50%,-100%);padding:2px 6px 2px 4px;

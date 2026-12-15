@@ -11,7 +11,7 @@ import { el } from './dom.js';
 import { appearanceId, lookOf } from '../data/player-looks.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { Sfx } from './audio.js';
-import { createPlay, spacing } from './court-play.js';
+import { createPlay, spacing, separatePlayers } from './court-play.js';
 
 const W = 640;
 const H = 360;
@@ -249,7 +249,7 @@ function bodyOf(look) {
  * 两段 IK：给根关节、目标点、两段长度，解出中间关节。
  * prefX / prefY 决定关节往哪边弯（膝盖朝前、手肘朝外）。
  */
-function ik2(rx, ry, tx, ty, l1, l2, prefX, prefY = 0) {
+export function ik2(rx, ry, tx, ty, l1, l2, prefX, prefY = 0) {
   let dx = tx - rx; let dy = ty - ry;
   let d = Math.hypot(dx, dy);
   if (d < 0.001) { dx = 0; dy = 0.001; d = 0.001; }
@@ -262,8 +262,8 @@ function ik2(rx, ry, tx, ty, l1, l2, prefX, prefY = 0) {
   const mx = rx + (dx * a) / d; const my = ry + (dy * a) / d;
   const ox = (-dy / d) * h; const oy = (dx / d) * h;
   const s1 = ox * prefX + oy * prefY;
-  const s2 = -ox * prefX - oy * prefY;
-  const sgn = s1 >= s2 ? 1 : -1;
+  // 当手腕与肘的弯曲方向共线时，用透视缩短过渡。直接取正负会让两个肘同时翻到一边。
+  const sgn = prefY ? s1 / Math.hypot(s1, h * 0.32) * smooth(0, 6, d) : Math.sign(s1);
   return { jx: mx + ox * sgn, jy: my + oy * sgn, ex: rx + dx, ey: ry + dy };
 }
 
@@ -323,9 +323,9 @@ function poseRun(gait, ph, amt = 1, sw = 12.5) {
     footR: cyc.footR,
     toeL: cyc.toeL, toeR: cyc.toeR,
     // 摆臂围绕身体中线对称地前后甩：一前一后，幅度够大，不在胸口交叉
-    handL: [-8 - s * 16 * amt, 16 + s * 5 * amt],
-    handR: [-4 + s * 16 * amt, 16 - s * 5 * amt],
-    elbowL: -1, elbowR: -1, headDx: -3,
+    handL: [-sw + 5 - s * 13 * amt, 16 + s * 5 * amt],
+    handR: [sw + 5 + s * 13 * amt, 16 - s * 5 * amt],
+    elbowL: -1, elbowR: 1, headDx: -3,
     kneeL: 1, kneeR: 1,
   });
 }
@@ -354,7 +354,7 @@ function poseDribble(rec, now, ph, sw) {
     headDx: -2 * shift, headDy: 0.8 * (1 - height),
     footL: run ? run.footL : [-15, -U.ankle],
     footR: run ? run.footR : [13, -U.ankle],
-    handL: [-8, 16], handR: [26, 9], elbowL: -1, elbowR: -1,
+    handL: [-sw-4, 16], handR: [sw+8, 12], elbowL: -1, elbowR: 1,
     kneeL: 1, kneeR: 1, ball: [x, y],
   });
   if (run) {
@@ -406,9 +406,9 @@ function poseDefend(now, ph) {
     footL: [-16, -U.ankle - Math.max(0, sh) * 1.6],
     footR: [16, -U.ankle - Math.max(0, -sh) * 1.6],
     // 一手举起来封投篮、一手放在腰侧封路：肘弯着，不再像张开翅膀
-    handL: [-26, 8 + sh * 4],
-    handR: [23 - 4 * up, -3 - 10 * up],
-    kneeL: -1, kneeR: 1, elbowL: -0.3, elbowR: -1,
+    handL: [-35, 8 + sh * 4],
+    handR: [32 - 3 * up, -8 - 9 * up],
+    kneeL: -1, kneeR: 1, elbowL: -0.3, elbowR: 0.2,
   });
 }
 
@@ -884,6 +884,193 @@ function drawHeadAcc(g, hx, hy, r, look, jersey, trim, dir, ow) {
  * 画一个小人。view = { z, ox, oy }：设备像素 = 世界坐标 × z + (ox, oy)。
  * 圆头线条 + 实心色块 + 一圈深色描边，镜头怎么推近都是干净的。
  */
+// 只取原稿的头部。所有人的四肢和球衣都由同一组关节驱动。
+const faces = {
+  p105: ['iverson', 26, 25, 28, 30, '#b3653c'],
+  p074: ['jordan', 28, 16, 25, 28, '#a35232'],
+  p132: ['harden', 29, 17, 29, 39, '#a85532'],
+  p075: ['oneal', 29, 5, 24, 26, '#874329'],
+};
+if (typeof Image !== 'undefined') {
+  for (const face of Object.values(faces)) {
+    face.img = new Image();
+    face.img.src = new URL('../../assets/stars/' + face[0] + '.png', import.meta.url).href;
+  }
+}
+
+// 三档明暗沿肌肉和衣褶分区。队色或肤色相同的球员共享色板。
+const swatches = new Map();
+function tones(color) {
+  if (!swatches.has(color)) swatches.set(color, [shade(color, -0.56), shade(color, -0.27), color, shade(color, 0.32)]);
+  return swatches.get(color);
+}
+
+function drawUniform(g, rec, j, b, sty, look, dir) {
+  const id = rec.p ? appearanceId(rec.p) : rec.id;
+  const face = faces[id];
+  const flesh = tones(face ? face[5] : SKIN[look.skin || 0]);
+  const kit = tones(rec.color || '#f2b23c');
+  const edge = lum(kit[2]) > 0.63 ? '#172136' : '#fff8e5';
+  const ink = '#100f1b';
+  const sock = tones(sty.sock);
+  const shoe = tones(sty.shoe);
+  const tight = tones('#252537');
+  const foot = rec.pose;
+  const poly = (points, color, border = 0) => fillPoly(g, points, color, border ? ink : null, border);
+  const line = (points, color, width) => strokePoly(g, points, width, color);
+  const disc = (p, r, color, border = 0) => oval(g, p[0], p[1], r, r, color, border ? ink : null, border);
+
+  // 沿骨段的局部纵轴画。两端始终取实际关节，不拉伸一张有透明缺口的图片。
+  function along(a, z, paint) {
+    const x = z[0] - a[0], y = z[1] - a[1];
+    g.save();
+    g.translate(...a);
+    g.rotate(Math.atan2(-x, y));
+    paint(Math.hypot(x, y));
+    g.restore();
+  }
+
+  function leg(side) {
+    const hip = j['hp'+side], knee = j['kn'+side], ankle = j['an'+side];
+    const pad = id === 'p132' || (sty.knee && side === 'R');
+    const skin = id === 'p132' ? tight : flesh;
+    const r = b.legW * 0.63;
+    line([hip,knee,ankle], ink, r * 2 + 2.2);
+    line([hip,knee,ankle], skin[1], r * 2);
+    along(knee, ankle, d => {
+      poly([[-r,0],[-r,6],[-2.6,d],[2.7,d],[r,6],[r,0]], skin[1]);
+      poly([[-r,1],[-r,7],[-2.4,d-3],[0,d-5],[r*.55,6],[1,1]], skin[2]);
+      poly([[-r,2],[-r,7],[-r+1.7,9],[-r+2,3]], skin[3]);
+      if (pad) {
+        g.fillStyle = tight[1]; g.fillRect(-r-.5,-3,2*r+1,9);
+        g.fillStyle = tight[3]; g.fillRect(-r,-2,2,5);
+      }
+      g.fillStyle = sock[1]; g.fillRect(-r,d-9,r*2,9);
+      g.fillStyle = sock[2]; g.fillRect(-r,d-9,r*1.4,8);
+      g.fillStyle = kit[1]; g.fillRect(-r,d-8,r*2,1.2);
+    });
+    disc(knee,r,pad ? tight[2] : skin[2]);
+    line([[knee[0]-r*.6,knee[1]-1],[knee[0]-1,knee[1]-2]], pad ? tight[3] : skin[3],1.4);
+    g.save();
+    g.translate(...ankle);
+    g.rotate(foot['toe'+side] || 0);
+    poly([[-5,-4],[1,-5],[5,-2],[10,0],[10,3],[-5,3]],shoe[1],1.2);
+    poly([[-5,-4],[0,-4],[4,-1],[9,0],[5,1],[-5,0]],shoe[2]);
+    poly([[-4,-3],[-1,-3],[2,0],[-2,0]],kit[2]);
+    line([[1,-3],[3,-2]],'#fff7ec',1);
+    poly([[-5,1],[7,1],[10,0],[10,2],[7,3],[-5,3]],'#f7ede0');
+    g.restore();
+  }
+
+  function shorts(k) {
+    const r = b.legW * .92;
+    along(j['hp'+k], j['kn'+k], d => {
+      const h = d * .72;
+      const sign = k === 'L' ? -1 : 1;
+      g.scale(sign,1);
+      poly([[-r,-3],[r,-4],[r+1,h-1],[-r,h+1]],kit[1],1.2);
+      poly([[-r,-3],[r-1,-3],[r,h-2],[-r+3,h],[0,h-8],[-r+2,h-6]],kit[2]);
+      poly([[r-3,-2],[r-1,-2],[r,h-2],[r-2,h-2]],edge);
+      poly([[-r,h-1],[r+1,h-3],[r+1,h-1],[-r,h+1]],edge);
+      poly([[1,1],[r-4,0],[r-4,7]],kit[3]);
+    });
+  }
+
+  function arm(k) {
+    const s = j['sh'+k], e = j['el'+k], h = j['ha'+k];
+    const r = b.armW * .58;
+    const sleeve = id === 'p105' ? k === 'L' : id === 'p132' ? k === 'L'
+      : look.accessory === 'sleeve' && k === (sty.sleeveArm ? 'R' : 'L');
+    const fore = sleeve ? tones(id === 'p132' ? '#db2438' : '#f6f5fa') : flesh;
+    line([s,e,h],ink,r*2+1.9);
+    disc(s,r*1.24,ink,1);
+    line([s,e],flesh[1],r*2);
+    along(s,e,d => {
+      poly([[-r,0],[r,0],[r+0.5,d*.45],[r*.65,d],[-r*.75,d],[-r-1,d*.42]],flesh[1]);
+      poly([[-r,0],[r*.55,0],[r*.6,5],[1,d-2],[-r*.75,d-1],[-r,5]],flesh[2]);
+      poly([[-r,1],[-r+1.8,1],[-r+2,d*.53],[-r,d*.62]],flesh[3]);
+    });
+    disc(s,r*1.21,flesh[1]);
+    disc([s[0]-.65,s[1]-.7],r*.96,flesh[2]);
+    line([[s[0]-r*.7,s[1]-1],[s[0]-1,s[1]-r*.7]],flesh[3],1.5);
+    disc(e,r,fore[1]);
+    along(e,h,d => {
+      poly([[-r,0],[r,0],[r,4],[2.5,d],[-2.5,d],[-r,5]],fore[1]);
+      poly([[-r,0],[r*.4,0],[1,d],[-2.6,d],[-r,5]],fore[2]);
+      poly([[-r,0],[-r+1.6,0],[-r+2,6],[-r+1,8]],fore[3]);
+      if (id === 'p074' && k === 'R') {
+        g.fillStyle = tight[1]; g.fillRect(-r,-2,2*r,5);
+      }
+      if (sty.wrist && !sleeve) {
+        g.fillStyle = edge; g.fillRect(-3,d-6,6,3);
+      }
+    });
+    // 左右共用同一只手的轮廓，拇指向内。
+    g.save();
+    g.translate(...h);
+    g.rotate(Math.atan2(e[0]-h[0],h[1]-e[1]));
+    g.scale(k === 'L' ? 1 : -1,1);
+    poly([[-3,-2],[2,-2],[4,0],[3,3],[-1,4],[-3,2]],flesh[1],1);
+    poly([[-3,-2],[2,-2],[3,0],[0,2],[-2,2]],flesh[2]);
+    line([[.6,0],[2.8,1.4]],flesh[3],1.2);
+    g.restore();
+  }
+
+  leg('R');
+  leg('L');
+  shorts('R');
+  shorts('L');
+  const w = b.hipW + b.legW * .9, top = b.shoulderW;
+  // 连续的腰封和裆片覆盖两条裤腿的旋转轴。
+  g.save();
+  g.translate(...j.hip);
+  g.rotate(foot.lean);
+  poly([[-w,-7],[w,-7],[w+1,4],[0,8],[-w-1,4]],kit[1]);
+  poly([[-w,-6],[w-2,-6],[w-2,2],[1,5],[5,0],[-w,5]],kit[2]);
+  g.restore();
+  line([j.chest,j.head],ink,10);
+  line([j.chest,j.head],flesh[1],8);
+  g.save();
+  g.translate(...j.hip);
+  g.rotate(foot.lean);
+  poly([[-w,-3],[-w+1,-11],[-top-1,-24],[-top,-30],[-6,-32],[0,-27],[6,-32],
+    [top,-30],[top+1,-24],[w-1,-10],[w,-3],[0,-2]],kit[1],1.25);
+  poly([[-w+3,-5],[-w+4,-12],[-top+2,-28],[-6,-31],[0,-26],[6,-31],[top-2,-29],
+    [top-2,-21],[w-4,-9],[w-2,-6],[2,-4],[5,-8],[-4,-5]],kit[2]);
+  poly([[-top+2,-28],[-7,-30],[-5,-26],[-top+4,-22]],kit[3]);
+  line([[-6,-31],[0,-26],[6,-31]],edge,1.65);
+  for (const sign of [-1,1]) {
+    line([[sign*(top-1),-29],[sign*(top-2),-23],[sign*(w-2),-19]],edge,1.55);
+    line([[sign*(w-1),-17],[sign*(w-2),-10],[sign*(w-1),-5]],kit[0],1.75);
+  }
+  line([[-w+1,-4],[0,-3],[w-1,-4]],kit[0],1.5);
+  g.scale(dir,1);
+  g.fillStyle = edge;
+  g.fillRect(-7,-24,3,1.5);
+  g.fillRect(5,-24,2,2);
+  drawDigits(g,rec.num,0,-14,kit[0],2);
+  drawDigits(g,rec.num,0,-15,edge,2);
+  g.restore();
+
+  const [x,y] = j.head;
+  if (face?.img?.naturalWidth) {
+    const [,sx,sy,sw,sh] = face;
+    const width = id === 'p075' ? 20 : 18;
+    g.imageSmoothingEnabled = false;
+    g.drawImage(face.img,sx,sy,sw,sh,x-width/2,y-10,width,width*sh/sw);
+  } else {
+    const r = U.headR * 1.06;
+    hairBack(g,x,y,r,sty,1,1);
+    drawHead(g,x,y,r,sty.jaw,flesh[2],1);
+    oval(g,x-r*.86,y+r*.08,r*.16,r*.24,flesh[1]);
+    drawFace(g,x,y,r,sty,flesh[2],1,!!(rec.shooting || rec.contesting));
+    hairFront(g,x,y,r,sty,1,1);
+    drawHeadAcc(g,x,y,r,look,kit[2],kit[1],1,1);
+  }
+  arm('R');
+  arm('L');
+}
+
 function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   const look = rec.look || DEFAULT_LOOK;
   const sty = rec.style || styleOf(look);
@@ -906,130 +1093,18 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   }
   const sp = rec.pose;
   const j = jointsOf(sp, b);
-  const X = (p) => (rec.x + p[0] * s0 * b.ws * dir) * z + view.ox;
-  const Y = (p) => (rec.y + p[1] * s0 * b.hs) * z + view.oy;
-  const P = (p) => [X(p), Y(p)];
-  const ow = Math.max(1.2, 1.1 * z);               // 描边粗细（设备像素）
-  g.lineCap = 'round'; g.lineJoin = 'round';
-
-  const skin = SKIN[(look.skin || 0) % SKIN.length];
-  const skinDark = shade(skin, -0.22);
-  const jersey = rec.color || '#f2b23c';
-  const trim = rec.dark || shade(jersey, -0.45);
-  const numColor = lum(jersey) > 0.6 ? '#15171c' : '#ffffff';
-  const armW = b.armW * s * b.ws;
-  const legW = b.legW * s * b.ws;
-  const jumpPx = sp.jump * s0 * b.hs * z;
-
-  // 影子：跳得越高越小越淡
-  const shk = Math.max(0.3, 1 - jumpPx / (70 * z));
+  const shrink = Math.max(0.28, 1 - sp.jump * s0 * b.hs / 76);
   if (!opt.noShadow) {
-    g.fillStyle = `rgba(0,0,0,${(0.4 * shk).toFixed(3)})`;
-    g.beginPath();
-    g.ellipse(cx, cy + 1, 10 * b.ws * s * shk, 2.6 * s * shk, 0, 0, Math.PI * 2);
-    g.fill();
+    oval(g, cx, cy + s, 17 * b.ws * s * shrink, 3.8 * s * shrink, 'rgba(22,10,8,.21)');
+    oval(g, cx, cy + s, 11 * b.ws * s * shrink, 2.4 * s * shrink, 'rgba(20,9,7,.26)');
   }
-
-  // 腿：屏幕左侧那条是远侧腿，压暗一点，两条腿才分得开
-  const legs = [[j.hpL, j.knL, j.anL], [j.hpR, j.knR, j.anR]];
-  for (let i = 0; i < 2; i++) {
-    const [hp, kn, an] = legs[i];
-    const far = X(hp) < cx;
-    const col = far ? skinDark : skin;
-    const A = P(hp); const K = P(kn); const N = P(an);
-    strokePoly(g, [A, K, N], legW + ow * 2, OUTLINE);
-    strokePoly(g, [A, K, N], legW, col);
-    const sx = K[0] - N[0]; const sy = K[1] - N[1];
-    const sl = Math.hypot(sx, sy) || 1;
-    // 袜子：脚踝往上 8u
-    const sockTop = [N[0] + (sx / sl) * 8 * s * b.hs, N[1] + (sy / sl) * 8 * s * b.hs];
-    strokePoly(g, [sockTop, N], legW * 0.94, sty.sock);
-    if (sty.knee && !far) {
-      const k0 = [K[0] + (sx / sl) * 3.2 * s, K[1] + (sy / sl) * 3.2 * s];
-      const k1 = [K[0] - (sx / sl) * 3.4 * s, K[1] - (sy / sl) * 3.4 * s];
-      strokePoly(g, [k0, k1], legW + 0.8 * s, '#17181d');
-    }
-    // 鞋：绕脚踝转一点角度，落地翘脚尖、蹬地压脚尖，跑起来不像两块贴地滑的椭圆
-    const sw = 7.8 * s * b.ws; const shh = 3.6 * s * b.hs;
-    const toe = (i === 0 ? sp.toeL : sp.toeR) || 0;
-    g.save();
-    g.translate(N[0], N[1]);
-    g.rotate(dir * toe);
-    const shoeX = dir * sw * 0.16;
-    const shoeY = shh * 0.14;
-    oval(g, shoeX, shoeY, sw * 0.62, shh * 0.62, sty.shoe, OUTLINE, ow);
-    g.strokeStyle = shade(sty.shoe, -0.45); g.lineWidth = Math.max(1, shh * 0.26);
-    g.beginPath(); g.moveTo(shoeX - sw * 0.46, shoeY + shh * 0.44); g.lineTo(shoeX + sw * 0.46, shoeY + shh * 0.44); g.stroke();
-    g.restore();
-  }
-
-  // 短裤：骨盆一块 + 两条大腿上半截（先描边后填，裤腿之间不露黑线）
-  const hipX = X(j.hip); const hipY = Y(j.hip);
-  const halfHip = (b.hipW + legW * 0.5);
-  const waistY = hipY - 5 * s * b.hs;
-  const crotchY = hipY + 5 * s * b.hs;
-  const thighPts = legs.map(([hp, kn]) => [P(hp), P([hp[0] + (kn[0] - hp[0]) * 0.58, hp[1] + (kn[1] - hp[1]) * 0.58])]);
-  g.strokeStyle = OUTLINE; g.lineWidth = legW + 2.4 * s + ow * 2;
-  for (const pts of thighPts) { g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); g.lineTo(pts[1][0], pts[1][1]); g.stroke(); }
-  rrect(g, hipX - halfHip - ow, waistY - ow, halfHip * 2 + ow * 2, crotchY - waistY + ow * 2, 3 * s, OUTLINE);
-  g.strokeStyle = trim; g.lineWidth = legW + 2.4 * s;
-  for (const pts of thighPts) { g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); g.lineTo(pts[1][0], pts[1][1]); g.stroke(); }
-  rrect(g, hipX - halfHip, waistY, halfHip * 2, crotchY - waistY, 2.6 * s, trim);
-  g.fillStyle = jersey;                             // 侧条
-  const stripe = Math.max(1, 1.7 * s);
-  g.fillRect(hipX - halfHip, waistY + 1, stripe, crotchY - waistY - 1);
-  g.fillRect(hipX + halfHip - stripe, waistY + 1, stripe, crotchY - waistY - 1);
-
-  // 球衣：腰 → 肩的梯形
-  const shY = Y(j.chest) + 1.2 * s;
-  const tx = X(j.chest);
-  const wTop = b.shoulderW * s * b.ws + armW * 0.5;
-  const wBot = halfHip * 0.98;
-  const hemY = hipY - 3 * s;
-  fillPoly(g, [[hipX - wBot, hemY], [hipX + wBot, hemY], [tx + wTop, shY], [tx - wTop, shY]], jersey, OUTLINE, ow);
-  g.fillStyle = trim;                               // 下摆
-  g.fillRect(hipX - wBot, hemY - 1.6 * s, wBot * 2, 1.6 * s);
-  g.fillStyle = trim;                               // 两侧竖条
-  fillPoly(g, [[hipX - wBot, hemY], [hipX - wBot + stripe * 1.5, hemY], [tx - wTop + stripe * 1.5, shY], [tx - wTop, shY]], trim);
-  fillPoly(g, [[hipX + wBot - stripe * 1.5, hemY], [hipX + wBot, hemY], [tx + wTop, shY], [tx + wTop - stripe * 1.5, shY]], trim);
-  fillPoly(g, [[tx - 3.6 * s, shY], [tx + 3.6 * s, shY], [tx, shY + 3.6 * s]], trim);   // 领口
-  const cell = Math.max(2, Math.round(s * 1.2));
-  drawDigits(g, rec.num, (tx + hipX) / 2, shY + (hemY - shY) * 0.46, numColor, cell);
-
-  // 脖子 + 头
-  const hx = X(j.head); const hy = Y(j.head);
-  const hr = U.headR * s;
-  strokePoly(g, [[tx, Y(j.chest) + 1.5 * s], [hx, hy]], 5.6 * s + ow * 2, OUTLINE);
-  strokePoly(g, [[tx, Y(j.chest) + 1.5 * s], [hx, hy]], 5.6 * s, skinDark);
-  hairBack(g, hx, hy, hr, sty, dir, ow);
-  drawHead(g, hx, hy, hr, sty.jaw, skin, ow);
-  oval(g, hx - dir * hr * 0.86, hy + hr * 0.08, hr * 0.16, hr * 0.24, skinDark);   // 后脑那一侧的耳朵
-  drawFace(g, hx, hy, hr, sty, skin, dir, !!(rec.shooting || rec.contesting));
-  hairFront(g, hx, hy, hr, sty, dir, ow);
-  drawHeadAcc(g, hx, hy, hr, look, jersey, trim, dir, ow);
-
-  // 手臂最后画：举球、封盖时在身体前面
-  const arms = [[j.shL, j.elL, j.haL], [j.shR, j.elR, j.haR]];
-  for (let i = 0; i < 2; i++) {
-    const [sh, el, ha] = arms[i];
-    const far = X(sh) < cx;
-    const col = far ? skinDark : skin;
-    const sleeve = look.accessory === 'sleeve' && i === (sty.sleeveArm ? 1 : 0);
-    const S = P(sh); const E = P(el); const Hd = P(ha);
-    strokePoly(g, [S, E, Hd], armW + ow * 2, OUTLINE);
-    oval(g, Hd[0], Hd[1], armW * 0.56 + ow, armW * 0.56 + ow, OUTLINE);
-    strokePoly(g, [S, E, Hd], armW, sleeve ? trim : col);
-    const capPt = [S[0] + (E[0] - S[0]) * 0.5, S[1] + (E[1] - S[1]) * 0.5];
-    strokePoly(g, [S, capPt], armW + 1.2 * s, jersey);          // 肩袖盖住上臂根部
-    if (sty.wrist && !sleeve) {
-      const fx = Hd[0] - E[0]; const fy = Hd[1] - E[1];
-      const fl = Math.hypot(fx, fy) || 1;
-      const w0 = [Hd[0] - (fx / fl) * 4.4 * s, Hd[1] - (fy / fl) * 4.4 * s];
-      const w1 = [Hd[0] - (fx / fl) * 1.8 * s, Hd[1] - (fy / fl) * 1.8 * s];
-      strokePoly(g, [w0, w1], armW + 0.6 * s, '#f1efe8');
-    }
-    oval(g, Hd[0], Hd[1], armW * 0.56, armW * 0.56, col);
-  }
+  g.save();
+  g.translate(cx, cy);
+  g.scale(dir * s * b.ws, s * b.hs);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  drawUniform(g, rec, j, b, sty, look, dir);
+  g.restore();
 
   // 球的位置（运球 / 出手前）和头顶位置（名字标签用）都交给外面
   if (sp.ball) {
@@ -1204,7 +1279,7 @@ function drawCourt(g, colors, center) {
     const dh = FLOOR.w * floorTex.naturalHeight / floorTex.naturalWidth;
     g.drawImage(floorTex, FLOOR.x, FLOOR.y - (dh - FLOOR.h) * 0.42, FLOOR.w, dh);
     // 压暗：保持暗色场馆的对比，白色边线和小人更显眼
-    g.fillStyle = 'rgba(12,8,6,.34)';
+    g.fillStyle = 'rgba(48,19,6,.16)';
     g.fillRect(FLOOR.x, FLOOR.y, FLOOR.w, FLOOR.h);
     g.restore();
   } else {
@@ -1217,24 +1292,42 @@ function drawCourt(g, colors, center) {
   }
   // 地板高光
   const gl = g.createLinearGradient(0, FLOOR.y, 0, FLOOR.y + FLOOR.h);
-  gl.addColorStop(0, 'rgba(255,235,190,.08)');
-  gl.addColorStop(0.5, 'rgba(255,235,190,0)');
-  gl.addColorStop(1, 'rgba(0,0,0,.18)');
+  gl.addColorStop(0, 'rgba(44,16,10,.32)');
+  gl.addColorStop(0.28, 'rgba(255,198,112,.14)');
+  gl.addColorStop(0.66, 'rgba(255,215,145,.22)');
+  gl.addColorStop(1, 'rgba(70,24,9,.15)');
   g.fillStyle = gl;
   g.fillRect(FLOOR.x, FLOOR.y, FLOOR.w, FLOOR.h);
 
   // 禁区涂色（主队色压一层，地板不至于一片棕）
   const tint = colors && colors.us ? colors.us : '#f2b23c';
+  g.fillStyle = '#121c30';
+  g.fillRect(FLOOR.x, 46, FLOOR.w, 23);
+  g.fillRect(FLOOR.x, 329, FLOOR.w, 7);
+  g.fillStyle = tint;
+  g.fillRect(FLOOR.x, 64, FLOOR.w, 3);
+  g.save();
+  g.textAlign = 'center';
+  g.font = 'italic 900 10px ' + POP_FONT;
+  for (let x = 80; x < 616; x += 120) {
+    g.fillStyle = '#f4ebda';
+    g.fillText('冠军之路', x, 59);
+    for (let n = 0; n < 4; n++) {
+      const u = x + 43 + 9 * n;
+      fillPoly(g, [[u,59],[u+6,50],[u+12,50],[u+6,59]], n === 3 ? '#f8eac9' : tint);
+    }
+  }
+  g.restore();
   for (const side of ['left', 'right']) {
     const paintX = side === 'right' ? freeThrowX(side) : threePointLine(side).baselineX;
-    g.fillStyle = tint;
-    g.globalAlpha = 0.16;
+    g.fillStyle = shade(tint,-0.42);
+    g.globalAlpha = 0.66;
     g.fillRect(paintX, HOOPS[side].y - LANE_HALF, LANE_DEPTH, 2 * LANE_HALF);
     g.globalAlpha = 1;
   }
 
-  g.strokeStyle = 'rgba(255,235,200,.48)';
-  g.lineWidth = 2;
+  g.strokeStyle = 'rgba(255,248,225,.80)';
+  g.lineWidth = 1.5;
   // 边线
   g.strokeRect(FLOOR.x + 8, FLOOR.y + 8, FLOOR.w - 16, FLOOR.h - 16);
   // 中线 + 中圈
@@ -1294,9 +1387,20 @@ function drawHoop(g, side, flash = 0, kick = 0) {
   g.fillRect(px(poleX) - 5, hoop.y - 10, 10, 14);
   g.fillStyle = '#1d2129';
   g.fillRect(px(Math.min(bx, poleX)), ry + 4 + sh, 9, 4);
-  // 篮板（侧视只剩一条边）
-  g.fillStyle = 'rgba(232,238,248,.95)';
-  g.fillRect(px(bx) - 3, ry - 22 + sh, 6, 40);
+  // 透视篮板，篮圈的中心仍与球路共用同一坐标。
+  g.save();
+  g.translate(bx,ry + sh);
+  g.scale(dir,1);
+  fillPoly(g,[[-3,-22],[9,-28],[9,10],[-3,16]],'#94caeaaa','#142239',2);
+  strokePoly(g,[[-3,16],[-3,-22],[9,-28],[9,10],[-3,16]],1.5,'#edf6ff');
+  strokePoly(g,[[0,0],[0,-10],[6,-13],[6,-3],[0,0]],1,'#fff9ed');
+  g.fillStyle = '#354760';
+  g.fillRect(5, 18, 8, RIM_H - 28);
+  g.fillStyle = '#162035';
+  g.fillRect(2, RIM_H - 36, 14, 40);
+  g.fillStyle = '#7185a2';
+  g.fillRect(3, RIM_H - 34, 2, 35);
+  g.restore();
   g.fillStyle = '#ff5a44';
   g.fillRect(dir > 0 ? px(bx) - 3 : px(bx), ry - 9 + sh, 3, 9);
   // 篮筐
@@ -1480,6 +1584,7 @@ export function createPixelCourt(host, opts = {}) {
   function setPaused(value) {
     if (paused !== value) previousFrame = undefined;
     paused = value;
+    tagLayer.classList.toggle('is-paused', paused);
   }
 
   function cancelPlay() {
@@ -1856,6 +1961,7 @@ export function createPixelCourt(host, opts = {}) {
       // 往上叠着避让；实在避不开就压在重叠最少的位置，名字不能直接消失
       let top = ay; let bestTop = ay; let bestHits = Infinity; let free = false;
       for (let tries = 0; tries < 6 && !free; tries++) {
+        if (top < h) break;
         const hits = placed.filter((r) => left - w / 2 < r.x + r.w && left + w / 2 > r.x && top - h < r.y + r.h && top > r.y).length;
         if (hits < bestHits) { bestHits = hits; bestTop = top; }
         if (hits === 0) { free = true; break; }
@@ -1979,6 +2085,7 @@ export function createPixelCourt(host, opts = {}) {
       if (rec.rebStart && now - rec.rebStart > (rec.rebDur || 640)) rec.rebStart = 0;
     }
 
+    separatePlayers(actors);
     const holder = !state.shot && !state.loose && state.ballHolder
       ? state.players.get(`${state.attackRight ? 'us' : 'them'}:${state.ballHolder}`)
       : null;
@@ -2291,7 +2398,7 @@ export function playerSprite(p, { color = '#f2b23c', dark, box = 64, mode = 'bus
   const sty = styleOf(look);
   const body = bodyOf(look);
   const rec = {
-    id: p.id, num: p.num, pos: p.pos, look, style: sty, body,
+    p, id: p.id, num: p.num, pos: p.pos, look, style: sty, body,
     color, dark: dark || shade(color, -0.42), dir: 1,
     x: 0, y: 0, phase: 0, pose: poseIdle(0, 0, body.shoulderW),
     moving: false, defending: false, shooting: false, contesting: false, hasBall: false,
@@ -2522,13 +2629,13 @@ export function playClutchShot({
       ball: null, lastBall: null, headTop: null, dir: 1, phase: 0, gait: 0, ...o,
     });
     const shooter = mk({
-      id: player ? player.id : 'shooter', num: player ? player.num : 0,
+      p: player, id: player ? player.id : 'shooter', num: player ? player.num : 0,
       color: shooterColor, dark: dark || shade(shooterColor, -0.42),
       look: shooterLook, style: styleOf(shooterLook), body: bodyOf(shooterLook),
       x: 118, y: 244, dir: 1, phase: 0.15,
     });
     const def = mk({
-      id: 'defender', num: defender ? defender.num : 0,
+      p: defender, id: 'defender', num: defender ? defender.num : 0,
       color: defenderColor, dark: oppDark || shade(defenderColor, -0.42),
       look: defLook, style: styleOf(defLook), body: bodyOf(defLook),
       x: 232, y: 250, dir: -1, phase: 0.55, defending: true,

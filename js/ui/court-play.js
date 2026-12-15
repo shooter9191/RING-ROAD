@@ -194,3 +194,29 @@ export function spacing(players) {
     }
   }
 }
+
+// 预判避让在球员到达目标、速度归零时会失效。按脚下的椭圆处理剩余接触。
+export function separatePlayers(players) {
+  const fixed = r => r.shooting || r.gather || r.screening;
+  for (let pass = 0; pass < 5; pass++) {
+    let moved = false;
+    for (let i = 0; i < players.length; i++) {
+      const a = players[i];
+      for (let j = i + 1; j < players.length; j++) {
+        const b = players[j];
+        const dx = a.x - b.x, dy = a.y - b.y;
+        const d = Math.hypot(dx, dy * 0.8);
+        if (d >= 23) continue;
+        const weight = !!fixed(a) === !!fixed(b) ? 0.5 : fixed(a) ? 0 : 1;
+        const x = d ? dx * (23 - d) / d : 23;
+        const y = d ? dy * (23 - d) / d : 0;
+        a.x += x * weight;
+        b.x -= x * (1 - weight);
+        a.y = Math.max(96, Math.min(296, a.y + y * weight));
+        b.y = Math.max(96, Math.min(296, b.y - y * (1 - weight)));
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+}
