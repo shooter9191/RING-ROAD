@@ -10,6 +10,7 @@ import { hashStr } from './hash.js';
 import { el } from './dom.js';
 import { appearanceId, lookOf } from '../data/player-looks.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
+import { PLAYER_RIG, rigImage, preloadRigs } from '../data/player-rig.js';
 import { Sfx } from './audio.js';
 import { createPlay, spacing } from './court-play.js';
 
@@ -231,17 +232,17 @@ function drawDigits(g, text, cx, cy, color, cell = 1) {
 /* ---------- 骨骼 ---------- */
 
 // 身体尺寸，单位 u：整身高约 100u。hs / ws 来自 look（身高、体型）。
-const U = { thigh: 23, shin: 23, torso: 30, neck: 5, upper: 15, fore: 15, headR: 8, ankle: 3 };
+const U = { thigh: 23, shin: 23, torso: 30, neck: 4.6, upper: 15, fore: 15, headR: 8.6, ankle: 3 };
 
 function bodyOf(look) {
   const build = look && look.build != null ? look.build : 1;
   return {
     hs: (look && look.heightScale) || 1,
     ws: (look && look.widthScale) || 1,
-    shoulderW: 9 + build * 4.2,
-    hipW: 3.6 + build * 2.2,
-    armW: 4.4 + build * 1.5,
-    legW: 5.2 + build * 1.7,
+    shoulderW: 11.2 + build * 4.4,
+    hipW: 3.6 + build * 2,
+    armW: 6.2 + build * 2,
+    legW: 6.4 + build * 1.9,
   };
 }
 
@@ -307,7 +308,7 @@ function poseIdle(now, ph, sw = 12.5) {
   return spec({
     hipY: -47.5 + br * 0.6,
     hipX: sway * 0.6,
-    handL: [-(sw + 0.3), 28.5 + br * 0.3], handR: [sw + 0.3, 28.5 + br * 0.3],
+    handL: [-(sw - 1.4), 29.5 + br * 0.3], handR: [sw - 1.4, 29.5 + br * 0.3],
   });
 }
 
@@ -628,8 +629,8 @@ function jointsOf(sp, b) {
   j.chest = [j.hip[0] + up[0] * U.torso, j.hip[1] + up[1] * U.torso];
   j.neck = [j.chest[0] + up[0] * U.neck, j.chest[1] + up[1] * U.neck];
   j.head = [j.neck[0] + up[0] * U.headR + sp.headDx, j.neck[1] + up[1] * U.headR + sp.headDy];
-  j.shL = [j.chest[0] - rt[0] * b.shoulderW, j.chest[1] - rt[1] * b.shoulderW + 2];
-  j.shR = [j.chest[0] + rt[0] * b.shoulderW, j.chest[1] + rt[1] * b.shoulderW + 2];
+  j.shL = [j.chest[0] - rt[0] * b.shoulderW, j.chest[1] - rt[1] * b.shoulderW + 3.4];
+  j.shR = [j.chest[0] + rt[0] * b.shoulderW, j.chest[1] + rt[1] * b.shoulderW + 3.4];
   j.hpL = [j.hip[0] - rt[0] * b.hipW, j.hip[1]];
   j.hpR = [j.hip[0] + rt[0] * b.hipW, j.hip[1]];
   const kL = ik2(j.hpL[0], j.hpL[1], sp.footL[0], sp.footL[1] + jy, U.thigh, U.shin, sp.kneeL);
@@ -649,9 +650,10 @@ const DEFAULT_LOOK = { skin: 2, hair: 'short', accessory: 'none', heightScale: 1
 const DEFAULT_STYLE = {
   hair: 'crop', hairColor: '#17110d', beard: 'none', brow: 0,
   shoe: '#f2f0ea', sock: '#f4f4f0', wrist: false, knee: false, sleeveArm: 1,
+  tattoo: 0, band: '#f4f1ea', sleeve: null,
 };
 // 名字牌要钉在头顶上方：发型越高，抬得越多
-const HAIR_LIFT = { afro: 6.5, mohawk: 7.5, flat: 5.2, dyed: 5.4, bun: 4.4, curly: 2.6 };
+const HAIR_LIFT = { afro: 6.6, mohawk: 7.2, flat: 5.4, dyed: 5.2, bun: 4.6, curly: 2.8, braids: 2.4, long: 1.2 };
 
 /** 外观细节做一层兜底：数据里缺哪项就用默认项，绝不让画笔拿到 undefined（那会被画成上一步的颜色） */
 function styleOf(look) {
@@ -660,230 +662,537 @@ function styleOf(look) {
   return {
     hair: pick('hair'), hairColor: pick('hairColor'), beard: pick('beard'), brow: pick('brow'), jaw: s.jaw || 'round',
     shoe: pick('shoe'), sock: pick('sock'), wrist: !!s.wrist, knee: !!s.knee, sleeveArm: s.sleeveArm ? 1 : 0,
+    tattoo: Number(s.tattoo) || 0, band: pick('band'), sleeve: pick('sleeve'),
   };
 }
 
 /** 画在头后面的头发：爆炸头、披肩发、垂下来的辫子、发髻 */
 function hairBack(g, hx, hy, r, sty, dir, ow) {
   const c = sty.hairColor;
-  if (sty.hair === 'afro') {
-    oval(g, hx - dir * r * 0.08, hy - r * 0.32, r * 1.5, r * 1.42, c, OUTLINE, ow);
-  } else if (sty.hair === 'long') {
-    rrect(g, hx - r * 1.14, hy - r * 0.95, r * 2.28, r * 2.7, r * 0.6, c, OUTLINE, ow);
-  } else if (sty.hair === 'braids') {
-    for (let i = 0; i < 3; i++) {
-      const bx = hx - dir * r * (0.42 + i * 0.3);
-      rrect(g, bx - r * 0.14, hy + r * 0.1, r * 0.28, r * (1.55 - i * 0.14), r * 0.13, c, OUTLINE, ow * 0.6);
+  const dark = shade(c, -0.3);
+  switch (sty.hair) {
+    case 'afro':
+      oval(g, hx - dir * r * 0.05, hy - r * 0.3, r * 1.5, r * 1.45, dark, OUTLINE, ow);
+      break;
+    case 'long':
+      rrect(g, hx - r * 1.16, hy - r * 0.7, r * 2.32, r * 2.66, r * 0.64, dark, OUTLINE, ow);
+      break;
+    case 'braids': {
+      // 后脑垂下去几股细辫：每节一道浅色箍，远看也有「一绺一绺」的质感
+      for (let i = 0; i < 3; i++) {
+        const bx = hx - dir * r * (0.34 + i * 0.32);
+        const len = r * (1.7 - i * 0.22);
+        rrect(g, bx - r * 0.13, hy - r * 0.5, r * 0.26, len, r * 0.12, dark, OUTLINE, ow * 0.7);
+        g.strokeStyle = shade(c, 0.34); g.lineWidth = Math.max(1, r * 0.07);
+        for (let k = 1; k <= 4; k++) {
+          const yy = hy - r * 0.5 + (len * k) / 5;
+          g.beginPath(); g.moveTo(bx - r * 0.09, yy); g.lineTo(bx + r * 0.09, yy); g.stroke();
+        }
+      }
+      break;
     }
-  } else if (sty.hair === 'bun') {
-    oval(g, hx - dir * r * 0.5, hy - r * 1.12, r * 0.4, r * 0.4, c, OUTLINE, ow);
+    case 'bun':
+      oval(g, hx - dir * r * 0.66, hy - r * 1.12, r * 0.44, r * 0.44, dark, OUTLINE, ow);
+      break;
+    default:
+      break;
   }
 }
 
 /** 画在头上的头发：每一款轮廓都拉得很开，远看也能分出是谁 */
 function hairFront(g, hx, hy, r, sty, dir, ow) {
   const c = sty.hairColor;
-  g.lineJoin = 'round';
-  // 发帽：沿头顶一圈，再沿发际线绕回来。low 越大发际线越高
+  const dark = shade(c, -0.34);
+  const lite = shade(c, 0.4);
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  // 发帽：沿头顶画一圈，再沿发际线绕回来。low 越大发际线越低（压到眉毛）
   const cap = (low, thick, col, alpha = 1) => {
-    const R = r * 0.94 + thick;
+    const R = r * 0.95 + thick;
     g.globalAlpha = alpha;
     g.beginPath();
-    g.arc(hx, hy, R, Math.PI * 1.03, Math.PI * 1.97);
-    g.quadraticCurveTo(hx, hy - r * low, hx - R * 0.995, hy - r * 0.09);
+    g.arc(hx, hy, R, Math.PI * 1.02, Math.PI * 1.98);
+    g.quadraticCurveTo(hx + dir * r * 0.3, hy - r * low, hx - R * 0.97, hy - r * 0.06);
     g.closePath();
     g.fillStyle = col; g.fill();
-    g.lineWidth = ow * 0.9; g.strokeStyle = OUTLINE; g.stroke();
-    // 发丝高光：头发再黑也能看出轮廓和头型
-    g.strokeStyle = shade(col, 0.34); g.lineWidth = Math.max(1, r * 0.13);
-    g.beginPath(); g.arc(hx, hy, R * 0.72, Math.PI * 1.2, Math.PI * 1.58); g.stroke();
+    if (alpha >= 0.99) { g.lineWidth = ow * 0.85; g.strokeStyle = OUTLINE; g.stroke(); }
     g.globalAlpha = 1;
+    // 高光：一道斜的浅色弧，头发再黑也有体积
+    g.strokeStyle = lite; g.lineWidth = Math.max(1, r * 0.14);
+    g.beginPath(); g.arc(hx - dir * r * 0.06, hy, R * 0.74, Math.PI * 1.14, Math.PI * 1.58); g.stroke();
   };
   switch (sty.hair) {
     case 'bald':
-      g.strokeStyle = 'rgba(255,255,255,.38)'; g.lineWidth = Math.max(1, r * 0.14);
-      g.beginPath(); g.arc(hx - dir * r * 0.2, hy - r * 0.08, r * 0.66, Math.PI * 1.12, Math.PI * 1.5); g.stroke();
+      // 光头：头顶一块高光 + 两鬓发根暗影，不然像颗鸡蛋
+      g.fillStyle = 'rgba(255,255,255,.30)';
+      g.beginPath();
+      g.ellipse(hx - dir * r * 0.26, hy - r * 0.3, r * 0.44, r * 0.3, -0.45 * dir, 0, Math.PI * 2);
+      g.fill();
+
       break;
     case 'buzz':
-      cap(1.22, r * 0.02, shade(c, 0.2), 0.9);
+      cap(1.26, r * 0.01, shade(c, 0.34), 0.95);
       break;
     case 'fade':
-      cap(1.5, r * 0.02, shade(c, 0.3), 0.5);                 // 两鬓推短
-      cap(1.18, r * 0.12, c);
+      // 渐变：两鬓推得很短（半透明薄薄一层），顶上留一撮厚发
+      cap(1.5, r * 0.0, shade(c, 0.46), 0.5);
+      cap(1.12, r * 0.12, c);
       break;
-    case 'flat':
-      // 平头：发际线照常画，上面再顶一块上宽下窄的方台。
-      // 方台只描顶和两侧，底边藏进发际线里不留横线；填色再把发帽那道弧线盖掉
-      cap(1.0, r * 0.04, c);
-      g.lineWidth = ow * 1.8; g.strokeStyle = OUTLINE;
-      g.beginPath();
-      g.moveTo(hx - r * 0.8, hy - r * 0.6);
-      g.lineTo(hx - r * 0.9, hy - r * 1.36);
-      g.lineTo(hx + r * 0.9, hy - r * 1.36);
-      g.lineTo(hx + r * 0.8, hy - r * 0.6);
-      g.stroke();
-      g.beginPath();
-      g.moveTo(hx - r * 0.8, hy - r * 0.6);
-      g.lineTo(hx - r * 0.9, hy - r * 1.36);
-      g.lineTo(hx + r * 0.9, hy - r * 1.36);
-      g.lineTo(hx + r * 0.8, hy - r * 0.6);
-      g.lineTo(hx, hy - r * 0.72);
-      g.closePath();
-      g.fillStyle = c; g.fill();
+    case 'flat': {
+      // 平头：上宽下窄的方台，只描顶和两侧，底边藏进发际线
+      cap(1.0, r * 0.05, c);
+      const p = [
+        [hx - r * 0.78, hy - r * 0.58], [hx - r * 0.9, hy - r * 1.3],
+        [hx + r * 0.9, hy - r * 1.3], [hx + r * 0.78, hy - r * 0.58],
+      ];
+      fillPoly(g, p, c, OUTLINE, ow * 0.9);
+      g.strokeStyle = lite; g.lineWidth = Math.max(1, r * 0.12);
+      g.beginPath(); g.moveTo(hx - r * 0.6, hy - r * 1.16); g.lineTo(hx + r * 0.2, hy - r * 1.16); g.stroke();
       break;
-    case 'curly':
-      cap(1.02, r * 0.06, c);
-      for (let a = 200; a <= 340; a += 28) {
+    }
+    case 'curly': {
+      cap(1.04, r * 0.06, c);
+      // 卷发：顶上叠一排小球，轮廓毛躁
+      for (let a = 196; a <= 344; a += 24) {
         const t = (a * Math.PI) / 180;
-        oval(g, hx + Math.cos(t) * r * 1.0, hy + Math.sin(t) * r * 1.0, r * 0.25, r * 0.25, c, OUTLINE, ow * 0.6);
+        oval(g, hx + Math.cos(t) * r * 1.0, hy + Math.sin(t) * r * 1.0, r * 0.26, r * 0.26, c, OUTLINE, ow * 0.55);
       }
       break;
+    }
     case 'afro':
-      cap(1.0, r * 0.06, c);
+      cap(1.0, r * 0.05, c);
       break;
     case 'long':
-      cap(0.92, r * 0.1, c);
-      for (const sx of [-1, 1]) rrect(g, hx + sx * r * 0.92 - r * 0.16, hy - r * 0.45, r * 0.32, r * 1.7, r * 0.15, c, OUTLINE, ow * 0.6);
+      cap(0.94, r * 0.1, c);
+      // 两鬓垂下来的发帘
+      for (const sx of [-1, 1]) {
+        const bx = hx + sx * r * 0.94;
+        rrect(g, bx - r * 0.17, hy - r * 0.42, r * 0.34, r * 1.6, r * 0.16, c, OUTLINE, ow * 0.6);
+      }
       break;
-    case 'braids':
-      cap(1.06, r * 0.08, c);
-      g.strokeStyle = shade(c, 0.3); g.lineWidth = Math.max(1, r * 0.07);
-      for (let i = 0; i < 3; i++) {
+    case 'braids': {
+      // 地垄头：贴着头皮一圈圈往后走的辫子
+      cap(1.0, r * 0.07, c);
+      g.strokeStyle = shade(c, 0.36); g.lineWidth = Math.max(1, r * 0.09);
+      for (let i = 1; i <= 3; i++) {
         g.beginPath();
-        g.arc(hx, hy, r * (0.42 + i * 0.2), Math.PI * 1.12, Math.PI * 1.88);
+        g.arc(hx, hy, r * (0.3 + i * 0.22), Math.PI * 1.1, Math.PI * 1.9);
+        g.stroke();
+      }
+      g.strokeStyle = dark; g.lineWidth = Math.max(1, r * 0.06);
+      for (let i = 1; i <= 3; i++) {
+        g.beginPath();
+        g.arc(hx, hy, r * (0.3 + i * 0.22) + r * 0.1, Math.PI * 1.1, Math.PI * 1.9);
         g.stroke();
       }
       break;
+    }
     case 'dyed':
-      cap(1.0, r * 0.06, c);
+      cap(1.0, r * 0.05, c);
       for (let i = -2; i <= 2; i++) {
-        const bx = hx + i * r * 0.38;
-        fillPoly(g, [[bx - r * 0.2, hy - r * 0.9], [bx + i * r * 0.08, hy - r * 1.72 - (i % 2 ? 0 : r * 0.12)], [bx + r * 0.2, hy - r * 0.9]], c, OUTLINE, ow * 0.6);
+        const bx = hx + i * r * 0.36;
+        fillPoly(g, [
+          [bx - r * 0.19, hy - r * 0.86],
+          [bx + i * r * 0.09, hy - r * 1.7 - (i % 2 ? 0 : r * 0.14)],
+          [bx + r * 0.19, hy - r * 0.86],
+        ], i % 2 ? shade(c, 0.18) : c, OUTLINE, ow * 0.55);
       }
       break;
     case 'mohawk':
-      cap(1.25, r * 0.02, shade(c, 0.3), 0.55);
+      cap(1.3, r * 0.0, shade(c, 0.4), 0.45);
       fillPoly(g, [
-        [hx - r * 0.3, hy - r * 0.72], [hx - r * 0.34, hy - r * 1.92],
-        [hx + r * 0.34, hy - r * 1.92], [hx + r * 0.3, hy - r * 0.72],
+        [hx - r * 0.3, hy - r * 0.74], [hx - r * 0.36, hy - r * 1.94],
+        [hx + r * 0.36, hy - r * 1.94], [hx + r * 0.3, hy - r * 0.74],
       ], c, OUTLINE, ow * 0.9);
+      g.strokeStyle = lite; g.lineWidth = Math.max(1, r * 0.12);
+      g.beginPath(); g.moveTo(hx - dir * r * 0.1, hy - r * 1.84); g.lineTo(hx - dir * r * 0.1, hy - r * 0.9); g.stroke();
       break;
     case 'bun':
-      cap(0.95, r * 0.1, c);
+      cap(0.96, r * 0.1, c);
       break;
-    default:                                       // crop 等
-      cap(0.95, r * 0.1, c);
+    default: {
+      // crop / 各种短发：发际线压到额头，额前留几缕碎发
+      cap(1.02, r * 0.1, c);
+      g.fillStyle = c;
+      for (let i = -1; i <= 1; i++) {
+        const px = hx + i * r * 0.4 + dir * r * 0.16;
+        fillPoly(g, [
+          [px - r * 0.2, hy - r * 1.02], [px + dir * r * 0.06, hy - r * 0.78], [px + r * 0.2, hy - r * 1.02],
+        ], c);
+      }
+      break;
+    }
   }
+}
+
+/** 头型轮廓：圆脸 / 方脸 / 瘦脸，三种下颌线拉开差异 */
+function headPath(g, x, y, r, jaw) {
+  g.beginPath();
+  if (jaw === 'round') { g.ellipse(x, y, r * 0.95, r * 1.02, 0, 0, Math.PI * 2); return; }
+  const wide = jaw === 'square';
+  const cheek = r * (wide ? 0.93 : 0.74);
+  const chin = r * (wide ? 0.52 : 0.24);
+  const bottom = y + r * (wide ? 0.96 : 1.08);
+  g.ellipse(x, y, r * 0.95, r * 1.02, 0, Math.PI, 2 * Math.PI);
+  g.lineTo(x + cheek, y + r * 0.52);
+  g.quadraticCurveTo(x + cheek, y + r * 0.76, x + chin, bottom);
+  g.quadraticCurveTo(x, bottom + r * 0.08, x - chin, bottom);
+  g.quadraticCurveTo(x - cheek, y + r * 0.76, x - cheek, y + r * 0.52);
+  g.closePath();
+}
+
+function drawHead(g, x, y, r, jaw, skin, ow, dir = 1) {
+  headPath(g, x, y, r, jaw);
+  g.fillStyle = skin; g.fill();
+  // 脸颊的体积感：背光那半边压暗 + 颧骨一块高光，靠裁剪保证不出头
+  g.save();
+  headPath(g, x, y, r, jaw);
+  g.clip();
+  // 背光面用渐变过渡，不是一块死黑贴片（贴片在光头脸上会像淤青）
+  const grd = g.createLinearGradient(x - dir * r * 0.98, 0, x + dir * r * 0.34, 0);
+  grd.addColorStop(0, 'rgba(44,24,12,.34)');
+  grd.addColorStop(0.55, 'rgba(44,24,12,.12)');
+  grd.addColorStop(1, 'rgba(44,24,12,0)');
+  g.fillStyle = grd;
+  g.fillRect(x - r * 1.2, y - r * 1.4, r * 2.4, r * 2.8);
+  g.fillStyle = 'rgba(255,238,218,.2)';
+  g.beginPath(); g.ellipse(x + dir * r * 0.38, y - r * 0.06, r * 0.4, r * 0.32, 0, 0, Math.PI * 2); g.fill();
+  g.restore();
+  headPath(g, x, y, r, jaw);
+  g.lineWidth = ow; g.strokeStyle = OUTLINE; g.stroke();
 }
 
 /** 五官：朝面向方向偏一点，眉毛 / 胡子 / 嘴型都跟着长相走 */
-// 上半张脸共用发际线和护具的锚点，轮廓差异留在颧骨以下。
-function drawHead(g, x, y, r, jaw, skin, ow) {
-  if (jaw === 'round') return oval(g, x, y, r * 0.94, r * 1.02, skin, OUTLINE, ow);
-  const wide = jaw === 'square';
-  const cheek = r * (wide ? 0.89 : 0.71);
-  const chin = r * (wide ? 0.49 : 0.21);
-  const bottom = y + r * (wide ? 0.94 : 1.08);
-  g.beginPath();
-  g.ellipse(x, y, r * 0.94, r * 1.02, 0, Math.PI, 2 * Math.PI);
-  g.lineTo(x + cheek, y + r * 0.56);
-  g.quadraticCurveTo(x + cheek, y + r * 0.74, x + chin, bottom);
-  g.quadraticCurveTo(x, bottom + r * 0.07, x - chin, bottom);
-  g.quadraticCurveTo(x - cheek, y + r * 0.74, x - cheek, y + r * 0.56);
-  g.closePath();
-  g.fillStyle = skin;
-  g.fill();
-  g.lineWidth = ow;
-  g.strokeStyle = OUTLINE;
-  g.stroke();
-}
-
 function drawFace(g, hx, hy, r, sty, skin, dir, open) {
-  const fx = hx + dir * r * 0.18;
-  const eyeY = hy - r * 0.08;
+  const fx = hx + dir * r * 0.16;
+  const eyeY = hy - r * 0.06;
   const hairC = sty.hairColor;
-  // 胡子先铺在下半张脸上
+  const dark = shade(hairC, -0.05);
+  // ---- 胡子先铺（在眼睛下面，不挡眼）----
   if (sty.beard === 'stubble') {
-    // 青皮胡：顺着下颌一圈月牙，别在下巴上拉一条横线（那样像戴了口罩）
-    g.fillStyle = 'rgba(22,15,10,.26)';
+    // 青皮胡：沿下颌一圈点出来，像没刮干净的胡子渣
+    g.fillStyle = 'rgba(26,18,12,.5)';
+    for (let i = 0; i < 9; i++) {
+      const a = Math.PI * (0.1 + (i / 8) * 0.8);
+      const rr = r * (0.86 + (i % 2) * 0.06);
+      const px = hx + Math.cos(a) * rr;
+      const py = hy + Math.sin(a) * rr * 0.94;
+      g.fillRect(px - r * 0.05, py - r * 0.05, Math.max(1, r * 0.1), Math.max(1, r * 0.1));
+    }
+  } else if (sty.beard === 'full') {
+    // 大胡子：裁在脸型里往下铺满，再把嘴周围抠回肤色——轮廓一定跟着下颌走，不会糊成一团
+    g.save();
+    headPath(g, hx, hy, r, sty.jaw);
+    g.clip();
+    g.fillStyle = shade(hairC, 0.1);
     g.beginPath();
-    g.arc(hx, hy, r * 0.93, Math.PI * 0.12, Math.PI * 0.88);
-    g.quadraticCurveTo(hx, hy + r * 0.16, hx + Math.cos(Math.PI * 0.12) * r * 0.93, hy + Math.sin(Math.PI * 0.12) * r * 0.93);
+    g.moveTo(hx - r * 1.05, hy + r * 0.08);
+    g.quadraticCurveTo(fx, hy + r * 1.5, hx + r * 1.05, hy + r * 0.08);
+    g.lineTo(hx + r * 1.05, hy + r * 1.4);
+    g.lineTo(hx - r * 1.05, hy + r * 1.4);
     g.closePath();
     g.fill();
-  } else if (sty.beard === 'full') {
-    g.fillStyle = shade(hairC, 0.06);
-    // 留出鼻子和嘴，鬓角沿两颊收成下巴，近景里也能读到表情。
-    const tip = hy + r * (sty.jaw === 'square' ? 1.31 : 1.15);
+    // 胡子贴着下颌那圈压暗一点
+    g.strokeStyle = 'rgba(0,0,0,.22)'; g.lineWidth = Math.max(1, r * 0.16);
     g.beginPath();
-    g.moveTo(hx - r * 0.94, hy);
-    g.quadraticCurveTo(fx, hy + r * 1.38, hx + r * 0.94, hy);
-    g.quadraticCurveTo(hx + r * 0.92, tip, fx, tip);
-    g.quadraticCurveTo(hx - r * 0.92, tip, hx - r * 0.94, hy);
+    g.moveTo(hx - r * 0.98, hy + r * 0.14);
+    g.quadraticCurveTo(fx, hy + r * 1.46, hx + r * 0.98, hy + r * 0.14);
+    g.stroke();
+    // 嘴周围留白
+    g.fillStyle = skin;
+    g.beginPath();
+    g.ellipse(fx, hy + r * 0.6, r * 0.42, r * 0.3, 0, 0, Math.PI * 2);
     g.fill();
+    g.restore();
   }
-  // 眼睛：眼白 + 瞳孔 + 上眼睑。眼睛别画太大，不然像玩具
-  const ew = r * 0.15; const eh = r * 0.17;
+  // ---- 眼睛：眼白 + 瞳孔 + 上眼睑，别画太大 ----
+  const ew = r * 0.17; const eh = r * 0.19;
   for (const sx of [-1, 1]) {
-    const ex = fx + sx * r * 0.33;
-    oval(g, ex, eyeY, ew, eh, '#f4efe6');
-    oval(g, ex + dir * ew * 0.3, eyeY + eh * 0.08, ew * 0.6, eh * 0.66, '#16100c');
-    g.strokeStyle = shade(skin, -0.62); g.lineWidth = Math.max(1, r * 0.1);
-    g.beginPath(); g.arc(ex, eyeY + eh * 0.12, ew * 1.1, Math.PI * 1.08, Math.PI * 1.92); g.stroke();
+    const ex = fx + sx * r * 0.36;
+    // 眼窝：先压一块暗色，眼睛才陷进脸里
+    oval(g, ex, eyeY - eh * 0.06, ew * 1.15, eh * 1.02, shade(skin, -0.1));
+    oval(g, ex, eyeY, ew, eh, '#f8f3e8');
+    oval(g, ex + dir * ew * 0.3, eyeY + eh * 0.04, ew * 0.62, eh * 0.66, '#170f0a');
+    g.fillStyle = 'rgba(255,255,255,.92)';
+    g.fillRect(ex + dir * ew * 0.3 - ew * 0.2, eyeY - eh * 0.34, Math.max(1, ew * 0.3), Math.max(1, eh * 0.3));
+    g.strokeStyle = shade(skin, -0.72); g.lineWidth = Math.max(1, r * 0.13);
+    g.beginPath(); g.arc(ex, eyeY + eh * 0.06, ew * 1.02, Math.PI * 1.05, Math.PI * 1.95); g.stroke();
   }
-  // 眉毛：人人都有一道，sty.brow 的人更浓、眉梢往下压
-  g.strokeStyle = shade(hairC, -0.1); g.lineWidth = Math.max(1, r * (sty.brow ? 0.17 : 0.1));
-  const tilt = sty.brow ? 0.07 : 0.02;
+  // ---- 眉毛：人人都有一道，浓眉的人更粗、眉梢往下压 ----
+  g.strokeStyle = dark; g.lineWidth = Math.max(1.2, r * (sty.brow ? 0.19 : 0.14));
+  const tilt = (sty.brow ? 0.12 : 0.05) * r;
   for (const sx of [-1, 1]) {
-    const ex = fx + sx * r * 0.33;
-    const by = eyeY - r * 0.28;
+    const ex = fx + sx * r * 0.36;
+    const by = eyeY - r * 0.36;
     g.beginPath();
-    g.moveTo(ex - r * 0.19, by + tilt * r * sx);
-    g.lineTo(ex + r * 0.19, by - tilt * r * sx);
+    g.moveTo(ex - sx * r * 0.21, by + tilt);
+    g.quadraticCurveTo(ex, by - tilt * 0.8, ex + sx * r * 0.22, by - tilt * 0.3);
     g.stroke();
   }
-  // 鼻影
-  g.strokeStyle = shade(skin, -0.3); g.lineWidth = Math.max(1, r * 0.1);
-  g.beginPath(); g.moveTo(fx + dir * r * 0.05, hy + r * 0.04); g.lineTo(fx + dir * r * 0.17, hy + r * 0.26); g.stroke();
-  // 嘴：出手 / 封盖时张开
+  // ---- 鼻子：鼻梁一道影 + 鼻头一点，正面像就能认出来 ----
+  g.strokeStyle = shade(skin, -0.34); g.lineWidth = Math.max(1, r * 0.13);
+  g.beginPath();
+  g.moveTo(fx + dir * r * 0.04, hy - r * 0.02);
+  g.lineTo(fx + dir * r * 0.2, hy + r * 0.3);
+  g.stroke();
+  g.fillStyle = shade(skin, -0.52);
+  g.fillRect(fx + dir * r * 0.08, hy + r * 0.32, Math.max(1, r * 0.16), Math.max(1, r * 0.08));
+  // ---- 嘴：出手 / 封盖时张开 ----
+  const mouthY = hy + r * 0.56;
   if (open) {
-    oval(g, fx, hy + r * 0.54, r * 0.17, r * 0.15, '#3a1c16');
+    oval(g, fx, mouthY, r * 0.19, r * 0.17, '#3a1a14');
+    g.fillStyle = '#f2e6dc';
+    g.fillRect(fx - r * 0.14, mouthY - r * 0.14, r * 0.28, Math.max(1, r * 0.06));
   } else {
-    g.strokeStyle = shade(skin, -0.42); g.lineWidth = Math.max(1, r * 0.09);
-    g.beginPath(); g.moveTo(fx - r * 0.2, hy + r * 0.54); g.lineTo(fx + r * 0.2, hy + r * 0.54); g.stroke();
+    g.strokeStyle = shade(skin, -0.46); g.lineWidth = Math.max(1, r * 0.075);
+    g.beginPath();
+    g.moveTo(fx - r * 0.21, mouthY);
+    g.quadraticCurveTo(fx, mouthY + r * 0.13, fx + r * 0.21, mouthY);
+    g.stroke();
+    g.strokeStyle = 'rgba(255,240,225,.35)'; g.lineWidth = Math.max(1, r * 0.06);
+    g.beginPath();
+    g.moveTo(fx - r * 0.12, mouthY + r * 0.17);
+    g.quadraticCurveTo(fx, mouthY + r * 0.24, fx + r * 0.12, mouthY + r * 0.17);
+    g.stroke();
   }
   if (sty.beard === 'goatee') {
     // 山羊胡：嘴上一道 + 下巴一撮，别把嘴盖住（盖住了像张着嘴）
-    g.strokeStyle = shade(hairC, 0.06); g.lineWidth = Math.max(1.2, r * 0.12);
-    g.beginPath(); g.moveTo(fx - r * 0.3, hy + r * 0.36); g.lineTo(fx + r * 0.3, hy + r * 0.36); g.stroke();
-    rrect(g, fx - r * 0.2, hy + r * 0.66, r * 0.4, r * 0.3, r * 0.12, shade(hairC, 0.06));
+    g.strokeStyle = shade(hairC, 0.02); g.lineWidth = Math.max(1.2, r * 0.15);
+    g.beginPath(); g.moveTo(fx - r * 0.32, hy + r * 0.4); g.lineTo(fx + r * 0.32, hy + r * 0.4); g.stroke();
+    fillPoly(g, [
+      [fx - r * 0.26, hy + r * 0.68], [fx + r * 0.26, hy + r * 0.68],
+      [fx + r * 0.14, hy + r * 1.02], [fx - r * 0.14, hy + r * 1.02],
+    ], shade(hairC, 0.06), OUTLINE, Math.max(0.5, r * 0.07));
   } else if (sty.beard === 'mustache' || sty.beard === 'full') {
-    g.strokeStyle = shade(hairC, 0.06); g.lineWidth = Math.max(1.2, r * 0.14);
-    g.beginPath(); g.moveTo(fx - r * 0.34, hy + r * 0.36); g.lineTo(fx + r * 0.34, hy + r * 0.36); g.stroke();
+    g.strokeStyle = shade(hairC, 0.02); g.lineWidth = Math.max(1.2, r * 0.16);
+    g.beginPath();
+    g.moveTo(fx - r * 0.34, hy + r * 0.38);
+    g.quadraticCurveTo(fx, hy + r * 0.27, fx + r * 0.34, hy + r * 0.38);
+    g.stroke();
   }
 }
 
-function drawHeadAcc(g, hx, hy, r, look, jersey, trim, dir, ow) {
+function drawHeadAcc(g, hx, hy, r, look, jersey, trim, dir, ow, bandCol) {
   if (look.accessory === 'headband') {
-    const band = () => { g.beginPath(); g.moveTo(hx - r * 0.97, hy - r * 0.4); g.quadraticCurveTo(hx, hy - r * 0.56, hx + r * 0.97, hy - r * 0.4); g.stroke(); };
+    const band = (col) => {
+      g.beginPath();
+      g.moveTo(hx - r * 0.99, hy - r * 0.34);
+      g.quadraticCurveTo(hx, hy - r * 0.54, hx + r * 0.99, hy - r * 0.34);
+      g.stroke();
+      g.strokeStyle = col;
+    };
     g.lineCap = 'butt';
-    g.strokeStyle = OUTLINE; g.lineWidth = r * 0.34 + ow; band();
-    g.strokeStyle = '#f4f1ea'; g.lineWidth = r * 0.34; band();
+    g.strokeStyle = OUTLINE; g.lineWidth = r * 0.36 + ow; band(OUTLINE);
+    g.strokeStyle = bandCol || '#f4f1ea'; g.lineWidth = r * 0.36; band(bandCol || '#f4f1ea');
+    // 下沿一道暗线，白布条才有厚度
+    g.strokeStyle = 'rgba(0,0,0,.28)'; g.lineWidth = Math.max(1, r * 0.09);
+    g.beginPath();
+    g.moveTo(hx - r * 0.95, hy - r * 0.2);
+    g.quadraticCurveTo(hx, hy - r * 0.4, hx + r * 0.95, hy - r * 0.2);
+    g.stroke();
     g.lineCap = 'round';
   } else if (look.accessory === 'goggles') {
     g.strokeStyle = '#14171c'; g.lineWidth = Math.max(1, r * 0.16);
-    g.beginPath(); g.moveTo(hx - r * 0.95, hy - r * 0.1); g.lineTo(hx + r * 0.95, hy - r * 0.1); g.stroke();
+    g.beginPath(); g.moveTo(hx - r * 0.97, hy - r * 0.07); g.lineTo(hx + r * 0.97, hy - r * 0.07); g.stroke();
     for (const sx of [-1, 1]) {
-      const ex = hx + dir * r * 0.18 + sx * r * 0.34;
-      rrect(g, ex - r * 0.27, hy - r * 0.31, r * 0.54, r * 0.42, r * 0.1, '#bfe2ff', '#14171c', Math.max(0.6, r * 0.05));
+      const ex = hx + dir * r * 0.16 + sx * r * 0.35;
+      rrect(g, ex - r * 0.28, hy - r * 0.3, r * 0.56, r * 0.44, r * 0.1, '#bfe2ff', '#14171c', Math.max(0.6, r * 0.06));
+      g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = Math.max(1, r * 0.07);
+      g.beginPath(); g.moveTo(ex - r * 0.18, hy - r * 0.2); g.lineTo(ex - r * 0.02, hy - r * 0.2); g.stroke();
+      g.strokeStyle = '#14171c';
     }
   }
 }
 
 /**
- * 画一个小人。view = { z, ox, oy }：设备像素 = 世界坐标 × z + (ox, oy)。
- * 圆头线条 + 实心色块 + 一圈深色描边，镜头怎么推近都是干净的。
+ * 一段有粗细变化的肢体：a→b，起点宽 w0、终点宽 w1。
+ * 先粗描边再填色，轮廓压出半圈黑边——像素画的「硬边」就是这么来的。
  */
+function taperLimb(g, a, b, w0, w1, col, ow) {
+  const dx = b[0] - a[0]; const dy = b[1] - a[1];
+  const L = Math.hypot(dx, dy);
+  if (L < 0.001) return;
+  const nx = -dy / L; const ny = dx / L;
+  g.beginPath();
+  g.moveTo(a[0] + nx * w0 * 0.5, a[1] + ny * w0 * 0.5);
+  g.lineTo(b[0] + nx * w1 * 0.5, b[1] + ny * w1 * 0.5);
+  g.lineTo(b[0] - nx * w1 * 0.5, b[1] - ny * w1 * 0.5);
+  g.lineTo(a[0] - nx * w0 * 0.5, a[1] - ny * w0 * 0.5);
+  g.closePath();
+  if (ow) { g.lineWidth = ow * 1.7; g.strokeStyle = OUTLINE; g.stroke(); }
+  g.fillStyle = col; g.fill();
+}
+
+/**
+ * 画一个小人。view = { z, ox, oy }：设备像素 = 世界坐标 × z + (ox, oy)。
+ * 画法照着像素游戏的角色：硬边色块 + 两三阶明暗 + 一圈深色描边，
+ * 头发、胡子、肌肉、球衣条带都是能一眼分开的独立色块。
+ */
+/* ---------- 立绘骨架：部件表 → 骨骼 ----------
+ * 每位球员一张 8 格部件表（头 / 球衣 / 球裤 / 上臂 / 前臂连手 / 大腿 / 小腿连袜 / 球鞋），
+ * 部件本身是静态的，位置和角度全部由 jointsOf() 解出来的关节给。跑、跳、投篮、扣篮
+ * 跟原来的骨骼小人是同一套动作，所以过渡是连续的，不会像换帧那样一顿一顿。
+ */
+const RIG_EXT = { shoulder: 3.1, shoe: 11.4 };
+// 各部件到场上的宽度（骨骼单位）。部件表是画师按各自重心画的，宽窄在这里统一收一遍，
+// 不然手臂会跟躯干一样粗。
+const RIG_W = { head: 12.8, jersey: 21.6, shorts: 16.8, ua: 6.2, fa: 5.5, thigh: 8.8, shin: 6.6, shoe: 4.5 };
+
+/**
+ * 把一个部件摆到 a → b 这根骨头上：部件上端中心贴 a、下端中心贴 b。
+ * 长度按骨头撑满，横向按 RIG_W 收，所以肢体不会又短又粗。
+ */
+function rigPart(g, img, box, a, b, wid) {
+  const w = box[2] || 1;
+  const h = box[3] || 1;
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy);
+  if (len < 0.4) return;
+  // 两头各多压一点：相邻两节在关节处叠住，不会露出一条黑缝
+  const ox = (dx / len) * len * 0.04;
+  const oy = (dy / len) * len * 0.04;
+  g.save();
+  g.translate(a[0] - ox, a[1] - oy);
+  g.rotate(Math.atan2(dy, dx) - Math.PI / 2);
+  g.scale(wid / w, (len * 1.08) / h);
+  g.drawImage(img, box[0], box[1], w, h, -w / 2, 0, w, h);
+  g.restore();
+}
+
+/** 球鞋是横着画的：鞋跟贴 a，鞋头指向 b */
+function rigShoe(g, img, box, a, b, hgt) {
+  const w = box[2] || 1;
+  const h = box[3] || 1;
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy);
+  if (len < 0.4) return;
+  g.save();
+  g.translate(a[0], a[1]);
+  g.rotate(Math.atan2(dy, dx));
+  g.scale(len / w, hgt / h);
+  g.drawImage(img, box[0], box[1], w, h, 0, -h / 2, w, h);
+  g.restore();
+}
+
+/**
+ * 把一名球员的部件表按骨骼画出来。sp = 姿势，j = 关节（单位空间，未镜像），
+ * 整体在 cx,cy（脚下中心）处镜像成当前朝向。
+ */
+function drawRigBody(g, img, parts, sp, j, b, s, cx, cy, dir) {
+  const P = (p) => [p[0] * b.ws * s, p[1] * b.hs * s];
+  const W = (k) => RIG_W[k] * b.ws * s;
+  const up = [Math.sin(sp.lean), -Math.cos(sp.lean)];
+  const R = U.headR;
+  // 球衣：肩线往下 30（胸口到髋就是这么长），下摆正好压在裤腰上
+  const jA = P([j.chest[0] + up[0] * RIG_EXT.shoulder, j.chest[1] + up[1] * RIG_EXT.shoulder]);
+  const jB = P([j.hip[0] - up[0] * 3.0, j.hip[1] - up[1] * 3.0]);
+  // 球裤：裤腰到膝上，盖住大腿根
+  const sA = P([j.hip[0] - up[0] * 1.0, j.hip[1] - up[1] * 1.0]);
+  const sB = P([j.hip[0] - up[0] * 13.6, j.hip[1] - up[1] * 13.6]);
+  const hA = P([j.head[0] + up[0] * R * 1.06, j.head[1] + up[1] * R * 1.06]);
+  const hB = P([j.head[0] - up[0] * R * 0.94, j.head[1] - up[1] * R * 0.94]);
+
+  g.save();
+  g.translate(cx, cy);
+  if (dir < 0) g.scale(-1, 1);
+  g.imageSmoothingEnabled = false;               // 像素部件要硬边，别被插值糊掉
+
+  const legs = [
+    { key: 'L', hp: P(j.hpL), kn: P(j.knL), an: P(j.anL), toe: sp.toeL || 0 },
+    { key: 'R', hp: P(j.hpR), kn: P(j.knR), an: P(j.anR), toe: sp.toeR || 0 },
+  ];
+  const arms = [
+    { key: 'L', sh: P(j.shL), el: P(j.elL), ha: P(j.haL) },
+    { key: 'R', sh: P(j.shR), el: P(j.elR), ha: P(j.haR) },
+  ];
+  const farKey = dir > 0 ? 'L' : 'R';            // 面朝右时左边（-x）是远侧
+  const farArm = arms.find((A) => A.key === farKey);
+  const nearArm = arms.find((A) => A.key !== farKey);
+  const farLeg = legs.find((L) => L.key === farKey);
+  const nearLeg = legs.find((L) => L.key !== farKey);
+  const leg = (L) => {
+    rigPart(g, img, parts.thigh, L.hp, L.kn, W('thigh'));
+    rigPart(g, img, parts.shin, L.kn, L.an, W('shin'));
+    const th = L.toe;
+    const heel = [L.an[0] - 0.7 * b.ws * s, L.an[1] - 0.3 * b.hs * s];
+    const tip = [heel[0] + Math.cos(th) * RIG_EXT.shoe * b.ws * s, heel[1] + Math.sin(th) * RIG_EXT.shoe * b.ws * s];
+    rigShoe(g, img, parts.shoe, heel, tip, W('shoe'));
+  };
+  const arm = (A) => {
+    rigPart(g, img, parts.ua, A.sh, A.el, W('ua'));
+    rigPart(g, img, parts.fa, A.el, A.ha, W('fa'));
+  };
+  // 远侧压暗一档：两个人叠在一起时才分得清前后
+  g.filter = 'brightness(.74)';
+  leg(farLeg);
+  g.filter = 'none';
+
+  leg(nearLeg);
+
+  rigPart(g, img, parts.shorts, sA, sB, W('shorts'));
+  rigPart(g, img, parts.jersey, jA, jB, W('jersey'));
+  // 远侧手臂画在球衣之上、头之下：不会只剩一截拳头浮在空中，也不会糊住脸
+  g.filter = 'brightness(.74)';
+  arm(farArm);
+  g.filter = 'none';
+  rigPart(g, img, parts.head, hA, hB, W('head'));
+  arm(nearArm);
+
+  g.imageSmoothingEnabled = true;
+  g.filter = 'none';
+  g.restore();
+}
+
+/* 调试用：把几种姿势并排画出来对比例（rig-preview.html 调它） */
+export function rigPreview(g, id, s = 3.2, oy = 0) {
+  const b = bodyOf(DEFAULT_LOOK);
+  const img = rigImage(id);
+  const poses = [
+    ['站', poseIdle(0, 0)],
+    ['跑', poseRun(0.25, 0)],
+    ['投', poseShoot(1, DEFAULT_STYLE)],
+    ['扣', poseDunk(0.8)],
+    ['防', poseDefend(0, 0)],
+  ];
+  if (!img) return false;
+  if (!oy) {
+    g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+    g.fillStyle = '#3a3f4a';
+    g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+  }
+  poses.forEach(([name, sp], i) => {
+    const j = jointsOf(sp, b);
+    const cx = 90 + i * 210;
+    const cy = oy + 300;
+    g.fillStyle = 'rgba(0,0,0,.35)';
+    g.beginPath(); g.ellipse(cx, cy, 26, 7, 0, 0, Math.PI * 2); g.fill();
+    g.save(); g.translate(cx, cy);
+    drawRigBody(g, img, PLAYER_RIG[id], sp, j, b, s, 0, 0, 1);
+    g.restore();
+    g.fillStyle = '#cfd6e4'; g.font = '14px sans-serif'; g.textAlign = 'center';
+    g.fillText(`${id} ${name}`, cx, cy + 34);
+  });
+  // 第 6 格画同尺寸的矢量小人，用来核对两边的身高/重心对不对得上
+  const twin = {
+    id: '__none', num: 23, color: '#7a4bd0', dark: '#2a1a55', look: DEFAULT_LOOK,
+    style: DEFAULT_STYLE, dir: 1, x: 0, y: 0, moving: false, pose: poseIdle(0, 0),
+  };
+  const vx = 90 + 5 * 210;
+  const vy = oy + 300;
+  g.save();
+  drawSprite(g, twin, 0, { z: 1, ox: vx, oy: vy }, { scale: s, freeze: true });
+  g.restore();
+  g.fillStyle = '#cfd6e4'; g.font = '14px sans-serif'; g.textAlign = 'center';
+  g.fillText('矢量', vx, vy + 34);
+  return true;
+}
+
+/** 这名球员有没有部件表（没加载完也返回 null，先走矢量小人兜底） */
+function rigFor(id) {
+  return id && PLAYER_RIG[id] ? rigImage(id) : null;
+}
+
 function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   const look = rec.look || DEFAULT_LOOK;
   const sty = rec.style || styleOf(look);
@@ -906,6 +1215,8 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   }
   const sp = rec.pose;
   const j = jointsOf(sp, b);
+  // 有部件表的球员按骨骼贴图，没有的（或图还没加载完）继续走矢量小人
+  const rig = rigFor(rec.id);
   const X = (p) => (rec.x + p[0] * s0 * b.ws * dir) * z + view.ox;
   const Y = (p) => (rec.y + p[1] * s0 * b.hs) * z + view.oy;
   const P = (p) => [X(p), Y(p)];
@@ -930,105 +1241,283 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
     g.fill();
   }
 
-  // 腿：屏幕左侧那条是远侧腿，压暗一点，两条腿才分得开
+  if (rig) {
+    drawRigBody(g, rig, PLAYER_RIG[rec.id], sp, j, b, s, cx, cy, dir);
+  } else {
+  // 腿：先按整条腿的轮廓铺一层黑，再把大腿/小腿的肉填回去。
+  // 两遍画完膝盖处就没有黑缝，远看是一条连着的大腿，不是两根管子拼的
   const legs = [[j.hpL, j.knL, j.anL], [j.hpR, j.knR, j.anR]];
   for (let i = 0; i < 2; i++) {
     const [hp, kn, an] = legs[i];
     const far = X(hp) < cx;
     const col = far ? skinDark : skin;
     const A = P(hp); const K = P(kn); const N = P(an);
-    strokePoly(g, [A, K, N], legW + ow * 2, OUTLINE);
-    strokePoly(g, [A, K, N], legW, col);
-    const sx = K[0] - N[0]; const sy = K[1] - N[1];
-    const sl = Math.hypot(sx, sy) || 1;
-    // 袜子：脚踝往上 8u
-    const sockTop = [N[0] + (sx / sl) * 8 * s * b.hs, N[1] + (sy / sl) * 8 * s * b.hs];
-    strokePoly(g, [sockTop, N], legW * 0.94, sty.sock);
-    if (sty.knee && !far) {
-      const k0 = [K[0] + (sx / sl) * 3.2 * s, K[1] + (sy / sl) * 3.2 * s];
-      const k1 = [K[0] - (sx / sl) * 3.4 * s, K[1] - (sy / sl) * 3.4 * s];
-      strokePoly(g, [k0, k1], legW + 0.8 * s, '#17181d');
+    const thighW = legW * 1.26;
+    const kneeW = legW * 0.86;
+    const ankleW = legW * 0.52;
+    const calf = [K[0] + (N[0] - K[0]) * 0.34, K[1] + (N[1] - K[1]) * 0.34];
+    const segs = [
+      [A, K, thighW, kneeW * 1.02],
+      [K, calf, kneeW * 1.02, kneeW * 1.24],
+      [calf, N, kneeW * 1.2, ankleW],
+    ];
+    for (const [p0, p1, w0, w1] of segs) taperLimb(g, p0, p1, w0, w1, OUTLINE, ow);
+    for (const [p0, p1, w0, w1] of segs) taperLimb(g, p0, p1, w0, w1, col, 0);
+    oval(g, K[0], K[1], kneeW * 0.54, kneeW * 0.54, col);
+    oval(g, calf[0], calf[1], kneeW * 0.62, kneeW * 0.6, col);
+    // 大腿正面一道亮线：肌肉的暗部亮部分开，腿不是一根平涂的管子
+    if (!far) {
+      g.strokeStyle = 'rgba(255,246,232,.22)';
+      g.lineWidth = Math.max(1, legW * 0.16);
+      g.beginPath();
+      g.moveTo(A[0] + legW * 0.2, A[1] + legW * 0.16);
+      g.lineTo(K[0] + legW * 0.14, K[1] - legW * 0.18);
+      g.stroke();
     }
-    // 鞋：绕脚踝转一点角度，落地翘脚尖、蹬地压脚尖，跑起来不像两块贴地滑的椭圆
-    const sw = 7.8 * s * b.ws; const shh = 3.6 * s * b.hs;
+    // 袜子：脚踝往上约 9u，袜口两道深色箍
+    const ux0 = N[0] - K[0]; const uy0 = N[1] - K[1];
+    const ul = Math.hypot(ux0, uy0) || 1;
+    const ux = ux0 / ul; const uy = uy0 / ul;
+    const sockLen = 7.2 * s * b.hs;
+    const sockTop = [N[0] - ux * sockLen, N[1] - uy * sockLen];
+    taperLimb(g, sockTop, N, ankleW * 1.74, ankleW * 1.28, sty.sock, ow * 0.8);
+    g.strokeStyle = shade(sty.sock, -0.52); g.lineWidth = Math.max(1, s * 0.5);
+    for (const k of [0.1, 0.32]) {
+      const p0 = [sockTop[0] + ux * sockLen * k, sockTop[1] + uy * sockLen * k];
+      g.beginPath();
+      g.moveTo(p0[0] + uy * ankleW * 0.7, p0[1] - ux * ankleW * 0.7);
+      g.lineTo(p0[0] - uy * ankleW * 0.7, p0[1] + ux * ankleW * 0.7);
+      g.stroke();
+    }
+    if (sty.knee && !far) {
+      oval(g, K[0], K[1], legW * 0.62, legW * 0.5, '#17181d', OUTLINE, ow * 0.7);
+      g.fillStyle = 'rgba(255,255,255,.5)';
+      g.beginPath(); g.arc(K[0], K[1], Math.max(1, legW * 0.14), 0, Math.PI * 2); g.fill();
+    }
+    // 球鞋：鞋底 + 鞋面 + 鞋头 + 三道鞋带，绕脚踝转一个角度（落地翘脚尖、蹬地压脚尖）
+    const sw = 10.2 * s * b.ws; const shh = 4.7 * s * b.hs;
     const toe = (i === 0 ? sp.toeL : sp.toeR) || 0;
     g.save();
     g.translate(N[0], N[1]);
     g.rotate(dir * toe);
-    const shoeX = dir * sw * 0.16;
-    const shoeY = shh * 0.14;
-    oval(g, shoeX, shoeY, sw * 0.62, shh * 0.62, sty.shoe, OUTLINE, ow);
-    g.strokeStyle = shade(sty.shoe, -0.45); g.lineWidth = Math.max(1, shh * 0.26);
-    g.beginPath(); g.moveTo(shoeX - sw * 0.46, shoeY + shh * 0.44); g.lineTo(shoeX + sw * 0.46, shoeY + shh * 0.44); g.stroke();
+    g.scale(dir, 1);
+    const shoe = sty.shoe;
+    const x0 = -sw * 0.44; const x1 = sw * 0.62;
+    const yB = shh * 0.3;
+    // 鞋底
+    rrect(g, x0 - ow * 0.3, yB, (x1 - x0) + ow * 0.6, shh * 0.34, shh * 0.14, shade(shoe, -0.62), OUTLINE, ow * 0.7);
+    // 鞋面
+    g.beginPath();
+    g.moveTo(x0, yB + shh * 0.02);
+    g.lineTo(x0, -shh * 0.1);
+    g.quadraticCurveTo(x0 + sw * 0.08, -shh * 0.68, sw * 0.02, -shh * 0.62);
+    g.quadraticCurveTo(sw * 0.36, -shh * 0.52, x1, shh * 0.02);
+    g.lineTo(x1, yB + shh * 0.02);
+    g.closePath();
+    g.fillStyle = shoe; g.fill();
+    g.lineWidth = ow * 0.85; g.strokeStyle = OUTLINE; g.stroke();
+    // 鞋头补一块亮色，鞋尖就有形
+    g.fillStyle = shade(shoe, 0.16);
+    g.beginPath();
+    g.moveTo(sw * 0.28, yB);
+    g.quadraticCurveTo(sw * 0.44, -shh * 0.3, x1, shh * 0.0);
+    g.lineTo(x1, yB);
+    g.closePath();
+    g.fill();
+    // 鞋带
+    g.strokeStyle = lum(shoe) > 0.6 ? 'rgba(40,40,46,.7)' : 'rgba(244,244,240,.8)';
+    g.lineWidth = Math.max(1, s * 0.42);
+    for (let k = 0; k < 3; k++) {
+      const lx = sw * (0.02 + k * 0.13);
+      g.beginPath();
+      g.moveTo(lx, -shh * (0.36 - k * 0.03));
+      g.lineTo(lx + sw * 0.06, -shh * 0.08);
+      g.stroke();
+    }
     g.restore();
   }
 
-  // 短裤：骨盆一块 + 两条大腿上半截（先描边后填，裤腿之间不露黑线）
+  // 短裤：腰一块 + 两条裤腿（向外微微散开），裤脚一圈队色，侧面一条竖条
   const hipX = X(j.hip); const hipY = Y(j.hip);
-  const halfHip = (b.hipW + legW * 0.5);
-  const waistY = hipY - 5 * s * b.hs;
-  const crotchY = hipY + 5 * s * b.hs;
-  const thighPts = legs.map(([hp, kn]) => [P(hp), P([hp[0] + (kn[0] - hp[0]) * 0.58, hp[1] + (kn[1] - hp[1]) * 0.58])]);
-  g.strokeStyle = OUTLINE; g.lineWidth = legW + 2.4 * s + ow * 2;
-  for (const pts of thighPts) { g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); g.lineTo(pts[1][0], pts[1][1]); g.stroke(); }
-  rrect(g, hipX - halfHip - ow, waistY - ow, halfHip * 2 + ow * 2, crotchY - waistY + ow * 2, 3 * s, OUTLINE);
-  g.strokeStyle = trim; g.lineWidth = legW + 2.4 * s;
-  for (const pts of thighPts) { g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); g.lineTo(pts[1][0], pts[1][1]); g.stroke(); }
-  rrect(g, hipX - halfHip, waistY, halfHip * 2, crotchY - waistY, 2.6 * s, trim);
-  g.fillStyle = jersey;                             // 侧条
-  const stripe = Math.max(1, 1.7 * s);
-  g.fillRect(hipX - halfHip, waistY + 1, stripe, crotchY - waistY - 1);
-  g.fillRect(hipX + halfHip - stripe, waistY + 1, stripe, crotchY - waistY - 1);
+  const halfHip = (b.hipW + legW * 0.62);
+  const waistY = hipY - 3.2 * s * b.hs;
+  const crotchY = hipY + 6.5 * s * b.hs;
+  const thighTop = legs.map(([hp, kn]) => {
+    const a = P(hp);
+    const b2 = P([hp[0] + (kn[0] - hp[0]) * 0.74, hp[1] + (kn[1] - hp[1]) * 0.74]);
+    return [a, b2];
+  });
+  const hemBand = Math.max(1.2, 1.4 * s);
+  // 裤腿两遍画：先黑轮廓再填队色，中间那条裤缝不会露出来
+  for (const [a, b2] of thighTop) taperLimb(g, a, b2, legW * 1.42, legW * 1.5, OUTLINE, ow);
+  for (const [a, b2] of thighTop) {
+    taperLimb(g, a, b2, legW * 1.42, legW * 1.5, jersey, 0);
+    // 裤脚一道压边
+    const dx = b2[0] - a[0]; const dy = b2[1] - a[1];
+    const L = Math.hypot(dx, dy) || 1;
+    const nx = -dy / L; const ny = dx / L;
+    g.strokeStyle = trim; g.lineWidth = hemBand;
+    g.beginPath();
+    g.moveTo(b2[0] + nx * legW * 0.58, b2[1] + ny * legW * 0.58);
+    g.lineTo(b2[0] - nx * legW * 0.58, b2[1] - ny * legW * 0.58);
+    g.stroke();
+  }
+  rrect(g, hipX - halfHip - ow * 0.4, waistY, halfHip * 2 + ow * 0.8, crotchY - waistY + ow * 0.4, 2.8 * s, jersey, OUTLINE, ow);
+  // 腰头
+  g.fillStyle = trim;
+  g.fillRect(hipX - halfHip - ow * 0.4, waistY, halfHip * 2 + ow * 0.8, Math.max(1.4, 1.6 * s));
+  // 侧面竖条
+  const stripe = Math.max(1, 1.5 * s);
+  g.fillRect(hipX - halfHip, waistY + 1.6 * s, stripe, crotchY - waistY - 1.6 * s);
+  g.fillRect(hipX + halfHip - stripe, waistY + 1.6 * s, stripe, crotchY - waistY - 1.6 * s);
 
-  // 球衣：腰 → 肩的梯形
+  // 球衣：肩 → 腰的梯形，V 领、袖口压边、两侧竖条、带描边的号码
   const shY = Y(j.chest) + 1.2 * s;
   const tx = X(j.chest);
-  const wTop = b.shoulderW * s * b.ws + armW * 0.5;
-  const wBot = halfHip * 0.98;
-  const hemY = hipY - 3 * s;
-  fillPoly(g, [[hipX - wBot, hemY], [hipX + wBot, hemY], [tx + wTop, shY], [tx - wTop, shY]], jersey, OUTLINE, ow);
-  g.fillStyle = trim;                               // 下摆
-  g.fillRect(hipX - wBot, hemY - 1.6 * s, wBot * 2, 1.6 * s);
-  g.fillStyle = trim;                               // 两侧竖条
-  fillPoly(g, [[hipX - wBot, hemY], [hipX - wBot + stripe * 1.5, hemY], [tx - wTop + stripe * 1.5, shY], [tx - wTop, shY]], trim);
-  fillPoly(g, [[hipX + wBot - stripe * 1.5, hemY], [hipX + wBot, hemY], [tx + wTop, shY], [tx + wTop - stripe * 1.5, shY]], trim);
-  fillPoly(g, [[tx - 3.6 * s, shY], [tx + 3.6 * s, shY], [tx, shY + 3.6 * s]], trim);   // 领口
-  const cell = Math.max(2, Math.round(s * 1.2));
-  drawDigits(g, rec.num, (tx + hipX) / 2, shY + (hemY - shY) * 0.46, numColor, cell);
+  const wTop = b.shoulderW * s * b.ws * 1.14;
+  const wBot = halfHip * 1.1;
+  const hemY = hipY + 4.6 * s;
+  const armpitY = shY + 4.6 * s;
+  g.beginPath();
+  g.moveTo(tx - wTop, shY + 0.8 * s);
+  g.lineTo(tx - wBot, hemY);
+  g.lineTo(tx + wBot, hemY);
+  g.lineTo(tx + wTop, shY + 0.8 * s);
+  g.quadraticCurveTo(tx, shY - 1.6 * s, tx - wTop, shY + 0.8 * s);
+  g.closePath();
+  g.fillStyle = jersey; g.fill();
+  g.lineWidth = ow; g.strokeStyle = OUTLINE; g.stroke();
+  g.save();
+  g.beginPath();
+  g.moveTo(tx - wTop, shY + 0.8 * s);
+  g.lineTo(tx - wBot, hemY);
+  g.lineTo(tx + wBot, hemY);
+  g.lineTo(tx + wTop, shY + 0.8 * s);
+  g.quadraticCurveTo(tx, shY - 1.6 * s, tx - wTop, shY + 0.8 * s);
+  g.closePath();
+  g.clip();
+  // 背光半边压暗：球衣也有体积
+  g.fillStyle = 'rgba(0,0,0,.18)';
+  g.beginPath();
+  g.moveTo(tx + wTop * 0.34, shY - 2 * s);
+  g.lineTo(tx + wTop, shY);
+  g.lineTo(tx + wBot, hemY);
+  g.lineTo(tx + wBot * 0.24, hemY);
+  g.closePath();
+  g.fill();
+  g.restore();
+  // 两侧竖条（贴着斜边往下走）+ 下摆压边
+  g.fillStyle = trim;
+  fillPoly(g, [[tx - wTop, shY + 0.4 * s], [tx - wTop + stripe * 0.8, shY + 0.8 * s], [tx - wBot + stripe * 0.8, hemY], [tx - wBot, hemY]], trim);
+  fillPoly(g, [[tx + wTop, shY + 0.4 * s], [tx + wTop - stripe * 0.8, shY + 0.8 * s], [tx + wBot - stripe * 0.8, hemY], [tx + wBot, hemY]], trim);
+  g.fillRect(tx - wBot, hemY - 1.2 * s, wBot * 2, 1.2 * s);
+  // 袖口（腋下）压边
+  g.strokeStyle = trim; g.lineWidth = Math.max(1.2, 1.2 * s);
+  for (const sx of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(tx + sx * (wTop - 0.6 * s), shY + 1.6 * s);
+    g.quadraticCurveTo(tx + sx * (wTop - 1.4 * s), armpitY, tx + sx * (wTop - 3.4 * s), armpitY + 1.4 * s);
+    g.stroke();
+  }
+  // V 领：一道粗的队色边，里面压一块深色领口
+  g.strokeStyle = trim; g.lineWidth = Math.max(1.6, 1.7 * s); g.lineJoin = 'round';
+  g.beginPath();
+  g.moveTo(tx - 4.2 * s, shY + 0.6 * s);
+  g.lineTo(tx, shY + 5 * s);
+  g.lineTo(tx + 4.2 * s, shY + 0.6 * s);
+  g.stroke();
+  g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = Math.max(1, 0.9 * s);
+  g.beginPath();
+  g.moveTo(tx - 3.4 * s, shY + 1.4 * s);
+  g.lineTo(tx, shY + 4.4 * s);
+  g.lineTo(tx + 3.4 * s, shY + 1.4 * s);
+  g.stroke();
+  // 号码：四周各错一像素描一圈黑边，像球衣上的硬边印花
+  const cell = Math.max(2, Math.round(s * 2.05));
+  const numX = (tx + hipX) / 2;
+  const numY = shY + (hemY - shY) * 0.6;
+  const ring = 1;
+  for (const [dx, dy] of [[-ring, 0], [ring, 0], [0, -ring], [0, ring]]) {
+    drawDigits(g, rec.num, numX + dx, numY + dy, OUTLINE, cell);
+  }
+  drawDigits(g, rec.num, numX, numY, numColor, cell);
 
   // 脖子 + 头
   const hx = X(j.head); const hy = Y(j.head);
   const hr = U.headR * s;
-  strokePoly(g, [[tx, Y(j.chest) + 1.5 * s], [hx, hy]], 5.6 * s + ow * 2, OUTLINE);
-  strokePoly(g, [[tx, Y(j.chest) + 1.5 * s], [hx, hy]], 5.6 * s, skinDark);
+  taperLimb(g, [tx, Y(j.chest) + 1.2 * s], [hx, hy + hr * 0.5], 7.8 * s, 6.6 * s, skinDark, ow);
   hairBack(g, hx, hy, hr, sty, dir, ow);
-  drawHead(g, hx, hy, hr, sty.jaw, skin, ow);
-  oval(g, hx - dir * hr * 0.86, hy + hr * 0.08, hr * 0.16, hr * 0.24, skinDark);   // 后脑那一侧的耳朵
+  drawHead(g, hx, hy, hr, sty.jaw, skin, ow, dir);
+  oval(g, hx - dir * hr * 0.9, hy + hr * 0.06, hr * 0.2, hr * 0.27, skin, OUTLINE, ow * 0.7);   // 耳朵
   drawFace(g, hx, hy, hr, sty, skin, dir, !!(rec.shooting || rec.contesting));
   hairFront(g, hx, hy, hr, sty, dir, ow);
-  drawHeadAcc(g, hx, hy, hr, look, jersey, trim, dir, ow);
+  drawHeadAcc(g, hx, hy, hr, look, jersey, trim, dir, ow, sty.band);
 
-  // 手臂最后画：举球、封盖时在身体前面
+  // 手臂最后画：举球、封盖时在身体前面。同样先铺黑轮廓再填肉，肘部不留缝
   const arms = [[j.shL, j.elL, j.haL], [j.shR, j.elR, j.haR]];
   for (let i = 0; i < 2; i++) {
     const [sh, el, ha] = arms[i];
     const far = X(sh) < cx;
     const col = far ? skinDark : skin;
-    const sleeve = look.accessory === 'sleeve' && i === (sty.sleeveArm ? 1 : 0);
+    const sCol = typeof sty.sleeve === 'string' ? sty.sleeve : '#f4f1ea';
+    const sleeve = (sty.sleeve || look.accessory === 'sleeve') && i === (sty.sleeveArm ? 1 : 0);
+    const armCol = col;
     const S = P(sh); const E = P(el); const Hd = P(ha);
-    strokePoly(g, [S, E, Hd], armW + ow * 2, OUTLINE);
-    oval(g, Hd[0], Hd[1], armW * 0.56 + ow, armW * 0.56 + ow, OUTLINE);
-    strokePoly(g, [S, E, Hd], armW, sleeve ? trim : col);
-    const capPt = [S[0] + (E[0] - S[0]) * 0.5, S[1] + (E[1] - S[1]) * 0.5];
-    strokePoly(g, [S, capPt], armW + 1.2 * s, jersey);          // 肩袖盖住上臂根部
+    // 剪影
+    oval(g, S[0], S[1], armW * 0.6 + ow * 0.7, armW * 0.58 + ow * 0.7, OUTLINE);
+    taperLimb(g, S, E, armW * 1.06, armW * 0.76, OUTLINE, ow);
+    taperLimb(g, E, Hd, armW * 0.84, armW * 0.62, OUTLINE, ow);
+    oval(g, Hd[0], Hd[1], armW * 0.54 + ow * 0.6, armW * 0.5 + ow * 0.6, OUTLINE);
+    oval(g, S[0], S[1], armW * 0.6, armW * 0.58, armCol);
+    taperLimb(g, S, E, armW * 1.06, armW * 0.76, armCol, 0);
+    taperLimb(g, E, Hd, armW * 0.84, armW * 0.62, armCol, 0);
+    oval(g, E[0], E[1], armW * 0.48, armW * 0.46, armCol);
+    // 紧身护臂：从袖口套到手腕，手掌还是露出来的
+    if (sleeve) {
+      const s2 = [S[0] + (E[0] - S[0]) * 0.46, S[1] + (E[1] - S[1]) * 0.46];
+      const e2 = [E[0] + (Hd[0] - E[0]) * 0.82, E[1] + (Hd[1] - E[1]) * 0.82];
+      taperLimb(g, s2, E, armW * 0.98, armW * 0.73, sCol, 0);
+      taperLimb(g, E, e2, armW * 0.78, armW * 0.62, sCol, 0);
+      g.strokeStyle = shade(sCol, -0.3); g.lineWidth = Math.max(1, armW * 0.12);
+      g.beginPath(); g.arc(e2[0], e2[1], armW * 0.34, 0, Math.PI * 2); g.stroke();
+    }
+    // 二头肌/前臂的亮面：一条细高光，肌肉才有起伏
+    if (!far || sleeve) {
+      g.strokeStyle = sleeve ? 'rgba(255,255,255,.35)' : 'rgba(255,246,232,.26)';
+      g.lineWidth = Math.max(1, armW * 0.2);
+      g.beginPath();
+      g.moveTo(S[0] + (E[0] - S[0]) * 0.18, S[1] + (E[1] - S[1]) * 0.18);
+      g.lineTo(S[0] + (E[0] - S[0]) * 0.84, S[1] + (E[1] - S[1]) * 0.84);
+      g.stroke();
+    }
+    // 纹身：上臂几道弧线，远看就是一片深色花臂
+    if (sty.tattoo >= 1 && !sleeve && (!far || sty.tattoo >= 2)) {
+      g.strokeStyle = 'rgba(26,20,18,.5)'; g.lineWidth = Math.max(1, armW * 0.14);
+      for (let k = 0; k < 3; k++) {
+        const t = 0.28 + k * 0.2;
+        const px = S[0] + (E[0] - S[0]) * t;
+        const py = S[1] + (E[1] - S[1]) * t;
+        g.beginPath(); g.arc(px, py, armW * 0.3, 0.5, 3.4); g.stroke();
+      }
+    }
+    // 护腕
     if (sty.wrist && !sleeve) {
       const fx = Hd[0] - E[0]; const fy = Hd[1] - E[1];
       const fl = Math.hypot(fx, fy) || 1;
-      const w0 = [Hd[0] - (fx / fl) * 4.4 * s, Hd[1] - (fy / fl) * 4.4 * s];
-      const w1 = [Hd[0] - (fx / fl) * 1.8 * s, Hd[1] - (fy / fl) * 1.8 * s];
-      strokePoly(g, [w0, w1], armW + 0.6 * s, '#f1efe8');
+      const w0 = [Hd[0] - (fx / fl) * 5 * s, Hd[1] - (fy / fl) * 5 * s];
+      const w1 = [Hd[0] - (fx / fl) * 2 * s, Hd[1] - (fy / fl) * 2 * s];
+      taperLimb(g, w0, w1, armW * 1.06, armW * 0.96, '#f1efe8', ow * 0.7);
     }
-    oval(g, Hd[0], Hd[1], armW * 0.56, armW * 0.56, col);
+    // 拳头：一个略扁的圆 + 拇指，接球、扣篮时手不只是一个点
+    oval(g, Hd[0], Hd[1], armW * 0.54, armW * 0.5, col);
+    oval(g, Hd[0] - dir * armW * 0.24, Hd[1] + armW * 0.14, armW * 0.2, armW * 0.16, col);
+    g.strokeStyle = 'rgba(0,0,0,.22)'; g.lineWidth = Math.max(1, armW * 0.1);
+    g.beginPath();
+    g.moveTo(Hd[0] + dir * armW * 0.1, Hd[1] - armW * 0.3);
+    g.lineTo(Hd[0] + dir * armW * 0.14, Hd[1] + armW * 0.18);
+    g.stroke();
+  }
+
   }
 
   // 球的位置（运球 / 出手前）和头顶位置（名字标签用）都交给外面
@@ -1050,9 +1539,10 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
     rec.ball = null;
   }
   const lift = HAIR_LIFT[sty.hair] || 2.2;
+  // 名字牌钉在头顶：部件表画的头本来就顶着关节，抬的量按头骨半径算
   rec.headTop = [
     rec.x + j.head[0] * s0 * b.ws * dir,
-    rec.y + (j.head[1] - U.headR - lift) * s0 * b.hs,
+    rec.y + (j.head[1] - (rig ? U.headR * 1.1 : U.headR + lift)) * s0 * b.hs,
   ];
 }
 
@@ -1338,6 +1828,7 @@ export function createPixelCourt(host, opts = {}) {
   wrap.append(canvas, tagLayer);
   host.append(wrap);
   const g = canvas.getContext('2d');
+  preloadRigs();
 
   const state = {
     attackRight: true,
@@ -2250,7 +2741,7 @@ export function createPixelCourt(host, opts = {}) {
  * mode = 'bust' 头肩 / 'head' 只画头 / 'full' 全身。
  * 画布边长就是 box（CSS 像素，1:1 显示不缩放）。
  */
-export function playerSprite(p, { color = '#f2b23c', dark, box = 64, mode = 'bust' } = {}) {
+export function playerSprite(p, { color = '#f2b23c', dark, box = 64, mode = 'bust', chunk = 1 } = {}) {
   // 按屏幕像素比多画一倍，缩放以后号码和发型依然清楚
   const dpr = Math.min(3, Math.max(1, (typeof window !== 'undefined' && window.devicePixelRatio) || 1));
   const cv = el('canvas.px-sprite', { width: Math.round(box * dpr), height: Math.round(box * dpr), style: { width: `${box}px`, height: `${box}px` } });
@@ -2282,6 +2773,20 @@ export function playerSprite(p, { color = '#f2b23c', dark, box = 64, mode = 'bus
     oy = box + cutU * body.hs * s;
   }
   const ox = box / 2 - j.head[0] * body.ws * s;
+  // chunk > 1：先画进一张低分辨率画布，再按最近邻放大——让边缘长出像素台阶，
+  // 而不是矢量那样的平滑曲线（参考图就是这种颗粒感）
+  const q = chunk > 1 ? dpr / chunk : dpr;
+  if (chunk > 1) {
+    const bw = Math.max(8, Math.round(box * q)); const bh = bw;
+    const buf = el('canvas', { width: bw, height: bh });
+    const bg = buf.getContext && buf.getContext('2d');
+    if (bg) {
+      drawSprite(bg, rec, 0, { z: q, ox: ox * q, oy: oy * q }, { scale: s, freeze: true, noShadow: true });
+      g.imageSmoothingEnabled = false;
+      g.drawImage(buf, 0, 0, bw, bh, 0, 0, box * dpr, box * dpr);
+      return cv;
+    }
+  }
   drawSprite(g, rec, 0, { z: dpr, ox: ox * dpr, oy: oy * dpr }, { scale: s, freeze: true, noShadow: true });
   return cv;
 }

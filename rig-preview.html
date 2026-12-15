@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8" />
+<title>拆件预览</title>
+<style>
+  body { margin: 0; background: #10131a; color: #cfd6e4; font: 14px/1.6 system-ui, sans-serif; }
+  canvas { display: block; }
+  #log { position: fixed; left: 12px; bottom: 8px; color: #ff9a9a; font: 12px/1.5 monospace; }
+</style>
+<canvas id="c" width="1320" height="1700"></canvas>
+<div id="log"></div>
+<script type="module">
+  import { rigPreview } from './js/ui/court-pixel.js';
+  const g = document.getElementById('c').getContext('2d');
+  const log = document.getElementById('log');
+  const ids = (new URLSearchParams(location.search).get('ids') || 'p074').split(',');
+  g.fillStyle = '#3a3f4a';
+  g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+  const draw = () => {
+    let done = true;
+    ids.forEach((id, i) => {
+      try {
+        if (!rigPreview(g, id, 3, i * 340)) done = false;
+      } catch (e) {
+        log.textContent = id + ' ' + String(e && e.stack || e);
+      }
+    });
+    if (!done) requestAnimationFrame(draw);
+    else log.textContent = 'ok ' + ids.join(' ');
+  };
+  draw();
+</script>
+</html>

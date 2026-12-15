@@ -500,6 +500,26 @@ function boot() {
         const res = pickCard(run, POOL, pickIdx);
         if (!res.ok) { console.warn('dev fill stop:', res.msg); break; }
       }
+      // ?cast=p074,p099,… 直接把指定球员塞进阵容：开发时看立绘、对位用，正式流程不走这里
+      const cast = (q.get('cast') || '').split(',').filter(Boolean);
+      if (cast.length) {
+        const picked = cast.map((id) => POOL.find((x) => x.id === id)).filter(Boolean);
+        if (picked.length) {
+          run.roster = picked.map((p) => ({
+            ...p,
+            price: p.salary,
+            discount: 0,
+            pickRound: 1,
+            locked: false,
+            teamSeasons: 0,
+            teamPts: 0,
+            teamReb: 0,
+            teamAst: 0,
+            teamTitles: 0,
+            peakOvr: Math.round((p.overall || 0) * 10) / 10,
+          }));
+        }
+      }
       if (run.roster.length === ROSTER_SIZE) {
         autoLineup(run);
         seedContracts(run);
