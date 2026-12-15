@@ -1035,27 +1035,31 @@ function taperLimb(g, a, b, w0, w1, col, ow) {
 const RIG_EXT = { shoulder: 3.1, shoe: 11.4 };
 // 各部件到场上的宽度（骨骼单位）。部件表是画师按各自重心画的，宽窄在这里统一收一遍，
 // 不然手臂会跟躯干一样粗。
-const RIG_W = { head: 12.8, jersey: 21.6, shorts: 16.8, ua: 6.2, fa: 5.5, thigh: 8.8, shin: 6.6, shoe: 4.5 };
+const RIG_W = { head: 13.0, jersey: 24.8, shorts: 19.2, ua: 8.0, fa: 6.6, thigh: 10.4, shin: 7.4, shoe: 4.6 };
 
 /**
  * 把一个部件摆到 a → b 这根骨头上：部件上端中心贴 a、下端中心贴 b。
  * 长度按骨头撑满，横向按 RIG_W 收，所以肢体不会又短又粗。
  */
-function rigPart(g, img, box, a, b, wid) {
+function rigPart(g, img, box, a, b, wid, trim = 0) {
   const w = box[2] || 1;
   const h = box[3] || 1;
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
   const len = Math.hypot(dx, dy);
   if (len < 0.4) return;
+  // 部件顶上有时会画一圈多余的袖口/护肩，trim 掉一份，起点顺着骨头往下让同样的比例
+  const cut = trim > 0 ? h * trim : 0;
+  const hh = h - cut;
+  const a2 = [a[0] + (dx / len) * len * trim, a[1] + (dy / len) * len * trim];
   // 两头各多压一点：相邻两节在关节处叠住，不会露出一条黑缝
   const ox = (dx / len) * len * 0.04;
   const oy = (dy / len) * len * 0.04;
   g.save();
-  g.translate(a[0] - ox, a[1] - oy);
+  g.translate(a2[0] - ox, a2[1] - oy);
   g.rotate(Math.atan2(dy, dx) - Math.PI / 2);
-  g.scale(wid / w, (len * 1.08) / h);
-  g.drawImage(img, box[0], box[1], w, h, -w / 2, 0, w, h);
+  g.scale(wid / w, (len * (1.08 - trim)) / hh);
+  g.drawImage(img, box[0], box[1] + cut, w, hh, -w / 2, 0, w, hh);
   g.restore();
 }
 
@@ -1120,7 +1124,7 @@ function drawRigBody(g, img, parts, sp, j, b, s, cx, cy, dir) {
     rigShoe(g, img, parts.shoe, heel, tip, W('shoe'));
   };
   const arm = (A) => {
-    rigPart(g, img, parts.ua, A.sh, A.el, W('ua'));
+    rigPart(g, img, parts.ua, A.sh, A.el, W('ua'), 0.13);
     rigPart(g, img, parts.fa, A.el, A.ha, W('fa'));
   };
   // 远侧压暗一档：两个人叠在一起时才分得清前后
@@ -1185,6 +1189,28 @@ export function rigPreview(g, id, s = 3.2, oy = 0) {
   g.restore();
   g.fillStyle = '#cfd6e4'; g.font = '14px sans-serif'; g.textAlign = 'center';
   g.fillText('矢量', vx, vy + 34);
+  return true;
+}
+
+/* 调试用：单个姿势、自己给坐标，rig-sheet.html 用它排格子 */
+const SHOWCASE = {
+  stand: () => poseIdle(0, 0),
+  run: () => poseRun(0.25, 0),
+  shoot: () => poseShoot(1, DEFAULT_STYLE),
+  layup: () => poseLayup(0.6),
+  dunk: () => poseDunk(0.8),
+  defend: () => poseDefend(0, 0),
+};
+export const RIG_POSES = Object.keys(SHOWCASE);
+
+export function rigPose(g, id, name, s, cx, cy, mul = 1) {
+  const img = rigImage(id);
+  const mk = SHOWCASE[name];
+  if (!img || !mk) return false;
+  const b0 = bodyOf(DEFAULT_LOOK);
+  const b = mul === 1 ? b0 : { ...b0, hs: b0.hs * mul, ws: b0.ws * mul };
+  const sp = mk();
+  drawRigBody(g, img, PLAYER_RIG[id], sp, jointsOf(sp, b), b, s, cx, cy, 1);
   return true;
 }
 

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8" />
+<title>球员立绘对照</title>
+<style>
+  body { margin: 0; background: #0d1017; color: #cfd6e4; font: 14px/1.6 system-ui, sans-serif; }
+  canvas { display: block; }
+  #log { position: fixed; left: 12px; bottom: 8px; color: #ff9a9a; font: 12px/1.5 monospace; }
+</style>
+<canvas id="c"></canvas>
+<div id="log"></div>
+<script type="module">
+  import { rigPose, RIG_POSES } from './js/ui/court-pixel.js';
+
+  const q = new URLSearchParams(location.search);
+  const ids = (q.get('ids') || 'p074,p099,p100,p127,p075').split(',');
+  const names = (q.get('names') || '').split(',');
+  const nums = (q.get('nums') || '').split(',');
+  const poseNames = (q.get('poses') || 'stand,run,shoot,dunk,defend').split(',')
+    .filter((p) => RIG_POSES.includes(p));
+  const sizes = (q.get('sizes') || '').split(',').map((v) => Number(v) || 1);
+  const S = Number(q.get('s') || 2.6);
+  const CW = 208;
+  const CH = 330;
+  const padL = 132;
+  const padT = 96;
+
+  const c = document.getElementById('c');
+  const g = c.getContext('2d');
+  c.width = padL + poseNames.length * CW + 24;
+  c.height = padT + ids.length * CH + 20;
+
+  const log = document.getElementById('log');
+  const ZH = { stand: '站立', run: '跑动', shoot: '投篮', layup: '上篮', dunk: '扣篮', defend: '防守' };
+
+  const bg = () => {
+    const gr = g.createLinearGradient(0, 0, 0, c.height);
+    gr.addColorStop(0, '#151a24');
+    gr.addColorStop(1, '#0b0e14');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, c.width, c.height);
+  };
+
+  const draw = () => {
+    let done = true;
+    bg();
+    g.textAlign = 'left';
+    g.fillStyle = '#f2f4f8';
+    g.font = '600 20px system-ui, sans-serif';
+    g.fillText('球员立绘骨架 · 五姿势对照', 32, 44);
+    g.fillStyle = '#8b93a5';
+    g.font = '13px system-ui, sans-serif';
+    g.fillText('部件挂回原骨骼，跑/投/扣/防都是同一套动作数据', 32, 68);
+
+    g.textAlign = 'center';
+    poseNames.forEach((p, j) => {
+      g.fillStyle = '#6f7789';
+      g.font = '12px system-ui, sans-serif';
+      g.fillText(ZH[p] || p, padL + j * CW + CW / 2, padT - 18);
+    });
+
+    ids.forEach((id, i) => {
+      const cy = padT + i * CH + CH - 52;
+      const rowTop = padT + i * CH;
+      g.fillStyle = i % 2 ? 'rgba(255,255,255,.018)' : 'rgba(255,255,255,.04)';
+      g.fillRect(16, rowTop + 6, c.width - 32, CH - 12);
+
+      g.textAlign = 'left';
+      g.fillStyle = '#e7ebf3';
+      g.font = '600 17px system-ui, sans-serif';
+      g.fillText(names[i] || id, 36, rowTop + 52);
+      g.fillStyle = '#7f8798';
+      g.font = '13px system-ui, sans-serif';
+      g.fillText(nums[i] ? '#' + nums[i] : id, 36, rowTop + 76);
+
+      poseNames.forEach((p, j) => {
+        const cx = padL + j * CW + CW / 2;
+        g.fillStyle = 'rgba(0,0,0,.35)';
+        g.beginPath();
+        g.ellipse(cx, cy, 24, 6, 0, 0, Math.PI * 2);
+        g.fill();
+        try {
+          if (!rigPose(g, id, p, S, cx, cy, sizes[i] || 1)) done = false;
+        } catch (e) {
+          log.textContent = id + ' ' + p + ' ' + String((e && e.stack) || e);
+        }
+      });
+    });
+
+    if (!done) requestAnimationFrame(draw);
+    else log.textContent = 'ok ' + ids.join(' ');
+  };
+
+  draw();
+</script>
+</html>
