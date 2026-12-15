@@ -9,6 +9,7 @@
 import { hashStr } from './hash.js';
 import { el } from './dom.js';
 import { appearanceId, lookOf } from '../data/player-looks.js';
+import { FACE_ATLAS } from '../data/face-atlas.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { Sfx } from './audio.js';
 import { createPlay, spacing, separatePlayers } from './court-play.js';
@@ -886,15 +887,22 @@ function drawHeadAcc(g, hx, hy, r, look, jersey, trim, dir, ow) {
  */
 // 只取原稿的头部。所有人的四肢和球衣都由同一组关节驱动。
 const faces = {
+  ...FACE_ATLAS,
   p105: ['iverson', 26, 25, 28, 30, '#b3653c'],
   p074: ['jordan', 28, 16, 25, 28, '#a35232'],
   p132: ['harden', 29, 17, 29, 39, '#a85532'],
   p075: ['oneal', 29, 5, 24, 26, '#874329'],
 };
 if (typeof Image !== 'undefined') {
+  const textures = new Map();
   for (const face of Object.values(faces)) {
-    face.img = new Image();
-    face.img.src = new URL('../../assets/stars/' + face[0] + '.png', import.meta.url).href;
+    const name = face[0];
+    if (!textures.has(name)) {
+      const image = new Image();
+      image.src = new URL('../../assets/stars/' + name + '.png', import.meta.url).href;
+      textures.set(name, image);
+    }
+    face.img = textures.get(name);
   }
 }
 
@@ -1054,10 +1062,10 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
 
   const [x,y] = j.head;
   if (face?.img?.naturalWidth) {
-    const [,sx,sy,sw,sh] = face;
+    const [,sx,sy,sw,sh,,top = 10] = face;
     const width = id === 'p075' ? 20 : 18;
     g.imageSmoothingEnabled = false;
-    g.drawImage(face.img,sx,sy,sw,sh,x-width/2,y-10,width,width*sh/sw);
+    g.drawImage(face.img,sx,sy,sw,sh,x-width/2,y-top,width,width*sh/sw);
   } else {
     const r = U.headR * 1.06;
     hairBack(g,x,y,r,sty,1,1);
@@ -1124,7 +1132,8 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   } else {
     rec.ball = null;
   }
-  const lift = HAIR_LIFT[sty.hair] || 2.2;
+  const face = faces[rec.p ? appearanceId(rec.p) : rec.id];
+  const lift = face?.img?.naturalWidth ? (face[6] ?? 10) - U.headR : HAIR_LIFT[sty.hair] || 2.2;
   rec.headTop = [
     rec.x + j.head[0] * s0 * b.ws * dir,
     rec.y + (j.head[1] - U.headR - lift) * s0 * b.hs,
@@ -2405,7 +2414,8 @@ export function playerSprite(p, { color = '#f2b23c', dark, box = 64, mode = 'bus
     ball: null, lastBall: null, headTop: null,
   };
   const j = jointsOf(rec.pose, body);
-  const lift = HAIR_LIFT[sty.hair] || 2.2;
+  const face = faces[appearanceId(p)];
+  const lift = face ? (face[6] ?? 10) - U.headR : HAIR_LIFT[sty.hair] || 2.2;
   const topU = -(j.head[1] - U.headR - lift) * body.hs;      // 头顶离脚底多少 u
   let s; let oy;
   if (mode === 'head') {
@@ -2420,7 +2430,19 @@ export function playerSprite(p, { color = '#f2b23c', dark, box = 64, mode = 'bus
     oy = box + cutU * body.hs * s;
   }
   const ox = box / 2 - j.head[0] * body.ws * s;
-  drawSprite(g, rec, 0, { z: dpr, ox: ox * dpr, oy: oy * dpr }, { scale: s, freeze: true, noShadow: true });
+  function paint() {
+    g.clearRect(0, 0, cv.width, cv.height);
+    if (mode === 'head' && face?.img?.naturalWidth) {
+      const [,x,y,w,h] = face;
+      const k = (cv.width - 2) / Math.max(w, h);
+      g.imageSmoothingEnabled = false;
+      g.drawImage(face.img, x, y, w, h, (cv.width-w*k)/2, (cv.height-h*k)/2, w*k, h*k);
+      return;
+    }
+    drawSprite(g, rec, 0, { z: dpr, ox: ox * dpr, oy: oy * dpr }, { scale: s, freeze: true, noShadow: true });
+  }
+  paint();
+  if (face?.img?.complete === false) face.img.addEventListener('load', paint, {once:true});
   return cv;
 }
 
