@@ -292,19 +292,28 @@ def build_masks(A):
     ow_arm = 22          # 肘/膝要重叠得多一点：弯起来的时候才不会裂出个三角口子
     yy = np.arange(h)[:, None]
 
-    # 手臂：沿拟合出来的手臂轴线切一条「管」，宽度按手臂最细处放宽一点。
-    # 不按颜色猜布料——猜错会留碎渣，切出来的块必须是干净的整条。
+    # 手臂：逐行取「最外那条皮肤段」再往外放宽 6px 兜住描边，内边界就停在皮肤边上。
+    # 不能按对称的「管」切 —— 对称管会啃掉球衣侧面那条黑边，贴到手臂上就成了一根黑棍。
     armM = {'L': np.zeros((h, w), dtype=bool), 'R': np.zeros((h, w), dtype=bool)}
     cols = np.arange(w)[None, :].astype(np.int32)
-    ygrid = np.arange(h)[:, None].astype(np.int32)
     for side in ('L', 'R'):
         ar = A['arms'][side]
         mm, cc = ar['fit']
-        ax = (mm * ygrid + cc)
-        ws = [e - s for y, (s, e) in ar['strip'].items()
-              if ar['top'] + 60 < y < ar['elbow'] - 20]
-        half = int(np.median(ws) / 2 + 14) if ws else 30
-        m = alpha & (np.abs(cols - ax) <= half)
+        ys = sorted(ar['strip'])
+        good = [(y, ar['strip'][y]) for y in ys
+                if (ar['strip'][y][1] - ar['strip'][y][0]) >= 7
+                and abs(sum(ar['strip'][y]) / 2 - (mm * y + cc)) <= 26]
+        band = np.zeros((h, w), dtype=bool)
+        if good:
+            gy = np.array([y for y, _ in good], dtype=float)
+            gs = np.array([s for _, (s, e) in good], dtype=float)
+            ge = np.array([e for _, (s, e) in good], dtype=float)
+            # 护腕/黑色护臂那几行没有皮肤，按上下行插值补回来，不然胳膊上会缺一道口子
+            for y in range(int(gy.min()), int(gy.max()) + 1):
+                s = np.interp(y, gy, gs)
+                e = np.interp(y, gy, ge)
+                band[y, max(0, int(s) - 6):min(w, int(e) + 7)] = True
+        m = band & alpha
         m &= (cols < cx) if side == 'L' else (cols >= cx)
         armM[side] = m & (yy >= ar['top'] - 12) & (yy <= ar['wrist'] + 20)
     armAll = armM['L'] | armM['R']
