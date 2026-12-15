@@ -430,7 +430,7 @@ function marketCard(run, app) {
   }
   const buffTxt = [];
   const b = social.buffs;
-  if (b.team) buffTxt.push('下一场进攻 +4（赛前喊话）');
+  if (b.team) buffTxt.push(`${b.team.text}（赛前喊话）`);
   if (b.trade) buffTxt.push(`本季交易 -${Math.round(b.trade.discount * 100)}% 薪资（流言回应）`);
   for (const [id, v] of Object.entries(b.players)) {
     const p = (run.roster || []).find((x) => x.id === id);

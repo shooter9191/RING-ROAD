@@ -137,16 +137,16 @@ function paint(host, app) {
   ops.append(sectionTitle('运营台'));
   ops.append(quotaNotice(social.postsLeft, '赛前喊话、力挺或批评球员、回应流言、赛季总结，每条消耗 1 次。'));
   const actions = el('div.soc-actions');
-  actions.append(postButton('发一条赛前喊话', gains.hype, () => postHype(run), 'btn-primary', '下一场进攻 +4'));
+  actions.append(postButton('发一条赛前喊话', gains.hype, () => postHype(run), 'btn-primary', '随机：进攻/防守/节奏/默契'));
   if (canWrap) {
     actions.append(postButton('发赛季总结', gains.wrap, () => postSeasonWrap(run), 'btn-outline.btn-sm', '涨粉最多'));
   }
   ops.append(actions);
   if (social.postsLeft && s.settledSeason !== seasonNo) {
-    ops.append(el('p.soc-help', { text: '结算前每发一条，赛季涨粉率多 1.5 个百分点，最高 30%。想发赛季总结，记得留 1 次。' }));
+    ops.append(el('p.soc-help', { text: '结算前每发一条，赛季涨粉率多 2 个百分点。赛前喊话随机抽一种下一场加成：进攻 / 防守 / 节奏 / 默契。想发赛季总结，记得留 1 次。' }));
   }
 
-  ops.append(el('h3.soc-sub', { text: '球员风向 · 力挺：接下来 3 场手感提升；点名批评：涨粉更多，但下一场手感下滑' }));
+  ops.append(el('h3.soc-sub', { text: '球员风向 · 力挺：该球员接下来 4 场手感 +0.3；点名批评：涨粉更多，但他下一场手感 -0.18' }));
   const rosterList = el('div.soc-players');
   for (const p of run.roster || []) {
     const row = el('div.soc-player');
@@ -158,7 +158,7 @@ function paint(host, app) {
     row.append(info);
     const pacts = el('div.soc-pacts');
     pacts.append(
-      postButton('力挺', gains.support, () => supportPlayer(run, p.id), 'btn-outline.btn-sm', '3 场手感+'),
+      postButton('力挺', gains.support, () => supportPlayer(run, p.id), 'btn-outline.btn-sm', '4 场手感+'),
       postButton('点名批评', gains.criticize, () => criticizePlayer(run, p.id), 'btn-outline.btn-sm.soc-critic', '下一场手感-'),
     );
     row.append(pacts);
@@ -215,16 +215,16 @@ function paint(host, app) {
   grid.append(mainCol, sideCol);
   wrap.append(grid);
   wrap.append(el('p.soc-foot', {
-    text: `球市等级：${social.tier.name}（${fmtFans(social.followers)}）。升到下一级会立刻兑现：工资帽 +$1M、续约/自由球员多 1% 折扣、主场多 +0.6 进攻，球市够大还会在休赛期「补齐名单」里出现球星来投。赛前喊话给下一场 +4 进攻；力挺/批评改变该球员接下来 1–3 场手感；回应流言让本季交易对方承担 8% 薪资。`,
+    text: `球市等级：${social.tier.name}（${fmtFans(social.followers)}）。升到下一级会立刻兑现：工资帽 +$1M、续约/自由球员多 1% 折扣、主场多 +0.6 进攻，球市够大还会在休赛期「补齐名单」里出现球星来投。赛前喊话随机抽进攻 / 防守 / 节奏 / 默契一种，给下一场加成；力挺给该球员 4 场手感 +0.3、点名批评让他下一场手感 -0.18；回应流言让本季交易对方承担 8% 薪资。`,
   }));
   host.append(wrap);
 }
 
-/** 当前生效的社媒效果：下一场进攻、球员手感、本季交易折扣 */
+/** 当前生效的社媒效果：下一场加成、球员手感、本季交易折扣 */
 function buffStrip(run, social) {
   const b = social.buffs;
   const items = [];
-  if (b.team) items.push(`下一场进攻 +${b.team.off}（赛前喊话）`);
+  if (b.team) items.push(`${b.team.text}（赛前喊话）`);
   if (b.trade) items.push(`本季交易 -${Math.round(b.trade.discount * 100)}% 薪资（流言回应）`);
   for (const [id, v] of Object.entries(b.players || {})) {
     const p = (run.roster || []).find((x) => x.id === id);

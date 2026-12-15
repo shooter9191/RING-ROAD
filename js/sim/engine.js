@@ -9,7 +9,7 @@
 import { rng, clamp } from '../ui/dom.js';
 import { hashStr } from '../ui/hash.js';
 import { POS_ORDER } from './ratings.js';
-import { homeMarketBoost, teamBuffOff, playerFormBuff } from './social.js';
+import { homeMarketBoost, teamBuff, playerFormBuff } from './social.js';
 
 export const OFF_TACTICS = [
   { id: 'balanced', name: '内外结合', short: '平衡', desc: '该打哪打哪，不吃亏也不赚。' },
@@ -245,6 +245,8 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
     focus: null,
   };
 
+  // 赛前喊话抽到的下一场加成（进攻 / 防守 / 节奏 / 默契），只作用在我们身上
+  const tb = run ? teamBuff(run) : null;
   for (const side of ['us', 'them']) {
     for (const p of game.rosters[side]) {
       // 背靠背：全队开局带疲劳（只影响我们，对手是「养着的」传奇队）
@@ -253,7 +255,7 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
         stamina: start,
         // 社媒发帖带来的球员手感（力挺 + / 批评 -），只作用在我们自己人身上
         form: clamp(0.5 + (r() - 0.5) * 0.5 + ((p.r.clutch || 70) - 70) / 220
-          + (side === 'us' && run ? playerFormBuff(run, p.id) : 0), 0, 1),
+          + (side === 'us' && run ? playerFormBuff(run, p.id) + ((tb && tb.form) || 0) : 0), 0, 1),
         hot: 0,
       };
       game.box[p.id] = {
@@ -266,11 +268,12 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
 
   // 体系 / 默契 / 训练点折算成对命中率的小幅加成；位置错位已经在个人评分里扣过了
   game.bonus.us = {
-    // 主场加成：基础 +1.2，球市每级再 +0.6；赛前喊话再给下一场 +4
-    off: (profile.bonus?.off || 0) + (home ? homeMarketBoost(run) : 0) + (run ? teamBuffOff(run) : 0),
-    def: profile.bonus?.def || 0,
+    // 主场加成：基础 +1.2，球市每级再 +0.6；赛前喊话再按抽到的类型给下一场加成
+    off: (profile.bonus?.off || 0) + (home ? homeMarketBoost(run) : 0) + ((tb && tb.off) || 0),
+    def: (profile.bonus?.def || 0) + ((tb && tb.def) || 0),
   };
   game.bonus.them = { off: home ? 0 : 1.2, def: 0 };
+  if (tb && tb.pace) game.teamRating.us.pace += tb.pace;
 
   // 赛前部署：只改这一场的球队加成，不进长期数值
   if (plan && plan.effect) {

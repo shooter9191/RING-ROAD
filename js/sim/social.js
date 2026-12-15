@@ -23,6 +23,14 @@ const money = (v) => (Number.isInteger(round1(v)) ? String(round1(v)) : round1(v
 const teamNameOf = (run) => run?.team?.name || '主队';
 const seasonOf = (run) => run?.seasonNo || 1;
 
+// 赛前喊话随机抽一种「下一场」球队加成：进攻 / 防守 / 节奏 / 默契
+const HYPE_BUFFS = [
+  { kind: 'off', label: '进攻', text: '下一场进攻 +4', off: 4 },
+  { kind: 'def', label: '防守', text: '下一场防守 +6', def: 6 },
+  { kind: 'tempo', label: '节奏', text: '下一场节奏 +16、进攻 +2', pace: 16, off: 2 },
+  { kind: 'chem', label: '默契', text: '下一场全队手感 +0.12、防守 +2', form: 0.12, def: 2 },
+];
+
 function fmtCount(v) {
   if (v >= 100000000) return `${money(v / 100000000)} 亿`;
   if (v >= 10000) return `${money(v / 10000)} 万`;
@@ -54,6 +62,12 @@ export function ensureSocial(run) {
   if (!s.buffs || typeof s.buffs !== 'object') s.buffs = {};
   const b = s.buffs;
   if (!b.team || !(b.team.games > 0)) b.team = null;
+  // 旧档的喊话 buff 只有进攻一项，补成新结构
+  if (b.team && !b.team.kind) {
+    b.team.kind = 'off';
+    b.team.off = b.team.off || 4;
+    b.team.text = b.team.text || '下一场进攻 +4';
+  }
   if (!b.players || typeof b.players !== 'object') b.players = {};
   for (const [id, v] of Object.entries(b.players)) if (!v || !(v.games > 0)) delete b.players[id];
   if (!b.trade || b.trade.season !== seasonOf(run) || !(b.trade.discount > 0)) b.trade = null;
@@ -93,9 +107,9 @@ export function homeMarketBoost(run) {
 }
 
 /** 发帖后的短期效果（引擎、交易与界面共用） */
-export function teamBuffOff(run) {
+export function teamBuff(run) {
   const s = ensureSocial(run);
-  return s.buffs.team ? s.buffs.team.off : 0;
+  return s.buffs.team || null;
 }
 
 export function playerFormBuff(run, playerId) {
@@ -163,7 +177,7 @@ export function postGains(run) {
   const gain = (pct, floor, mult = 1) => Math.round(Math.max(floor, fans * pct) * mult * factor / 100) * 100;
   return {
     hype: gain(0.07, 5000),
-    support: gain(0.06, 3600),
+    support: gain(0.065, 4800),
     criticize: gain(0.05, 2900, 1.12),
     wrap: run.champion ? gain(0.2, 20000, 1.5) : gain(0.08, 8000),
     rumor: { 高: gain(0.045, 4200, 1.3), 中: gain(0.045, 4200, 1.1), 低: gain(0.045, 4200, 0.9) },
@@ -253,9 +267,10 @@ export function postHype(run) {
     '对面的球迷也来看看', '这条文案比上一条有劲',
   ]);
   const entry = pushEntry(run, { kind: 'hype', title: pick.title, text: pick.text, comments, gain, tag: '赛前' });
-  // 赛前喊话：下一场球队进攻加成（打完一场就消耗掉）
-  s.buffs.team = { games: 1, off: 4, label: '赛前喊话' };
-  return { ok: true, gain, entry, msg: `发出去了，涨了 ${fmtFans(gain)}；下一场进攻 +4` };
+  // 赛前喊话：从进攻 / 防守 / 节奏 / 默契里随机抽一种下一场加成（按种子固定，打完一场消耗）
+  const pickBuff = HYPE_BUFFS[hashStr(saltOf(run, s, 'hype-buff')) % HYPE_BUFFS.length];
+  s.buffs.team = { games: 1, label: '赛前喊话', ...pickBuff };
+  return { ok: true, gain, entry, buf: pickBuff, msg: `发出去了，涨了 ${fmtFans(gain)}；${pickBuff.text}` };
 }
 
 export function postPlayerTake(run, playerId, mode = 'support') {
@@ -290,13 +305,13 @@ export function postPlayerTake(run, playerId, mode = 'support') {
     gain,
     tag: criticize ? '批评' : '力挺',
   });
-  // 力挺：该球员接下来 3 场手感提升；点名批评：涨粉更多，但他下一场手感下滑
+  // 力挺：该球员接下来 4 场手感提升；点名批评：涨粉更多，但他下一场手感下滑
   s.buffs.players[playerId] = criticize
     ? { games: 1, form: -0.18, label: '批评' }
-    : { games: 3, form: 0.2, label: '力挺' };
+    : { games: 4, form: 0.3, label: '力挺' };
   return {
     ok: true, gain, entry,
-    msg: `发出去了，涨了 ${fmtFans(gain)}；${criticize ? `${p.cn}下一场手感下滑` : `${p.cn}接下来 3 场手感提升`}`,
+    msg: `发出去了，涨了 ${fmtFans(gain)}；${criticize ? `${p.cn}下一场手感下滑` : `${p.cn}接下来 4 场手感提升`}`,
   };
 }
 

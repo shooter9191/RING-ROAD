@@ -11,7 +11,7 @@ import { createGame, makeOpponent } from '../js/sim/engine.js';
 import { POOL } from '../js/data/players.js';
 import { LEGEND_TEAMS } from '../js/data/league.js';
 import {
-  socialFollowers, marketSummary, postHype, supportPlayer, consumeGameBuffs,
+  socialFollowers, marketSummary, postHype, supportPlayer, consumeGameBuffs, teamBuff,
   homeMarketBoost, marketDiscount, SHORT_MODE_FOLLOWERS, SOCIAL_BASE_FOLLOWERS,
 } from '../js/sim/social.js';
 import { BADGES, loadBadges, markBadge } from '../js/data/badges.js';
@@ -166,17 +166,52 @@ console.log('✓ 单赛季通关：夺冠点亮徽章与专属成就，没夺冠
   const noDisc = Math.round(p0.salary * 1.1 * 1 * 2) / 2;
   assert.ok(withDisc < noDisc, '球市折扣作用到续约价');
 
-  const before = createGame({ run, profile, opponent: opp, home: true, seed: 9 });
-  postHype(run);
-  supportPlayer(run, players[0].id);
-  const after = createGame({ run, profile, opponent: opp, home: true, seed: 9 });
-  assert.equal(after.bonus.us.off - before.bonus.us.off, 4, '赛前喊话给下一场 +4 进攻');
-  assert.ok(after.state[players[0].id].form - before.state[players[0].id].form >= 0.19, '力挺让该球员手感 +0.2');
-  consumeGameBuffs(run);
-  const later = createGame({ run, profile, opponent: opp, home: true, seed: 9 });
-  assert.equal(later.bonus.us.off, before.bonus.us.off, '打一场后喊话加成消耗');
   assert.equal(marketSummary(run).homeBoost, 3);
+
+  // 赛前喊话的四种随机加成（进攻 / 防守 / 节奏 / 默契）都真的接进比赛，打完一场消耗
+  const mk = (seed) => {
+    const r = newRun({ seed });
+    r.roster = players.map((p) => ({ ...p }));
+    autoLineup(r);
+    return { run: r, profile: teamProfile(r), opp: makeOpponent(LEGEND_TEAMS[0], POOL, 11) };
+  };
+  const kinds = new Set();
+  for (let seed = 1; seed <= 30; seed++) {
+    const { run: r, profile: pf, opp: op } = mk(seed);
+    const before = createGame({ run: r, profile: pf, opponent: op, home: true, seed: 9 });
+    const res = postHype(r);
+    const buff = teamBuff(r);
+    assert.ok(res.ok && buff && ['off', 'def', 'tempo', 'chem'].includes(buff.kind), '喊话随机抽一种加成');
+    kinds.add(buff.kind);
+    const after = createGame({ run: r, profile: pf, opponent: op, home: true, seed: 9 });
+    assert.equal(after.bonus.us.off - before.bonus.us.off, buff.off || 0, `${buff.kind} 进攻加成生效`);
+    assert.equal(after.bonus.us.def - before.bonus.us.def, buff.def || 0, `${buff.kind} 防守加成生效`);
+    assert.equal(after.teamRating.us.pace - before.teamRating.us.pace, buff.pace || 0, `${buff.kind} 节奏加成生效`);
+    consumeGameBuffs(r);
+    const later = createGame({ run: r, profile: pf, opponent: op, home: true, seed: 9 });
+    assert.equal(later.bonus.us.off - before.bonus.us.off, 0, '打一场后喊话进攻加成消耗');
+    assert.equal(later.bonus.us.def - before.bonus.us.def, 0, '打一场后喊话防守加成消耗');
+    assert.equal(later.teamRating.us.pace - before.teamRating.us.pace, 0, '打一场后喊话节奏加成消耗');
+  }
+  assert.deepEqual([...kinds].sort(), ['chem', 'def', 'off', 'tempo'], '赛前喊话能抽到进攻 / 防守 / 节奏 / 默契');
+
+  // 力挺：该球员 4 场手感 +0.3
+  {
+    const { run: r, profile: pf, opp: op } = mk(77);
+    const b0 = createGame({ run: r, profile: pf, opponent: op, home: true, seed: 9 });
+    assert.equal(supportPlayer(r, players[0].id).ok, true);
+    const base = b0.state[players[0].id].form;
+    const expect = Math.min(1, base + 0.3) - base;
+    const f1 = createGame({ run: r, profile: pf, opponent: op, home: true, seed: 9 });
+    assert.ok(Math.abs(f1.state[players[0].id].form - base - expect) < 0.011, '力挺给该球员 +0.3 手感（封顶 1）');
+    consumeGameBuffs(r); consumeGameBuffs(r); consumeGameBuffs(r);
+    const f4 = createGame({ run: r, profile: pf, opponent: op, home: true, seed: 9 });
+    assert.ok(Math.abs(f4.state[players[0].id].form - base - expect) < 0.011, '力挺第 4 场仍在');
+    consumeGameBuffs(r);
+    const f5 = createGame({ run: r, profile: pf, opponent: op, home: true, seed: 9 });
+    assert.equal(f5.state[players[0].id].form, base, '4 场后力挺消耗完');
+  }
 }
-console.log('✓ 球市影响主线：主场加成、续约折扣、发帖进攻/手感加成随比赛消耗');
+console.log('✓ 球市影响主线：主场、续约折扣、喊话随机加成（进攻/防守/节奏/默契）与力挺 4 场手感');
 
 console.log('全部通过');

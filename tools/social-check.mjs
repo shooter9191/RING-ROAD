@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   ensureSocial, marketSummary, postGains, postHype, supportPlayer, criticizePlayer, postSeasonWrap,
   getRumors, respondRumor, advanceSocialSeason, marketStarFreeAgents, capLimit, fmtFans,
-  marketDiscount, homeMarketBoost, teamBuffOff, playerFormBuff, tradeDiscount, consumeGameBuffs,
+  marketDiscount, homeMarketBoost, teamBuff, playerFormBuff, tradeDiscount, consumeGameBuffs,
   SOCIAL_BASE_FOLLOWERS, SHORT_MODE_FOLLOWERS, SOCIAL_POSTS_PER_SEASON,
 } from '../js/sim/social.js';
 import { ACHIEVEMENTS, checkAchievements } from '../js/data/achievements.js';
@@ -102,7 +102,7 @@ function makeRun(over = {}) {
   const run = makeRun();
   const gains = postGains(run);
   assert.equal(gains.hype, 5000);
-  assert.equal(gains.support, 3600);
+  assert.equal(gains.support, 4800);
   assert.equal(gains.criticize, 3200);
   assert.equal(gains.rumor['高'], 5500);
   assert.equal(gains.wrap, 8000);
@@ -173,14 +173,14 @@ function makeRun(over = {}) {
   assert.equal(homeMarketBoost(run), 3, '大球市：主场进攻 1.2 + 3×0.6');
   // 赛前喊话：下一场进攻 +4，打完一场消耗
   assert.equal(postHype(run).ok, true);
-  assert.equal(teamBuffOff(run), 4);
+  const tb = teamBuff(run);
+  assert.ok(tb && ['off', 'def', 'tempo', 'chem'].includes(tb.kind), '喊话随机抽一种下一场加成');
   consumeGameBuffs(run);
-  assert.equal(teamBuffOff(run), 0);
-  // 力挺 3 场 / 批评 1 场
+  assert.equal(teamBuff(run), null, '打完一场消耗');
+  // 力挺 4 场 +0.3 / 批评 1 场 -0.18
   assert.equal(supportPlayer(run, 'p1').ok, true);
-  assert.equal(playerFormBuff(run, 'p1'), 0.2);
-  consumeGameBuffs(run);
-  consumeGameBuffs(run);
+  assert.equal(playerFormBuff(run, 'p1'), 0.3);
+  consumeGameBuffs(run); consumeGameBuffs(run); consumeGameBuffs(run);
   assert.ok(playerFormBuff(run, 'p1') > 0, '力挺还剩 1 场');
   consumeGameBuffs(run);
   assert.equal(playerFormBuff(run, 'p1'), 0);
@@ -195,6 +195,20 @@ function makeRun(over = {}) {
   assert.equal(tradeDiscount(run), 0.08);
   run.seasonNo = 2;
   assert.equal(tradeDiscount(run), 0, '交易折扣只在本季有效');
+}
+
+// 喊话随机抽的四种加成都要能抽到（按种子固定）
+{
+  const kinds = new Set();
+  for (let seed = 1; seed <= 40; seed++) {
+    const run = makeRun({
+      seed,
+      social: { followers: 40000, posts: 0, seasonPosts: 0, postSeason: 1, feed: [], rumorReplies: {}, settledSeason: 0, wrapSeason: 0 },
+    });
+    postHype(run);
+    kinds.add(teamBuff(run)?.kind);
+  }
+  assert.deepEqual([...kinds].sort(), ['chem', 'def', 'off', 'tempo'], '喊话能抽到进攻 / 防守 / 节奏 / 默契');
 }
 
 // 短赛程（单赛季 / 每日 / 每周）：起步 9 万粉、发帖涨粉 ×2
