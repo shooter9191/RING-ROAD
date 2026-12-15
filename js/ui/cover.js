@@ -2,7 +2,6 @@
 import { $, el, modal } from './dom.js';
 import { loadNick, saveNick, teamLabel } from './player.js';
 import { loadState } from '../state.js';
-import { dailyChallenge } from '../data/challenges.js';
 import { POOL } from '../data/players.js';
 
 const PHASES = {
@@ -19,8 +18,6 @@ export function refreshCover() {
   if (manager) manager.textContent = loadNick() || '经理签名';
   const pool = $('#poolCount');
   if (pool) pool.textContent = POOL.length;
-  const daily = $('#dailyRule');
-  if (daily) daily.textContent = `今日条件：${dailyChallenge().dailyLabel}`;
   const run = loadState();
   const meta = $('#resumeMeta');
   if (meta) meta.textContent = run ? summary(run) : '';

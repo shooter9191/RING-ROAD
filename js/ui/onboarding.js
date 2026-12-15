@@ -94,7 +94,7 @@ export function showOnboarding({ force = false } = {}) {
       if (step === STEPS.length - 1) {
         markOnboarded();
         closeModal();
-        const start = document.querySelector('[data-act="start"]');
+        const start = document.querySelector('[data-act="mode-standard"]');
         if (start) start.click();
         return;
       }

@@ -106,127 +106,125 @@ function startRun(mode = 'blind', challengeId = 'standard') {
   App.go('team');
 }
 
-/** 开局弹窗：点「开启王朝」后再选具体模式 */
-function modeModal() {
+/** 模式说明框：挑战模式 / 每日每周挑战 / 娱乐模式（挑战王朝也收在娱乐模式里） */
+function modeModal(kind) {
   const cleared = loadCleared();
-  const today = dailyChallenge();
-  const week = weeklyChallenge();
-  const chain = CHALLENGES.filter((c) => c.group === 'challenge');
-  const casual = CHALLENGES.filter((c) => c.group === 'casual');
-  const chainDone = chain.filter((c) => cleared.has(c.id)).length;
   const body = el('div.mode-picker');
+  let title = '模式';
 
-  // 标准王朝：主线入口
-  body.append(el('button.ch-card.mode-pick-std', { type: 'button', 'data-act': 'mode-standard' }, [
-    el('div.ch-top', {}, [
-      el('b', { text: '标准王朝' }),
-      el('span.ch-tag', { text: '王朝主线' }),
-      el('em.ch-level', { text: '最多 15 季' }),
-    ]),
-    el('div.ch-desc', { text: '盲选 8 位历史传奇，一年年打下去，按穹顶总分上王朝榜。' }),
-    el('span.mode-pick-cta', { text: '开始建队' }),
-  ]));
-
-  // 挑战链
-  const chainRules = {
-    'chain-cap': '工资帽 $110M',
-    'chain-nostar': '$110M · 无 86+ 超巨',
-    'chain-twin': '双塔内线 · $120M',
-    'chain-old': '60–70 年代 · $125M',
-  };
-  body.append(el('div.ch-group', {}, [
-    el('b', { text: '挑战链' }),
-    el('span', { text: `盲选 · 单赛季 · 一关一关打上去（${chainDone}/${chain.length} 已通关）` }),
-  ]));
-  const chainGrid = el('div.mode-pick-grid');
-  for (const [i, ch] of chain.entries()) {
-    const done = cleared.has(ch.id);
-    const unlocked = isUnlocked(ch, cleared);
-    chainGrid.append(el('button.ch-card' + (done ? '.is-cleared' : unlocked ? '' : '.is-locked'), {
-      type: 'button',
-      'data-act': 'mode-run',
-      'data-challenge': ch.id,
-      disabled: !unlocked,
-      title: ch.desc,
-    }, [
-      el('div.ch-top', {}, [
-        el('b', { text: ch.name.replace(/^链[一二三四]\s*·\s*/, '') }),
-        el('span.ch-tag', { text: `0${i + 1}` }),
-        el('em.ch-level', { text: done ? '已通关' : unlocked ? '可挑战' : '未解锁' }),
-      ]),
-      el('div.ch-desc', { text: chainRules[ch.id] || ch.level }),
+  if (kind === 'challenge') {
+    title = '挑战模式';
+    const chain = CHALLENGES.filter((c) => c.group === 'challenge');
+    const chainDone = chain.filter((c) => cleared.has(c.id)).length;
+    const chainRules = {
+      'chain-cap': '工资帽 $110M',
+      'chain-nostar': '$110M · 无 86+ 超巨',
+      'chain-twin': '双塔内线 · $120M',
+      'chain-old': '60–70 年代 · $125M',
+    };
+    body.append(el('div.ch-group', {}, [
+      el('b', { text: '挑战链' }),
+      el('span', { text: `盲选 · 单赛季 · 一关一关打上去（${chainDone}/${chain.length} 已通关）` }),
     ]));
-  }
-  body.append(chainGrid);
-
-  // 每日 / 每周固定种子
-  body.append(el('div.ch-group', {}, [
-    el('b', { text: '固定种子' }),
-    el('span', { text: '同一期同样的条件，和全联盟比一比' }),
-  ]));
-  const periodGrid = el('div.mode-pick-grid');
-  const periodCard = (ch, opt) => {
-    const card = el('div.ch-card.mode-pick-period');
-    card.append(
-      el('button.mode-pick-period-main', { type: 'button', 'data-act': opt.act }, [
+    const chainGrid = el('div.mode-pick-grid');
+    for (const [i, ch] of chain.entries()) {
+      const done = cleared.has(ch.id);
+      const unlocked = isUnlocked(ch, cleared);
+      chainGrid.append(el('button.ch-card' + (done ? '.is-cleared' : unlocked ? '' : '.is-locked'), {
+        type: 'button',
+        'data-act': 'mode-run',
+        'data-challenge': ch.id,
+        disabled: !unlocked,
+        title: ch.desc,
+      }, [
+        el('div.ch-top', {}, [
+          el('b', { text: ch.name.replace(/^链[一二三四]\s*·\s*/, '') }),
+          el('span.ch-tag', { text: `0${i + 1}` }),
+          el('em.ch-level', { text: done ? '已通关' : unlocked ? '可挑战' : '未解锁' }),
+        ]),
+        el('div.ch-desc', { text: chainRules[ch.id] || ch.level }),
+      ]));
+    }
+    body.append(chainGrid);
+  } else if (kind === 'period') {
+    title = '每日 / 每周挑战';
+    const today = dailyChallenge();
+    const week = weeklyChallenge();
+    body.append(el('div.ch-group', {}, [
+      el('b', { text: '固定种子' }),
+      el('span', { text: '同一期同样的条件，和全联盟比一比' }),
+    ]));
+    const periodGrid = el('div.mode-pick-grid');
+    const periodCard = (ch, opt) => {
+      const card = el('div.ch-card.mode-pick-period');
+      card.append(
+        el('button.mode-pick-period-main', { type: 'button', 'data-act': opt.act }, [
+          el('div.ch-top', {}, [
+            el('b', { text: ch.name }),
+            el('em.ch-level', { text: opt.meta }),
+          ]),
+          el('div.ch-desc', { text: opt.rule }),
+          el('span.mode-pick-cta', { text: opt.cta }),
+        ]),
+        el('button.mode-pick-board', { type: 'button', 'data-act': opt.boardAct, text: opt.boardLabel }),
+      );
+      return card;
+    };
+    periodGrid.append(
+      periodCard(today, {
+        act: 'daily', meta: '每日 · 只打 1 季', rule: `今日条件：${today.dailyLabel}`,
+        cta: '接受今日挑战', boardAct: 'daily-board', boardLabel: '看看今日种子榜',
+      }),
+      periodCard(week, {
+        act: 'weekly', meta: '每周 · 连打 5 季', rule: `本周条件：${week.weeklyLabel}`,
+        cta: '开始本周冲刺', boardAct: 'weekly-board', boardLabel: '看看本周冲刺榜',
+      }),
+    );
+    body.append(periodGrid);
+  } else if (kind === 'casual') {
+    title = '娱乐模式';
+    const casual = CHALLENGES.filter((c) => c.group === 'casual');
+    const casualRules = {
+      free: '全池 202 人 · $140M 自选',
+      'tight-cap': '工资帽压到 $110M',
+      'era-90s': '只选 80–90 年代',
+      'no-superstar': '86 分以上不出场',
+    };
+    body.append(el('div.ch-group', {}, [
+      el('b', { text: '娱乐局' }),
+      el('span', { text: '自选阵容 · 单赛季 · 夺冠点亮徽章' }),
+    ]));
+    const casualGrid = el('div.mode-pick-grid');
+    for (const ch of casual) {
+      const done = cleared.has(ch.id);
+      casualGrid.append(el('button.ch-card' + (done ? '.is-cleared' : ''), {
+        type: 'button', 'data-act': 'mode-run', 'data-challenge': ch.id, title: ch.desc,
+      }, [
         el('div.ch-top', {}, [
           el('b', { text: ch.name }),
-          el('em.ch-level', { text: opt.meta }),
+          el('em.ch-level', { text: done ? '已点亮' : ch.level }),
         ]),
-        el('div.ch-desc', { text: opt.rule }),
-        el('span.mode-pick-cta', { text: opt.cta }),
-      ]),
-      el('button.mode-pick-board', { type: 'button', 'data-act': opt.boardAct, text: opt.boardLabel }),
-    );
-    return card;
-  };
-  periodGrid.append(
-    periodCard(today, {
-      act: 'daily', meta: '每日 · 只打 1 季', rule: `今日条件：${today.dailyLabel}`,
-      cta: '接受今日挑战', boardAct: 'daily-board', boardLabel: '看看今日种子榜',
-    }),
-    periodCard(week, {
-      act: 'weekly', meta: '每周 · 连打 5 季', rule: `本周条件：${week.weeklyLabel}`,
-      cta: '开始本周冲刺', boardAct: 'weekly-board', boardLabel: '看看本周冲刺榜',
-    }),
-  );
-  body.append(periodGrid);
-
-  // 娱乐局 + 挑战王朝（玩家阵容）
-  body.append(el('div.ch-group', {}, [
-    el('b', { text: '娱乐局' }),
-    el('span', { text: '自选阵容 · 单赛季 · 夺冠点亮徽章' }),
-  ]));
-  const casualRules = {
-    free: '全池 202 人 · $140M 自选',
-    'tight-cap': '工资帽压到 $110M',
-    'era-90s': '只选 80–90 年代',
-    'no-superstar': '86 分以上不出场',
-  };
-  const casualGrid = el('div.mode-pick-grid');
-  for (const ch of casual) {
-    const done = cleared.has(ch.id);
-    casualGrid.append(el('button.ch-card' + (done ? '.is-cleared' : ''), {
-      type: 'button', 'data-act': 'mode-run', 'data-challenge': ch.id, title: ch.desc,
-    }, [
-      el('div.ch-top', {}, [
-        el('b', { text: ch.name }),
-        el('em.ch-level', { text: done ? '已点亮' : ch.level }),
-      ]),
-      el('div.ch-desc', { text: casualRules[ch.id] || ch.desc }),
+        el('div.ch-desc', { text: casualRules[ch.id] || ch.desc }),
+      ]));
+    }
+    body.append(casualGrid);
+    body.append(el('div.ch-group', {}, [
+      el('b', { text: '玩家阵容' }),
+      el('span', { text: '挑战其他玩家的最强赛季阵容' }),
     ]));
+    const onlineGrid = el('div.mode-pick-grid');
+    onlineGrid.append(el('button.ch-card.mode-pick-online', { type: 'button', 'data-act': 'challenge' }, [
+      el('div.ch-top', {}, [
+        el('b', { text: '挑战王朝' }),
+        el('span.ch-tag', { text: '玩家阵容' }),
+        el('em.ch-level', { text: '联机' }),
+      ]),
+      el('div.ch-desc', { text: '迎战其他玩家的阵容。看看你的选秀眼光，打不打得过别人手里的队。' }),
+    ]));
+    body.append(onlineGrid);
   }
-  casualGrid.append(el('button.ch-card.mode-pick-online', { type: 'button', 'data-act': 'challenge' }, [
-    el('div.ch-top', {}, [
-      el('b', { text: '挑战王朝' }),
-      el('span.ch-tag', { text: '玩家阵容' }),
-      el('em.ch-level', { text: '联机' }),
-    ]),
-    el('div.ch-desc', { text: '迎战其他玩家的阵容。看看你的选秀眼光，打不打得过别人手里的队。' }),
-  ]));
-  body.append(casualGrid);
 
-  modal({ title: '选个模式', body, wide: true, actions: [{ label: '关闭' }] });
+  modal({ title, body, wide: true, actions: [{ label: '关闭' }] });
 }
 
 /** 排行榜弹窗：所有上传过的王朝成绩 */
@@ -376,13 +374,14 @@ function wireTitle() {
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
     const act = btn.dataset.act;
-    if (act === 'start') { Sfx.unlock(); Sfx.tick(); modeModal(); }
-    else if (act === 'mode-standard') {
+    if (act === 'mode-standard') {
       Sfx.unlock();
       Sfx.tick();
-      closeModal();
       confirmNewRun(() => startRun('blind', 'standard'));
     }
+    else if (act === 'mode-challenge') { Sfx.unlock(); Sfx.tick(); modeModal('challenge'); }
+    else if (act === 'mode-period') { Sfx.unlock(); Sfx.tick(); modeModal('period'); }
+    else if (act === 'mode-casual') { Sfx.unlock(); Sfx.tick(); modeModal('casual'); }
     else if (act === 'profile') editManager();
     else if (act === 'daily' || act === 'weekly') {
       Sfx.unlock();
