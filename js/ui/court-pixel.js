@@ -1027,121 +1027,91 @@ function taperLimb(g, a, b, w0, w1, col, ow) {
  * 画法照着像素游戏的角色：硬边色块 + 两三阶明暗 + 一圈深色描边，
  * 头发、胡子、肌肉、球衣条带都是能一眼分开的独立色块。
  */
-/* ---------- 立绘骨架：部件表 → 骨骼 ----------
- * 每位球员一张 8 格部件表（头 / 球衣 / 球裤 / 上臂 / 前臂连手 / 大腿 / 小腿连袜 / 球鞋），
- * 部件本身是静态的，位置和角度全部由 jointsOf() 解出来的关节给。跑、跳、投篮、扣篮
- * 跟原来的骨骼小人是同一套动作，所以过渡是连续的，不会像换帧那样一顿一顿。
+/* ---------- 立绘骨架：整身立绘按关节切块 → 骨骼 ----------
+ * 一名球员一张整身立绘，切成 头 / 躯干 / 大腿（球裤） / 小腿连鞋 / 上臂 / 前臂 共 10 块。
+ * 每块沿自己的骨头缩放到骨头长度、横向保持原像素比例（不拉伸成气球），
+ * 块与块共享关节端点、切的时候还留了 12px 重叠，所以关节点接得上、不会脱节。
+ * 动作还是 jointsOf() 那一套，跑动/投篮/扣篮和矢量小人完全同步。
+ * 切法见 tools/rig-cut2.py，数据见 js/data/player-rig.js。
  */
-const RIG_EXT = { shoulder: 3.1, shoe: 11.4 };
-// 各部件到场上的宽度（骨骼单位）。部件表是画师按各自重心画的，宽窄在这里统一收一遍，
-// 不然手臂会跟躯干一样粗。
-const RIG_W = { head: 13.0, jersey: 24.8, shorts: 19.2, ua: 8.0, fa: 6.6, thigh: 10.4, shin: 7.4, shoe: 4.6 };
+const RIG_EXT = { shoulder: 3.2 };
 
-/**
- * 把一个部件摆到 a → b 这根骨头上：部件上端中心贴 a、下端中心贴 b。
- * 长度按骨头撑满，横向按 RIG_W 收，所以肢体不会又短又粗。
- */
-function rigPart(g, img, box, a, b, wid, trim = 0) {
-  const w = box[2] || 1;
-  const h = box[3] || 1;
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const len = Math.hypot(dx, dy);
-  if (len < 0.4) return;
-  // 部件顶上有时会画一圈多余的袖口/护肩，trim 掉一份，起点顺着骨头往下让同样的比例
-  const cut = trim > 0 ? h * trim : 0;
-  const hh = h - cut;
-  const a2 = [a[0] + (dx / len) * len * trim, a[1] + (dy / len) * len * trim];
-  // 两头各多压一点：相邻两节在关节处叠住，不会露出一条黑缝
-  const ox = (dx / len) * len * 0.04;
-  const oy = (dy / len) * len * 0.04;
+/** 把一块部件贴到 A→B 这根骨头上：旋转 + 沿骨头方向缩放（横向不动） */
+function rigFit(g, img, p, A, B, lockRatio) {
+  if (!p) return;
+  // a / b 是「相对部件框」的坐标，画的时候要用部件表坐标，所以加上框的原点
+  const a0 = p.a[0] + p.box[0]; const a1 = p.a[1] + p.box[1];
+  const b0 = p.b[0] + p.box[0]; const b1 = p.b[1] + p.box[1];
+  const sl = Math.hypot(b0 - a0, b1 - a1) || 1;
+  const tdx = B[0] - A[0]; const tdy = B[1] - A[1];
+  const tl = Math.hypot(tdx, tdy) || 1;
+  const kx = lockRatio ? 1 : tl / sl;
   g.save();
-  g.translate(a2[0] - ox, a2[1] - oy);
-  g.rotate(Math.atan2(dy, dx) - Math.PI / 2);
-  g.scale(wid / w, (len * (1.08 - trim)) / hh);
-  g.drawImage(img, box[0], box[1] + cut, w, hh, -w / 2, 0, w, hh);
-  g.restore();
-}
-
-/** 球鞋是横着画的：鞋跟贴 a，鞋头指向 b */
-function rigShoe(g, img, box, a, b, hgt) {
-  const w = box[2] || 1;
-  const h = box[3] || 1;
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const len = Math.hypot(dx, dy);
-  if (len < 0.4) return;
-  g.save();
-  g.translate(a[0], a[1]);
-  g.rotate(Math.atan2(dy, dx));
-  g.scale(len / w, hgt / h);
-  g.drawImage(img, box[0], box[1], w, h, 0, -h / 2, w, h);
+  g.translate(A[0], A[1]);
+  g.rotate(Math.atan2(tdy, tdx) - Math.atan2(b1 - a1, b0 - a0));
+  g.scale(kx, 1);
+  g.translate(-a0, -a1);
+  g.drawImage(img, p.box[0], p.box[1], p.box[2], p.box[3], p.box[0], p.box[1], p.box[2], p.box[3]);
   g.restore();
 }
 
 /**
- * 把一名球员的部件表按骨骼画出来。sp = 姿势，j = 关节（单位空间，未镜像），
+ * 把一名球员的立绘按骨骼摆出来。sp = 姿势，j = 关节（单位空间，未镜像），
  * 整体在 cx,cy（脚下中心）处镜像成当前朝向。
  */
-function drawRigBody(g, img, parts, sp, j, b, s, cx, cy, dir) {
-  const P = (p) => [p[0] * b.ws * s, p[1] * b.hs * s];
-  const W = (k) => RIG_W[k] * b.ws * s;
+function drawRigBody(g, img, rig, sp, j, b, s, cx, cy, dir) {
+  const sc = (b.hs * s) / (rig.unit || 7.2);     // 立绘像素 → 屏幕像素
+  const parts = rig.parts;
   const up = [Math.sin(sp.lean), -Math.cos(sp.lean)];
   const R = U.headR;
-  // 球衣：肩线往下 30（胸口到髋就是这么长），下摆正好压在裤腰上
-  const jA = P([j.chest[0] + up[0] * RIG_EXT.shoulder, j.chest[1] + up[1] * RIG_EXT.shoulder]);
-  const jB = P([j.hip[0] - up[0] * 3.0, j.hip[1] - up[1] * 3.0]);
-  // 球裤：裤腰到膝上，盖住大腿根
-  const sA = P([j.hip[0] - up[0] * 1.0, j.hip[1] - up[1] * 1.0]);
-  const sB = P([j.hip[0] - up[0] * 13.6, j.hip[1] - up[1] * 13.6]);
-  const hA = P([j.head[0] + up[0] * R * 1.06, j.head[1] + up[1] * R * 1.06]);
-  const hB = P([j.head[0] - up[0] * R * 0.94, j.head[1] - up[1] * R * 0.94]);
 
   g.save();
   g.translate(cx, cy);
   if (dir < 0) g.scale(-1, 1);
+  g.scale(sc, sc);                               // 之后一律按立绘像素坐标画
   g.imageSmoothingEnabled = false;               // 像素部件要硬边，别被插值糊掉
 
-  const legs = [
-    { key: 'L', hp: P(j.hpL), kn: P(j.knL), an: P(j.anL), toe: sp.toeL || 0 },
-    { key: 'R', hp: P(j.hpR), kn: P(j.knR), an: P(j.anR), toe: sp.toeR || 0 },
-  ];
-  const arms = [
-    { key: 'L', sh: P(j.shL), el: P(j.elL), ha: P(j.haL) },
-    { key: 'R', sh: P(j.shR), el: P(j.elR), ha: P(j.haR) },
-  ];
+  // 关节：单位空间 → 立绘像素
+  const P = (p) => [p[0] * b.ws * s / sc, p[1] * b.hs * s / sc];
+  const jA = P([j.neck[0] - up[0] * 1.2, j.neck[1] - up[1] * 1.2]);   // 领口压在脖子上，别留颈缝
+  const jB = P(j.hip);
+  const hA = P(j.neck);
+  const hB = P([j.head[0] + up[0] * R * 1.06, j.head[1] + up[1] * R * 1.06]);
+
+  const leg = (side, hp, kn, an) => {
+    const A = P(hp); const K = P(kn); const N = P(an);
+    // 小腿连鞋：骨头下端点沿小腿方向再探出踝高那一段，鞋底正好落在地面
+    const dx = N[0] - K[0]; const dy = N[1] - K[1];
+    const d = Math.hypot(dx, dy) || 1;
+    const foot = U.ankle * b.hs * s / sc;
+    const B = [N[0] + (dx / d) * foot, N[1] + (dy / d) * foot];
+    rigFit(g, img, parts['thigh' + side], A, K);
+    rigFit(g, img, parts['shin' + side], K, B);
+  };
+  const arm = (side, sh, el, ha) => {
+    rigFit(g, img, parts['ua' + side], P(sh), P(el));
+    rigFit(g, img, parts['fa' + side], P(el), P(ha));
+  };
+
+  const L = { hp: j.hpL, kn: j.knL, an: j.anL };
+  const Rg = { hp: j.hpR, kn: j.knR, an: j.anR };
+  const AL = { sh: j.shL, el: j.elL, ha: j.haL };
+  const AR = { sh: j.shR, el: j.elR, ha: j.haR };
   const farKey = dir > 0 ? 'L' : 'R';            // 面朝右时左边（-x）是远侧
-  const farArm = arms.find((A) => A.key === farKey);
-  const nearArm = arms.find((A) => A.key !== farKey);
-  const farLeg = legs.find((L) => L.key === farKey);
-  const nearLeg = legs.find((L) => L.key !== farKey);
-  const leg = (L) => {
-    rigPart(g, img, parts.thigh, L.hp, L.kn, W('thigh'));
-    rigPart(g, img, parts.shin, L.kn, L.an, W('shin'));
-    const th = L.toe;
-    const heel = [L.an[0] - 0.7 * b.ws * s, L.an[1] - 0.3 * b.hs * s];
-    const tip = [heel[0] + Math.cos(th) * RIG_EXT.shoe * b.ws * s, heel[1] + Math.sin(th) * RIG_EXT.shoe * b.ws * s];
-    rigShoe(g, img, parts.shoe, heel, tip, W('shoe'));
-  };
-  const arm = (A) => {
-    rigPart(g, img, parts.ua, A.sh, A.el, W('ua'), 0.13);
-    rigPart(g, img, parts.fa, A.el, A.ha, W('fa'));
-  };
-  // 远侧压暗一档：两个人叠在一起时才分得清前后
-  g.filter = 'brightness(.74)';
-  leg(farLeg);
+
+  // 远侧：腿 → 臂 先压暗一档
+  g.filter = 'brightness(.76)';
+  if (farKey === 'L') { leg('L', L.hp, L.kn, L.an); arm('L', AL.sh, AL.el, AL.ha); }
+  else { leg('R', Rg.hp, Rg.kn, Rg.an); arm('R', AR.sh, AR.el, AR.ha); }
   g.filter = 'none';
 
-  leg(nearLeg);
-
-  rigPart(g, img, parts.shorts, sA, sB, W('shorts'));
-  rigPart(g, img, parts.jersey, jA, jB, W('jersey'));
-  // 远侧手臂画在球衣之上、头之下：不会只剩一截拳头浮在空中，也不会糊住脸
-  g.filter = 'brightness(.74)';
-  arm(farArm);
-  g.filter = 'none';
-  rigPart(g, img, parts.head, hA, hB, W('head'));
-  arm(nearArm);
+  // 近侧腿 → 躯干 → 近侧臂 → 头（头永远在最上层，别被手糊住脸）
+  if (farKey === 'L') leg('R', Rg.hp, Rg.kn, Rg.an);
+  else leg('L', L.hp, L.kn, L.an);
+  rigFit(g, img, parts.torso, jA, jB);
+  if (farKey === 'L') arm('R', AR.sh, AR.el, AR.ha);
+  else arm('L', AL.sh, AL.el, AL.ha);
+  rigFit(g, img, parts.head, hA, hB);
 
   g.imageSmoothingEnabled = true;
   g.filter = 'none';
