@@ -1,5 +1,10 @@
 // 走实际导演、移动、骨骼与球路。只替换 Node 没有的画布、标签和浏览器时钟。
 import assert from 'node:assert/strict';
+import { Sfx } from '../js/ui/audio.js';
+import { makeOpponent, teamFromSnapshot } from '../js/sim/engine.js';
+import { POOL } from '../js/data/players.js';
+import { lookOf } from '../js/data/player-looks.js';
+import { hasPhoto } from '../js/ui/photo.js';
 import { createPixelCourt, threePointLine } from '../js/ui/court-pixel.js';
 
 let frame;
@@ -26,6 +31,53 @@ function court(hz = 60, positions = ['PG', 'SG', 'SF', 'PF', 'C']) {
   frame(time);
   return { ...game, tick, player: (id) => game.state.players.get((id.startsWith('a') ? 'us:' : 'them:') + id) };
 }
+
+{
+  const calls = [];
+  const saved = { ...Sfx };
+  for (const type of ['dunk', 'swish', 'clank']) Sfx[type] = () => calls.push(type);
+  for (const [kind, made] of [['dunk', true], ['jump', true], ['jump', false]]) {
+    const { state, tick } = court();
+    state.shot = { kind, made, hoop: 'right', side: 'us', key: 'us:a0', t0: 0,
+      releaseAt: 0, dur: 100, from: [480, 150], to: [584, 74], groundY: 190, arc: 30 };
+    tick();
+    tick();
+  }
+  Object.assign(Sfx, saved);
+  assert.deepEqual(calls, ['dunk', 'swish', 'clank'], '扣篮、跳投、打铁分别只响一次');
+}
+
+for (const side of ['us', 'them']) {
+  const arcs = [];
+  ink.arc = (x, y, radius) => { if (radius === 35) arcs.push([x, y]); };
+  const { shoot, tick, state } = court();
+  const ft = { side, by: side === 'us' ? 'a0' : 'b0', ft: true, pts: 1, made: true };
+  shoot(ft);
+  tick();
+  const x = side === 'us' ? 492 : 148;
+  assert.ok(arcs.some(([cx, cy]) => cx === x && cy === 190), '罚球圈对齐篮筐');
+  assert.deepEqual(ft.spot, [x + (side === 'us' ? -7 : 7), 190], '罚球人脚尖停在线后');
+  assert.equal(state.ballHolder, ft.by);
+  delete ink.arc;
+}
+
+{
+  const team = { five: ['Stephen Curry', 'Michael Jordan'], off: 90, def: 90 };
+  const opp = makeOpponent(team, POOL, 42);
+  for (const p of opp.players) {
+    const original = POOL.find(o => o.cn === p.cn);
+    if (!original) continue;
+    assert.deepEqual(lookOf(p), lookOf(original), '对手按球员资料还原外观，不能按席位随机生成');
+    assert.equal(hasPhoto(p), hasPhoto(original));
+  }
+  const snap = teamFromSnapshot({ players: opp.players.slice(0, 2).map(({ cn, pos }) => ({ cn, pos })) });
+  assert.deepEqual(lookOf(snap.players[1]), lookOf(opp.players[1]), '挑战阵容按唯一姓名找回人物资料');
+  const rookie = { ...POOL[0], id: 'rk3-4', en: 'Rookie 5', cn: '虚构新秀', era: '2020s' };
+  const guest = makeOpponent({ ...team, five: [rookie.en] }, [rookie], 42).players[0];
+  assert.deepEqual(lookOf(guest), lookOf(rookie), '虚构球员换队保持外观');
+  assert.equal(new Set(POOL.map(p => lookOf(p).style.jaw)).size, 3, '小人有三种下颌轮廓');
+}
+console.log('✓ 扣篮音效、罚球线与对手身份');
 
 {
   const { state, tick, update, directSeq, player } = court(30);

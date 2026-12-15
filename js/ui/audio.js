@@ -1,4 +1,4 @@
-// 音效：优先播放 assets/sfx 下的 CC0 真实录音（见 docs/SFX_CREDITS.md），
+// 音效：优先播放 assets/sfx 下的现场录音（许可见 docs/SFX_CREDITS.md），
 // 采样没载入 / 离线打不开时退回 WebAudio 现场合成。
 // 浏览器要求先有用户手势才能出声，所以 AudioContext 懒创建。
 
@@ -42,8 +42,8 @@ function noiseBuffer(c) {
   return buf;
 }
 
-/* ---------- 真实采样：CC0 录音（docs/SFX_CREDITS.md），读不到就继续用下面的合成音 ---------- */
-const SAMPLE_NAMES = ['swish', 'rim', 'backboard', 'dribble1', 'dribble2', 'dribble3', 'dribble4', 'crowd', 'cheer1', 'cheer2'];
+/* ---------- 真实采样，读不到就继续用下面的合成音 ---------- */
+const SAMPLE_NAMES = ['swish', 'dunk', 'rim', 'backboard', 'dribble1', 'dribble2', 'dribble3', 'dribble4', 'crowd', 'cheer1', 'cheer2'];
 const samples = {};
 let samplesLoading = null;
 
@@ -54,7 +54,7 @@ function loadSamples(c) {
     try { base = new URL('../../assets/sfx/', import.meta.url); } catch (e) { return; }
     await Promise.all(SAMPLE_NAMES.map(async (name) => {
       try {
-        const res = await fetch(new URL(`${name}.mp3`, base));
+        const res = await fetch(new URL(name === 'dunk' ? 'dunk.wav' : `${name}.mp3`, base));
         if (!res.ok) return;
         samples[name] = await c.decodeAudioData(await res.arrayBuffer());
       } catch (e) { /* 单个失败不影响其它，继续用合成音 */ }
@@ -95,6 +95,13 @@ export function swish(gain = 0.5) {
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
   src.connect(bp).connect(g).connect(master);
   src.start(t, Math.random() * 1.5, 0.24);
+}
+
+/** 扣篮有篮圈冲击和篮架震动，离线也保留低频撞击。 */
+export function dunk(gain = 0.8) {
+  if (playSample('dunk', gain)) return;
+  backboard(gain * 0.85);
+  heartbeat(gain * 0.65);
 }
 
 /** 打铁：低频闷响 */
@@ -337,7 +344,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 }
 
 export const Sfx = {
-  swish, clank, backboard, dribble, crowd, buzzer, horn, whistle, tick, heartbeat,
+  swish, dunk, clank, backboard, dribble, crowd, buzzer, horn, whistle, tick, heartbeat,
   startAmbience, setAmbience, stopAmbience,
   unlock, isEnabled, setEnabled,
 };

@@ -15,7 +15,7 @@
 .soc-next{margin:6px 0 0;font-size:11px;color:var(--dim2)}
 .soc-marketline{margin:5px 0 0;font-size:11px;line-height:1.6;color:var(--dim);border-top:1px dashed var(--line);padding-top:7px;overflow-wrap:anywhere}
 
-.soc-perks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.soc-perks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .soc-perk{padding:12px 13px;border:1px solid var(--line);background:rgba(0,0,0,.2);min-width:0;display:flex;flex-direction:column;gap:4px}
 .soc-perk.is-on{border-color:color-mix(in srgb,var(--amber) 38%,transparent);background:color-mix(in srgb,var(--amber) 6%,transparent)}
 .soc-perk span{font-family:var(--f-mono);font-size:9px;letter-spacing:.1em;color:var(--dim2)}
@@ -27,8 +27,13 @@
 .soc-main,.soc-side{min-width:0;display:flex;flex-direction:column;gap:14px}
 .soc-sec{border:1px solid var(--line);background:rgba(255,255,255,.015);padding:16px 18px;min-width:0}
 .soc-sec .sec-title{margin-bottom:12px}
-.soc-actions{display:flex;flex-wrap:wrap;gap:8px}
-.soc-sub{margin:18px 0 8px;font-family:var(--f-mono);font-size:10px;letter-spacing:.12em;color:var(--dim2);font-weight:500}
+.soc-quota{display:grid;gap:4px;padding:9px 12px;border-left:3px solid var(--amber);background:color-mix(in srgb,var(--amber) 7%,transparent);font-size:12px;line-height:1.65;color:var(--dim)}
+.soc-quota b{color:var(--amber2);font-size:14px}
+.soc-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.soc-action{flex-direction:column;min-height:44px;gap:2px;line-height:1.4}
+.soc-action small{font-size:11px;font-weight:500}
+.soc-action:disabled{opacity:.65}
+.soc-sub{margin:18px 0 8px;font-size:12px;color:var(--dim);font-weight:500}
 .soc-players{display:flex;flex-direction:column;gap:6px}
 .soc-player{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--line);background:rgba(0,0,0,.16);min-width:0}
 .soc-pinfo{min-width:0;display:flex;flex-direction:column;gap:2px}
@@ -88,10 +93,15 @@
   .soc-page{padding-bottom:48px}
 }
 @media(max-width:520px){
-  .soc-perks{grid-template-columns:1fr}
-  .soc-player{flex-wrap:wrap}
-  .soc-pacts{width:100%;justify-content:flex-end}
+  .soc-perk{padding:8px}
+  .soc-player{padding:8px;gap:6px}
+  .soc-pacts .btn{padding:6px}
   .soc-actions .btn{flex:1 1 auto;justify-content:center}
   .soc-rumor-meta{align-items:flex-start}
   .soc-kind{margin-left:0}
+}
+@media(max-width:360px){
+  .soc-player{flex-wrap:wrap}
+  .soc-pacts{width:100%}
+  .soc-pacts .btn{flex:1}
 }

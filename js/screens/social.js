@@ -5,7 +5,7 @@ import { saveState } from '../state.js';
 import { overallOf } from '../sim/ratings.js';
 import { checkAchievements } from '../data/achievements.js';
 import {
-  ensureSocial, marketSummary, fmtFans, SOCIAL_POSTS_PER_SEASON,
+  ensureSocial, marketSummary, postGains, fmtFans, SOCIAL_POSTS_PER_SEASON,
   postHype, supportPlayer, criticizePlayer, postSeasonWrap,
   getRumors, respondRumor,
 } from '../sim/social.js';
@@ -21,6 +21,37 @@ function backTarget(run) {
 function announceAchievements(run) {
   const fresh = checkAchievements(run);
   if (fresh.length) toast(`解锁成就：${fresh.map((a) => a.name).join('、')}`, 'good');
+}
+
+function quotaLabel(left) {
+  return left ? `剩 ${left} 次` : '本季已用完';
+}
+
+function quotaNotice(left, detail) {
+  const box = el('div.soc-quota');
+  box.append(el('b', { text: `社媒每季共用 ${SOCIAL_POSTS_PER_SEASON} 次 · ${quotaLabel(left)}` }));
+  box.append(el('span', { text: `${detail}下季刷新。` }));
+  return box;
+}
+
+function postControls(run, social, onChange) {
+  function finish(res) {
+    if (!res.ok) { toast(res.msg, 'bad'); return; }
+    saveState(run);
+    const after = marketSummary(run);
+    const bonus = after.capBonus - social.capBonus;
+    const upgrade = bonus > 0 ? ` · 升至${after.tier.name}，工资帽 +$${bonus}M` : '';
+    toast(`${res.msg} · 社媒${quotaLabel(after.postsLeft)}${upgrade}`, 'good');
+    announceAchievements(run);
+    onChange?.();
+  }
+  return (label, gain, publish, style = 'btn-outline.btn-sm') => {
+    const btn = el(`button.btn.soc-action.${style}`, { text: label });
+    btn.disabled = !social.postsLeft;
+    btn.append(el('small', { text: btn.disabled ? '次数已用完' : `+${fmtFans(gain)}` }));
+    btn.onclick = () => finish(publish());
+    return btn;
+  };
 }
 
 export function render(host, app) {
@@ -41,7 +72,7 @@ function paint(host, app) {
   host.innerHTML = '';
   const wrap = el('div.soc-page');
   wrap.append(appBar(run, {
-    step: `球队社媒 · 第 ${seasonNo} 季`,
+    step: `第 ${seasonNo} 季 · 社媒${quotaLabel(social.postsLeft)}`,
     right: [{ label: backLabel, onClick: () => { saveState(run); app.go(back); } }],
   }));
 
@@ -66,7 +97,7 @@ function paint(host, app) {
   fans.append(track);
   fans.append(el('p.soc-next', {
     text: social.next
-      ? `距离「${social.next.name}」还差 ${fmtFans(social.next.min - social.followers)}`
+      ? `再涨 ${fmtFans(social.next.min - social.followers)} 升至「${social.next.name}」，工资帽 +$${social.next.capBonus - social.capBonus}M`
       : '已经站在联盟商业价值的顶端。',
   }));
   fans.append(el('p.soc-marketline', {
@@ -83,38 +114,31 @@ function paint(host, app) {
     return cell;
   };
   perks.append(perk('球市工资帽', `+$${money(social.capBonus)}M`, `本季帽 $${money(social.capLimit)}M`, social.capBonus > 0));
-  perks.append(perk('本季发帖', `${social.postsLeft} / ${SOCIAL_POSTS_PER_SEASON}`, '每季刷新 4 次', social.postsLeft > 0));
   perks.append(perk('球星引力', social.tier.starSlots ? `每季 ${social.tier.starSlots} 位` : '还没开启', social.tier.starSlots ? '自由市场主动来投' : '升到「全国热门」开启', social.tier.starSlots > 0));
   hero.append(perks);
   wrap.append(hero);
 
-  const act = (res) => {
-    if (!res?.ok) { toast(res?.msg || '没发出去', 'bad'); return; }
-    saveState(run);
-    toast(res.msg || '发出去了', 'good');
-    announceAchievements(run);
-    paint(host, app);
-  };
+  const gains = postGains(run);
+  const refresh = () => paint(host, app);
+  const postButton = postControls(run, social, refresh);
 
   const grid = el('div.soc-grid');
   const mainCol = el('div.soc-main');
 
   const ops = el('section.soc-sec');
-  ops.append(sectionTitle('运营台', `本季还剩 ${social.postsLeft} 次发帖。发帖会立刻涨粉；球迷也爱看你怎么回应流言。`));
+  ops.append(sectionTitle('运营台'));
+  ops.append(quotaNotice(social.postsLeft, '赛前喊话、力挺或批评球员、回应流言、赛季总结，每条消耗 1 次。'));
   const actions = el('div.soc-actions');
-  const hype = el('button.btn.btn-primary', { text: '发一条赛前喊话' });
-  hype.disabled = social.postsLeft <= 0;
-  hype.onclick = () => act(postHype(run));
-  actions.append(hype);
+  actions.append(postButton('发一条赛前喊话', gains.hype, () => postHype(run), 'btn-primary'));
   if (canWrap) {
-    const wrapBtn = el('button.btn.btn-outline', { text: '发赛季总结' });
-    wrapBtn.disabled = social.postsLeft <= 0;
-    wrapBtn.onclick = () => act(postSeasonWrap(run));
-    actions.append(wrapBtn);
+    actions.append(postButton('发赛季总结', gains.wrap, () => postSeasonWrap(run)));
   }
   ops.append(actions);
+  if (social.postsLeft && s.settledSeason !== seasonNo) {
+    ops.append(el('p.soc-help', { text: '结算前每发一条，赛季涨粉率多 1.5 个百分点，最高 30%。想发赛季总结，记得留 1 次。' }));
+  }
 
-  ops.append(el('h3.soc-sub', { text: '球员风向' }));
+  ops.append(el('h3.soc-sub', { text: '球员风向 · 点评能涨粉，球员能力不变' }));
   const rosterList = el('div.soc-players');
   for (const p of run.roster || []) {
     const row = el('div.soc-player');
@@ -125,28 +149,24 @@ function paint(host, app) {
     }));
     row.append(info);
     const pacts = el('div.soc-pacts');
-    const sup = el('button.btn.btn-outline.btn-sm', { text: '力挺', onclick: () => act(supportPlayer(run, p.id)) });
-    const cri = el('button.btn.btn-outline.btn-sm.soc-critic', { text: '点名批评', onclick: () => act(criticizePlayer(run, p.id)) });
-    sup.disabled = social.postsLeft <= 0;
-    cri.disabled = social.postsLeft <= 0;
-    pacts.append(sup, cri);
+    pacts.append(
+      postButton('力挺', gains.support, () => supportPlayer(run, p.id)),
+      postButton('点名批评', gains.criticize, () => criticizePlayer(run, p.id), 'btn-outline.btn-sm.soc-critic'),
+    );
     row.append(pacts);
     rosterList.append(row);
   }
   if (!run.roster?.length) rosterList.append(el('p.off-empty', { text: '名单里还没有球员。' }));
   ops.append(rosterList);
-  ops.append(el('p.soc-help', {
-    text: '支持球员和点名批评都能涨粉；批评更刺激流量，但别指望每次都被点赞。赛季结束后按战绩、季后赛和冠军再结算一次球迷增长。',
-  }));
   mainCol.append(ops);
 
   const sideCol = el('div.soc-side');
 
   const rumorsSec = el('section.soc-sec');
-  rumorsSec.append(sectionTitle('交易流言', '跟队记者、联盟消息人士和匿名球探的消息，可信度有高有低。公开回应能涨粉。'));
+  rumorsSec.append(sectionTitle('交易流言', '可信度越高，回应涨粉越多。回应不占交易机会。'));
   const rumorBox = el('div.soc-rumors');
   const offers = run.trades?.offers?.length ? run.trades.offers : null;
-  renderRumorList(rumorBox, run, offers, () => paint(host, app));
+  renderRumorList(rumorBox, run, offers, refresh);
   rumorsSec.append(rumorBox);
   if (run.phase === 'season' && run.season?.idx >= 5 && !run.trades?.done) {
     rumorsSec.append(el('button.btn.btn-ghost.btn-sm', {
@@ -222,6 +242,10 @@ export function renderRumorList(host, run, offers, onChange) {
     host.append(el('p.off-empty', { text: '现在没有新的流言。' }));
     return;
   }
+  const social = marketSummary(run);
+  const gains = postGains(run);
+  const postButton = postControls(run, social, onChange);
+  host.append(quotaNotice(social.postsLeft, '每次回应消耗 1 次，和赛前喊话、球员点评、赛季总结共用。'));
   for (const r of rumors) {
     const card = el('article.soc-rumor' + (r.trust === '高' ? '.is-hot' : ''));
     const top = el('div.soc-rumor-top');
@@ -237,16 +261,7 @@ export function renderRumorList(host, run, offers, onChange) {
     if (r.replied) {
       meta.append(el('em.soc-replied', { text: `已回应 · +${fmtFans(r.replied.gain)}` }));
     } else {
-      const btn = el('button.btn.btn-outline.btn-sm', { text: '公开回应' });
-      btn.onclick = () => {
-        const res = respondRumor(run, r);
-        if (!res.ok) { toast(res.msg, 'bad'); return; }
-        saveState(run);
-        toast(res.msg, 'good');
-        announceAchievements(run);
-        onChange?.();
-      };
-      meta.append(btn);
+      meta.append(postButton('公开回应', gains.rumor[r.trust], () => respondRumor(run, r)));
     }
     card.append(meta);
     host.append(card);

@@ -273,7 +273,8 @@ function helpModal() {
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">4 · 常规赛 10 场</b>　分节临场指挥，第 5 场之后开交易窗口。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">5 · 季后赛</b>　8 强 → 半决赛 → 总决赛（七战四胜，主场 2-2-1-1-1）。第四节最后三分钟内分差不超过 9 分，可指定关键战术和出手人。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">6 · 休赛期（王朝）</b>　球员每年老一岁，30 岁后开始掉、33 岁往后随时退役；合同到期要续约；选秀补新人；还能做一笔交易。名单和年龄会一路带进下一季。</p>
-           <p><b style="color:#e9e7e1">7 · 五十年之后</b>　一个王朝最多带 50 季（也可以提前收尾）。结束时按穹顶上每件退役球衣的队史评分算总分，传到联网排行榜上跟所有人比。</p>`,
+           <p><b style="color:#e9e7e1">7 · 王朝结算</b>　新王朝默认 15 季，建队时可选 50 季。旧档保留原期限，也可提前收尾。穹顶上退役球衣的队史评分相加，得到王朝总分。</p>
+           <p style="margin-top:12px;font-size:12px">扣篮采样剪辑自 IESP 的 <a href="https://freesound.org/people/IESP/sounds/340028/" target="_blank" rel="noopener">Basketball Players Drippling and Dunking</a>（<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>）。</p>`,
     actions: [
       { label: '看 60 秒上手', onClick: () => setTimeout(() => showOnboarding({ force: true }), 80) },
       { label: '知道了', kind: 'btn-primary' },

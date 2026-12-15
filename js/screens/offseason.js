@@ -13,7 +13,7 @@ import { bumpDex } from '../ui/dex.js';
 import { marketSummary, capLimit } from '../sim/social.js';
 import {
   resign, release, signPlayer, startNextSeason, canStartSeason, recomputeCap, refreshLineup,
-  maybeRetireJersey, legacyScore, JERSEY_THRESHOLD, endDynasty, DYNASTY_MAX_SEASONS, flushHonors,
+  maybeRetireJersey, legacyScore, JERSEY_THRESHOLD, endDynasty, dynastyLimit, flushHonors,
 } from '../dynasty.js';
 
 
@@ -70,7 +70,7 @@ function paint(host, app) {
   const honors = flushHonors(run);
 
   host.append(appBar(run, {
-    step: `休赛期 · 第 ${off.seasonNo} / ${DYNASTY_MAX_SEASONS} 季结束`,
+    step: `休赛期 · 第 ${off.seasonNo} / ${dynastyLimit(run)} 季结束`,
     right: [
       { label: `王朝 ${run.career?.seasons || 1} 季` },
       { label: '球队社媒', onClick: () => { saveState(run); app.go('social'); } },
@@ -95,7 +95,8 @@ function head(run) {
   const c = run.career || { w: 0, l: 0, titles: 0, seasons: 1 };
   const resultText = last ? (last.result || (last.champion ? '总冠军' : last.eliminated ? '止步季后赛' : '赛季结束')) : '';
   h.append(el('p.sub', {
-    text: `第 ${run.seasonNo || 1} 季：${last ? `${last.w}-${last.l}，${resultText}` : ''}。王朝累计 ${c.w}-${c.l}，${c.titles} 座奖杯。一共带 ${DYNASTY_MAX_SEASONS} 季，现在第 ${c.seasons || 1} 季。`,
+    text: `第 ${run.seasonNo || 1} 季：${last ? `${last.w}-${last.l}，${resultText}` : ''}。王朝累计 ${c.w}-${c.l}，${c.titles} 座奖杯。` +
+      (run.seasonNo >= dynastyLimit(run) ? '最后一个休赛期。结算只计已退役球衣，留队球员不计分。' : `本局共 ${dynastyLimit(run)} 季。`),
   }));
   return h;
 }
@@ -106,7 +107,8 @@ function stepBar(run, off, host, app) {
   STEPS.forEach((s, i) => {
     const chip = el('button.off-step' + (i === idx ? '.is-now' : '') + (i < idx ? '.is-done' : ''));
     chip.append(el('em', { text: String(i + 1) }));
-    chip.append(el('span', { text: s.label }));
+    const last = s.id === 'ready' && run.seasonNo >= dynastyLimit(run);
+    chip.append(el('span', { text: last ? '收官' : s.label }));
     chip.onclick = () => { off.step = s.id; saveState(run); paint(host, app); };
     bar.append(chip);
   });
@@ -477,7 +479,15 @@ function tradeStep(run, off, host, app) {
 
 function readyStep(run, off) {
   const sec = el('section.off-sec');
-  sec.append(sectionTitle('准备好开下一季了吗', `第 ${(run.seasonNo || 1) + 1} 季，常规赛十场。`));
+  const ending = run.seasonNo >= dynastyLimit(run);
+  sec.append(ending
+    ? sectionTitle('王朝收官', '结算只计已经升上穹顶的退役球衣。')
+    : sectionTitle('准备好开下一季了吗', `第 ${(run.seasonNo || 1) + 1} 季，常规赛十场。`));
+  if (ending) {
+    const more = dynastyLimit(run) === 15 ? '想继续冲击半世纪成就，可以延长到 50 季。' : '';
+    sec.append(el('p.off-note', { text: '可以直接收官，不必补满名单。' + more }));
+    return sec;
+  }
 
   // 纸面实力对比：让玩家知道这个夏天是赚了还是亏了
   const now = Math.round(teamProfile(run).overall * 10) / 10;
@@ -509,7 +519,7 @@ function readyStep(run, off) {
   }));
   tips.append(el('p', { text: '选秀是主要途径：新秀按新秀合同打 6.5 折，而且 25 岁前每年还在涨。' }));
   tips.append(el('p', { text: '老将的合同不会跟着能力降，值不值得续约要算一算；实在留不住就用签位补。' }));
-  tips.append(el('p', { text: '工资帽每年涨 $2.5M，涨到 $170M 封顶。' }));
+  tips.append(el('p', { text: '基础工资帽每年涨 $1.8M，最高 $158M。超帽会扣税，球市加成另算。' }));
   sec.append(tips);
 
   const list = el('div.off-list');
@@ -555,7 +565,7 @@ function footer(run, off, host, app) {
   if (off.step === 'ready') {
     const gate = canStartSeason(run);
     const seasons = run.career?.seasons || run.seasonNo || 0;
-    const ending = seasons >= DYNASTY_MAX_SEASONS;
+    const ending = seasons >= dynastyLimit(run);
     if (ending) {
       const end = el('button.btn.btn-primary.btn-xl', { text: '结束王朝，算总账' });
       end.onclick = () => {
@@ -563,7 +573,16 @@ function footer(run, off, host, app) {
         saveState(run);
         app.go('legacy');
       };
-      bar.append(el('span.off-warn', { text: `已经打满 ${DYNASTY_MAX_SEASONS} 季` }));
+      bar.append(el('span.off-warn', { text: `已经打满 ${dynastyLimit(run)} 季` }));
+      if (dynastyLimit(run) === 15) {
+        const more = el('button.btn.btn-ghost.btn-sm', { text: '延长到 50 季' });
+        more.onclick = () => {
+          run.dynastyLimit = 50;
+          saveState(run);
+          paint(host, app);
+        };
+        bar.append(more);
+      }
       bar.append(end);
       return bar;
     }

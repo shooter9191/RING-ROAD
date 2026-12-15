@@ -34,7 +34,7 @@ function draftBot(run) {
   autoLineup(run);
 }
 
-const run = newRun({ seed: 424242 });
+const run = newRun({ seed: 424242, dynastyLimit: N > 15 ? 50 : 15 });
 run.system = 'system';
 run.phase = 'draft';
 draftBot(run);

@@ -17,6 +17,11 @@ const DIMS = ['off', 'def', 'play', 'reb', 'phys', 'clutch'];
 /** 一个王朝最多打多少季 */
 export const DYNASTY_MAX_SEASONS = 50;
 
+// 老存档没有期限字段，不能截断。联盟登场和退役时间表仍按 50 季生成。
+export function dynastyLimit(run) {
+  return run.dynastyLimit === 15 ? 15 : DYNASTY_MAX_SEASONS;
+}
+
 /** 王朝分数：穹顶上所有球衣的队史评分之和 */
 export function dynastyScore(run) {
   return (run.retiredJerseys || []).reduce((s, j) => s + (j.score || 0), 0);
@@ -758,7 +763,7 @@ export function signPlayer(run, player, { rookie = false, replace = false, overC
 
 /** 进入下一季：赛季状态全部重置，名单和年龄带过去 */
 export function startNextSeason(run) {
-  if ((run.seasonNo || 1) >= DYNASTY_MAX_SEASONS) return run; // 打满了就不再开新季
+  if ((run.seasonNo || 1) >= dynastyLimit(run)) return run;
   run.seasonNo = (run.seasonNo || 1) + 1;
   // 工资帽每年涨一点，给王朝留出补强空间（有上限，别通胀到没人记得约束）
   // 上季超帽（不管是硬签出来的还是名单本来就超了）：奢侈税从本季工资帽里扣

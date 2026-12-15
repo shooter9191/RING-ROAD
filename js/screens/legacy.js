@@ -3,7 +3,7 @@ import { el, toast } from '../ui/dom.js';
 import { money } from '../ui/chrome.js';
 import { saveState, loadState, pushRecord, newRun } from '../state.js';
 import { confirmNewRun } from '../ui/cover.js';
-import { endDynasty, DYNASTY_MAX_SEASONS } from '../dynasty.js';
+import { endDynasty, dynastyLimit } from '../dynasty.js';
 import { fetchTop, submitScore, submitChallenge, renderBoard } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
 import { buildDynastyCard, shareCard } from '../ui/share-card.js';
@@ -34,7 +34,7 @@ function paint(host, app) {
 
   const head = el('div.lg-head');
   const left = el('div.lg-left');
-  left.append(el('h1', { text: run.dynastyEnded && L.seasons < DYNASTY_MAX_SEASONS ? '你给这段王朝收了尾' : '五十年，够了' }));
+  left.append(el('h1', { text: L.seasons < dynastyLimit(run) ? '你给这段王朝收了尾' : `第 ${L.seasons} 季，王朝落幕` }));
   left.append(el('p.sub', {
     text: `从扩张队到第 ${L.seasons} 季。穹顶上的每一件球衣，都按季数、冠军、队史得分、巅峰和个人荣誉折算成评分，加起来就是穹顶总分。`,
   }));

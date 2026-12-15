@@ -6,7 +6,7 @@ import {
   playerAverages, leagueLeaders, championBoard, recordBoard, loadRecords, saveState,
 } from '../state.js';
 import { loadUnlocked, ACHIEVEMENTS } from '../data/achievements.js';
-import { leagueStarBoard } from '../dynasty.js';
+import { leagueStarBoard, dynastyLimit } from '../dynasty.js';
 import { raftersScene } from '../ui/rafters.js';
 import { capLimit, fmtFans, socialFollowers } from '../sim/social.js';
 
@@ -214,7 +214,7 @@ function raftersSection(run) {
   title.append(el('span', { text: `${run.retiredJerseys.length} 件球衣挂在这里 · 点一下旗帜看来历` }));
   sec.append(title);
   const scoreLine = el('p.st-rafter-score');
-  scoreLine.innerHTML = `王朝总分 <b>${run.retiredJerseys.reduce((s, j) => s + (j.score || 0), 0)}</b>　<span>（每件球衣的队史评分之和，50 季或提前收尾时结算）</span>`;
+  scoreLine.innerHTML = `王朝总分 <b>${run.retiredJerseys.reduce((s, j) => s + (j.score || 0), 0)}</b>　<span>（已挂球衣的队史评分之和，第 ${dynastyLimit(run)} 季或提前收尾时结算）</span>`;
   sec.append(scoreLine);
   const pal = (run.team && run.team.palette) || {};
   sec.append(raftersScene(run.retiredJerseys, { color: pal.primary || '#f2b23c', color2: pal.secondary || '#1b1f27' }));

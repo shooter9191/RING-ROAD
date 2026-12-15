@@ -11,7 +11,7 @@ import { GOALS, selectGoal } from '../sim/season-goals.js';
 import { goalPanel } from '../ui/season-goals.js';
 import { PLANS, PLAN_BY_ID, scoutReport, recommendPlan } from '../data/scouting.js';
 import {
-  DYNASTY_MAX_SEASONS, activePool, prepareGameLineup, rivalOf,
+  dynastyLimit, activePool, prepareGameLineup, rivalOf,
 } from '../dynasty.js';
 import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
@@ -33,7 +33,7 @@ function paint(host, app) {
   const tradeOpen = canTrade(run);
   maybeStory(run);
   host.append(appBar(run, {
-    step: `常规赛 · 第 ${run.seasonNo || 1} / ${DYNASTY_MAX_SEASONS} 季`,
+    step: `常规赛 · 第 ${run.seasonNo || 1} / ${dynastyLimit(run)} 季`,
     right: [
       { label: `${run.season.record.w} 胜 ${run.season.record.l} 负` },
       { label: '阵容', onClick: () => app.go('lineup') },

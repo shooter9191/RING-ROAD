@@ -206,7 +206,7 @@ function paint(host, app) {
   wrap.append(buyoutSection(run, app));
 
   const rumors = el('section.tr-rumors');
-  rumors.append(sectionTitle('流言与回应', '跟队记者和球探都在猜这笔交易。公开回应能涨粉，也能让球迷知道球队的态度。'));
+  rumors.append(sectionTitle('流言与回应', '可信度越高，回应涨粉越多。回应不占交易机会。'));
   const rumorBox = el('div.soc-rumors');
   renderRumorList(rumorBox, run, run.trades.offers, () => paint(host, app));
   rumors.append(rumorBox);

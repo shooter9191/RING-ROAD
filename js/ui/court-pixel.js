@@ -8,7 +8,7 @@
 // 最后一球回放用同一个渲染器画近景，和全场是同一套小人。
 import { hashStr } from './hash.js';
 import { el } from './dom.js';
-import { lookOf } from '../data/player-looks.js';
+import { appearanceId, lookOf } from '../data/player-looks.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { Sfx } from './audio.js';
 import { createPlay, spacing } from './court-play.js';
@@ -658,7 +658,7 @@ function styleOf(look) {
   const s = (look && look.style) || {};
   const pick = (k) => (s[k] == null ? DEFAULT_STYLE[k] : s[k]);
   return {
-    hair: pick('hair'), hairColor: pick('hairColor'), beard: pick('beard'), brow: pick('brow'),
+    hair: pick('hair'), hairColor: pick('hairColor'), beard: pick('beard'), brow: pick('brow'), jaw: s.jaw || 'round',
     shoe: pick('shoe'), sock: pick('sock'), wrist: !!s.wrist, knee: !!s.knee, sleeveArm: s.sleeveArm ? 1 : 0,
   };
 }
@@ -777,6 +777,27 @@ function hairFront(g, hx, hy, r, sty, dir, ow) {
 }
 
 /** 五官：朝面向方向偏一点，眉毛 / 胡子 / 嘴型都跟着长相走 */
+// 上半张脸共用发际线和护具的锚点，轮廓差异留在颧骨以下。
+function drawHead(g, x, y, r, jaw, skin, ow) {
+  if (jaw === 'round') return oval(g, x, y, r * 0.94, r * 1.02, skin, OUTLINE, ow);
+  const wide = jaw === 'square';
+  const cheek = r * (wide ? 0.89 : 0.71);
+  const chin = r * (wide ? 0.49 : 0.21);
+  const bottom = y + r * (wide ? 0.94 : 1.08);
+  g.beginPath();
+  g.ellipse(x, y, r * 0.94, r * 1.02, 0, Math.PI, 2 * Math.PI);
+  g.lineTo(x + cheek, y + r * 0.56);
+  g.quadraticCurveTo(x + cheek, y + r * 0.74, x + chin, bottom);
+  g.quadraticCurveTo(x, bottom + r * 0.07, x - chin, bottom);
+  g.quadraticCurveTo(x - cheek, y + r * 0.74, x - cheek, y + r * 0.56);
+  g.closePath();
+  g.fillStyle = skin;
+  g.fill();
+  g.lineWidth = ow;
+  g.strokeStyle = OUTLINE;
+  g.stroke();
+}
+
 function drawFace(g, hx, hy, r, sty, skin, dir, open) {
   const fx = hx + dir * r * 0.18;
   const eyeY = hy - r * 0.08;
@@ -792,8 +813,14 @@ function drawFace(g, hx, hy, r, sty, skin, dir, open) {
     g.fill();
   } else if (sty.beard === 'full') {
     g.fillStyle = shade(hairC, 0.06);
-    g.beginPath(); g.arc(hx, hy, r * 0.97, Math.PI * 0.05, Math.PI * 0.95); g.closePath(); g.fill();
-    g.fillRect(hx - r * 0.5, hy + r * 0.2, r, r * 0.2);
+    // 留出鼻子和嘴，鬓角沿两颊收成下巴，近景里也能读到表情。
+    const tip = hy + r * (sty.jaw === 'square' ? 1.31 : 1.15);
+    g.beginPath();
+    g.moveTo(hx - r * 0.94, hy);
+    g.quadraticCurveTo(fx, hy + r * 1.38, hx + r * 0.94, hy);
+    g.quadraticCurveTo(hx + r * 0.92, tip, fx, tip);
+    g.quadraticCurveTo(hx - r * 0.92, tip, hx - r * 0.94, hy);
+    g.fill();
   }
   // 眼睛：眼白 + 瞳孔 + 上眼睑。眼睛别画太大，不然像玩具
   const ew = r * 0.15; const eh = r * 0.17;
@@ -975,7 +1002,7 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   strokePoly(g, [[tx, Y(j.chest) + 1.5 * s], [hx, hy]], 5.6 * s + ow * 2, OUTLINE);
   strokePoly(g, [[tx, Y(j.chest) + 1.5 * s], [hx, hy]], 5.6 * s, skinDark);
   hairBack(g, hx, hy, hr, sty, dir, ow);
-  oval(g, hx, hy, hr * 0.94, hr * 1.02, skin, OUTLINE, ow);
+  drawHead(g, hx, hy, hr, sty.jaw, skin, ow);
   oval(g, hx - dir * hr * 0.86, hy + hr * 0.08, hr * 0.16, hr * 0.24, skinDark);   // 后脑那一侧的耳朵
   drawFace(g, hx, hy, hr, sty, skin, dir, !!(rec.shooting || rec.contesting));
   hairFront(g, hx, hy, hr, sty, dir, ow);
@@ -1128,6 +1155,44 @@ function drawCenterLogo(g, center) {
   g.restore();
 }
 
+// 罚球线距底线 116，禁区与篮圈同轴。站位、涂色和白线共用同一套尺寸。
+const LANE_DEPTH = 116;
+const LANE_HALF = 46;
+const freeThrowX = side => threePointLine(side).baselineX + (side === 'left' ? LANE_DEPTH : -LANE_DEPTH);
+
+function drawLane(g, side, tp) {
+  const { baselineX, hoop } = tp;
+  const x = freeThrowX(side);
+  const y = hoop.y;
+  const dir = side === 'left' ? 1 : -1;
+  const a = dir === 1 ? -Math.PI / 2 : Math.PI / 2;
+  g.save();
+  g.strokeStyle = 'rgba(255,248,222,.78)';
+  g.lineWidth = 1.65;
+  g.strokeRect(baselineX, y - LANE_HALF, dir * LANE_DEPTH, LANE_HALF * 2);
+  g.beginPath();
+  g.arc(x, y, 35, a, a + Math.PI);
+  g.stroke();
+  g.setLineDash([5, 4]);
+  g.beginPath();
+  g.arc(x, y, 35, a + Math.PI, a + 2 * Math.PI);
+  g.stroke();
+  g.setLineDash([]);
+  // 合理冲撞区及罚球时抢篮板的站位标记。
+  g.beginPath();
+  g.arc(hoop.x, y, 23, a, a + Math.PI);
+  for (const sign of [-1, 1]) {
+    g.moveTo(hoop.x, y + sign * 23);
+    g.lineTo(hoop.x - dir * 9, y + sign * 23);
+    for (const d of [42, 48, 66, 84]) {
+      g.moveTo(baselineX + dir * d, y + sign * LANE_HALF);
+      g.lineTo(baselineX + dir * d, y + sign * (LANE_HALF + 6));
+    }
+  }
+  g.stroke();
+  g.restore();
+}
+
 function drawCourt(g, colors, center) {
   // 观众席到地板之间的暗带
   g.fillStyle = '#0b0f14';
@@ -1161,10 +1226,10 @@ function drawCourt(g, colors, center) {
   // 禁区涂色（主队色压一层，地板不至于一片棕）
   const tint = colors && colors.us ? colors.us : '#f2b23c';
   for (const side of ['left', 'right']) {
-    const paintX = side === 'right' ? W - 24 - 150 : 24;
+    const paintX = side === 'right' ? freeThrowX(side) : threePointLine(side).baselineX;
     g.fillStyle = tint;
     g.globalAlpha = 0.16;
-    g.fillRect(paintX + 8, FLOOR.y + 88, 142, 96);
+    g.fillRect(paintX, HOOPS[side].y - LANE_HALF, LANE_DEPTH, 2 * LANE_HALF);
     g.globalAlpha = 1;
   }
 
@@ -1182,9 +1247,8 @@ function drawCourt(g, colors, center) {
   g.stroke();
   // 禁区 + 三分
   for (const side of ['left', 'right']) {
-    const paintX = side === 'right' ? W - 24 - 150 : 24;
-    g.strokeRect(paintX + 8, FLOOR.y + 88, 142, 96);
     const tp = threePointLine(side);
+    drawLane(g, side, tp);
     g.beginPath();
     g.moveTo(tp.baselineX, tp.topY);
     g.lineTo(tp.topX, tp.topY);
@@ -1534,7 +1598,7 @@ export function createPixelCourt(host, opts = {}) {
     const att = state.attackRight ? 1 : -1;
     const hoop = HOOPS[state.attackRight ? 'right' : 'left'];
     if (o.ft) {
-      o.spot = [hoop.x - att * 172, 190];
+      o.spot = [freeThrowX(state.attackRight ? 'right' : 'left') - att * 7, hoop.y];
       o.att = att;
       o.hoop = state.attackRight ? 'right' : 'left';
       o.def = null;
@@ -2036,7 +2100,9 @@ export function createPixelCourt(host, opts = {}) {
               const dunk = shot.kind === 'dunk';
               state.netFlash = 1;
               state.hype = Math.max(state.hype, dunk ? 1 : shot.pts >= 3 ? 0.8 : 0.5);
-              Sfx.swish?.(shot.side === 'us' ? 0.8 : 0.62);
+              const gain = shot.side === 'us' ? 0.8 : 0.62;
+              if (dunk) Sfx.dunk(gain);
+              else Sfx.swish(gain);
               if (dunk || shot.pts >= 3) Sfx.crowd?.(shot.side === 'us' ? 0.6 : 0.42, 1.3);
               if (dunk) { state.shake = 1; state.rimKick = 1; state.flash = 0.55; }
               if (shooter) shooter.hotUntil = now + 1500;      // 刚进球的人，名字牌多留一会儿
@@ -2364,7 +2430,7 @@ export function playClutchShot({
     if (player) {
       // 有真人照片用照片；没有就用场上那个小人，和画面里对上号
       const face = el('div.face.pc-portrait');
-      const src = PLAYER_PHOTOS[player.id];
+      const src = PLAYER_PHOTOS[appearanceId(player)];
       if (src) {
         face.classList.add('has-photo');
         face.append(el('img', { src, alt: `${player.cn} 头像` }));

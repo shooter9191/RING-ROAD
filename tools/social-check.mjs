@@ -1,7 +1,7 @@
 // 球队社媒：发帖上限、球市工资帽、球星来投、流言与成就。
 import assert from 'node:assert/strict';
 import {
-  ensureSocial, marketSummary, postHype, supportPlayer, criticizePlayer, postSeasonWrap,
+  ensureSocial, marketSummary, postGains, postHype, supportPlayer, criticizePlayer, postSeasonWrap,
   getRumors, respondRumor, advanceSocialSeason, marketStarFreeAgents, capLimit, fmtFans,
   SOCIAL_BASE_FOLLOWERS, SOCIAL_POSTS_PER_SEASON,
 } from '../js/sim/social.js';
@@ -52,12 +52,62 @@ function makeRun(over = {}) {
   assert.equal(a.social.feed.length, SOCIAL_POSTS_PER_SEASON);
 }
 
+// 发帖和回应共用额度；自动结算不消耗也不补发，换季才刷新。
+{
+  const run = makeRun();
+  const [first, second] = getRumors(run);
+  assert.ok(postHype(run).ok);
+  assert.ok(supportPlayer(run, 'p1').ok);
+  assert.ok(criticizePlayer(run, 'p1').ok);
+  assert.equal(marketSummary(run).postsLeft, 1);
+  assert.ok(respondRumor(run, first).ok);
+  run.phase = 'result';
+  advanceSocialSeason(run);
+  assert.equal(marketSummary(run).postsLeft, 0, '赛季结算不能再送四次发帖');
+  assert.equal(postSeasonWrap(run).ok, false);
+  run.phase = 'offseason';
+  assert.equal(respondRumor(run, second).ok, false);
+  assert.equal(postHype(run).ok, false);
+  assert.equal(run.social.posts, 4);
+  run.seasonNo = 2;
+  run.phase = 'season';
+  assert.equal(marketSummary(run).postsLeft, 4);
+  assert.ok(postHype(run).ok);
+  assert.equal(marketSummary(run).postsLeft, 3);
+}
+
+// 旧档结算时清过计数，按本季发帖动态补回；自动战绩播报不算发帖。
+{
+  const run = makeRun({ phase: 'result', social: {
+    settledSeason: 1, postSeason: 1, seasonPosts: 0, posts: 3,
+    feed: [{ seasonNo: 1, kind: 'season' }, { seasonNo: 1, kind: 'hype' },
+      { seasonNo: 1, kind: 'criticize' }, { seasonNo: 0, kind: 'support' }],
+  } });
+  assert.equal(marketSummary(run).postsLeft, 2);
+  assert.ok(postSeasonWrap(run).ok);
+  assert.equal(marketSummary(run).postsLeft, 1);
+}
+
 // 力挺/批评球员要有正增长，不在名单里要被拒绝
 {
   const run = makeRun();
   assert.equal(supportPlayer(run, 'p1').ok, true);
   assert.equal(criticizePlayer(run, 'p1').ok, true);
   assert.equal(supportPlayer(run, 'missing').ok, false);
+}
+
+// 点击前能比较行动效果，预览不消耗额度，不修改球迷人数。
+{
+  const run = makeRun();
+  const gains = postGains(run);
+  assert.equal(gains.hype, 3000);
+  assert.equal(gains.support, 2200);
+  assert.equal(gains.criticize, 2000);
+  assert.equal(gains.rumor['高'], 3300);
+  assert.equal(gains.wrap, 5000);
+  assert.equal(marketSummary(run).postsLeft, 4);
+  assert.equal(marketSummary(run).followers, 40000);
+  assert.equal(postGains(makeRun({ champion: true })).wrap, 18000);
 }
 
 // 球市升级立刻兑现工资帽加成；大球市会出现愿意来投的球星

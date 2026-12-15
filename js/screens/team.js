@@ -84,6 +84,19 @@ export function render(host, app) {
   colorSec.append(colorRow);
   form.append(colorSec);
 
+  const length = el('section.ts-sec');
+  length.append(el('h3', { text: '王朝长度' }));
+  const choices = el('div.chips');
+  const hint = el('p.ts-note');
+  for (const [limit, label] of [[15, '15 季 · 标准'], [50, '50 季 · 长线']]) {
+    const button = el('button.chip', { text: label });
+    button.dataset.limit = limit;
+    button.onclick = () => { run.dynastyLimit = limit; sync(); };
+    choices.append(button);
+  }
+  length.append(choices, hint);
+  form.append(length);
+
   const actions = el('div.ts-actions');
   const go = el('button.btn.btn-primary.btn-xl', { html: '定下队名 <svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5l9 7-9 7z" fill="currentColor"/></svg>' });
   go.onclick = () => {
@@ -124,6 +137,14 @@ export function render(host, app) {
       <div><dt>缩写</dt><dd>${t.abbr}</dd></div>`;
 
     host.querySelectorAll('.chips .chip').forEach((c) => c.classList.remove('is-on'));
+    for (const button of choices.children) {
+      const selected = Number(button.dataset.limit) === (run.dynastyLimit ?? 50);
+      button.classList.toggle('is-on', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    }
+    hint.textContent = run.dynastyLimit === 15
+      ? '第 15 季休赛期收官，也可延长到 50 季。'
+      : '挑战半世纪成就。每年休赛期都可以提前收官。';
     host.querySelectorAll('.palettes .palette').forEach((c) => c.classList.remove('is-on'));
     host.querySelector(`.chips .chip[data-id="${CITIES.find((c) => c.name === t.city)?.id}"]`)?.classList.add('is-on');
     host.querySelectorAll('.chips')[1]?.querySelector(`.chip[data-id="${NICKNAMES.find((n) => n.name === t.name)?.id}"]`)?.classList.add('is-on');

@@ -1,12 +1,12 @@
 # 音效与球场贴图来源
 
-比赛里用到的采样音效和球场木地板贴图都是 **CC0（公有领域）** 素材，可自由使用、修改和再分发。
-原始文件在 `assets/sfx/`、`assets/court/`，由 `make-sfx.py` 从 CC0 预览录音重新剪裁、归一化、编码而来（脚本不进仓库）。
+扣篮录音依照 CC BY 3.0 使用，游戏内「一分钟看懂规则」提供署名。其他现场采样和木地板贴图使用 CC0。文件随 `assets/sfx/`、`assets/court/` 分发。
 
 ## 音效（assets/sfx/）
 
 | 仓库文件 | 用途 | 原素材 | 作者 | 来源 | 许可 |
 |---|---|---|---|---|---|
+| `dunk.wav` | 扣篮触筐 | Basketball Players Drippling and Dunking，剪取 52.49–52.92 秒，转单声道 24 kHz、归一化、首尾淡化 | IESP | https://freesound.org/people/IESP/sounds/340028/ | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | `swish.mp3` | 空心入网 | Basketball Swish（0.5s 整段） | vhschool2019 | https://freesound.org/people/vhschool2019/sounds/716930/ | CC0 |
 | `rim.mp3` | 打铁（砸筐） | Sports Basketball Hit Basket Missed（0.00–0.52s） | amsaenz03 | https://freesound.org/people/amsaenz03/sounds/788261/ | CC0 |
 | `backboard.mp3` | 打板 / 封盖 | Basketball backboard.wav（0–0.58s） | PerMagnusLindborg | https://freesound.org/people/PerMagnusLindborg/sounds/324247/ | CC0 |
@@ -23,6 +23,5 @@
 
 ## 说明
 
-- 没有采样任何 NBA 转播画面/解说；以上都是录音者上传到 Freesound 的现场录音（CC0）。
-- 如果想换音色：改 `audio.js` 里 `SAMPLE_NAMES` 或直接替换同名 mp3；采样读不到时游戏自动退回 WebAudio 合成音。
+- 现场录音来自 Freesound，未采样 NBA 转播画面或解说。加载失败时退回 WebAudio 合成音。
 - 贴图加载失败 / 离线演示（`import.meta.url` 为 data: URL）时，球场退回原来的纯色木板 + 条纹。

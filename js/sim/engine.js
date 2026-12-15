@@ -143,6 +143,10 @@ export function makeOpponent(team, pool, seed) {
         };
     players.push({
       id: 'o' + i,
+      // 比赛用席位编号隔离同名对手，美术资源用原始球员编号。
+      sourceId: found?.id,
+      en: found?.en,
+      era: found?.era,
       cn: found ? found.cn : `角色球员 ${i + 1}`,
       pos: found ? found.pos : slotPos,
       r: dims,

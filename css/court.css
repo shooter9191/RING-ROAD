@@ -19,7 +19,11 @@
   content:"";width:0;height:0;border-left:5px solid currentColor;
   border-top:4px solid transparent;border-bottom:4px solid transparent;
 }
+.cp-handler{display:flex;align-items:center;gap:6px;width:12em;height:28px;color:var(--text)}
+.cp-handler b{font-size:11px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cp-handler .handler-chip{width:28px;height:28px;flex:none;border-radius:50%;background:color-mix(in srgb,var(--team) 48%,#111)}
 .cp-note{color:#ffb3a6}
+.cp-note:empty{display:none}
 .cp-note b{color:#ff8a6a;font-family:var(--f-mono)}
 /* 势头：谁在连续得分（≥6-0 才亮） */
 .cp-run{font-family:var(--f-mono);font-size:9.5px;letter-spacing:.06em;padding:2px 8px;border-radius:10px;border:1px solid var(--line);white-space:nowrap}

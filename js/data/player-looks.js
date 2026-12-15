@@ -72,14 +72,25 @@ const STAR_STYLE = {
 };
 
 
+// 挑战快照、旧存档只有席位号与中文名。重名或虚构新秀不能套用别人的资料。
+const byName = new Map();
+for (const p of Object.values(POOL_BY_ID)) byName.set(p.cn, byName.has(p.cn) ? null : p.id);
+
+export function appearanceId(p) {
+  if (p.sourceId) return p.sourceId;
+  if (/^[oc]\d+$/.test(p.id)) return byName.get(p.cn) || p.id;
+  return p.id;
+}
+
 export function lookOf(p) {
   // 场上名单里的球员只带 id 和中文名，英文名 / 年代要回原始资料里查。
   // 不查的话，明星的手写长相（乔丹的光头、罗德曼的彩发、贾巴尔的护目镜）一个都用不上，
   // 而且同一个球员在场上和在穹顶里算出来的哈希不一样，长相会对不上。
-  const src = POOL_BY_ID[p.id] || null;
+  const id = appearanceId(p);
+  const src = POOL_BY_ID[id] || null;
   const en = p.en || (src && src.en) || '';
   const star = STARS[en] || null;
-  const n = hashStr(p.id + en);
+  const n = hashStr(id + en);
   const h = star ? star.h : POS_H[p.pos] + ((n % 9) - 4) * 0.012;
   // 注意用无符号右移：n 有可能超过 2^31，带符号右移会得到负数，取模后变成负下标，
   // 发型 / 发色 / 鞋袜就全丢了（一半球员因此长得一模一样）。
@@ -98,6 +109,7 @@ export function lookOf(p) {
   );
   const ss = star ? (STAR_STYLE[en] || {}) : null;
   const style = {
+    jaw: build >= 1.04 ? 'square' : build <= 0.88 ? 'slim' : 'round',
     hair: (ss && ss.hair) || (hair === 'short' ? SHORT_VARIANT[(n >>> 7) % SHORT_VARIANT.length] : hair),
     hairColor: (ss && ss.hairColor) || (hair === 'dyed' ? '#d45d8e' : HAIR_COLOR[(n >>> 11) % HAIR_COLOR.length]),
     beard: ss && ss.beard != null ? ss.beard : BEARD[(n >>> 14) % BEARD.length],
@@ -111,7 +123,7 @@ export function lookOf(p) {
   return {
     h,
     build,
-    skin: star ? star.skin : (SKIN_BY_ID[p.id] ?? n % 6),
+    skin: star ? star.skin : (SKIN_BY_ID[id] ?? n % 6),
     hair,
     accessory,
     signature: star ? star.signature : 'normal',

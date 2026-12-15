@@ -44,6 +44,11 @@ export function ensureSocial(run) {
     s.seasonPosts = 0;
   }
   if (!Array.isArray(s.feed)) s.feed = [];
+  // 旧版结算会误清次数，用本季手动发出的动态补回。
+  if (s.settledSeason === s.postSeason && s.seasonPosts < SOCIAL_POSTS_PER_SEASON) {
+    const used = s.feed.filter((it) => it?.seasonNo === s.postSeason && it.kind !== 'season').length;
+    s.seasonPosts = Math.max(s.seasonPosts, used);
+  }
   if (!s.rumorReplies || typeof s.rumorReplies !== 'object') s.rumorReplies = {};
   if (!Number.isFinite(s.settledSeason)) s.settledSeason = 0;
   if (!Number.isFinite(s.wrapSeason)) s.wrapSeason = 0;
@@ -99,14 +104,23 @@ function tierMul(tier) {
   return 1 + tier.id * 0.12;
 }
 
-function calcGain(run, s, pct, floor, mult = 1) {
-  const tier = marketTierOf(run, s.followers);
-  return Math.round((Math.max(floor, s.followers * pct) * mult * tierMul(tier)) / 100) * 100;
+// 按当前球市计算，按钮预览与实际发帖共用。
+export function postGains(run) {
+  const fans = socialFollowers(run);
+  const factor = tierMul(marketTierOf(run, fans));
+  const gain = (pct, floor, mult = 1) => Math.round(Math.max(floor, fans * pct) * mult * factor / 100) * 100;
+  return {
+    hype: gain(0.035, 3000),
+    support: gain(0.032, 2200),
+    criticize: gain(0.024, 1800, 1.12),
+    wrap: run.champion ? gain(0.12, 12000, 1.5) : gain(0.05, 5000),
+    rumor: { 高: gain(0.025, 2500, 1.3), 中: gain(0.025, 2500, 1.1), 低: gain(0.025, 2500, 0.9) },
+  };
 }
 
 function postBlockReason(run) {
   const s = ensureSocial(run);
-  if (s.seasonPosts >= SOCIAL_POSTS_PER_SEASON) return '本季 4 次发帖用完了，下一季会刷新。';
+  if (s.seasonPosts >= SOCIAL_POSTS_PER_SEASON) return `本季 ${SOCIAL_POSTS_PER_SEASON} 次发帖用完了，下一季会刷新。`;
   return '';
 }
 
@@ -181,7 +195,7 @@ export function postHype(run) {
     { title: '球迷开放日', text: `${team}把明天赛前热身开放给球迷。带上孩子，带上嗓子，一起把主场点燃。` },
   ];
   const pick = options[hashStr(saltOf(run, s, 'hype')) % options.length];
-  const gain = calcGain(run, s, 0.035, 3000);
+  const gain = postGains(run).hype;
   const comments = pickComments(run, s, 'hype-comments', [
     '这波必须去现场', '球员们看到这条了吗', '主场见，票已经买好', '已转发，冲！',
     '对面的球迷也来看看', '这条文案比上一条有劲',
@@ -207,7 +221,7 @@ export function postPlayerTake(run, playerId, mode = 'support') {
     { title: `把球给${p.cn}`, text: `他是${team}最可靠的${p.pos}之一。下一场关键时刻，把球交到${p.cn}手里，我们一起承担。` },
   ];
   const pick = options[hashStr(saltOf(run, s, `${mode}-${playerId}`)) % options.length];
-  const gain = calcGain(run, s, criticize ? 0.024 : 0.032, criticize ? 1800 : 2200, criticize ? 1.12 : 1);
+  const gain = postGains(run)[criticize ? 'criticize' : 'support'];
   const comments = pickComments(run, s, `${mode}-comments-${playerId}`, criticize ? [
     '说得太客气了', '这场确实得背锅', '希望他自己看到', '别光说，下一场防下来', '有批评才有进步',
   ] : [
@@ -245,9 +259,7 @@ export function postSeasonWrap(run) {
   const team = teamNameOf(run);
   const rec = run.season?.record || { w: 0, l: 0 };
   const champion = !!run.champion;
-  const gain = champion
-    ? calcGain(run, s, 0.12, 12000, 1.5)
-    : calcGain(run, s, 0.05, 5000);
+  const gain = postGains(run).wrap;
   const title = champion ? `${team}，冠军！` : `赛季收工，谢谢每一个你`;
   const text = champion
     ? `第 ${season} 季，${team}把冠军奖杯留在了这座城市。谢谢每一个在深夜刷新比分的球迷，这段路是你们一起走完的。`
@@ -339,8 +351,8 @@ export function respondRumor(run, rumor) {
   if (s.rumorReplies[rumor.id]) return { ok: false, msg: '这条流言你已经回应过了。' };
   const blocked = postBlockReason(run);
   if (blocked) return { ok: false, msg: blocked };
-  const mult = rumor.trust === '高' ? 1.3 : rumor.trust === '中' ? 1.1 : 0.9;
-  const gain = calcGain(run, s, 0.025, 2500, mult);
+  const gains = postGains(run).rumor;
+  const gain = gains[rumor.trust] ?? gains.低;
   const entry = pushEntry(run, {
     kind: 'rumor',
     tone: 'normal',
@@ -380,7 +392,6 @@ export function advanceSocialSeason(run) {
   applyTierCap(run, beforeTier, afterTier);
   s.lastGain = gain;
   s.settledSeason = season;
-  s.seasonPosts = 0;
   const title = champion
     ? `第 ${season} 季：冠军之夜`
     : `第 ${season} 季：${rec.w || 0} 胜 ${rec.l || 0} 负`;

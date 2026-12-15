@@ -34,7 +34,7 @@ function draftBot(run) {
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 
 for (let trial = 0; trial < TRIALS; trial++) {
-  const run = newRun({ seed: 7000 + trial * 91 });
+  const run = newRun({ seed: 7000 + trial * 91, dynastyLimit: N > 15 ? 50 : 15 });
   run.system = 'system';
   run.phase = 'draft';
   draftBot(run);

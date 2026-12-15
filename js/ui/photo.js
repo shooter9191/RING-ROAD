@@ -2,11 +2,12 @@
 // 用法：playerFace(p, { cls: 'rc-face', num: true, color: '#f2b23c' })
 import { el } from './dom.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
+import { appearanceId } from '../data/player-looks.js';
 import { jerseySvg } from './cards.js';
 import { playerSprite } from './court-pixel.js';
 
 export function hasPhoto(p) {
-  return Boolean(p && PLAYER_PHOTOS[p.id]);
+  return Boolean(p && PLAYER_PHOTOS[appearanceId(p)]);
 }
 
 let teamColor = '#f2b23c';
@@ -32,7 +33,7 @@ const BOXES = [
  */
 export function playerFace(p, { cls = '', num = true, lazy = true, color } = {}) {
   const box = el('div.face' + (cls ? '.' + cls : ''));
-  const src = p && PLAYER_PHOTOS[p.id];
+  const src = p && PLAYER_PHOTOS[appearanceId(p)];
   if (src) {
     box.classList.add('has-photo');
     const img = el('img', { src, alt: `${p.cn} 头像` });

@@ -12,7 +12,8 @@ import { teamLabel } from '../ui/player.js';
 import { PLAN_BY_ID } from '../data/scouting.js';
 import { currentSeries, recordPlayoffGame, advanceRound } from './bracket.js';
 import { Sfx } from '../ui/audio.js';
-import { createPixelCourt, playerSprite } from '../ui/court-pixel.js';
+import { createPixelCourt } from '../ui/court-pixel.js';
+import { playerFace } from '../ui/photo.js';
 import { replayFinalShot, shotLabel } from '../ui/final-shot.js';
 import {
   createGame, simulate, nextQuarter, substitute, autoSubs, timeout as callTimeout,
@@ -101,20 +102,15 @@ export function render(host, app, payload = {}) {
   if (injuryInfo && injuryInfo.subs.length) {
     toast(`${injuryInfo.subs.map((s) => `${s.out} 伤停，${s.in} 顶上`).join('；')}`, '');
   }
-  playBlock(ctx, { first: true });
-  // 调试用：?clutch=1 直接把比赛推到关键两分钟，方便验证面板
+  // 调试用：?clutch=1 直接进入关键三分钟，不再同时启动开场循环。
   if (new URLSearchParams(location.search).get('clutch') === '1') {
-    const mine = ctx;
-    setTimeout(() => {
-      if (!mine || mine.dead || ctx !== mine || mine.done || !alive(mine)) return;
-      const g = ctx.game;
-      g.q = 4;
-      g.clock = 179;
-      g.score = { us: 96, them: 94 };
-      g.stage = 'clutch';
-      showClutch(ctx);
-    }, 700);
+    game.q = 4;
+    game.clock = 179;
+    game.score = { us: 96, them: 94 };
+    game.stage = 'clutch';
+    game.clutchStarted = true;
   }
+  playBlock(ctx, { first: game.stage === 'playing' });
 }
 
 /* 表演赛：挑战王朝 */
@@ -223,6 +219,8 @@ function paintShell(c) {
   const courtPanel = el('div.court-panel');
   const cpHead = el('div.cp-head');
   cpHead.append(el('span.cp-poss', { id: 'cpPoss', text: '我方进攻' }));
+  c.handler = el('div.cp-handler');
+  cpHead.append(c.handler);
   cpHead.append(el('span.cp-note', { id: 'cpNote' }));
   c.runEl = el('span.cp-run', { id: 'cpRun' });
   cpHead.append(c.runEl);
@@ -293,7 +291,6 @@ function paintShell(c) {
 
   const legend = el('div.cp-legend');
   legend.style.setProperty('--us', run.team.palette.primary);
-  legend.style.setProperty('--them', team.color);
   legend.innerHTML = '<span class="u"><i></i>我们</span><span class="t"><i></i>对手</span>';
   cpHead.append(legend);
   const courtHost = el('div');
@@ -303,6 +300,7 @@ function paintShell(c) {
   // 手机竖屏用 4:3 取景（镜头更近、小人更大），宽屏还是 16:9
   c.court = createPixelCourt(courtHost, { tall: window.matchMedia('(max-width: 680px)').matches });
   c.court.setColors(run.team.palette.primary, team.color || '#888', run.team.abbr, team.color2);
+  legend.style.setProperty('--them', c.court.state.colors.them);
   // 中圈队标：主场放我方，客场放对手
   c.court.setCenter?.({
     home: !!sched.home,
@@ -363,8 +361,8 @@ function updateBoard(c) {
       qs.append(el('span', { html: `<em>Q${i + 1}</em>${q.us}<i>-</i>${q.them}` }));
     });
     if (g.stage !== 'final') {
-      const curNo = Math.min(4, g.quarters.length + 1);
-      qs.append(el('span.now', { html: `<em>Q${curNo}</em>${g.cur.us}<i>-</i>${g.cur.them}` }));
+      const label = g.q > 4 ? 'OT' + (g.q - 4) : 'Q' + g.q;
+      qs.append(el('span.now', { html: `<em>${label}</em>${g.cur.us}<i>-</i>${g.cur.them}` }));
     }
   }
 }
@@ -525,6 +523,20 @@ function courtBusy(c) {
   return !!(s && (s.director || s.pass || s.shot || s.loose || (s.queue && s.queue.length)));
 }
 
+// 转播栏跟随场上球权，球在空中时保留出球人。引擎可能已经换人，须读球场自己的名单。
+function showHandler(c, s) {
+  if (s.ballHolder == null) return;
+  const side = s.attackRight ? 'us' : 'them';
+  const p = s[side].find(player => player.id === s.ballHolder);
+  if (!p || p === c.handlerPlayer) return;
+  c.handlerPlayer = p;
+  const color = s.colors[side];
+  c.handler.style.setProperty('--team', color);
+  c.handler.innerHTML = '';
+  c.handler.append(playerFace(p, { cls: 'handler-chip', num: false, lazy: false, color }),
+    el('b', { text: p.cn }));
+}
+
 /** 等球场把当前回合演完；玩家暂停/跳过/退出时立刻收手 */
 async function waitCourt(c) {
   let stage, since;
@@ -532,11 +544,14 @@ async function waitCourt(c) {
     if (c.paused) { await sleep(80); continue; }
     // 慢速换边、掩护再回传可能超过 15 秒。只在同一动作卡住时兜底。
     const s = c.court.state;
+    showHandler(c, s);
     const current = s.pass || s.director?.curBeat || s.director || s.shot || s.loose || s.queue[0];
     if (stage !== current) { stage = current; since = performance.now(); }
     if (performance.now() - since > 15000) break;
     await sleep(60);
   }
+  c.handlerPlayer = null;
+  c.handler.innerHTML = '';
   return alive(c);
 }
 
@@ -550,9 +565,10 @@ async function stepPossession(c, { stopAtClutch = true } = {}) {
   c.ptsBefore = pointsOf(g);
   const evs = simulate(g, { maxPossessions: 1, stopAtClutch });
   updateBoard(c);
-  updateLineups(c);
   pushFeed(c, evs);
   const animated = playCourtEvents(c, g.courtEvents || evs);
+  // 引擎可能在该球之后自动换人，先用这次进攻的原阵容开演。
+  updateLineups(c);
   const banner = bigPlay(c, evs, before, scoreMilestone(c));
   if (banner) showBanner(c, banner);
   playSounds(c, evs, before, animated);
@@ -607,7 +623,7 @@ async function fastForwardTo(c, target, stopAtClutch) {
 
 /**
  * 推进这一节：只在三个时间点各细演一个回合，其余回合快进。
- * 关键三分钟由 playBlock/runClutch 接手；加时也是每节三球。
+ * 关键三分钟由 playBlock 接手；加时也是每节三球。
  */
 async function advanceQuarter(c, { stopAtClutch = true } = {}) {
   const g = c.game;
@@ -730,7 +746,9 @@ async function playBlock(c, { first = false } = {}) {
   const g = c.game;
   g.autoManageUs = !!c.auto;            // 托管时引擎替我们换人
   const panel = document.getElementById('gamePanel');
+  panel.classList.remove('is-open');
   panel.innerHTML = '';
+  document.body.classList.remove('panel-open');
 
   if (first) {
     if (!(await wait(c, 900))) return;   // 开场先让观众和球场入画
@@ -738,14 +756,17 @@ async function playBlock(c, { first = false } = {}) {
   }
 
   // 一节只细演三个回合，其余时间快进（关键三分钟会暂停等玩家决定）
-  await advanceQuarter(c, { stopAtClutch: true });
+  const stopAtClutch = !g.clutchStarted;
+  await advanceQuarter(c, { stopAtClutch });
   if (!alive(c)) return;
   if (c.skip && g.stage === 'playing' && g.clock > 0) {
-    await fastForwardTo(c, null, true);
+    await fastForwardTo(c, null, stopAtClutch);
     if (!alive(c)) return;
   }
   c.skip = false;
 
+  // 进入分差范围的那一球可能刚好打完本节，交回引擎判定终场或加时。
+  if (g.stage === 'clutch' && g.clock <= 0) simulate(g, { stopAtClutch: false });
   c.busy = false;
   if (!alive(c)) return;
   updateBoard(c);
@@ -888,9 +909,6 @@ function showBreak(c, { timeout = false } = {}) {
     text: timeout ? '继续比赛' : g.q >= 4 ? '打完最后十二分钟' : `开始第 ${g.q + 1} 节`,
   });
   next.onclick = () => {
-    panel.classList.remove('is-open');
-    panel.innerHTML = '';
-    document.body.classList.remove('panel-open');
     if (!timeout) {
       nextQuarter(g);
       // 对手也会调整
@@ -1004,10 +1022,12 @@ function showClutch(c) {
   let shooterId = onCourt[0]?.id || null;
   function paintShooters() {
     shooters.querySelectorAll('.cs-chip').forEach((x) => x.classList.toggle('is-on', x.dataset.id === shooterId));
+    sync();
   }
   for (const p of onCourt) {
     const chip = el('button.cs-chip');
     chip.dataset.id = p.id;
+    chip.append(playerFace(p, { cls: 'cs-face-chip', num: false, color: c.run.team.palette.primary }));
     chip.append(el('b', { text: p.cn }));
     chip.append(el('span', { text: `关键 ${Math.round(p.r.clutch)} · 火力 ${Math.round(p.r.off)}` }));
     chip.onclick = () => { shooterId = p.id; paintShooters(); };
@@ -1026,26 +1046,22 @@ function showClutch(c) {
   };
   start.onclick = () => {
     if (!picked || start.dataset.busy) return;
-    // 点一次就锁住整张卡：重复点不再叠出多行「打最后这几分钟……」，也不会同时跑两条回合循环
+    // 点一次就锁住整张卡，避免重复执行。
     start.dataset.busy = '1';
     start.disabled = true;
     card.querySelectorAll('button').forEach((x) => { x.disabled = true; });
-    g.clutch = { play: picked.id, shooterId, tempo: picked.tempo };
-    g.tactics.us.off = picked.id === 'three' ? 'three' : picked.id === 'paint' ? 'paint' : 'iso';
-    const r = rng((g.seed ^ 0x2f6b1a3d ^ Math.round(g.clock * 13)) >>> 0);
-    const themOff = ['three', 'iso', 'paint'];
-    g.tactics.them.off = themOff[Math.floor(r() * themOff.length)];
-    runClutch(c, card);
+    runClutch(c, picked, shooterId);
   };
+  const coach = el('button.btn.btn-outline', { text: '交给教练', title: '只让教练决定这一次关键球' });
+  coach.onclick = () => autoClutch(c);
   const acts = el('div.clutch-actions');
-  acts.append(start);
-  card.append(acts);
+  acts.append(coach, start);
   card.append(foot);
+  card.append(acts);
   // 初始化：默认选中第一种，并且同步一次状态
   picked = CLUTCH_PLAYS[0];
   row.children[0]?.classList.add('is-on');
   paintShooters();
-  sync();
   panel.append(card);
 }
 
@@ -1063,46 +1079,22 @@ function autoClutch(c) {
     if (v > bv) { bv = v; best = plan; }
   }
   const core = onCourtOf(g, 'us').slice().sort((x, y) => (y.r.clutch + y.r.off) - (x.r.clutch + x.r.off))[0];
-  g.clutch = { play: best.id, shooterId: core ? core.id : null, tempo: best.tempo };
-  g.tactics.us.off = best.id === 'three' ? 'three' : best.id === 'paint' ? 'paint' : 'iso';
+  toast(`托管：${best.name}，交给 ${core ? core.cn : '核心'}`, '');
+  runClutch(c, best, core?.id ?? null);
+}
+
+function runClutch(c, plan, shooterId) {
+  const g = c.game;
+  if (!alive(c) || g.stage !== 'clutch') return;
+  g.clutch = { play: plan.id, shooterId, tempo: plan.tempo };
+  g.tactics.us.off = plan.id;
   const r = rng((g.seed ^ 0x2f6b1a3d ^ Math.round(g.clock * 13)) >>> 0);
   const themOff = ['three', 'iso', 'paint'];
   g.tactics.them.off = themOff[Math.floor(r() * themOff.length)];
-  toast(`托管：${best.name}，交给 ${core ? core.cn : '核心'}`, '');
-  runClutch(c, null);
-}
-
-async function runClutch(c, card) {
-  if (!alive(c) || c.clutchBusy) return;
-  c.clutchBusy = true;
-  const g = c.game;
-  if (card) {
-    card.querySelectorAll('.clutch-running').forEach((x) => x.remove());
-    card.querySelector('.clutch-row')?.remove();
-    card.append(el('p.pc-sub.clutch-running', { text: '打最后这几分钟……' }));
-  }
   g.stage = 'playing';
-  const panel = document.getElementById('gamePanel');
-
-  // 最后一节也按每节三个精华回合走；加时自然接上。
   c.skip = false;
-  let guard = 0;
-  try {
-    while (alive(c) && g.stage !== 'final' && guard++ < 20) {
-      if (g.stage === 'break') nextQuarter(g);
-      await advanceQuarter(c, { stopAtClutch: false });
-      if (!alive(c)) return;
-      if (g.stage === 'break') nextQuarter(g);
-    }
-  } finally {
-    c.clutchBusy = false;
-  }
-  panel.classList.remove('is-open');
-  panel.innerHTML = '';
-  document.body.classList.remove('panel-open');
-  updateBoard(c);
-  if (g.stage === 'final') await showFinal(c);
-  else playBlock(c);
+  if (c.paused) c.pauseBtn.click();
+  playBlock(c);
 }
 
 /* ---------------------------------------------------------------- 换人 */
@@ -1250,11 +1242,10 @@ async function showFinal(c) {
   const mvp = pickMvp(g);
   if (mvp) {
     const potg = el('div.potg');
-    const face = el('div.face.potg-face.is-sprite');
-    face.append(playerSprite(mvp.p, {
+    const face = playerFace(mvp.p, {
+      cls: 'potg-face', num: false, lazy: false,
       color: mvp.side === 'us' ? c.run.team.palette.primary : (c.team.color || '#888'),
-      box: 72, mode: 'bust',
-    }));
+    });
     potg.append(face);
     const info = el('div.potg-info');
     info.append(el('span.potg-kicker', { text: mvp.side === 'us' ? '本场最佳 · 我们' : '本场最佳 · 对手' }));
@@ -1284,7 +1275,10 @@ async function showFinal(c) {
     box.append(head2);
     for (const { p, b } of boxRows(g, side)) {
       const row = el('div.bs-row');
-      row.append(el('span.bs-name', { text: p.cn }));
+      const name = el('span.bs-name', { title: p.cn });
+      name.append(playerFace(p, { cls: 'bs-chip', num: false, color: side === 'us' ? c.run.team.palette.primary : c.team.color }),
+        el('b', { text: p.cn }));
+      row.append(name);
       row.append(el('span', { text: String(b.pts) }));
       row.append(el('span', { text: String(b.orb + b.drb) }));
       row.append(el('span', { text: String(b.ast) }));
