@@ -116,45 +116,61 @@ function rankModal() {
   fetchTop().then(({ top, online, msg }) => renderBoard(board, { top, online, note: msg }));
 }
 
-/** 开局前挑一个挑战（难度档位就在这里） */function challengeModal() {
+/** 开局前挑一个玩法：标准局 / 每日每周 / 挑战（盲选）/ 娱乐局（自选） */
+function challengeModal() {
   const body = el('div.ch-list');
   const cleared = loadCleared();
-  for (const ch of CHALLENGES) {
-    const daily = ch.id === 'daily' ? dailyChallenge() : null;
-    const weekly = ch.id === 'weekly' ? weeklyChallenge() : null;
-    const live = daily || weekly;
-    const done = cleared.has(ch.id);
-    const unlocked = isUnlocked(ch, cleared);
-    const card = el('button.ch-card' + (done ? '.is-cleared' : '') + (unlocked ? '' : '.is-locked'));
-    const top = el('div.ch-top');
-    top.append(el('b', { text: ch.name }));
-    if (done) top.append(el('span.ch-done', { text: '✓ 已通关' }));
-    top.append(el('span.ch-tag', { text: daily ? '今天' : weekly ? '本周' : ch.tag }));
-    top.append(el('em.ch-level', { text: ch.level }));
-    card.append(top);
-    card.append(el('p.ch-desc', {
-      text: unlocked
-        ? (live ? live.desc : ch.desc)
-        : `先通关「${(CHALLENGE_BY_ID[ch.requires] || {}).name || ch.requires}」才能解锁`,
-    }));
-    card.disabled = !unlocked;
-    card.onclick = () => {
-      if (!unlocked) return;
-      closeModal();
-      confirmNewRun(() => startRun('blind', ch.id));
-    };
-    body.append(card);
+  const groups = [
+    { id: 'standard', title: '标准局', note: '盲选 · 一个王朝最多 15 季 · 上王朝排行榜' },
+    { id: 'period', title: '每日 / 每周', note: '盲选 · 固定种子 · 上种子榜（每日 1 季、每周 5 季，打完即结束）' },
+    { id: 'challenge', title: '挑战 · 条件链', note: '盲选 · 单赛季 · 夺冠通关并解锁下一关，点亮徽章' },
+    { id: 'casual', title: '娱乐局', note: '自选 · 单赛季 · 夺冠算通关并点亮徽章，不上排行榜' },
+  ];
+  for (const g of groups) {
+    const list = CHALLENGES.filter((c) => (c.group || 'standard') === g.id);
+    if (!list.length) continue;
+    const head = el('div.ch-group');
+    head.append(el('b', { text: g.title }));
+    head.append(el('span', { text: g.note }));
+    body.append(head);
+    for (const ch of list) {
+      const daily = ch.id === 'daily' ? dailyChallenge() : null;
+      const weekly = ch.id === 'weekly' ? weeklyChallenge() : null;
+      const live = daily || weekly;
+      const done = cleared.has(ch.id);
+      const unlocked = isUnlocked(ch, cleared);
+      const card = el('button.ch-card' + (done ? '.is-cleared' : '') + (unlocked ? '' : '.is-locked'));
+      const top = el('div.ch-top');
+      top.append(el('b', { text: ch.name }));
+      if (done) top.append(el('span.ch-done', { text: '✓ 已通关' }));
+      top.append(el('span.ch-tag', { text: daily ? '今天' : weekly ? '本周' : ch.tag }));
+      top.append(el('em.ch-level', { text: ch.level }));
+      card.append(top);
+      card.append(el('p.ch-desc', {
+        text: unlocked
+          ? (live ? live.desc : ch.desc)
+          : `先通关「${(CHALLENGE_BY_ID[ch.requires] || {}).name || ch.requires}」才能解锁`,
+      }));
+      card.disabled = !unlocked;
+      card.onclick = () => {
+        if (!unlocked) return;
+        closeModal();
+        confirmNewRun(() => startRun(ch.free ? 'free' : 'blind', ch.id));
+      };
+      body.append(card);
+    }
+    if (g.id === 'period') {
+      const links = el('div.seed-links');
+      const today = dailyChallenge();
+      const week = weeklyChallenge();
+      const dailyBtn = el('button.btn.btn-outline.btn-sm', { text: '今日种子榜' });
+      dailyBtn.onclick = () => { closeModal(); seedBoard('daily', today.dailyKey, '今日种子榜'); };
+      const weeklyBtn = el('button.btn.btn-outline.btn-sm', { text: '本周冲刺榜' });
+      weeklyBtn.onclick = () => { closeModal(); seedBoard('weekly', week.weeklyKey, '本周冲刺榜'); };
+      links.append(dailyBtn, weeklyBtn);
+      body.append(links);
+    }
   }
-
-  const links = el('div.seed-links');
-  const today = dailyChallenge();
-  const week = weeklyChallenge();
-  const dailyBtn = el('button.btn.btn-outline.btn-sm', { text: '今日种子榜' });
-  dailyBtn.onclick = () => { closeModal(); seedBoard('daily', today.dailyKey, '今日种子榜'); };
-  const weeklyBtn = el('button.btn.btn-outline.btn-sm', { text: '本周冲刺榜' });
-  weeklyBtn.onclick = () => { closeModal(); seedBoard('weekly', week.weeklyKey, '本周冲刺榜'); };
-  links.append(dailyBtn, weeklyBtn);
-  body.prepend(links);
 
   modal({
     title: '开一局',
@@ -273,7 +289,7 @@ function helpModal() {
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">4 · 常规赛 10 场</b>　分节临场指挥，第 5 场之后开交易窗口。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">5 · 季后赛</b>　8 强 → 半决赛 → 总决赛（七战四胜，主场 2-2-1-1-1）。第四节最后三分钟内分差不超过 9 分，可指定关键战术和出手人。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">6 · 休赛期（王朝）</b>　球员每年老一岁，30 岁后开始掉、33 岁往后随时退役；合同到期要续约；选秀补新人；还能做一笔交易。名单和年龄会一路带进下一季。</p>
-           <p><b style="color:#e9e7e1">7 · 王朝结算</b>　新王朝默认 15 季，建队时可选 50 季。旧档保留原期限，也可提前收尾。穹顶上退役球衣的队史评分相加，得到王朝总分。</p>
+           <p><b style="color:#e9e7e1">7 · 王朝结算</b>　标准局（盲选）一个王朝最多 15 季，每年休赛期都可以提前收尾，穹顶总分上王朝排行榜。每日 1 季、每周 5 季是盲选短赛程，上种子榜。挑战（条件链，只能盲选）和娱乐局（自选：自由组队 / 紧箍咒 / 年代 / 无超巨）都是单赛季，夺冠才算通关并点亮徽章。</p>
            <p style="margin-top:12px;font-size:12px">扣篮采样剪辑自 IESP 的 <a href="https://freesound.org/people/IESP/sounds/340028/" target="_blank" rel="noopener">Basketball Players Drippling and Dunking</a>（<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>）。</p>`,
     actions: [
       { label: '看 60 秒上手', onClick: () => setTimeout(() => showOnboarding({ force: true }), 80) },
@@ -302,7 +318,6 @@ function wireTitle() {
     if (!btn) return;
     const act = btn.dataset.act;
     if (act === 'start') { Sfx.unlock(); Sfx.tick(); challengeModal(); }
-    else if (act === 'start-free') { Sfx.unlock(); Sfx.tick(); confirmNewRun(() => startRun('free', 'standard')); }
     else if (act === 'profile') editManager();
     else if (act === 'daily') {
       Sfx.unlock();

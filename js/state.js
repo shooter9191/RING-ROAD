@@ -53,7 +53,7 @@ export function posMatches(playerPos, slotPos) {
   return playerPos === slotPos;
 }
 
-export function newRun({ mode = 'blind', seed = Date.now(), dynastyLimit = 15 } = {}) {
+export function newRun({ mode = 'blind', seed = Date.now() } = {}) {
   const r = rng(seed);
   return {
     v: 1,
@@ -64,7 +64,6 @@ export function newRun({ mode = 'blind', seed = Date.now(), dynastyLimit = 15 } 
     phase: 'system',
     // 王朝：第几季、每季战绩、生涯累计
     seasonNo: 1,
-    dynastyLimit: dynastyLimit === 50 ? 50 : 15,
     history: [],
     career: { w: 0, l: 0, titles: 0, seasons: 0 },
     offseason: null,

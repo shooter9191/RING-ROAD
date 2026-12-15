@@ -1,6 +1,6 @@
 // 王朝长跑：验证老化曲线、退役、合同、选秀能不能撑住 N 季。
 // 用法：node tools/dynasty-check.mjs [季数]
-// 环境变量 TRIALS=1 时只跑一套王朝（50 季那种长跑用）。
+// 环境变量 TRIALS=1 时只跑一套王朝（长跑用）。一个王朝最多 15 季。
 import { fillRoster } from './fill-roster.mjs';
 import { POOL } from '../js/data/players.js';
 import { LEGEND_TEAMS } from '../js/data/league.js';
@@ -34,7 +34,7 @@ function draftBot(run) {
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 
 for (let trial = 0; trial < TRIALS; trial++) {
-  const run = newRun({ seed: 7000 + trial * 91, dynastyLimit: N > 15 ? 50 : 15 });
+  const run = newRun({ seed: 7000 + trial * 91 });
   run.system = 'system';
   run.phase = 'draft';
   draftBot(run);

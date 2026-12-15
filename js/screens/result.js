@@ -8,7 +8,11 @@ import { saveState, pushRecord, newRun, CAP } from '../state.js';
 import { runOffseason } from '../dynasty.js';
 import { buildShareCard, shareCard } from '../ui/share-card.js';
 import { checkAchievements, loadUnlocked, ACHIEVEMENTS } from '../data/achievements.js';
-import { markCleared, loadCleared } from '../data/challenges.js';
+import {
+  markCleared, loadCleared, canContinueDynasty, singleSeasonRun, singleBadge,
+  applyChallenge, CHALLENGE_BY_ID,
+} from '../data/challenges.js';
+import { markBadge } from '../data/badges.js';
 import { submitDaily } from '../ui/online.js';
 import { advanceSocialSeason, marketSummary, capLimit, fmtFans } from '../sim/social.js';
 
@@ -32,7 +36,7 @@ export function render(host, app) {
   if (!run) { app.go('title'); return; }
   const champion = !!run.champion;
   const profile = teamProfile(run);
-  advanceSocialSeason(run);
+  const socialGain = advanceSocialSeason(run);
   const social = marketSummary(run);
 
   // 条件链：拿冠军就算通关，记在本机（解锁下一关）
@@ -106,6 +110,19 @@ export function render(host, app) {
     wrap.append(el('p.res-sub', { html: subHtml }));
   }
 
+  // 单赛季玩法（挑战 / 娱乐局）：夺冠才算通关并点亮徽章；没夺冠就是没通关
+  const badge = champion ? singleBadge(run) : null;
+  const single = singleSeasonRun(run);
+  const newBadge = badge ? markBadge(badge.id) : false;
+  if (single) {
+    const line = el('p.res-badge' + (badge ? '' : '.is-miss'));
+    line.textContent = badge
+      ? `单赛季通关 · 点亮徽章「${badge.name}」${newBadge ? '（新徽章）' : ''}`
+      : '单赛季玩法没有通关：拿到总冠军才算成功。';
+    wrap.append(line);
+    if (newBadge) toast(`点亮徽章：${badge.name}`, 'good');
+  }
+
   // 数据摘要
   const stats = el('div.res-stats');
   const best = run.roster.slice().sort((a, b) => overallOf(b.r) - overallOf(a.r))[0];
@@ -124,6 +141,12 @@ export function render(host, app) {
     stats.append(cell);
   }
   wrap.append(stats);
+  if (!socialGain.skipped) {
+    const up = socialGain.tier && socialGain.beforeTier && socialGain.tier.id > socialGain.beforeTier.id;
+    wrap.append(el('p.res-social', {
+      text: `社媒：本季${socialGain.gain >= 0 ? `涨了 ${fmtFans(socialGain.gain)}` : `掉了 ${fmtFans(-socialGain.gain)}`}，现在 ${fmtFans(social.followers)}${up ? ` · 升到「${social.tier.name}」` : `（${social.tier.name}）`}`,
+    }));
+  }
   const fixedChallenge = !!(run.period || (run.challenge?.id && run.challenge.id !== 'standard'));
   const modeWord = run.mode === 'free' ? '自选' : run.period?.type === 'daily' ? '每日' : run.period?.type === 'weekly' ? '每周' : '盲选';
   wrap.append(el('p.res-seed', {
@@ -171,27 +194,35 @@ export function render(host, app) {
 
   // 行动
   const actions = el('div.res-actions');
-  // 王朝主线：打完这一季进休赛期，名单和年龄带过去
-  const offseasonBtn = el('button.btn.btn-primary.btn-xl', { text: '进入休赛期' });
-  const proceed = () => {
-    archive(run, champion);
-    runOffseason(run);
-    saveState(run);
-    app.go('offseason');
-  };
-  offseasonBtn.onclick = () => {
-    const progress = goalProgress(run.season);
-    if (!progress?.earned || progress.reward) { proceed(); return; }
-    modal({
-      title: '本季还有一次特训',
-      body: '进入休赛期后，这次特训就失效了。',
-      actions: [
-        { label: '放弃并进入休赛期', onClick: proceed },
-        { label: '先去特训', kind: 'btn-primary', keepOpen: true, onClick: () => trainingModal(run, () => render(host, app)) },
-      ],
-    });
-  };
-  actions.append(offseasonBtn);
+  // 王朝主线：打完这一季进休赛期，名单和年龄带过去。单赛季玩法 / 每日 1 季 / 每周 5 季到点就结束
+  if (canContinueDynasty(run)) {
+    const offseasonBtn = el('button.btn.btn-primary.btn-xl', { text: '进入休赛期' });
+    const proceed = () => {
+      archive(run, champion);
+      runOffseason(run);
+      saveState(run);
+      app.go('offseason');
+    };
+    offseasonBtn.onclick = () => {
+      const progress = goalProgress(run.season);
+      if (!progress?.earned || progress.reward) { proceed(); return; }
+      modal({
+        title: '本季还有一次特训',
+        body: '进入休赛期后，这次特训就失效了。',
+        actions: [
+          { label: '放弃并进入休赛期', onClick: proceed },
+          { label: '先去特训', kind: 'btn-primary', keepOpen: true, onClick: () => trainingModal(run, () => render(host, app)) },
+        ],
+      });
+    };
+    actions.append(offseasonBtn);
+  } else {
+    actions.append(el('p.res-endnote', {
+      text: single
+        ? '这一局到这里结束（单赛季，不计入王朝排行榜）。'
+        : `${run.period?.type === 'daily' ? '每日挑战' : '每周冲刺'}打完了，成绩按种子榜计。`,
+    }));
+  }
 
   const again = el('button.btn.btn-outline', { text: '重开一局' });
   again.onclick = () => confirmNewRun(() => {
@@ -203,6 +234,7 @@ export function render(host, app) {
       return;
     }
     app.state = newRun({ mode: run.mode || 'blind' });
+    applyChallenge(app.state, CHALLENGE_BY_ID.standard);
     app.state.phase = 'team';
     saveState(app.state);
     app.go('team');

@@ -13,7 +13,8 @@ import { bumpDex } from '../ui/dex.js';
 import { marketSummary, capLimit } from '../sim/social.js';
 import {
   resign, release, signPlayer, startNextSeason, canStartSeason, recomputeCap, refreshLineup,
-  maybeRetireJersey, legacyScore, JERSEY_THRESHOLD, endDynasty, dynastyLimit, flushHonors,
+  resignPriceOf, marketMul,
+  maybeRetireJersey, legacyScore, JERSEY_THRESHOLD, endDynasty, DYNASTY_MAX_SEASONS, flushHonors,
 } from '../dynasty.js';
 
 
@@ -70,7 +71,7 @@ function paint(host, app) {
   const honors = flushHonors(run);
 
   host.append(appBar(run, {
-    step: `休赛期 · 第 ${off.seasonNo} / ${dynastyLimit(run)} 季结束`,
+    step: `休赛期 · 第 ${off.seasonNo} / ${DYNASTY_MAX_SEASONS} 季结束`,
     right: [
       { label: `王朝 ${run.career?.seasons || 1} 季` },
       { label: '球队社媒', onClick: () => { saveState(run); app.go('social'); } },
@@ -96,7 +97,7 @@ function head(run) {
   const resultText = last ? (last.result || (last.champion ? '总冠军' : last.eliminated ? '止步季后赛' : '赛季结束')) : '';
   h.append(el('p.sub', {
     text: `第 ${run.seasonNo || 1} 季：${last ? `${last.w}-${last.l}，${resultText}` : ''}。王朝累计 ${c.w}-${c.l}，${c.titles} 座奖杯。` +
-      (run.seasonNo >= dynastyLimit(run) ? '最后一个休赛期。结算只计已退役球衣，留队球员不计分。' : `本局共 ${dynastyLimit(run)} 季。`),
+      (run.seasonNo >= DYNASTY_MAX_SEASONS ? '最后一个休赛期。结算只计已退役球衣，留队球员不计分。' : `本局共 ${DYNASTY_MAX_SEASONS} 季。`),
   }));
   return h;
 }
@@ -107,7 +108,7 @@ function stepBar(run, off, host, app) {
   STEPS.forEach((s, i) => {
     const chip = el('button.off-step' + (i === idx ? '.is-now' : '') + (i < idx ? '.is-done' : ''));
     chip.append(el('em', { text: String(i + 1) }));
-    const last = s.id === 'ready' && run.seasonNo >= dynastyLimit(run);
+    const last = s.id === 'ready' && run.seasonNo >= DYNASTY_MAX_SEASONS;
     chip.append(el('span', { text: last ? '收官' : s.label }));
     chip.onclick = () => { off.step = s.id; saveState(run); paint(host, app); };
     bar.append(chip);
@@ -204,14 +205,14 @@ function summaryStep(run, off) {
 function resignStep(run, off, host, app) {
   const sec = el('section.off-sec');
   const exp = (run.roster || []).filter((p) => off.expiring.includes(p.id));
-  sec.append(sectionTitle('合同到期', '合同年限到了，得重新谈。续约价 = 原工资 ×1.1（每年行情都在涨），这笔钱会一直占着工资帽。'));
+  sec.append(sectionTitle('合同到期', '合同年限到了，得重新谈。续约价 = 原工资 ×1.1（每年行情都在涨），球市等级还能打 0–5% 折扣，这笔钱会一直占着工资帽。'));
   if (!exp.length) {
     sec.append(el('p.off-empty', { text: '没有到期的合同。' }));
     return sec;
   }
 
   // 续约合计 vs 剩余帽：一眼看出「全留下够不够」
-  const totalAsk = exp.reduce((s, p) => s + (p.resignPrice ?? Math.round(p.salary * 1.1 * 2) / 2), 0);
+  const totalAsk = exp.reduce((s, p) => s + (p.resignPrice ?? resignPriceOf(run, p)), 0);
   const gap = Math.round((run.cap - totalAsk) * 10) / 10;
   const sum = el('div.resign-sum');
   sum.append(el('span', { text: `这 ${exp.length} 个人全续约要 $${money(totalAsk)}M` }));
@@ -223,7 +224,7 @@ function resignStep(run, off, host, app) {
   sec.append(overCapBar(run, off, host, app));
 
   for (const p of exp) {
-    const price = p.resignPrice ?? Math.round(p.salary * 1.1 * 2) / 2;
+    const price = p.resignPrice ?? resignPriceOf(run, p);
     const left = Math.round((run.cap - price) * 10) / 10;
     const afford = left >= 0;
     const row = el('div.off-row.resign-row');
@@ -378,6 +379,12 @@ function fillStep(run, off, host, app) {
       text: `${market.tier.name}：本季有 ${market.tier.starSlots} 位超级明星愿意听报价（带「球星来投」标记），大球市还让工资帽多出 $${money(market.capBonus)}M。`,
     }));
   }
+  if (market.discount > 0) {
+    sec.append(el('p.off-note', {
+      text: `球市折扣生效：自由球员签约价格 -${Math.round(market.discount * 100)}%（${market.tier.name}）。`,
+    }));
+  }
+  const faPrice = (p) => Math.round(p.salary * marketMul(run) * (1 - market.discount) * 2) / 2;
   const list = el('div.draft-list');
   const visibleFa = [
     ...(off.fa || []).filter((p) => p.marketStar),
@@ -389,10 +396,10 @@ function fillStep(run, off, host, app) {
     top.append(el('span.of-pos', { text: p.pos }));
     top.append(el('b', { text: p.cn }));
     top.append(el('span.dc-ovr', { text: String(Math.round(p.overall)) }));
-    top.append(el('span.dc-price', { text: `$${money(p.salary)}M` }));
+    top.append(el('span.dc-price', { text: `$${money(faPrice(p))}M` }));
     card.append(top);
     card.append(el('span.dc-meta', {
-      text: `${p.age} 岁 · ${p.marketStar ? `球星来投${p.marketNote ? `（${p.marketNote}）` : ''}` : '自由球员'}${p.freshEntrant ? ' · 本季新登场' : ''}`,
+      text: `${p.age} 岁 · ${p.marketStar ? `球星来投${p.marketNote ? `（${p.marketNote}）` : ''}` : '自由球员'}${p.freshEntrant ? ' · 本季新登场' : ''}${market.discount ? ` · 球市折扣 -${Math.round(market.discount * 100)}%` : ''}`,
     }));
     card.onclick = () => {
       const res = signPlayer(run, p, { overCap: !!off.overCap });
@@ -479,13 +486,12 @@ function tradeStep(run, off, host, app) {
 
 function readyStep(run, off) {
   const sec = el('section.off-sec');
-  const ending = run.seasonNo >= dynastyLimit(run);
+  const ending = run.seasonNo >= DYNASTY_MAX_SEASONS;
   sec.append(ending
     ? sectionTitle('王朝收官', '结算只计已经升上穹顶的退役球衣。')
     : sectionTitle('准备好开下一季了吗', `第 ${(run.seasonNo || 1) + 1} 季，常规赛十场。`));
   if (ending) {
-    const more = dynastyLimit(run) === 15 ? '想继续冲击半世纪成就，可以延长到 50 季。' : '';
-    sec.append(el('p.off-note', { text: '可以直接收官，不必补满名单。' + more }));
+    sec.append(el('p.off-note', { text: '可以直接收官，不必补满名单。' }));
     return sec;
   }
 
@@ -565,7 +571,7 @@ function footer(run, off, host, app) {
   if (off.step === 'ready') {
     const gate = canStartSeason(run);
     const seasons = run.career?.seasons || run.seasonNo || 0;
-    const ending = seasons >= dynastyLimit(run);
+    const ending = seasons >= DYNASTY_MAX_SEASONS;
     if (ending) {
       const end = el('button.btn.btn-primary.btn-xl', { text: '结束王朝，算总账' });
       end.onclick = () => {
@@ -573,16 +579,7 @@ function footer(run, off, host, app) {
         saveState(run);
         app.go('legacy');
       };
-      bar.append(el('span.off-warn', { text: `已经打满 ${dynastyLimit(run)} 季` }));
-      if (dynastyLimit(run) === 15) {
-        const more = el('button.btn.btn-ghost.btn-sm', { text: '延长到 50 季' });
-        more.onclick = () => {
-          run.dynastyLimit = 50;
-          saveState(run);
-          paint(host, app);
-        };
-        bar.append(more);
-      }
+      bar.append(el('span.off-warn', { text: `已经打满 ${DYNASTY_MAX_SEASONS} 季` }));
       bar.append(end);
       return bar;
     }

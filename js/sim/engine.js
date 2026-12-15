@@ -9,6 +9,7 @@
 import { rng, clamp } from '../ui/dom.js';
 import { hashStr } from '../ui/hash.js';
 import { POS_ORDER } from './ratings.js';
+import { homeMarketBoost, teamBuffOff, playerFormBuff } from './social.js';
 
 export const OFF_TACTICS = [
   { id: 'balanced', name: '内外结合', short: '平衡', desc: '该打哪打哪，不吃亏也不赚。' },
@@ -250,7 +251,9 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
       const start = side === 'us' ? 1 - (fatigue || 0) : 1;
       game.state[p.id] = {
         stamina: start,
-        form: clamp(0.5 + (r() - 0.5) * 0.5 + ((p.r.clutch || 70) - 70) / 220, 0, 1),
+        // 社媒发帖带来的球员手感（力挺 + / 批评 -），只作用在我们自己人身上
+        form: clamp(0.5 + (r() - 0.5) * 0.5 + ((p.r.clutch || 70) - 70) / 220
+          + (side === 'us' && run ? playerFormBuff(run, p.id) : 0), 0, 1),
         hot: 0,
       };
       game.box[p.id] = {
@@ -263,7 +266,8 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
 
   // 体系 / 默契 / 训练点折算成对命中率的小幅加成；位置错位已经在个人评分里扣过了
   game.bonus.us = {
-    off: (profile.bonus?.off || 0) + (home ? 1.2 : 0),
+    // 主场加成：基础 +1.2，球市每级再 +0.6；赛前喊话再给下一场 +4
+    off: (profile.bonus?.off || 0) + (home ? homeMarketBoost(run) : 0) + (run ? teamBuffOff(run) : 0),
     def: profile.bonus?.def || 0,
   };
   game.bonus.them = { off: home ? 0 : 1.2, def: 0 };
@@ -280,7 +284,6 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
       game.teamRating.them.pace += e.pace / 2;
     }
   }
-  void run;
   return game;
 }
 

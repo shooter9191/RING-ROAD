@@ -70,6 +70,7 @@
 .pm-meta{font-family:var(--f-mono);font-size:9.5px;color:var(--dim2)}
 .of-cmp{font-size:11.5px;color:var(--dim2);font-family:var(--f-mono)}
 .of-cmp b{color:var(--amber2)}
+.of-note{margin:6px 0 0;font-size:11px;line-height:1.6;color:#f0c98a;overflow-wrap:anywhere}
 
 .tr-buyout{margin-top:28px}
 .buyout-row{display:flex;gap:10px;flex-wrap:wrap}
@@ -114,6 +115,10 @@
 .res-card b{display:block;font-size:10.5px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .res-card em{display:block;font-style:normal;font-family:var(--f-mono);font-size:8.5px;color:var(--dim2);margin-top:2px}
 .res-actions{display:flex;gap:10px;justify-content:center;margin-top:30px;flex-wrap:wrap}
+.res-badge{max-width:640px;margin:14px auto 0;text-align:center;font-size:13px;line-height:1.7;color:var(--amber2);border:1px solid color-mix(in srgb,var(--amber) 40%,transparent);background:color-mix(in srgb,var(--amber) 7%,transparent);padding:9px 14px}
+.res-badge.is-miss{color:var(--dim);border-color:var(--line);background:rgba(255,255,255,.02)}
+.res-social{max-width:640px;margin:12px auto 0;text-align:center;font-size:11.5px;line-height:1.7;color:var(--dim)}
+.res-endnote{width:100%;text-align:center;font-size:12px;line-height:1.7;color:var(--dim2);margin:0 0 4px}
 
 @media (max-width:900px){
   .bracket{grid-template-columns:1fr}

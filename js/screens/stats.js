@@ -6,7 +6,8 @@ import {
   playerAverages, leagueLeaders, championBoard, recordBoard, loadRecords, saveState,
 } from '../state.js';
 import { loadUnlocked, ACHIEVEMENTS } from '../data/achievements.js';
-import { leagueStarBoard, dynastyLimit } from '../dynasty.js';
+import { BADGES, loadBadges } from '../data/badges.js';
+import { leagueStarBoard } from '../dynasty.js';
 import { raftersScene } from '../ui/rafters.js';
 import { capLimit, fmtFans, socialFollowers } from '../sim/social.js';
 
@@ -49,6 +50,7 @@ export function render(host, app) {
 
   wrap.append(hallOfFame());
   wrap.append(achievements());
+  wrap.append(badges());
 
   const bar = el('div.st-bar');
   const back = el('button.btn.btn-primary.btn-xl', { text: '返回' });
@@ -421,6 +423,27 @@ function achievements() {
     cell.append(el('i', { text: a.icon }));
     cell.append(el('b', { text: a.name }));
     cell.append(el('span', { text: a.desc }));
+    row.append(cell);
+  }
+  sec.append(row);
+  return sec;
+}
+
+/** 单赛季挑战通关徽章墙：每个挑战/自选模式拿总冠军点亮一枚 */
+function badges() {
+  const got = loadBadges();
+  const sec = el('section.st-sec');
+  const title = el('div.st-title');
+  title.append(el('h2', { text: '单赛季徽章' }));
+  title.append(el('span', { text: `${got.length} / ${BADGES.length}` }));
+  sec.append(title);
+  const row = el('div.ach-row');
+  for (const b of BADGES) {
+    const on = got.includes(b.id);
+    const cell = el('div.ach' + (on ? '.is-on' : ''));
+    cell.append(el('i', { text: b.icon }));
+    cell.append(el('b', { text: b.name }));
+    cell.append(el('span', { text: b.desc }));
     row.append(cell);
   }
   sec.append(row);

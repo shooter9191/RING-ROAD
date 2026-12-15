@@ -3,12 +3,15 @@ import { recordMatchup, rollInjury, tickInjuries } from '../dynasty.js';
 import { winner } from './engine.js';
 import { goalFeedback } from './season-goals.js';
 import { recordAlmanacGame } from './almanac.js';
+import { consumeGameBuffs } from './social.js';
 
 // 临场、托管共用同一本账。季后赛的交手记录和晋级仍由对阵树处理。
 export function settleGame(run, game, fixture) {
   const { season } = run;
   const playoff = !!fixture.playoff;
   if (!playoff && (fixture.result || fixture !== season.games[season.idx])) return null;
+  // 打完一场：消耗掉「下一场」类社媒效果（赛前喊话的进攻加成、力挺/批评的手感）
+  consumeGameBuffs(run);
   const won = winner(game) === 'us';
   const { us, them } = game.score;
   const stat = run.stats ||= {};

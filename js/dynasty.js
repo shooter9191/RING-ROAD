@@ -9,25 +9,20 @@ import { CHAMPION_TEAMS } from './data/champions.js';
 import { seasonTeams } from './data/teams.js';
 import { makeRookieClass, makeFreeAgents } from './data/rookies.js';
 import { buildSchedule } from './state.js';
-import { advanceSocialSeason, marketStarFreeAgents, capLimit } from './sim/social.js';
+import { advanceSocialSeason, marketStarFreeAgents, capLimit, marketDiscount } from './sim/social.js';
 
 const BASE_CAP = 140;
 const DIMS = ['off', 'def', 'play', 'reb', 'phys', 'clutch'];
 
-/** 一个王朝最多打多少季 */
-export const DYNASTY_MAX_SEASONS = 50;
-
-// 老存档没有期限字段，不能截断。联盟登场和退役时间表仍按 50 季生成。
-export function dynastyLimit(run) {
-  return run.dynastyLimit === 15 ? 15 : DYNASTY_MAX_SEASONS;
-}
+/** 一个王朝最多打多少季：15 季（每年休赛期都可以提前收官） */
+export const DYNASTY_MAX_SEASONS = 15;
 
 /** 王朝分数：穹顶上所有球衣的队史评分之和 */
 export function dynastyScore(run) {
   return (run.retiredJerseys || []).reduce((s, j) => s + (j.score || 0), 0);
 }
 
-/** 王朝能不能收尾：打满 50 季，或者自己选择退休 */
+/** 王朝能不能收尾：每年休赛期都可以提前收官 */
 export function canEndDynasty(run) {
   const seasons = run.career?.seasons || run.seasonNo || 0;
   return seasons >= 1;
@@ -387,7 +382,7 @@ export function initLeague(run) {
     if (isStar) d = 1;
     else d = r() < (isFeatured ? 0.92 : 0.55) ? 1 : 2 + Math.floor(r() * (isFeatured ? 12 : 30));
     debut[p.id] = d;
-    // 生涯长度：招牌球星 30–40 季；其余 70% 的人 22–32 季，剩下 30% 是常青树
+    // 生涯长度：招牌球星和常青树整段王朝都在；其余人打到 22–32 季就退（王朝最长 15 季）
     let career;
     if (isStar) career = 30 + Math.floor(r() * 11);
     else if (r() < 0.7) career = 22 + Math.floor(r() * 11);
@@ -451,6 +446,11 @@ function shouldRetire(p, r) {
 export function marketMul(run) {
   const s = Math.max(1, run.seasonNo || 1);
   return Math.round(Math.min(1.32, 1 + (s - 1) * 0.011) * 1000) / 1000;
+}
+
+/** 续约价：原价 ×1.1 ×行情，再按球市等级打折（每级 1%，最高 5%） */
+export function resignPriceOf(run, p) {
+  return Math.round(salaryOf(p) * 1.1 * marketMul(run) * (1 - marketDiscount(run)) * 2) / 2;
 }
 
 /** 赛季结束：记账 → 老化 → 退役 → 合同到期 */
@@ -557,7 +557,7 @@ export function runOffseason(run) {
       continue;
     }
     if (p.contract <= 0) {
-      p.resignPrice = Math.round(salaryOf(p) * 1.1 * marketMul(run) * 2) / 2;
+      p.resignPrice = resignPriceOf(run, p);
       expiring.push(p.id);
     }
   }
@@ -676,7 +676,7 @@ export function refreshLineup(run) {
 export function resign(run, pid, years = 3, { overCap = false } = {}) {
   const p = (run.roster || []).find((x) => x.id === pid);
   if (!p) return { ok: false, msg: '不在名单里' };
-  const price = p.resignPrice ?? Math.round(salaryOf(p) * 1.1 * marketMul(run) * 2) / 2;
+  const price = p.resignPrice ?? resignPriceOf(run, p);
   const nextCap = (run.cap || 0) - price;
   if (nextCap < 0 && !overCap) {
     return { ok: false, msg: `续约要 $${price}M，工资帽不够（还剩 $${run.cap}M）——打开「超帽」可以硬留，下季扣回来` };
@@ -714,7 +714,7 @@ export function signPlayer(run, player, { rookie = false, replace = false, overC
   // 新秀按新秀合同打折：这是王朝补强的主要途径，得让人签得起；老将/自由球员跟着市场行情涨
   const price = player.walkOn
     ? 0
-    : (rookie ? Math.round(player.salary * 0.65 * 2) / 2 : Math.round(player.salary * marketMul(run) * 2) / 2);
+    : (rookie ? Math.round(player.salary * 0.65 * 2) / 2 : Math.round(player.salary * marketMul(run) * (1 - marketDiscount(run)) * 2) / 2);
   // $0 的人（落选秀）不受工资帽限制——帽爆了也得能把名单凑满
   // 先核算替换后能用的空间。签不下来时不能裁人或提前触发球衣退役。
   const available = Math.round((run.cap + (cut?.price || 0)) * 10) / 10;
@@ -763,7 +763,7 @@ export function signPlayer(run, player, { rookie = false, replace = false, overC
 
 /** 进入下一季：赛季状态全部重置，名单和年龄带过去 */
 export function startNextSeason(run) {
-  if ((run.seasonNo || 1) >= dynastyLimit(run)) return run;
+  if ((run.seasonNo || 1) >= DYNASTY_MAX_SEASONS) return run;
   run.seasonNo = (run.seasonNo || 1) + 1;
   // 工资帽每年涨一点，给王朝留出补强空间（有上限，别通胀到没人记得约束）
   // 上季超帽（不管是硬签出来的还是名单本来就超了）：奢侈税从本季工资帽里扣

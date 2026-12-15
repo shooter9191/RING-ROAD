@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   ensureSocial, marketSummary, postGains, postHype, supportPlayer, criticizePlayer, postSeasonWrap,
   getRumors, respondRumor, advanceSocialSeason, marketStarFreeAgents, capLimit, fmtFans,
-  SOCIAL_BASE_FOLLOWERS, SOCIAL_POSTS_PER_SEASON,
+  marketDiscount, homeMarketBoost, teamBuffOff, playerFormBuff, tradeDiscount, consumeGameBuffs,
+  SOCIAL_BASE_FOLLOWERS, SHORT_MODE_FOLLOWERS, SOCIAL_POSTS_PER_SEASON,
 } from '../js/sim/social.js';
 import { ACHIEVEMENTS, checkAchievements } from '../js/data/achievements.js';
 
@@ -100,14 +101,14 @@ function makeRun(over = {}) {
 {
   const run = makeRun();
   const gains = postGains(run);
-  assert.equal(gains.hype, 3000);
-  assert.equal(gains.support, 2200);
-  assert.equal(gains.criticize, 2000);
-  assert.equal(gains.rumor['高'], 3300);
-  assert.equal(gains.wrap, 5000);
+  assert.equal(gains.hype, 5000);
+  assert.equal(gains.support, 3600);
+  assert.equal(gains.criticize, 3200);
+  assert.equal(gains.rumor['高'], 5500);
+  assert.equal(gains.wrap, 8000);
   assert.equal(marketSummary(run).postsLeft, 4);
   assert.equal(marketSummary(run).followers, 40000);
-  assert.equal(postGains(makeRun({ champion: true })).wrap, 18000);
+  assert.equal(postGains(makeRun({ champion: true })).wrap, 30000);
 }
 
 // 球市升级立刻兑现工资帽加成；大球市会出现愿意来投的球星
@@ -163,28 +164,84 @@ function makeRun(over = {}) {
   assert.equal(postHype(run).ok, false, '回应流言也占本赛季发帖次数');
 }
 
-// 成就：新增社媒/球市/半世纪顶流，并保留旧成就
+// 球市加成与发帖短期效果：折扣 / 主场 / 赛前喊话 / 力挺 / 批评 / 流言折扣
+{
+  const run = makeRun({
+    social: { followers: 2500000, posts: 0, seasonPosts: 0, postSeason: 1, feed: [], rumorReplies: {}, settledSeason: 0, wrapSeason: 0 },
+  });
+  assert.equal(marketDiscount(run), 0.03, '大球市：续约/自由球员 -3%');
+  assert.equal(homeMarketBoost(run), 3, '大球市：主场进攻 1.2 + 3×0.6');
+  // 赛前喊话：下一场进攻 +4，打完一场消耗
+  assert.equal(postHype(run).ok, true);
+  assert.equal(teamBuffOff(run), 4);
+  consumeGameBuffs(run);
+  assert.equal(teamBuffOff(run), 0);
+  // 力挺 3 场 / 批评 1 场
+  assert.equal(supportPlayer(run, 'p1').ok, true);
+  assert.equal(playerFormBuff(run, 'p1'), 0.2);
+  consumeGameBuffs(run);
+  consumeGameBuffs(run);
+  assert.ok(playerFormBuff(run, 'p1') > 0, '力挺还剩 1 场');
+  consumeGameBuffs(run);
+  assert.equal(playerFormBuff(run, 'p1'), 0);
+  assert.equal(criticizePlayer(run, 'p1').ok, true);
+  assert.equal(playerFormBuff(run, 'p1'), -0.18);
+  consumeGameBuffs(run);
+  assert.equal(playerFormBuff(run, 'p1'), 0, '批评只作用下一场');
+  // 回应流言：本季交易折扣，换季后失效
+  const rumors = getRumors(run, null);
+  assert.ok(rumors.length);
+  assert.equal(respondRumor(run, rumors[0]).ok, true);
+  assert.equal(tradeDiscount(run), 0.08);
+  run.seasonNo = 2;
+  assert.equal(tradeDiscount(run), 0, '交易折扣只在本季有效');
+}
+
+// 短赛程（单赛季 / 每日 / 每周）：起步 9 万粉、发帖涨粉 ×2
+{
+  const run = makeRun({
+    shortMode: true,
+    social: { followers: SHORT_MODE_FOLLOWERS, posts: 0, seasonPosts: 0, postSeason: 1, feed: [], rumorReplies: {}, settledSeason: 0, wrapSeason: 0 },
+  });
+  assert.equal(marketSummary(run).shortMode, true);
+  assert.ok(postGains(run).hype >= 10000, '短赛程涨粉翻倍');
+}
+
+// 摆烂赛季会掉粉，但不会跌出当前球市等级
+{
+  const run = makeRun({
+    phase: 'result',
+    season: { record: { w: 2, l: 8 }, games: [], idx: 10 },
+    social: { followers: 120000, posts: 0, seasonPosts: 0, postSeason: 1, feed: [], rumorReplies: {}, settledSeason: 0, wrapSeason: 0 },
+  });
+  const res = advanceSocialSeason(run);
+  assert.ok(res.gain < 0, '2 胜 8 负会掉粉');
+  assert.ok(run.social.followers >= 100000, '掉粉不跌破地区劲旅门槛');
+}
+
+// 成就：球市等级成就 + 单赛季挑战专属成就；半世纪 / 3000 万随 50 季一起取消
 {
   const ids = new Set(ACHIEVEMENTS.map((a) => a.id));
-  for (const id of ['social-first', 'social-100k', 'social-1m', 'market-big', 'social-30m', 'dynasty-10', 'dynasty-50', 'dynasty-50-social']) {
+  for (const id of ['social-first', 'social-100k', 'social-1m', 'market-big', 'social-10m', 'dynasty-10', 'free-champ', 'tight-champ', 'era-champ', 'nostar-champ', 'chain-4']) {
     assert.ok(ids.has(id), `缺成就 ${id}`);
   }
+  for (const id of ['social-30m', 'dynasty-50', 'dynasty-50-social']) assert.ok(!ids.has(id), `应删掉的成就 ${id}`);
   const store = new Map();
   globalThis.localStorage = {
     getItem: (k) => store.get(k) ?? null,
     setItem: (k, v) => store.set(k, String(v)),
   };
   const run = makeRun({
-    phase: 'legacy',
-    career: { seasons: 50, w: 300, l: 200, titles: 3 },
-    social: { followers: 30000000, posts: 1, feed: [], rumorReplies: {} },
+    phase: 'result',
+    career: { seasons: 10, w: 60, l: 40, titles: 2 },
+    social: { followers: 10000000, posts: 1, feed: [], rumorReplies: {} },
   });
   const got = checkAchievements(run).map((a) => a.id);
-  assert.ok(got.includes('social-30m'));
-  assert.ok(got.includes('dynasty-50'));
-  assert.ok(got.includes('dynasty-50-social'));
-  assert.ok(fmtFans(30000000).includes('3000 万'));
+  assert.ok(got.includes('social-10m'));
+  assert.ok(got.includes('dynasty-10'));
+  assert.ok(!got.includes('dynasty-50'));
+  assert.ok(fmtFans(10000000).includes('1000 万'));
   delete globalThis.localStorage;
 }
 
-console.log('✓ 球队社媒：4 次发帖、球市帽、大球市球星来投、流言回应、成就与旧档兼容');
+console.log('✓ 球队社媒：4 次发帖、球市帽与折扣、主场、发帖短期效果、流言折扣、掉粉、成就与旧档兼容');

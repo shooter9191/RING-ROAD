@@ -5,6 +5,7 @@ import { hashStr } from '../ui/hash.js';
 import { overallOf, salaryOf } from './ratings.js';
 
 export const SOCIAL_BASE_FOLLOWERS = 40000;
+export const SHORT_MODE_FOLLOWERS = 90000; // 单赛季 / 每日 / 每周：起步就接近地区劲旅，短局也吃得到球市效果
 export const SOCIAL_POSTS_PER_SEASON = 4;
 
 export const MARKET_TIERS = [
@@ -13,7 +14,6 @@ export const MARKET_TIERS = [
   { id: 2, name: '全国热门', min: 500000, capBonus: 2, starSlots: 1, discount: 0.03, desc: '每季会有一位球星愿意来投。' },
   { id: 3, name: '大球市', min: 2500000, capBonus: 3, starSlots: 2, discount: 0.06, desc: '自由市场和镜头都会往这里靠。' },
   { id: 4, name: '超级大球市', min: 10000000, capBonus: 4, starSlots: 3, discount: 0.1, desc: '超级明星开始主动递话。' },
-  { id: 5, name: '世界级豪门', min: 30000000, capBonus: 5, starSlots: 4, discount: 0.12, desc: '整座城市都是你的主场。' },
 ];
 
 const BASE_CAP = 140;
@@ -50,6 +50,13 @@ export function ensureSocial(run) {
     s.seasonPosts = Math.max(s.seasonPosts, used);
   }
   if (!s.rumorReplies || typeof s.rumorReplies !== 'object') s.rumorReplies = {};
+  // 发帖带来的短期效果：下一场球队进攻、球员手感、本季交易折扣
+  if (!s.buffs || typeof s.buffs !== 'object') s.buffs = {};
+  const b = s.buffs;
+  if (!b.team || !(b.team.games > 0)) b.team = null;
+  if (!b.players || typeof b.players !== 'object') b.players = {};
+  for (const [id, v] of Object.entries(b.players)) if (!v || !(v.games > 0)) delete b.players[id];
+  if (!b.trade || b.trade.season !== seasonOf(run) || !(b.trade.discount > 0)) b.trade = null;
   if (!Number.isFinite(s.settledSeason)) s.settledSeason = 0;
   if (!Number.isFinite(s.wrapSeason)) s.wrapSeason = 0;
   if (!Number.isFinite(s.lastGain)) s.lastGain = 0;
@@ -75,6 +82,47 @@ export function capLimit(run) {
   return round1(base + socialCapBonus(run));
 }
 
+/** 球市等级带来的续约 / 自由球员折扣：每级 1%，最高 5% */
+export function marketDiscount(run) {
+  return marketTierOf(run).id * 0.01;
+}
+
+/** 主场进攻加成：基础 +1.2，球市每级再 +0.6（最高 4.2） */
+export function homeMarketBoost(run) {
+  return 1.2 + marketTierOf(run).id * 0.6;
+}
+
+/** 发帖后的短期效果（引擎、交易与界面共用） */
+export function teamBuffOff(run) {
+  const s = ensureSocial(run);
+  return s.buffs.team ? s.buffs.team.off : 0;
+}
+
+export function playerFormBuff(run, playerId) {
+  const s = ensureSocial(run);
+  const b = s.buffs.players[playerId];
+  return b ? b.form : 0;
+}
+
+export function tradeDiscount(run) {
+  const s = ensureSocial(run);
+  return s.buffs.trade ? s.buffs.trade.discount : 0;
+}
+
+/** 每打完一场，消耗一次「下一场」类效果；交易折扣按季过期，赛季结算不会清掉 */
+export function consumeGameBuffs(run) {
+  const s = ensureSocial(run);
+  const b = s.buffs;
+  if (b.team) {
+    b.team.games -= 1;
+    if (b.team.games <= 0) b.team = null;
+  }
+  for (const [id, v] of Object.entries(b.players)) {
+    v.games -= 1;
+    if (v.games <= 0) delete b.players[id];
+  }
+}
+
 export function marketSummary(run) {
   const s = ensureSocial(run);
   const followers = s.followers;
@@ -94,6 +142,10 @@ export function marketSummary(run) {
     gateM,
     capLimit: capLimit(run),
     capBonus: tier.capBonus,
+    discount: marketDiscount(run),
+    homeBoost: homeMarketBoost(run),
+    shortMode: run?.shortMode === true,
+    buffs: s.buffs,
     postsLeft: Math.max(0, SOCIAL_POSTS_PER_SEASON - s.seasonPosts),
     seasonPosts: s.seasonPosts,
     lastGain: s.lastGain || 0,
@@ -101,20 +153,20 @@ export function marketSummary(run) {
 }
 
 function tierMul(tier) {
-  return 1 + tier.id * 0.12;
+  return 1 + tier.id * 0.15;
 }
 
 // 按当前球市计算，按钮预览与实际发帖共用。
 export function postGains(run) {
   const fans = socialFollowers(run);
-  const factor = tierMul(marketTierOf(run, fans));
+  const factor = tierMul(marketTierOf(run, fans)) * (run?.shortMode === true ? 2 : 1);
   const gain = (pct, floor, mult = 1) => Math.round(Math.max(floor, fans * pct) * mult * factor / 100) * 100;
   return {
-    hype: gain(0.035, 3000),
-    support: gain(0.032, 2200),
-    criticize: gain(0.024, 1800, 1.12),
-    wrap: run.champion ? gain(0.12, 12000, 1.5) : gain(0.05, 5000),
-    rumor: { 高: gain(0.025, 2500, 1.3), 中: gain(0.025, 2500, 1.1), 低: gain(0.025, 2500, 0.9) },
+    hype: gain(0.07, 5000),
+    support: gain(0.06, 3600),
+    criticize: gain(0.05, 2900, 1.12),
+    wrap: run.champion ? gain(0.2, 20000, 1.5) : gain(0.08, 8000),
+    rumor: { 高: gain(0.045, 4200, 1.3), 中: gain(0.045, 4200, 1.1), 低: gain(0.045, 4200, 0.9) },
   };
 }
 
@@ -201,7 +253,9 @@ export function postHype(run) {
     '对面的球迷也来看看', '这条文案比上一条有劲',
   ]);
   const entry = pushEntry(run, { kind: 'hype', title: pick.title, text: pick.text, comments, gain, tag: '赛前' });
-  return { ok: true, gain, entry, msg: `发出去了，涨了 ${fmtFans(gain)}` };
+  // 赛前喊话：下一场球队进攻加成（打完一场就消耗掉）
+  s.buffs.team = { games: 1, off: 4, label: '赛前喊话' };
+  return { ok: true, gain, entry, msg: `发出去了，涨了 ${fmtFans(gain)}；下一场进攻 +4` };
 }
 
 export function postPlayerTake(run, playerId, mode = 'support') {
@@ -236,7 +290,14 @@ export function postPlayerTake(run, playerId, mode = 'support') {
     gain,
     tag: criticize ? '批评' : '力挺',
   });
-  return { ok: true, gain, entry, msg: `发出去了，涨了 ${fmtFans(gain)}` };
+  // 力挺：该球员接下来 3 场手感提升；点名批评：涨粉更多，但他下一场手感下滑
+  s.buffs.players[playerId] = criticize
+    ? { games: 1, form: -0.18, label: '批评' }
+    : { games: 3, form: 0.2, label: '力挺' };
+  return {
+    ok: true, gain, entry,
+    msg: `发出去了，涨了 ${fmtFans(gain)}；${criticize ? `${p.cn}下一场手感下滑` : `${p.cn}接下来 3 场手感提升`}`,
+  };
 }
 
 export function supportPlayer(run, playerId) {
@@ -365,7 +426,9 @@ export function respondRumor(run, rumor) {
     tag: rumor.trust === '高' ? '高可信' : rumor.trust === '中' ? '中等可信' : '低可信',
   });
   s.rumorReplies[rumor.id] = { seasonNo: seasonOf(run), gain };
-  return { ok: true, gain, entry, msg: `回应已发出，涨了 ${fmtFans(gain)}` };
+  // 回应流言：本季交易谈判时对方承担 8% 薪资（换进来的人按 92% 计）
+  s.buffs.trade = { season: seasonOf(run), discount: 0.08, label: '流言回应' };
+  return { ok: true, gain, entry, msg: `回应已发出，涨了 ${fmtFans(gain)}；本季交易谈判 -8% 薪资` };
 }
 
 export function advanceSocialSeason(run) {
@@ -381,13 +444,18 @@ export function advanceSocialSeason(run) {
   const champion = !!run.champion;
   const madePlayoffs = champion || !!run.eliminated || (run.season?.seed && run.season.seed <= 8) || (run.bracket && (run.bracket.round ?? -1) >= 0);
   const posts = Math.min(SOCIAL_POSTS_PER_SEASON, s.seasonPosts || 0);
+  // 涨粉跟着战绩和发帖走；摆烂会掉粉（没进季后赛且胜率不到 35%）
+  const slump = !champion && !madePlayoffs && winPct < 0.35;
   const rate = clamp(
-    0.025 + winPct * 0.055 + (champion ? 0.1 : madePlayoffs ? 0.02 : 0) + posts * 0.015 + beforeTier.id * 0.008,
-    0, 0.3,
+    0.05 + winPct * 0.16 + (champion ? 0.2 : madePlayoffs ? 0.04 : 0) + posts * 0.02 + beforeTier.id * 0.012 - (slump ? 0.16 : 0),
+    -0.08, 0.6,
   );
   let gain = Math.round(s.followers * rate);
-  if (champion) gain += Math.round(Math.max(8000, s.followers * 0.02) * (1 + beforeTier.id * 0.15));
-  s.followers = Math.max(0, Math.round(s.followers + gain));
+  if (champion) gain += Math.round(Math.max(12000, s.followers * 0.04) * (1 + beforeTier.id * 0.15));
+  let next = Math.max(0, s.followers + gain);
+  if (gain < 0) next = Math.max(next, beforeTier.min); // 等级不掉，最多跌回本级门槛
+  gain = next - s.followers;
+  s.followers = next;
   const afterTier = marketTierOf(run, s.followers);
   applyTierCap(run, beforeTier, afterTier);
   s.lastGain = gain;
@@ -397,7 +465,9 @@ export function advanceSocialSeason(run) {
     : `第 ${season} 季：${rec.w || 0} 胜 ${rec.l || 0} 负`;
   const text = champion
     ? `冠军带来的不只是奖杯，还有整座城市的关注。球队社媒一夜涨了 ${fmtFans(gain)}。`
-    : `${rec.w || 0} 胜 ${rec.l || 0} 负的赛季结束了。休赛期从 ${fmtFans(gain)} 新球迷开始，下一季继续经营这座城。`;
+    : gain < 0
+      ? `${rec.w || 0} 胜 ${rec.l || 0} 负的赛季结束了。成绩不好，球队社媒掉了 ${fmtFans(-gain)} 粉丝，休赛期得把场子找回来。`
+      : `${rec.w || 0} 胜 ${rec.l || 0} 负的赛季结束了。休赛期从 ${fmtFans(gain)} 新球迷开始，下一季继续经营这座城。`;
   const comments = [];
   if (champion) comments.push('冠军吸粉是真的', '游街！游街！');
   else if (winPct >= 0.5) comments.push('战绩还行，继续攒粉', '休赛期看操作');

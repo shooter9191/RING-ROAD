@@ -1,9 +1,10 @@
-// 王朝结算：50 季（或自己收尾）之后，把穹顶上的球衣换算成分数，可以传排行榜。
+// 王朝结算：15 季（或自己收尾）之后，把穹顶上的球衣换算成分数，可以传排行榜。
 import { el, toast } from '../ui/dom.js';
 import { money } from '../ui/chrome.js';
 import { saveState, loadState, pushRecord, newRun } from '../state.js';
 import { confirmNewRun } from '../ui/cover.js';
-import { endDynasty, dynastyLimit } from '../dynasty.js';
+import { endDynasty, DYNASTY_MAX_SEASONS } from '../dynasty.js';
+import { isRankedRun, applyChallenge, CHALLENGE_BY_ID } from '../data/challenges.js';
 import { fetchTop, submitScore, submitChallenge, renderBoard } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
 import { buildDynastyCard, shareCard } from '../ui/share-card.js';
@@ -34,7 +35,7 @@ function paint(host, app) {
 
   const head = el('div.lg-head');
   const left = el('div.lg-left');
-  left.append(el('h1', { text: L.seasons < dynastyLimit(run) ? '你给这段王朝收了尾' : `第 ${L.seasons} 季，王朝落幕` }));
+  left.append(el('h1', { text: L.seasons < DYNASTY_MAX_SEASONS ? '你给这段王朝收了尾' : `第 ${L.seasons} 季，王朝落幕` }));
   left.append(el('p.sub', {
     text: `从扩张队到第 ${L.seasons} 季。穹顶上的每一件球衣，都按季数、冠军、队史得分、巅峰和个人荣誉折算成评分，加起来就是穹顶总分。`,
   }));
@@ -86,6 +87,12 @@ function paint(host, app) {
   const isDev = new URLSearchParams(location.search).get('dev') === '1';
   const autoUpload = async () => {
     if (isDev) { hint.textContent = '调试模式：不上传'; fetchTop().then(({ top, online }) => renderBoard(board, { top, online })); return; }
+    // 只有标准局进王朝排行榜；自选/挑战等非标准局只在本地留档
+    if (!isRankedRun(run)) {
+      hint.textContent = '非标准局（自选 / 挑战）不计入王朝排行榜。';
+      fetchTop().then(({ top, online }) => renderBoard(board, { top, online }));
+      return;
+    }
     // 已经传过就不再重复提交，只把榜单拉下来
     if (run.legacySubmitted) {
       hint.textContent = '这个王朝已经上传过了（不会重复占榜）';
@@ -146,6 +153,7 @@ function paint(host, app) {
   again.onclick = () => confirmNewRun(() => {
     archive(run);
     app.state = newRun({ mode: run.mode || 'blind' });
+    applyChallenge(app.state, CHALLENGE_BY_ID.standard);
     app.state.phase = 'team';
     saveState(app.state);
     app.go('team');
@@ -193,6 +201,9 @@ function archive(run) {
     losses: run.career?.l || 0,
     season: L.seasons || 0,
     dynasty: L.score || 0,
+    mode: run.mode,
+    challenge: run.challenge && run.challenge.id !== 'standard' ? run.challenge.name : null,
+    ranked: isRankedRun(run),
     // 存一份完整数据：万一这次没传上去，之后还能从本地补传
     seed: run.seed,
     legacy: {

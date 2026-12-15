@@ -1,5 +1,24 @@
 # 改动记录
 
+## 2026-12-15 取消 50 季 + 赛制分家（标准 / 每日每周 / 挑战 / 娱乐局）+ 社媒并入主线
+
+- **取消 50 季（轻量化）**：`DYNASTY_MAX_SEASONS` 50 → **15**，删除 `dynastyLimit(run)` 与 `run.dynastyLimit`；建队页「王朝长度」选择器、休赛期「延长到 50 季」按钮、任务文案里的 50 季全部移除；成就删 `dynasty-50` / `dynasty-50-social` / `social-30m`（顶流豪门改为 1000 万粉 `social-10m`）；球市删 `世界级豪门（3000 万）` 档，顶级为 `超级大球市（1000 万，+$4M / 3 星 / -10%）`；旧档（`seasonNo≥15`）同样收官；`docs/*`、帮助弹窗、onboarding、注释同步。
+- **赛制重分**（`js/data/challenges.js` 重写，`CHALLENGES` 加 `group` 分组）：
+  - 标准局（盲选 · 最多 15 季）→ 唯一下王朝排行榜；每日 1 季 / 每周 5 季（盲选）→ 种子榜，打完即结束（`canContinueDynasty` 为 false，结算页不再显示「进入休赛期」）。
+  - **挑战** = 条件链 链一~链四（只能盲选，单赛季；夺冠通关解锁下一关）。
+  - **娱乐局** = 自由组队 / 工资帽紧箍咒 / 80–90 年代 / 无超巨（`free: true`，只能自选，单赛季；原「自选模式」按钮并入「开启王朝」弹窗，`index.html` 删除 `start-free` 按钮与 `main.js` 处理）。
+  - 选人方式写死：`applyChallenge` 按赛制强制 `run.mode`（娱乐局 `free`、其余 `blind`）；`draft.js` 去掉「切到盲选/切到自选」开关并按 `runKind` 纠正。
+  - 开局弹窗按 4 组渲染（标题 + 说明），每日/每周组带种子榜链接。
+  - 只标准局上王朝榜：`legacy.js` 的 `submitScore` / `submitChallenge` 加 `isRankedRun` 守卫并提示；`recover.js` 补传按 `isRankedRun(save)` / 记录的 `ranked` / `mode` / `challenge` 过滤；旧档非标准局可继续打完但不上传。
+  - 单赛季结算（`result.js`）：夺冠 → 「单赛季通关 · 点亮徽章「X」」+ 新徽章 toast；未夺冠 → 明确不算通关；每日/每周到点结束提示；「重开一局」对娱乐局同样走 `applyChallenge`。
+  - **徽章 + 成就**：新增 `js/data/badges.js`（8 枚：自由组队冠军、紧箍咒冠军、年代冠军、无超巨冠军、链一~四通关；localStorage `r2r.badges`）；`achievements.js` 新增 5 个单季成就（`free-champ` 自选之王、`tight-champ`、`era-champ`、`nostar-champ`、`chain-4` 链式通关）；数据馆新增「单赛季徽章」墙。
+- **社媒并入主线**（`js/sim/social.js` + 引擎/交易/续约/UI）：
+  - 球市等级效果：工资帽 +$0–4M（原有）；**续约/自由球员折扣** 每级 1%、最高 4%（`marketDiscount`；`dynasty.js` 新增 `resignPriceOf`，`runOffseason` / `resign` / `signPlayer` 与 `offseason.js` 显示折后价）；**主场进攻** `1.2 + 0.6×等级`（`homeMarketBoost`，`engine.js` 的 `createGame` 使用）；球星来投保留。
+  - **发帖短期效果**（`run.social.buffs`）：赛前喊话 → 下一场进攻 +4（`teamBuffOff`，`settleGame` 用 `consumeGameBuffs` 消耗）；力挺 → 该球员 3 场 `form +0.2`、点名批评 → 1 场 `form -0.18`（`engine.js` 读 `playerFormBuff`）；回应流言 → 本季交易对方承担 8% 薪资（`tradeDiscount`；`trade.js` 的 `applyRumorDiscount` 重算 `delta` 与换入薪资）。
+  - **涨粉节奏**：`postGains` 上调（喊话 7%/5000、力挺 6%/3600、批评 5%/2900×1.12、流言 4.5%/4200×1.3、总结 8%/8000、冠军 20%/20000×1.5）；`tierMul` 每级 +15%；赛季涨幅 = 5% + 胜率×16% + 冠军 20% / 季后赛 4% + 发帖×2% + 球市×1.2%；摆烂（未进季后赛且胜率<35%）-16% → 掉粉但不跌出当前等级；短赛程（单赛季/每日/每周）起步 9 万粉、发帖 ×2。
+  - **UI**：赛季页右栏常驻「球市」卡（粉丝、等级、进度、当前/下一级加成、生效中 buff、经营按钮）；社媒页放大（1280 宽、粉丝 96px、按钮 52px），4 格球市效果、生效中效果条、按钮标注效果、短赛程说明；结算页新增社媒涨粉/升级行；onboarding / 帮助弹窗文案更新；`css/social.css` + `css/endgame.css` + `css/challenge.css` 样式。
+- **测试**：`social-check.mjs` 更新数值并加 buffs/折扣/掉粉/短赛程用例；`season-goals-check.mjs` 改 15 季上限；`dynasty-check` / `league-check` 去掉 `dynastyLimit` 参数；新增 `tools/modes-check.mjs`（赛制、徽章/成就、主场与续约折扣）并接入 `npm test`；10 套全绿、构建通过；本地实机验证了开局弹窗分组、娱乐局自选/标准局盲选、单赛季结算徽章、赛季页球市卡、社媒页放大。
+
 ## 2026-12-15 关键球收起、扣篮实录、社媒次数与 15 季王朝
 
 - 关键球执行后立即回到球场，也可只把这次决定交给教练。修复暂停、读秒归零和加时衔接，手机端常驻操作栏。

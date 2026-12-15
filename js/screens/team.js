@@ -4,6 +4,7 @@ import { jerseySvg, lighten, darken } from '../ui/cards.js';
 import { applyTeamTheme } from '../ui/theme.js';
 import { CITIES, NICKNAMES, PALETTES } from '../data/league.js';
 import { saveState, CAP, ROSTER_SIZE } from '../state.js';
+import { runKind, runLabel } from '../data/challenges.js';
 
 export function render(host, app) {
   const run = app.state;
@@ -84,17 +85,21 @@ export function render(host, app) {
   colorSec.append(colorRow);
   form.append(colorSec);
 
+  // 赛程长度：标准局固定 15 季；短赛程（自选/挑战/每日/每周）写清这局打多久、怎么算成功
+  const shortMode = run.shortMode === true || !!run.period;
   const length = el('section.ts-sec');
-  length.append(el('h3', { text: '王朝长度' }));
-  const choices = el('div.chips');
-  const hint = el('p.ts-note');
-  for (const [limit, label] of [[15, '15 季 · 标准'], [50, '50 季 · 长线']]) {
-    const button = el('button.chip', { text: label });
-    button.dataset.limit = limit;
-    button.onclick = () => { run.dynastyLimit = limit; sync(); };
-    choices.append(button);
+  length.append(el('h3', { text: '赛程长度' }));
+  if (shortMode) {
+    const kind = runKind(run);
+    const name = runLabel(run);
+    length.append(el('p.ts-note', {
+      text: run.period
+        ? `${name}：盲选，${run.period.sprint === 1 ? '只打 1 季' : `打 ${run.period.sprint} 季`}，按种子榜计分，打完即结束。`
+        : `${kind === 'casual' ? '娱乐局（自选）' : '挑战（盲选）'} · ${name}：单赛季，拿到总冠军才算通关（有专属成就和徽章），不计入王朝排行榜。`,
+    }));
+  } else {
+    length.append(el('p.ts-note', { text: '标准局：一个王朝最多 15 季，每年休赛期都可以提前收官；按穹顶总分上王朝排行榜。' }));
   }
-  length.append(choices, hint);
   form.append(length);
 
   const actions = el('div.ts-actions');
@@ -137,14 +142,6 @@ export function render(host, app) {
       <div><dt>缩写</dt><dd>${t.abbr}</dd></div>`;
 
     host.querySelectorAll('.chips .chip').forEach((c) => c.classList.remove('is-on'));
-    for (const button of choices.children) {
-      const selected = Number(button.dataset.limit) === (run.dynastyLimit ?? 50);
-      button.classList.toggle('is-on', selected);
-      button.setAttribute('aria-pressed', String(selected));
-    }
-    hint.textContent = run.dynastyLimit === 15
-      ? '第 15 季休赛期收官，也可延长到 50 季。'
-      : '挑战半世纪成就。每年休赛期都可以提前收官。';
     host.querySelectorAll('.palettes .palette').forEach((c) => c.classList.remove('is-on'));
     host.querySelector(`.chips .chip[data-id="${CITIES.find((c) => c.name === t.city)?.id}"]`)?.classList.add('is-on');
     host.querySelectorAll('.chips')[1]?.querySelector(`.chip[data-id="${NICKNAMES.find((n) => n.name === t.name)?.id}"]`)?.classList.add('is-on');

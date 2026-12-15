@@ -1,7 +1,7 @@
 // 赛季目标边界 + 两种比赛入口共用的记账路径。
 import assert from 'node:assert/strict';
 import { newRun, autoLineup, buildSchedule, simulateStandings } from '../js/state.js';
-import { signPlayer, recomputeCap, startNextSeason, endDynasty } from '../js/dynasty.js';
+import { signPlayer, recomputeCap, startNextSeason, endDynasty, DYNASTY_MAX_SEASONS } from '../js/dynasty.js';
 import { POOL } from '../js/data/players.js';
 import { findTeam } from '../js/data/teams.js';
 import { shotLabel } from '../js/ui/final-shot.js';
@@ -11,22 +11,16 @@ import { GOALS, selectGoal, goalProgress, claimTraining } from '../js/sim/season
 
 {
   const run = newRun({ seed: 1800 });
-  assert.equal(run.dynastyLimit, 15, '新王朝默认 15 季');
+  assert.equal(DYNASTY_MAX_SEASONS, 15, '一个王朝最多 15 季');
   run.seasonNo = 15;
   const old = structuredClone(run);
-  delete old.dynastyLimit;
   startNextSeason(run);
   assert.equal(run.seasonNo, 15, '收官后不能误开第 16 季');
   assert.equal(endDynasty(run).seasons, 15);
   startNextSeason(old);
-  assert.equal(old.seasonNo, 16, '无期限字段的老档继续原有赛程');
-  const long = newRun({ seed: 1800, dynastyLimit: 50 });
-  long.seasonNo = 49;
-  startNextSeason(long);
-  startNextSeason(long);
-  assert.equal(long.seasonNo, 50, '长局可开第 50 季，但不能开第 51 季');
+  assert.equal(old.seasonNo, 15, '旧档同样按 15 季上限收官');
 }
-console.log('✓ 王朝默认 15 季，长期与旧档 50 季');
+console.log('✓ 王朝上限 15 季（不能误开第 16 季）');
 
 function team() {
   const run = newRun({ seed: 96653 });

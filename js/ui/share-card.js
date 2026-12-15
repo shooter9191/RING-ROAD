@@ -217,7 +217,7 @@ export async function buildShareCard(run, champion) {
   return c;
 }
 
-/** 王朝结算分享图：50 季生涯、冠军、穹顶球衣 */
+/** 王朝结算分享图：王朝生涯、冠军、穹顶球衣 */
 export async function buildDynastyCard(run) {
   const c = document.createElement('canvas');
   c.width = W;

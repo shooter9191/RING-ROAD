@@ -8,6 +8,7 @@ import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { overallOf, POS_CN } from '../sim/ratings.js';
 import { draftBudget } from '../sim/draft-budget.js';
 import { SYSTEM_BY_ID } from '../data/systems.js';
+import { runKind, runLabel } from '../data/challenges.js';
 import {
   dealHand, pickCard, reroll, saveState, ROSTER_SIZE, MIN_PRICE,
   BANDS, DRAFT_SLOTS, ROLE_CN, slotAt, slotRole,
@@ -22,6 +23,12 @@ const serial = (i) => String(i + 1).padStart(2, '0');
 export function render(host, app) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
+  // 赛制定死选人方式：娱乐局只能自选；标准局、每日每周、挑战只能盲选
+  const wantFree = runKind(run) === 'casual';
+  if (wantFree !== (run.mode === 'free')) {
+    run.mode = wantFree ? 'free' : 'blind';
+    saveState(run);
+  }
   if (run.phase === 'system') { app.go('system'); return; }
   if (run.phase !== 'draft') { app.go(run.phase === 'lineup' ? 'lineup' : 'season'); return; }
   if (!run.draft.hand.length) dealHand(run, POOL);
@@ -36,19 +43,8 @@ function paint(host, app) {
   host.innerHTML = '';
 
   host.append(appBar(run, {
-    step: `${run.challenge && run.challenge.id !== 'standard' ? run.challenge.name + ' · ' : ''}${free ? '自选' : '盲选'} · 第 ${idx + 1} 签`,
-    right: [
-      {
-        label: free ? '切到盲选' : '切到自选',
-        onClick: () => {
-          run.mode = free ? 'blind' : 'free';
-          saveState(run);
-          toast(run.mode === 'blind' ? '盲选模式：牌面回到暗牌' : '自选模式：名字全部摊开');
-          selected = -1;
-          paint(host, app);
-        },
-      },
-    ],
+    step: `${runLabel(run)} · ${free ? '自选' : '盲选'} · 第 ${idx + 1} 签`,
+    right: [],
     onExit: () => { saveState(run); app.go('title'); },
   }));
 

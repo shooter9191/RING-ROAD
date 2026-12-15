@@ -1,6 +1,6 @@
 // 常规赛：10 场，赛程 + 排名 + 下一场对手 + 赛前侦察。点进去才是临场指挥。
 import { el, toast } from '../ui/dom.js';
-import { appBar, sectionTitle } from '../ui/chrome.js';
+import { appBar, sectionTitle, money } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
 import { teamProfile, overallOf } from '../sim/ratings.js';
 import { simulateStandings, saveState, buildSchedule, oppSeed } from '../state.js';
@@ -11,8 +11,10 @@ import { GOALS, selectGoal } from '../sim/season-goals.js';
 import { goalPanel } from '../ui/season-goals.js';
 import { PLANS, PLAN_BY_ID, scoutReport, recommendPlan } from '../data/scouting.js';
 import {
-  dynastyLimit, activePool, prepareGameLineup, rivalOf,
+  DYNASTY_MAX_SEASONS, activePool, prepareGameLineup, rivalOf,
 } from '../dynasty.js';
+import { runKind, runLabel } from '../data/challenges.js';
+import { marketSummary, fmtFans } from '../sim/social.js';
 import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
 import { STORIES, STORY_BY_ID, applyStoryEffect } from '../data/stories.js';
@@ -32,8 +34,14 @@ function paint(host, app) {
   host.innerHTML = '';
   const tradeOpen = canTrade(run);
   maybeStory(run);
+  const kind = runKind(run);
+  const step = kind === 'daily' || kind === 'weekly'
+    ? `${kind === 'daily' ? '每日挑战' : '每周冲刺'} · 第 ${run.seasonNo || 1} / ${run.period?.sprint || 1} 季`
+    : kind === 'standard'
+      ? `常规赛 · 第 ${run.seasonNo || 1} / ${DYNASTY_MAX_SEASONS} 季`
+      : `${kind === 'casual' ? '娱乐局' : '挑战'} · 单赛季（${runLabel(run)}）`;
   host.append(appBar(run, {
-    step: `常规赛 · 第 ${run.seasonNo || 1} / ${dynastyLimit(run)} 季`,
+    step,
     right: [
       { label: `${run.season.record.w} 胜 ${run.season.record.l} 负` },
       { label: '阵容', onClick: () => app.go('lineup') },
@@ -82,8 +90,10 @@ function paint(host, app) {
   left.append(scheduleList(run, idx));
   wrap.append(left);
 
-  // 右：排名
-  wrap.append(standings(run, profile));
+  // 右：球市卡 + 排名
+  const side = standings(run, profile);
+  side.insertBefore(marketCard(run, app), side.firstChild);
+  wrap.append(side);
   host.append(wrap);
 }
 
@@ -387,6 +397,51 @@ function scheduleList(run, idx) {
   });
   sec.append(list);
   return sec;
+}
+
+/** 赛季页常驻球市卡：粉丝、等级、剩余发帖、这级给什么、下一级解锁什么 */
+function marketCard(run, app) {
+  const social = marketSummary(run);
+  const card = el('section.se-market');
+  card.style.setProperty('--c', run.team.palette.primary);
+  const head = el('div.sm-head');
+  head.append(el('span', { text: '球市' }));
+  head.append(el('b', { text: social.tier.name }));
+  card.append(head);
+  const line = el('div.sm-fans');
+  line.append(el('b', { text: fmtFans(social.followers) }));
+  line.append(el('span', { text: social.postsLeft ? `还剩 ${social.postsLeft} 次发帖` : '本季发帖已用完' }));
+  card.append(line);
+  const track = el('div.soc-progress');
+  const fill = el('i');
+  fill.style.width = `${Math.max(0, Math.min(100, Math.round(social.progress * 100)))}%`;
+  track.append(fill);
+  card.append(track);
+  card.append(el('p.sm-now', {
+    text: `当前：工资帽 ${social.capBonus ? `+$${money(social.capBonus)}M` : '+$0M'} · 续约/自由球员 ${social.discount ? `-${Math.round(social.discount * 100)}%` : '无折扣'} · 主场进攻 +${social.homeBoost.toFixed(1)}${social.tier.starSlots ? ` · 球星引力 ${social.tier.starSlots} 位` : ''}`,
+  }));
+  if (social.next) {
+    const nx = social.next;
+    card.append(el('p.sm-next', {
+      text: `再涨 ${fmtFans(nx.min - social.followers)} 升「${nx.name}」：工资帽 +$${nx.capBonus}M · 续约/自由球员 -${nx.id}% · 主场 +${(1.2 + nx.id * 0.6).toFixed(1)}${nx.starSlots ? ` · 球星 ${nx.starSlots} 位` : ''}`,
+    }));
+  } else {
+    card.append(el('p.sm-next', { text: '已经站在联盟商业价值的顶端。' }));
+  }
+  const buffTxt = [];
+  const b = social.buffs;
+  if (b.team) buffTxt.push('下一场进攻 +4（赛前喊话）');
+  if (b.trade) buffTxt.push(`本季交易 -${Math.round(b.trade.discount * 100)}% 薪资（流言回应）`);
+  for (const [id, v] of Object.entries(b.players)) {
+    const p = (run.roster || []).find((x) => x.id === id);
+    if (p) buffTxt.push(`${p.cn} ${v.form > 0 ? '手感+' : '手感-'}（${v.games} 场）`);
+  }
+  if (buffTxt.length) card.append(el('p.sm-buffs', { text: `生效中：${buffTxt.join(' · ')}` }));
+  card.append(el('button.btn.btn-primary.btn-sm.se-market-btn', {
+    text: social.postsLeft ? `经营社媒 · 剩 ${social.postsLeft} 次发帖` : '看看社媒',
+    onclick: () => { saveState(run); app.go('social'); },
+  }));
+  return card;
 }
 
 function standings(run, profile) {

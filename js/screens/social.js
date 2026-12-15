@@ -45,10 +45,10 @@ function postControls(run, social, onChange) {
     announceAchievements(run);
     onChange?.();
   }
-  return (label, gain, publish, style = 'btn-outline.btn-sm') => {
+  return (label, gain, publish, style = 'btn-outline.btn-sm', extra = '') => {
     const btn = el(`button.btn.soc-action.${style}`, { text: label });
     btn.disabled = !social.postsLeft;
-    btn.append(el('small', { text: btn.disabled ? '次数已用完' : `+${fmtFans(gain)}` }));
+    btn.append(el('small', { text: btn.disabled ? '次数已用完' : `+${fmtFans(gain)}${extra ? ` · ${extra}` : ''}` }));
     btn.onclick = () => finish(publish());
     return btn;
   };
@@ -79,7 +79,7 @@ function paint(host, app) {
   const head = el('div.soc-head');
   head.append(el('p.eyebrow', { html: '<i></i>球队自媒体' }));
   head.append(el('h1', { text: '把球队做成一座城' }));
-  head.append(el('p.sub', { text: '发帖涨粉，回应交易流言。粉丝越多，球市越大——工资帽更高，超级明星也更愿意来投。' }));
+  head.append(el('p.sub', { text: '发帖涨粉，回应交易流言。粉丝越多，球市越大——工资帽更高、续约和自由球员更便宜、主场更凶，超级明星也更愿意来投。发帖还会给下一场 / 本季的交易带来实际加成。' }));
   wrap.append(head);
 
   const hero = el('div.soc-hero');
@@ -97,12 +97,15 @@ function paint(host, app) {
   fans.append(track);
   fans.append(el('p.soc-next', {
     text: social.next
-      ? `再涨 ${fmtFans(social.next.min - social.followers)} 升至「${social.next.name}」，工资帽 +$${social.next.capBonus - social.capBonus}M`
+      ? `再涨 ${fmtFans(social.next.min - social.followers)} 升至「${social.next.name}」：工资帽 +$${social.next.capBonus - social.capBonus}M · 续约/自由球员 -${social.next.id}% · 主场 +${((social.next.id - social.tier.id) * 0.6).toFixed(1)}${social.next.starSlots ? ` · 球星 ${social.next.starSlots} 位` : ''}`
       : '已经站在联盟商业价值的顶端。',
   }));
   fans.append(el('p.soc-marketline', {
     text: `主场热度：上座率 ${social.attendancePct}% · 门票与周边约 $${money(social.gateM)}M/季`,
   }));
+  if (social.shortMode) {
+    fans.append(el('p.soc-marketline', { text: '短赛程加成：起步 9 万粉 · 发帖涨粉 ×2（单赛季 / 每日 / 每周）' }));
+  }
   hero.append(fans);
 
   const perks = el('div.soc-perks');
@@ -113,10 +116,15 @@ function paint(host, app) {
     if (note) cell.append(el('em', { text: note }));
     return cell;
   };
-  perks.append(perk('球市工资帽', `+$${money(social.capBonus)}M`, `本季帽 $${money(social.capLimit)}M`, social.capBonus > 0));
+  perks.append(perk('球市工资帽', social.capBonus ? `+$${money(social.capBonus)}M` : '+$0M', `本季帽 $${money(social.capLimit)}M`, social.capBonus > 0));
+  perks.append(perk('续约 / 自由球员', social.discount ? `-${Math.round(social.discount * 100)}%` : '无折扣', '每级 1%，最高 4%；签约与续约都按折后价', social.discount > 0));
+  perks.append(perk('主场加成', `进攻 +${social.homeBoost.toFixed(1)}`, '基础 +1.2，每级再 +0.6', social.tier.id > 0));
   perks.append(perk('球星引力', social.tier.starSlots ? `每季 ${social.tier.starSlots} 位` : '还没开启', social.tier.starSlots ? '自由市场主动来投' : '升到「全国热门」开启', social.tier.starSlots > 0));
   hero.append(perks);
   wrap.append(hero);
+
+  const buffBox = buffStrip(run, social);
+  if (buffBox) wrap.append(buffBox);
 
   const gains = postGains(run);
   const refresh = () => paint(host, app);
@@ -129,16 +137,16 @@ function paint(host, app) {
   ops.append(sectionTitle('运营台'));
   ops.append(quotaNotice(social.postsLeft, '赛前喊话、力挺或批评球员、回应流言、赛季总结，每条消耗 1 次。'));
   const actions = el('div.soc-actions');
-  actions.append(postButton('发一条赛前喊话', gains.hype, () => postHype(run), 'btn-primary'));
+  actions.append(postButton('发一条赛前喊话', gains.hype, () => postHype(run), 'btn-primary', '下一场进攻 +4'));
   if (canWrap) {
-    actions.append(postButton('发赛季总结', gains.wrap, () => postSeasonWrap(run)));
+    actions.append(postButton('发赛季总结', gains.wrap, () => postSeasonWrap(run), 'btn-outline.btn-sm', '涨粉最多'));
   }
   ops.append(actions);
   if (social.postsLeft && s.settledSeason !== seasonNo) {
     ops.append(el('p.soc-help', { text: '结算前每发一条，赛季涨粉率多 1.5 个百分点，最高 30%。想发赛季总结，记得留 1 次。' }));
   }
 
-  ops.append(el('h3.soc-sub', { text: '球员风向 · 点评能涨粉，球员能力不变' }));
+  ops.append(el('h3.soc-sub', { text: '球员风向 · 力挺：接下来 3 场手感提升；点名批评：涨粉更多，但下一场手感下滑' }));
   const rosterList = el('div.soc-players');
   for (const p of run.roster || []) {
     const row = el('div.soc-player');
@@ -150,8 +158,8 @@ function paint(host, app) {
     row.append(info);
     const pacts = el('div.soc-pacts');
     pacts.append(
-      postButton('力挺', gains.support, () => supportPlayer(run, p.id)),
-      postButton('点名批评', gains.criticize, () => criticizePlayer(run, p.id), 'btn-outline.btn-sm.soc-critic'),
+      postButton('力挺', gains.support, () => supportPlayer(run, p.id), 'btn-outline.btn-sm', '3 场手感+'),
+      postButton('点名批评', gains.criticize, () => criticizePlayer(run, p.id), 'btn-outline.btn-sm.soc-critic', '下一场手感-'),
     );
     row.append(pacts);
     rosterList.append(row);
@@ -207,9 +215,26 @@ function paint(host, app) {
   grid.append(mainCol, sideCol);
   wrap.append(grid);
   wrap.append(el('p.soc-foot', {
-    text: `球市等级：${social.tier.name}（${fmtFans(social.followers)}）。球迷带来的收入折算成球市工资帽：升到下一级会立刻多出可用帽；上座率与门票/周边是同一套球市热度的估算。球星来投会在休赛期「补齐名单」里出现。`,
+    text: `球市等级：${social.tier.name}（${fmtFans(social.followers)}）。升到下一级会立刻兑现：工资帽 +$1M、续约/自由球员多 1% 折扣、主场多 +0.6 进攻，球市够大还会在休赛期「补齐名单」里出现球星来投。赛前喊话给下一场 +4 进攻；力挺/批评改变该球员接下来 1–3 场手感；回应流言让本季交易对方承担 8% 薪资。`,
   }));
   host.append(wrap);
+}
+
+/** 当前生效的社媒效果：下一场进攻、球员手感、本季交易折扣 */
+function buffStrip(run, social) {
+  const b = social.buffs;
+  const items = [];
+  if (b.team) items.push(`下一场进攻 +${b.team.off}（赛前喊话）`);
+  if (b.trade) items.push(`本季交易 -${Math.round(b.trade.discount * 100)}% 薪资（流言回应）`);
+  for (const [id, v] of Object.entries(b.players || {})) {
+    const p = (run.roster || []).find((x) => x.id === id);
+    if (p) items.push(`${p.cn} ${v.form > 0 ? '手感 +' : '手感 -'}（还剩 ${v.games} 场）`);
+  }
+  if (!items.length) return null;
+  const box = el('div.soc-buffs');
+  box.append(el('b', { text: '生效中' }));
+  for (const t of items) box.append(el('span', { text: t }));
+  return box;
 }
 
 function recentPulse(run) {
@@ -261,7 +286,7 @@ export function renderRumorList(host, run, offers, onChange) {
     if (r.replied) {
       meta.append(el('em.soc-replied', { text: `已回应 · +${fmtFans(r.replied.gain)}` }));
     } else {
-      meta.append(postButton('公开回应', gains.rumor[r.trust], () => respondRumor(run, r)));
+      meta.append(postButton('公开回应', gains.rumor[r.trust], () => respondRumor(run, r), 'btn-outline.btn-sm', '本季交易 -8% 薪资'));
     }
     card.append(meta);
     host.append(card);

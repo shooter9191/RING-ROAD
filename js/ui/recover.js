@@ -3,6 +3,7 @@
 import { loadState, loadRecords } from '../state.js';
 import { submitScore, submitChallenge } from './online.js';
 import { teamLabel, loadNick } from './player.js';
+import { isRankedRun } from '../data/challenges.js';
 
 /** 本地所有「已完成但没确认上传」的王朝 */
 export function pendingDynasties() {
@@ -10,7 +11,7 @@ export function pendingDynasties() {
   // 1) 当前存档：刚打完还没上传的
   try {
     const save = loadState();
-    if (save && save.legacy && !save.legacySubmitted) {
+    if (save && save.legacy && !save.legacySubmitted && isRankedRun(save)) {
       out.push({
         from: 'save',
         name: teamLabel(save) || `${save.team?.city || ''}${save.team?.name || ''}`,
@@ -24,6 +25,8 @@ export function pendingDynasties() {
   try {
     for (const r of loadRecords()) {
       if (!r.legacy || r.uploaded) continue;
+      // 非标准局（自选 / 挑战）不上王朝排行榜，也不进补传列表
+      if (r.ranked === false || r.mode === 'free' || r.challenge) continue;
       out.push({ from: 'record', name: r.title || '本地王朝', seed: r.seed || 0, legacy: r.legacy, bestSeason: r.bestSeason || null, id: r.ts ?? null });
     }
   } catch (e) { /* 忽略 */ }

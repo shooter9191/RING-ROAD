@@ -10,6 +10,7 @@ import { maybeRetireJersey, flushHonors } from '../dynasty.js';
 import { bumpDex } from '../ui/dex.js';
 import { makeFreeAgents } from '../data/rookies.js';
 import { renderRumorList } from './social.js';
+import { tradeDiscount } from '../sim/social.js';
 
 export function render(host, app) {
   const run = app.state;
@@ -99,10 +100,24 @@ export function offerPlayer(o) {
   return POOL.find((p) => p.id === o.getPid) || null;
 }
 
+/** 回应流言后的谈判折扣：对方承担一部分薪资，换进来的人按折后薪资计 */
+function applyRumorDiscount(run) {
+  const d = tradeDiscount(run);
+  for (const o of run.trades?.offers || []) {
+    const outP = run.roster.find((p) => p.id === o.giveId);
+    const getP = offerPlayer(o);
+    if (!outP || !getP) continue;
+    o.discount = d;
+    o.getSalary = Math.round(getP.salary * (1 - d) * 10) / 10;
+    o.delta = Math.round((o.getSalary - outP.price) * 2) / 2;
+  }
+}
+
 function paint(host, app) {
   const run = app.state;
   host.innerHTML = '';
   flushHonors(run);
+  applyRumorDiscount(run);
   host.append(appBar(run, {
     step: '交易窗口',
     right: [],
@@ -150,6 +165,9 @@ function paint(host, app) {
       text: `${o.delta > 0 ? '多吃' : '省下'} $${money(Math.abs(o.delta))}M`,
     }));
     card.append(top);
+    if (o.discount > 0) {
+      card.append(el('p.of-note', { text: `流言回应生效：对方承担 ${Math.round(o.discount * 100)}% 薪资，${getP.cn} 按 $${money(o.getSalary)}M 计入工资帽` }));
+    }
 
     const swap = el('div.of-swap');
     swap.append(playerMini(outP, '送出', 'out'));
@@ -168,10 +186,12 @@ function paint(host, app) {
       if (out) maybeRetireJersey(run, out);
       // 换进来的人也要有王朝字段（年龄/合同/队史），否则他会是个不会老的幽灵球员
       const r = rng((run.seed ^ hashId(getP.id)) >>> 0);
+      const effSalary = o.getSalary ?? getP.salary;
       const incoming = {
         ...getP,
         r: { ...getP.r },
-        price: getP.salary,
+        price: effSalary,
+        salary: effSalary,
         traded: true,
         age: 22 + Math.floor(r() * 9),
         contract: 3,
