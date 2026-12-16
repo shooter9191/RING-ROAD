@@ -39,8 +39,8 @@
 }
 
 *,*::before,*::after{box-sizing:border-box}
-html,body{margin:0;padding:0}
-html{-webkit-text-size-adjust:100%}
+html,body{margin:0;padding:0;max-width:100%}
+html{-webkit-text-size-adjust:100%;overflow-x:hidden;overflow-x:clip}
 body{
   background:var(--bg);
   color:var(--text);
@@ -49,6 +49,7 @@ body{
   line-height:1.55;
   -webkit-font-smoothing:antialiased;
   overflow-x:hidden;
+  overflow-x:clip;
   min-height:100vh;
 }
 h1,h2,h3,h4,p,dl,dd,dt,figure{margin:0}
@@ -393,11 +394,11 @@ img,svg{display:block;max-width:100%}
 /* =========================================================
    寮圭獥 / 鎻愮ず
    ========================================================= */
-.modal-root{position:fixed;inset:0;z-index:9990;display:none;place-items:center;padding:20px;background:rgba(4,5,7,.78);backdrop-filter:blur(6px)}
+.modal-root{position:fixed;inset:0;z-index:9990;display:none;place-items:center;padding:clamp(12px,4vw,20px);background:rgba(4,5,7,.78);backdrop-filter:blur(6px)}
 .modal-root.is-open{display:grid}
 body.modal-open{overflow:hidden}
 .modal{
-  width:min(560px,100%);max-height:86vh;overflow:auto;
+  width:min(560px,100%);max-width:100%;max-height:86vh;overflow:auto;overflow-x:hidden;
   background:linear-gradient(180deg,#181b21,#101216);
   border:1px solid var(--line2);border-radius:12px;padding:24px 26px;
   box-shadow:0 40px 100px -30px #000;
@@ -417,6 +418,7 @@ body.modal-open{overflow:hidden}
 }
 .toast.bad{border-color:rgba(224,90,69,.45);color:#ffb3a6}
 .toast.good{border-color:rgba(67,196,137,.45);color:#a6f0cc}
+.toast.warn{border-color:rgba(242,178,60,.55);color:#ffe0a1}
 @keyframes toastIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
 .toast.out{animation:toastOut .26s ease both}
 @keyframes toastOut{to{opacity:0;transform:translateY(-8px)}}

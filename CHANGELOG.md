@@ -1,5 +1,12 @@
 # 改动记录
 
+## 2026-12-16 乔丹场边舞台、核实线索留痕、手机横向溢出收口
+
+- **图鉴场边像素舞台**（`js/screens/codex.js` / `js/ui/court-pixel.js` / `css/codex.css`）：球员详情新增 `createPlayerStage()` Canvas 舞台，复用 5v5 立绘/运球绘制，点击画布或按钮做投篮动作，带篮筐、地面、球和号码水印；桌面在右侧信息栏上方，手机在照片和名字下面、数据栏之前；关闭或切换球员时销毁动画、可见性和尺寸监听；仍保留真人照片。
+- **核实线索留痕**（`js/state.js` / `js/ui/cards.js` / `js/screens/draft.js` / `css/draft-room.css` / `css/style.css`）：`makeCard` 增加 `clueResult`（`'true' | 'fake' | null`）并随存档保存；核实后卡片永久显示「✓ 线索属实」或「⚠ 识破烟雾弹」印章，底部选人栏显示同色结果条和消耗换牌说明，toast 改成辅助提示（新增 `.toast.warn` 琥珀色），旧存档无 `clueResult` 时按已核实回退；`tools/draft-room-check.mjs` 补 `clueResult` 初始与持久化断言。
+- **手机横向溢出**（`css/style.css` / `css/cover.css`）：`html, body` 加 `max-width:100%`、`overflow-x:clip`（前一行保留 `hidden` 回退），`.modal` 加 `max-width:100%` / `overflow-x:hidden` 并收紧小屏 `.modal-root` 内边距；手机端顶部导航由单行 flex 改为 `repeat(auto-fit,minmax(92px,1fr))` 网格，首页大标题取消 `max-content` 宽度并降低最小字号，模式卡片字号随屏宽缩放，模式弹窗与挑战链缩进/换行收紧。
+- **验证**：`npm test` 12 套全绿（含新增断言）、`npm run build` 通过；CDP 实测 320/360/390/414px 标题页 `scrollWidth === innerWidth`，挑战/每日每周/娱乐弹窗无子项越界；核实线索属实/烟雾弹两种状态、印章和结果条截图核对，乔丹图鉴桌面与手机舞台截图核对，控制台无报错。
+
 ## 2026-12-16 202 人像素头像 + 攻防转换（退防、底线发球、篮板/失误就地转换）
 
 - **202 人球场形象**（`caffecf`）：接入 198 张用户提供的 40×40 透明头像，加上原有艾弗森/乔丹/哈登/奥尼尔 4 人；`assets/stars/roster-9259366128.png`（18 列 × 11 行图集，每格 40×40）与 `js/data/face-atlas.js`（图集名、有效区域 x/y/宽/高、手臂基础色、头部纵向偏移）覆盖全部 202 人；`js/ui/court-pixel.js` 复用图集按球员身份绘制，缺图和虚构新秀沿用程序绘制；`tools/face-check.mjs` 加入 `npm test`（覆盖全部 ID、对手与快照、独立裁切、共享加载、缺图回退）；新增离线试训页生成器 `tools/preview202/pack.mjs` + `gallery.js`（产物 `Ring-Road-202.html` 已 gitignore、常规构建不含，只用于本地选人抽查）。

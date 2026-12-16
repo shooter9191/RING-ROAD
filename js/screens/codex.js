@@ -6,6 +6,7 @@ import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { overallOf } from '../sim/ratings.js';
 import { loadDex, frameOf, FRAME_LABEL } from '../ui/dex.js';
 import { personalityOf } from '../data/personalities.js';
+import { createPlayerStage } from '../ui/court-pixel.js';
 
 const ERA_LABEL = {
   '1960s': '60 年代', '1970s': '70 年代', '1980s': '80 年代', '1990s': '90 年代',
@@ -186,6 +187,7 @@ function fmtStat(v) {
 function openPlayer(rows, index, count, rosterIds) {
   if (document.querySelector('.pd-overlay')) return;
   let i = index;
+  let stageApi = null;
   const overlay = el('div.pd-overlay');
   const panel = el('div.pd-panel');
   panel.setAttribute('role', 'dialog');
@@ -203,6 +205,7 @@ function openPlayer(rows, index, count, rosterIds) {
   };
 
   const close = () => {
+    if (stageApi) { stageApi.destroy(); stageApi = null; }
     overlay.remove();
     document.body.classList.remove('pd-open');
     document.removeEventListener('keydown', onKey);
@@ -215,6 +218,7 @@ function openPlayer(rows, index, count, rosterIds) {
   };
 
   function paint() {
+    if (stageApi) { stageApi.destroy(); stageApi = null; }
     const p = rows[i];
     const n = count(p.id);
     const frame = frameOf(n);
@@ -296,6 +300,16 @@ function openPlayer(rows, index, count, rosterIds) {
     main.append(el('h3.pd-h', { text: '荣誉' }), honors);
 
     const side = el('div.pd-side');
+    const stage = el('div.pd-stage');
+    const stageHead = el('div.pd-stage-head');
+    stageHead.append(el('span', { text: 'SIDELINE' }), el('b', { text: '场边像素舞台' }));
+    const stageCanvas = el('canvas.pd-stage-canvas', { 'aria-label': `${p.cn} 场边像素运球` });
+    const stageFoot = el('div.pd-stage-foot');
+    stageFoot.append(el('span.pd-stage-hint', { text: '点画布或按钮，看他出手' }));
+    const stageBtn = el('button.pd-stage-btn', { text: p.id === 'p074' ? '后仰跳投' : '跳投' });
+    stageFoot.append(stageBtn);
+    stage.append(stageHead, stageCanvas, stageFoot);
+    side.append(stage);
     side.append(el('h3.pd-h', { text: '生涯' }));
     side.append(el('p.pd-blurb', { text: p.blurb }));
     const person = personalityOf(p);
@@ -324,6 +338,9 @@ function openPlayer(rows, index, count, rosterIds) {
     foot.append(prev, counter, next, closeBtn);
 
     panel.append(hero, body, foot);
+    stageApi = createPlayerStage(stageCanvas, p, { color });
+    stageBtn.onclick = () => stageApi?.shoot();
+    stageCanvas.onclick = () => stageApi?.shoot();
     closeBtn.focus({ preventScroll: true });
   }
 

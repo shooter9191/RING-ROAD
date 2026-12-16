@@ -228,6 +228,34 @@ body.pd-open{overflow:hidden}
 .pd-honor span{display:block;font-family:var(--f-mono);font-size:9px;color:var(--dim2);margin-top:4px}
 
 .pd-side{border-left:1px solid var(--line);padding-left:clamp(18px,2.4vw,30px)}
+.pd-stage{
+  position:relative;overflow:hidden;margin-bottom:20px;
+  border:1px solid color-mix(in srgb,var(--pd-team) 32%,var(--line2));
+  border-radius:3px;
+  background:
+    radial-gradient(90% 90% at 50% 62%,color-mix(in srgb,var(--pd-team) 10%,#0b0d10),#070a0f 72%);
+}
+.pd-stage::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.035);
+}
+.pd-stage-head{display:flex;align-items:center;gap:8px;padding:9px 12px 0}
+.pd-stage-head span{font-family:var(--f-mono);font-size:8px;letter-spacing:.2em;color:var(--dim2)}
+.pd-stage-head b{font-size:11px;font-weight:600;color:var(--text);letter-spacing:.02em}
+.pd-stage-head::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--line),transparent)}
+.pd-stage-canvas{
+  display:block;width:100%;height:220px;cursor:pointer;touch-action:manipulation;
+}
+.pd-stage-canvas:focus{outline:none}
+.pd-stage-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 12px 10px}
+.pd-stage-hint{font-family:var(--f-mono);font-size:8.5px;letter-spacing:.04em;color:var(--dim2)}
+.pd-stage-btn{
+  font-family:var(--f-mono);font-size:9px;letter-spacing:.08em;white-space:nowrap;
+  padding:5px 9px;border:1px solid color-mix(in srgb,var(--pd-team) 58%,var(--line2));
+  border-radius:2px;background:color-mix(in srgb,var(--pd-team) 12%,transparent);color:var(--text);
+  transition:.15s ease;
+}
+.pd-stage-btn:hover{background:color-mix(in srgb,var(--pd-team) 26%,transparent);border-color:var(--pd-team)}
 .pd-blurb{font-size:12.5px;line-height:1.9;color:var(--dim)}
 .pd-persona{
   display:flex;align-items:baseline;flex-wrap:wrap;gap:7px;margin-top:14px;
@@ -279,8 +307,13 @@ body.pd-open{overflow:hidden}
   }
   .pd-name{font-size:34px}
   .pd-credit{display:none}
-  .pd-body{grid-template-columns:1fr;padding:18px}
-  .pd-side{border-left:0;border-top:1px solid var(--line);padding-left:0;padding-top:18px}
+  .pd-body{display:flex;flex-direction:column;gap:0;padding:18px}
+  .pd-side{display:contents}
+  .pd-stage{order:1;margin-bottom:18px}
+  .pd-main{order:2}
+  .pd-side > :not(.pd-stage){order:3}
+  .pd-side > .pd-h{margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
+  .pd-stage-canvas{height:210px}
   .pd-stat{padding:9px 4px}
   .pd-stat b{font-size:14px}
   .pd-foot{padding:10px 14px;gap:6px}

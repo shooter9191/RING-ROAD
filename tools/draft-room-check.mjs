@@ -26,6 +26,10 @@ assert.ok(pickCard(nineties, POOL, 0).ok);
 
 // 有候选时，读档和连续操作发出相同的一手，且只消耗一次换牌。
 dealHand(run, POOL);
+assert.ok(run.draft.hand.every((card) => card.clueResult === null));
+run.draft.hand[0].clueVerified = true;
+run.draft.hand[0].clueResult = 'fake';
+assert.equal(JSON.parse(JSON.stringify(run)).draft.hand[0].clueResult, 'fake');
 const restored = JSON.parse(JSON.stringify(run));
 assert.ok(reroll(run, POOL));
 assert.ok(reroll(restored, POOL));

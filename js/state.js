@@ -137,6 +137,7 @@ export function makeCard(run, pool, r, priceHint, decoyPool = pool) {
     clueTrust: source.trust,
     clueFake,
     clueVerified: false,
+    clueResult: null,
   };
 }
 
