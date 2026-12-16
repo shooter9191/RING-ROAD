@@ -3,7 +3,8 @@
 
 import { SYSTEM_BY_ID } from '../data/systems.js';
 import { ROLE_CN } from '../state.js';
-import { PLAYER_PHOTOS } from '../data/player-photos.js';
+import { portraitSource, renderPortrait } from './photo.js';
+import { playerSprite } from './court-pixel.js';
 import { capLimit } from '../sim/social.js';
 
 const W = 1080;
@@ -22,7 +23,10 @@ function loadImage(src) {
 }
 
 async function photosFor(list) {
-  const entries = await Promise.all((list || []).map(async (p) => [p.id, await loadImage(PLAYER_PHOTOS[p.id])]));
+  const entries = await Promise.all((list || []).map(async (p) => {
+    const img = await loadImage(portraitSource(p));
+    return [p.id, img ? renderPortrait(p, img) : playerSprite(p, { box: 96, mode: 'head' })];
+  }));
   return new Map(entries);
 }
 
@@ -218,152 +222,85 @@ export async function buildShareCard(run, champion) {
 }
 
 /** 王朝结算分享图：王朝生涯、冠军、穹顶球衣 */
-export async function buildDynastyCard(run) {
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d');
+export async function buildDynastyCard(run, full = false) {
   const L = run.legacy || {};
-  const pal = (run.team && run.team.palette) || { primary: '#f2b23c' };
-  const primary = pal.primary || pal[0] || '#f2b23c';
-
-  const bg = g.createLinearGradient(0, 0, W * 0.4, H);
-  bg.addColorStop(0, '#0a0c0f');
-  bg.addColorStop(0.55, '#11151b');
-  bg.addColorStop(1, '#0a0c0f');
-  g.fillStyle = bg;
-  g.fillRect(0, 0, W, H);
-
-  g.save();
-  g.globalAlpha = 0.06;
-  g.strokeStyle = primary;
-  g.lineWidth = 3;
-  g.beginPath();
-  g.arc(W / 2, 980, 460, Math.PI * 0.05, Math.PI * 0.95);
-  g.stroke();
-  g.restore();
-
-  // 队徽 + 队名
-  g.fillStyle = primary;
-  roundRect(g, 80, 86, 92, 92, 16);
-  g.fill();
-  g.fillStyle = '#0b0d10';
-  g.font = `700 34px ${NUM}`;
+  const all = [...(run.retiredJerseys || L.rafters || [])].sort((a, b) => b.score - a.score);
+  const jerseys = full ? all : all.slice(0, 6);
+  const [arena, photos] = await Promise.all([
+    loadImage('assets/virtual/arena.webp'), photosFor(jerseys), document.fonts?.ready,
+  ]);
+  const c = document.createElement('canvas');
+  const rows = Math.ceil(jerseys.length / 3);
+  const rowH = Math.min(420, Math.floor(7400 / Math.max(1, rows)));
+  c.width = W;
+  c.height = Math.max(H, 600 + rows * rowH);
+  const g = c.getContext('2d');
+  const primary = run.team.palette?.primary || '#194778';
+  const gold = '#ffda87';
+  const text = (s, x, y, size, color = '#fff', max = 980, font = FONT) => {
+    g.font = `900 ${size}px ${font}`;
+    g.fillStyle = color;
+    g.fillText(String(s), x, y, max);
+  };
+  g.fillStyle = '#061125';
+  g.fillRect(0, 0, W, c.height);
+  if (arena) {
+    g.drawImage(arena, 0, 0, W, 720);
+    g.drawImage(arena, 0, 410, 1200, 390, 0, c.height - 600, W, 600);
+    const fade = g.createLinearGradient(0, 0, 0, c.height);
+    fade.addColorStop(0, '#05112844');
+    fade.addColorStop(670 / c.height, '#061125');
+    fade.addColorStop(1 - 580 / c.height, '#061125');
+    fade.addColorStop(1, '#04102777');
+    g.fillStyle = fade;
+    g.fillRect(0, 0, W, c.height);
+  }
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(run.team.abbr || 'RTR', 126, 134);
-  g.textAlign = 'left';
-  g.fillStyle = '#e9e7e1';
-  g.font = `600 46px ${FONT}`;
-  g.fillText(run.legacyName || `${run.team.city}${run.team.name}`, 200, 118);
-  g.fillStyle = '#8d949c';
-  g.font = `400 24px ${FONT}`;
-  g.fillText(`王朝落幕 · ${L.seasons || 0} 季 · ${L.jerseys || 0} 件球衣上穹顶`, 200, 160);
-
-  g.fillStyle = primary;
-  g.font = `500 26px ${NUM}`;
-  g.letterSpacing = '6px';
-  g.fillText('DYNASTY', 80, 262);
-  g.letterSpacing = '0px';
-  g.fillStyle = '#f5f2ec';
-  g.font = `700 86px ${FONT}`;
-  g.fillText('王朝落幕', 80, 356);
-
-  // 四个大数字
-  const stats = [
-    ['赛季', String(L.seasons || 0)],
-    ['战绩', `${L.wins || 0}-${L.losses || 0}`],
-    ['总冠军', String(L.titles || 0)],
-    ['穹顶总分', String(L.score || 0)],
-  ];
-  const cellW = (W - 160 - 3 * 16) / 4;
-  stats.forEach(([label, value], i) => {
-    const x = 80 + i * (cellW + 16);
-    g.fillStyle = 'rgba(255,255,255,.03)';
-    roundRect(g, x, 420, cellW, 132, 10);
-    g.fill();
-    g.strokeStyle = 'rgba(255,255,255,.08)';
-    g.lineWidth = 1;
-    g.stroke();
-    g.fillStyle = '#f5f2ec';
-    g.font = `700 48px ${NUM}`;
-    g.fillText(value, x + 20, 478);
-    g.fillStyle = '#8d949c';
-    g.font = `400 21px ${FONT}`;
-    g.fillText(label, x + 20, 516);
-  });
-
-  // 穹顶球衣
-  g.fillStyle = '#6f767d';
-  g.font = `500 22px ${NUM}`;
-  g.letterSpacing = '4px';
-  g.fillText('RETIRED JERSEYS', 80, 626);
-  g.letterSpacing = '0px';
-
-  const jerseys = (run.retiredJerseys || []).slice(0, 6);
-  const photos = await photosFor(jerseys);
-  const cols = 3;
-  const gridW = (W - 160 - 2 * 20) / cols;
+  g.shadowColor = '#020918';
+  g.shadowBlur = 12;
+  text(run.team.abbr, 540, 62, 58, gold, 280, NUM);
+  text(run.legacyName || run.team.city + run.team.name, 540, 139, 46, '#fff', 760);
+  const titles = L.titles || 0;
+  text(titles ? titles + ' 座总冠军' : '王朝落幕', 540, 274, 117, gold, 960);
+  text(`${L.seasons} 赛季　/　${L.wins} 胜 ${L.losses} 负　/　穹顶总分 ${L.score}`, 540, 383, 35);
+  g.shadowBlur = 0;
+  if (!rows) {
+    text('这一程，没有球衣退役', 540, 828, 53, gold);
+  }
   jerseys.forEach((j, i) => {
-    const x = 80 + (i % cols) * (gridW + 20);
-    const y = 660 + Math.floor(i / cols) * 300;
-    g.fillStyle = 'rgba(255,255,255,.03)';
-    roundRect(g, x, y, gridW, 276, 10);
-    g.fill();
-    g.strokeStyle = 'rgba(255,255,255,.08)';
-    g.lineWidth = 1;
-    g.stroke();
-
+    const col = i % 3;
+    const n = Math.min(3, jerseys.length - i + col);
+    const x = 540 + (col - (n - 1) / 2) * 333;
+    const y = 448 + Math.floor(i / 3) * rowH + (rows === 1 ? 160 : 0);
+    g.save();
+    g.translate(x, y);
+    const scale = Math.min(rowH / 420, rows === 1 ? 1.18 : 1);
+    g.scale(scale, scale);
+    // 旗帜裁切区内，球衣、号码和名字随队色与真实退役记录绘制。
+    g.beginPath();
+    g.moveTo(-150, 0); g.lineTo(150, 0); g.lineTo(150, 346);
+    g.lineTo(0, 398); g.lineTo(-150, 346); g.closePath();
+    g.fillStyle = '#08152b'; g.fill();
+    g.strokeStyle = gold; g.lineWidth = 5; g.stroke(); g.clip();
     const img = photos.get(j.id);
-    if (img) {
-      g.save();
-      g.beginPath();
-      g.arc(x + gridW / 2, y + 92, 66, 0, Math.PI * 2);
-      g.clip();
-      const sw = Math.min(img.width, img.height);
-      const sx = (img.width - sw) / 2;
-      g.drawImage(img, sx, 0, sw, sw, x + gridW / 2 - 66, y + 26, 132, 132);
-      g.restore();
-    } else {
-      g.fillStyle = 'rgba(242,178,60,.16)';
-      g.beginPath();
-      g.arc(x + gridW / 2, y + 92, 66, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#f2b23c';
-      g.font = `700 54px ${NUM}`;
-      g.textAlign = 'center';
-      g.fillText(`#${j.num}`, x + gridW / 2, y + 110);
-      g.textAlign = 'left';
-    }
-
-    g.fillStyle = '#ffd27a';
-    g.font = `600 24px ${NUM}`;
-    g.textAlign = 'center';
-    g.fillText(`#${j.num}`, x + gridW / 2, y + 196);
-    g.fillStyle = '#f5f2ec';
-    g.font = `600 24px ${FONT}`;
-    g.fillText(j.cn, x + gridW / 2, y + 228);
-    g.fillStyle = '#8d949c';
-    g.font = `400 18px ${FONT}`;
-    g.fillText(`${j.seasons} 季 · ${j.titles} 冠 · 队史 ${j.score} 分`, x + gridW / 2, y + 256);
-    g.textAlign = 'left';
+    const sw = Math.min(img.width, img.height);
+    g.drawImage(img, (img.width - sw) / 2, 0, sw, sw, -142, 2, 284, 284);
+    const cloth = g.createLinearGradient(0, 148, 0, 357);
+    cloth.addColorStop(0, 'transparent');
+    cloth.addColorStop(.57, primary);
+    cloth.addColorStop(1, '#071326');
+    g.fillStyle = cloth;
+    g.fillRect(-148, 148, 296, 252);
+    g.shadowColor = '#030919'; g.shadowBlur = 8;
+    text(j.num, 0, 258, 93, gold, 240, NUM);
+    text(j.cn, 0, 315, 26, '#fff', 268);
+    text(`${j.seasons} 季 · ${j.titles} 冠`, 0, 353, 20, '#fbe9c4', 192);
+    g.restore();
   });
-
-  // 底部署名
-  g.fillStyle = 'rgba(255,255,255,.08)';
-  g.fillRect(80, H - 150, W - 160, 1);
-  g.fillStyle = '#f2b23c';
-  g.font = `500 26px ${NUM}`;
-  g.fillText('冠军之路', 80, H - 100);
-  g.fillStyle = '#6f767d';
-  g.font = `400 22px ${FONT}`;
-  g.fillText('ROAD TO THE RING · 盲选八位历史传奇，带一段王朝', 80, H - 68);
-  g.textAlign = 'right';
-  g.fillStyle = '#8d949c';
-  g.font = `400 20px ${FONT}`;
-  g.fillText('ring-road-13k.pages.dev', W - 80, H - 68);
-  g.textAlign = 'left';
-
+  const caption = jerseys.length < all.length ? ' · 功勋前六' : '';
+  text(`${all.length} 件退役球衣${caption}`, 540, c.height - 106, 30, gold);
+  text('冠军之路', 540, c.height - 48, 40);
   return c;
 }
 

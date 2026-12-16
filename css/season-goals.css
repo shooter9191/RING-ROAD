@@ -113,8 +113,9 @@
 }
 @media (max-width:680px){
   .sg-picks{grid-template-columns:1fr}
-  .se-social-hint{padding:9px 10px;gap:6px}
-  .se-social-hint .btn{width:100%}
+  .se-social-hint{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;padding:9px 10px}
+  .se-social-hint span{grid-column:1;min-width:0}
+  .se-social-hint .btn{grid-column:2;grid-row:1/3;min-height:40px}
   .season .scout-five{grid-template-columns:repeat(2,minmax(0,1fr))}
   .season .ng-actions .btn{padding:10px 8px;font-size:14px}
   .season .ng-vs span{font-size:30px}

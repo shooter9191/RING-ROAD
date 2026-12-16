@@ -1,6 +1,7 @@
 // 虚拟球员：选秀新秀 + 补位自由球员。
 // 名字用中文音译风格，跟真实球员区分开；评分走钟形分布，偶尔出一个天才。
 
+import { assignFaces } from './virtual-face.js';
 import { rng, clamp, pick } from '../ui/dom.js';
 import { overallOf, salaryOf } from '../sim/ratings.js';
 
@@ -114,6 +115,7 @@ export function makeWalkOn(run, pos = 'SF') {
   };
   p.overall = Math.round(overallOf(p.r) * 10) / 10;
   p.salary = 0;
+  assignFaces(run, [p], run?.offseason?.fa);
   return p;
 }
 
@@ -127,7 +129,7 @@ function growthOf(r, phenom) {
  * @param {object} run 当前局（用 seed + seasonNo 固定）
  * @param {number} n 人数
  */
-export function makeRookieClass(run, n = 40) {
+export function makeRookieClass(run, n = 40, extra = []) {
   const season = run.seasonNo || 1;
   const r = rng((run.seed ^ 0x9d2c5680 ^ (season * 2654435761)) >>> 0);
   const used = new Set();
@@ -241,11 +243,12 @@ export function makeRookieClass(run, n = 40) {
     const pool = mid.length ? mid : list.filter((p) => !p.phenom);
     if (pool.length) mark(pool[Math.floor(r() * pool.length)], false);
   }
+  assignFaces(run, list, extra);
   return list.sort((a, b) => b.overall - a.overall);
 }
 
 /** 补位用的自由球员：年纪偏大、能力中段，价格比新秀贵 */
-export function makeFreeAgents(run, n = 6) {
+export function makeFreeAgents(run, n = 6, extra = []) {
   const season = run.seasonNo || 1;
   const r = rng((run.seed ^ 0x85ebca6b ^ (season * 3266489917)) >>> 0);
   const used = new Set();
@@ -285,5 +288,6 @@ export function makeFreeAgents(run, n = 6) {
     p.salary = Math.round(salaryOf(p) * 10) / 10;
     list.push(p);
   }
+  assignFaces(run, list, extra);
   return list.sort((a, b) => b.overall - a.overall);
 }

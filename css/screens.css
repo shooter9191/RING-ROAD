@@ -828,3 +828,4 @@
   .pn-briefs{flex-direction:column;gap:5px}
   .res-news{padding:12px 13px}
 }
+.match-scout summary{cursor:pointer;padding:12px 0;min-height:44px;color:var(--amber2);font-weight:600;font-size:14px}

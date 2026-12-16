@@ -84,7 +84,7 @@ h1,h2,.hero-title,.st-title h2,.lg-head h1{letter-spacing:-.015em}
 
 /* 选中态一律走主色 */
 .is-on,.is-now,.is-selected{border-color:var(--amber)!important}
-.btn-primary,.appbar .capbar i,.off-step.is-now{background-color:var(--amber)}
+.btn-primary,.appbar .capbar i{background-color:var(--amber)}
 .sb-us{color:var(--amber)}
 .quick-card:hover{border-color:var(--amber)}
 
@@ -236,3 +236,8 @@ body[data-screen="game"] .toast-root{top:calc(var(--appbar-h, 74px) + 104px)}
   /* 比赛页：顶栏只留队徽和按钮，工资帽条收起来（看球的时候用不上），比分牌贴到最上面 */
   body[data-screen="game"] .appbar .capbar{display:none}
 }
+
+#toastRoot{width:min(94vw,480px)}
+#toastRoot .toast{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 14px;line-height:1.5;background:#151f2efc;box-shadow:0 6px 22px #0006}
+#toastRoot .bad{background:#241f1bfc;color:#ffc487;border-color:#976235}
+body[data-screen=offseason] #toastRoot{top:auto;bottom:calc(88px + env(safe-area-inset-bottom))}

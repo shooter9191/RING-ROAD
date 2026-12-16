@@ -33,7 +33,8 @@ export function appBar(run, { step = '', right = [], onExit, exit } = {}) {
   const pct = Math.max(0, Math.min(1, spent / baseCap));
   const cap = el('div.capbar');
   const top = el('div.capbar-top');
-  top.innerHTML = `<span>工资帽</span><b>$${money(run.cap)}M</b><em>剩余</em>`;
+  top.classList.toggle('is-over', run.cap < 0);
+  top.innerHTML = `<span>工资帽</span><b>$${money(Math.abs(run.cap))}M</b><em>${run.cap < 0 ? '超帽' : '剩余'}</em>`;
   cap.append(top);
   const track = el('div.capbar-track');
   track.append(el('i', { style: { width: (pct * 100).toFixed(1) + '%' } }));

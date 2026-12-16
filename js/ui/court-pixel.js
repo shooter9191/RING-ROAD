@@ -9,6 +9,7 @@
 import { hashStr } from './hash.js';
 import { el } from './dom.js';
 import { appearanceId, lookOf } from '../data/player-looks.js';
+import { VIRTUAL_ATLAS } from '../data/virtual-face.js';
 import { FACE_ATLAS } from '../data/face-atlas.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { Sfx } from './audio.js';
@@ -892,6 +893,7 @@ function drawHeadAcc(g, hx, hy, r, look, jersey, trim, dir, ow) {
 // 只取原稿的头部。所有人的四肢和球衣都由同一组关节驱动。
 const faces = {
   ...FACE_ATLAS,
+  ...VIRTUAL_ATLAS,
   p105: ['iverson', 26, 25, 28, 30, '#b3653c'],
   p074: ['jordan', 28, 16, 25, 28, '#a35232'],
   p132: ['harden', 29, 17, 29, 39, '#a85532'],

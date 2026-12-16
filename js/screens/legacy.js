@@ -179,7 +179,18 @@ function paint(host, app) {
   };
   const home = el('button.btn.btn-primary', { text: '回标题' });
   home.onclick = () => { archive(run); app.go('title'); };
-  bar.append(again, hall, share, shareImg, home);
+  bar.append(again, hall, share, shareImg);
+  if (L.jerseys > 6) {
+    const wall = el('button.btn.btn-outline', { text: '完整球衣墙' });
+    wall.onclick = async () => {
+      wall.disabled = true;
+      try { await shareCard(await buildDynastyCard(run, true), 'ring-road-rafters.png'); }
+      catch { toast('长图生成失败，可以先分享功勋前六', 'bad'); }
+      finally { wall.disabled = false; }
+    };
+    bar.append(wall);
+  }
+  bar.append(home);
   wrap.append(bar);
 
   host.append(wrap);

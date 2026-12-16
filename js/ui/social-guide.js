@@ -8,13 +8,13 @@ export function seasonSocialHint(run, app) {
   const social = marketSummary(run);
   if (!social.postsLeft || social.buffs.team) return null;
   const box = el('section.se-social-hint');
-  box.append(el('b', { text: '赛前喊话还没用' }));
+  box.append(el('b', { text: `赛前喊话 · 剩 ${social.postsLeft} 次发帖` }));
   box.append(el('span', {
-    text: '下一场前发一条，随机拿一种全队加成（进攻 / 防守 / 节奏 / 默契）。只占 1 次发帖额度，每季 4 次，不花别的资源。',
+    text: '消耗 1 次，下场随机获得全队加成。',
   }));
   box.append(el('button.btn.btn-outline.btn-sm', {
     text: '去发帖',
-    onclick: () => { saveState(run); app.go('social'); },
+    onclick: () => { saveState(run); app.go('social', { hype: true }); },
   }));
   return box;
 }

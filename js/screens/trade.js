@@ -10,6 +10,7 @@ import { maybeRetireJersey, flushHonors } from '../dynasty.js';
 import { bumpDex } from '../ui/dex.js';
 import { makeFreeAgents } from '../data/rookies.js';
 import { renderRumorList } from './social.js';
+import { playerFace } from '../ui/photo.js';
 import { tradeDiscount } from '../sim/social.js';
 
 export function render(host, app) {
@@ -101,7 +102,7 @@ export function offerPlayer(o) {
 }
 
 /** 回应流言后的谈判折扣：对方承担一部分薪资，换进来的人按折后薪资计 */
-function applyRumorDiscount(run) {
+export function applyRumorDiscount(run) {
   const d = tradeDiscount(run);
   for (const o of run.trades?.offers || []) {
     const outP = run.roster.find((p) => p.id === o.giveId);
@@ -109,7 +110,7 @@ function applyRumorDiscount(run) {
     if (!outP || !getP) continue;
     o.discount = d;
     o.getSalary = Math.round(getP.salary * (1 - d) * 10) / 10;
-    o.delta = Math.round((o.getSalary - outP.price) * 2) / 2;
+    o.delta = Math.round((o.getSalary - outP.price) * 10) / 10;
   }
 }
 
@@ -344,6 +345,7 @@ function buyoutSection(run, app) {
 function playerMini(p, label, kind) {
   const box = el('div.pmini.' + kind);
   box.append(el('span.pm-label', { text: label }));
+  box.append(playerFace(p, { cls: 'rookie-face', num: false }));
   box.append(el('span.pm-pos', { text: p.pos }));
   box.append(el('b', { text: p.cn }));
   box.append(el('span.pm-meta', { text: `综合 ${Math.round(overallOf(p.r) * 10) / 10} · $${money(p.price ?? p.salary)}M` }));

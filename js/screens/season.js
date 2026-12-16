@@ -19,6 +19,7 @@ import { marketSummary, fmtFans } from '../sim/social.js';
 import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
 import { STORIES, STORY_BY_ID, applyStoryEffect } from '../data/stories.js';
+import { playerFace } from '../ui/photo.js';
 import { latestGameNews, gameNews } from '../sim/news.js';
 
 export function render(host, app) {
@@ -217,7 +218,10 @@ function nextCard(run, profile, game, host, app, idx) {
     card.append(line);
   }
 
-  card.append(scoutPanel(run, team, game, report, profile, host, app));
+  const scout = el('details.match-scout', { open: !!game.plan });
+  scout.append(el('summary', { text: '赛前侦察与部署' + (game.plan ? ' · 已部署' : '') }),
+    scoutPanel(run, team, game, report, profile, host, app));
+  card.append(scout);
 
   // 伤兵名单：带伤上（82%，赛后伤停 +1 场）还是休养（这场不打，-1 场）——这是要你决定的
   const hurt = (run.roster || []).filter((p) => p.injury > 0);
@@ -462,10 +466,11 @@ function marketCard(run, app) {
   const buffTxt = [];
   const b = social.buffs;
   if (b.team) buffTxt.push(`${b.team.text}（赛前喊话）`);
+  if (b.chem) buffTxt.push(`全队默契 ${b.chem.chem}（${b.chem.games} 场）`);
   if (b.trade) buffTxt.push(`本季交易 -${Math.round(b.trade.discount * 100)}% 薪资（流言回应）`);
   for (const [id, v] of Object.entries(b.players)) {
     const p = (run.roster || []).find((x) => x.id === id);
-    if (p) buffTxt.push(`${p.cn} ${v.form > 0 ? '手感+' : '手感-'}（${v.games} 场）`);
+    if (p) buffTxt.push(`${p.cn} ${v.form > 0 ? '手感 +' : '手感 '}${v.form}（${v.games} 场）`);
   }
   if (buffTxt.length) card.append(el('p.sm-buffs', { text: `生效中：${buffTxt.join(' · ')}` }));
   card.append(el('button.btn.btn-primary.btn-sm.se-market-btn', {
@@ -534,6 +539,8 @@ function newsCard(run, news) {
   const head = el('div.pn-head');
   head.append(el('span', { text: '赛后头条' }));
   const e = news.entry || {};
+  const star = e.top && run.roster.find(p => p.id === e.top.id);
+  if (star) sec.append(playerFace(star, { cls: 'pn-face', num: true, lazy: false }));
   head.append(el('em', { text: `第 ${e.no || '—'} 场 · ${e.home ? '主场' : '客场'} vs ${e.oppName || '对手'}` }));
   sec.append(head);
   sec.append(el('h3', { text: news.lead }));

@@ -1,6 +1,8 @@
 // 阵容与构筑：揭晓八个人、排首发、选体系、花训练点。
 import { el, toast, modal, closeModal } from '../ui/dom.js';
 import { lighten, darken } from '../ui/cards.js';
+import { createPlayerStage } from '../ui/court-pixel.js';
+import { faceIndex } from '../data/virtual-face.js';
 import { playerFace, setSpriteColor } from '../ui/photo.js';
 import { appBar, money, statBar, sectionTitle } from '../ui/chrome.js';
 import { POS_ORDER, POS_CN, teamProfile, fitFactor } from '../sim/ratings.js';
@@ -229,7 +231,10 @@ function openPicker(run, slot, i, host, app) {
     list.append(row);
   }
   box.append(list);
-  const m = modal({ title: '换人', body: box, actions: [{ label: '取消' }] });
+  const current = run.roster.find(p => p.id === run.lineup.starters[i]);
+  const actions = [{ label: '取消' }];
+  if (current) actions.unshift({ label: '查看首发档案', onClick: () => playerDetail(current, run) });
+  const m = modal({ title: '换人', body: box, actions });
   m.box.querySelector('h3')?.remove();
 }
 
@@ -432,19 +437,31 @@ function reveal(host, app) {
 
 function playerDetail(p, run) {
   const box = el('div.pdetail');
+  const virtual = faceIndex(p) != null;
+  let stage, canvas, shoot;
   const head = el('div.pd-head');
   head.append(playerFace(p, { cls: 'pd-face', num: false }));
   head.append(el('span.pd-pos', { text: p.pos }));
   const t = el('div');
   t.append(el('b', { text: p.cn }));
-  t.append(el('span', { text: `${p.en} · 巅峰 ${p.peak}` }));
+  t.append(el('span', { text: virtual ? `#${p.num} · ${p.age} 岁 · 效力第 ${(p.teamSeasons || 0) + 1} 季` : `${p.en} · 巅峰 ${p.peak}` }));
   head.append(t);
   box.append(head);
+  if (virtual) {
+    const preview = el('div.pd-stage');
+    preview.style.setProperty('--pd-team', run.team.palette.primary);
+    canvas = el('canvas.pd-stage-canvas', { 'aria-label': p.cn + ' 场边运球' });
+    shoot = el('button.pd-stage-btn', { text: '试投' });
+    preview.append(canvas, el('div.pd-stage-foot', {}, [el('b', { text: '比赛形象' }), shoot]));
+    box.append(preview);
+  }
   const stats = el('div.pd-stats');
   // 新秀 / 自由球员 / 落选秀没有生涯场均数据，给个占位，别让档案页崩
-  const st = p.stats || {};
+  const line = run.stats?.players?.[p.id];
+  const st = virtual && line?.gp ? { ppg: line.pts / line.gp, rpg: line.reb / line.gp, apg: line.ast / line.gp } : p.stats || {};
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v).toFixed(1) : '0.0');
   stats.innerHTML = `<span>${num(st.ppg)} 分</span><span>${num(st.rpg)} 篮板</span><span>${num(st.apg)} 助攻</span>`;
+  if (virtual && !line?.gp) stats.textContent = '本季尚未出场';
   box.append(stats);
   const bars = el('div.pd-bars');
   for (const [k, label] of [['off', '得分'], ['def', '防守'], ['play', '组织'], ['reb', '篮板'], ['phys', '身体'], ['clutch', '关键']]) {
@@ -453,8 +470,8 @@ function playerDetail(p, run) {
   box.append(bars);
   const traits = el('div.pd-traits');
   for (const tr of p.traits || []) traits.append(el('span.tag.amber', { text: tr }));
-  traits.append(el('span.tag', { text: `${p.rings} 冠` }));
-  traits.append(el('span.tag', { text: `${p.allstars} 次全明星` }));
+  traits.append(el('span.tag', { text: `${virtual ? (p.teamTitles || 0) : p.rings} 冠` }));
+  if (!virtual) traits.append(el('span.tag', { text: `${p.allstars} 次全明星` }));
   box.append(traits);
   box.append(el('p.pd-blurb', { text: p.blurb }));
   const persona = personalityOf(p);
@@ -476,7 +493,11 @@ function playerDetail(p, run) {
     if (rel.childNodes.length) box.append(rel);
   }
   box.append(el('p.pd-money', { html: `身价 <b>$${money(p.salary)}M</b>　你花了 <b>$${money(p.price)}M</b>` }));
-  modal({ title: '球员档案', body: box, actions: [{ label: '关闭', kind: 'btn-primary' }] });
+  modal({ title: '球员档案', body: box, actions: [{ label: '关闭', kind: 'btn-primary' }], onClose: () => stage?.destroy() });
+  if (canvas) {
+    stage = createPlayerStage(canvas, p, { color: run.team.palette.primary });
+    canvas.onclick = shoot.onclick = stage.shoot;
+  }
 }
 
 function tips() {

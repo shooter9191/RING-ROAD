@@ -72,11 +72,12 @@ export function toast(msg, kind = '') {
   const root = $('#toastRoot');
   if (!root) return;
   const t = el('div.toast' + (kind ? '.' + kind : ''), { text: msg });
-  root.append(t);
-  setTimeout(() => {
+  root.replaceChildren(t);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
     t.classList.add('out');
     setTimeout(() => t.remove(), 280);
-  }, 2200 + Math.min(1400, msg.length * 30));
+  }, 2500 + Math.min(1800, Math.max(0, msg.length - 20) * 45));
 }
 
 let activeModalClose = null;

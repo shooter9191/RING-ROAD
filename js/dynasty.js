@@ -7,6 +7,7 @@ import { overallOf, salaryOf, teamProfile, POS_ORDER, fitFactor } from './sim/ra
 import { POOL } from './data/players.js';
 import { CHAMPION_TEAMS } from './data/champions.js';
 import { seasonTeams } from './data/teams.js';
+import { faceIndex } from './data/virtual-face.js';
 import { makeRookieClass, makeFreeAgents } from './data/rookies.js';
 import { buildSchedule } from './state.js';
 import { advanceSocialSeason, marketStarFreeAgents, capLimit, marketDiscount } from './sim/social.js';
@@ -295,7 +296,7 @@ export function maybeRetireJersey(run, p) {
     honors: honorScore(p),
   };
   const entry = {
-    id: p.id,
+    id: p.id, faceId: faceIndex(p) ?? undefined,
     num: p.num,
     cn: p.cn,
     // 留着英文名和年代：穹顶上点开时要靠它画出和场上一样的长相
@@ -484,7 +485,7 @@ export function runOffseason(run) {
       l: run.season.record.l,
       champion: !!run.champion,
       players: (run.roster || []).map((p) => ({
-        cn: p.cn, pos: p.pos, num: p.num,
+        cn: p.cn, faceId: faceIndex(p) ?? undefined, pos: p.pos, num: p.num,
         r: { ...p.r },
         overall: Math.round((p.overall || overallOf(p.r)) * 10) / 10,
         age: p.age,
@@ -500,7 +501,7 @@ export function runOffseason(run) {
       w: run.season.record.w,
       l: run.season.record.l,
       players: (run.roster || []).map((p) => ({
-        id: p.id, cn: p.cn, pos: p.pos, num: p.num, age: p.age,
+        id: p.id, faceId: faceIndex(p) ?? undefined, cn: p.cn, pos: p.pos, num: p.num, age: p.age,
         r: { ...p.r },
         overall: Math.round((p.overall || overallOf(p.r)) * 10) / 10,
       })),
@@ -631,7 +632,7 @@ export function runOffseason(run) {
     honored,
     awards,
     entrants: freshPicks.map((p) => ({ cn: p.cn, pos: p.pos, overall: Math.round(overallOf(p.r)) })),
-    rookies: makeRookieClass(run, 40),
+    rookies: makeRookieClass(run, 40, fa),
     fa,
     picksLeft: 2,
     signed: [],
@@ -672,16 +673,28 @@ export function refreshLineup(run) {
   return run.lineup;
 }
 
+// 到期球员的原合同仍在名单里。续约替换原合同，只扣差价。
+export function renewalQuote(run, p) {
+  const price = p.resignPrice ?? resignPriceOf(run, p);
+  const delta = price - (p.price || 0);
+  const left = Math.round((run.cap - delta) * 10) / 10;
+  return { price, delta, left };
+}
+
+export function nextCap(run) {
+  const tax = Math.max(0, -run.cap, run.taxOwed || 0);
+  const grown = (run.baseCap || BASE_CAP) + 1.8 - Math.round(tax * 5) / 10;
+  const base = Math.round(clamp(grown, 128, 158) * 10) / 10;
+  return { tax, base, limit: Math.round((base + capLimit(run) - (run.baseCap || BASE_CAP)) * 10) / 10 };
+}
+
 /** 续约：花 `p.resignPrice` 留人，合同 3 年 */
 export function resign(run, pid, years = 3, { overCap = false } = {}) {
   const p = (run.roster || []).find((x) => x.id === pid);
   if (!p) return { ok: false, msg: '不在名单里' };
-  const price = p.resignPrice ?? resignPriceOf(run, p);
-  const nextCap = (run.cap || 0) - price;
-  if (nextCap < 0 && !overCap) {
-    return { ok: false, msg: `续约要 $${price}M，工资帽不够（还剩 $${run.cap}M）——打开「超帽」可以硬留，下季扣回来` };
-  }
-  const over = Math.max(0, Math.round((price - Math.max(0, run.cap)) * 10) / 10);
+  const { price, delta, left } = renewalQuote(run, p);
+  if (left < 0 && !overCap) return { ok: false, msg: `续约还差 $${-left}M，可开启超帽` };
+  const over = Math.max(0, Math.round((delta - Math.max(0, run.cap)) * 10) / 10);
   if (over > 0) run.taxOwed = Math.round(((run.taxOwed || 0) + over) * 10) / 10;
   p.price = price;
   p.contract = years;
@@ -767,12 +780,8 @@ export function startNextSeason(run) {
   run.seasonNo = (run.seasonNo || 1) + 1;
   // 工资帽每年涨一点，给王朝留出补强空间（有上限，别通胀到没人记得约束）
   // 上季超帽（不管是硬签出来的还是名单本来就超了）：奢侈税从本季工资帽里扣
-  const overNow = Math.max(0, -(run.cap || 0));
-  const tax = Math.max(overNow, run.taxOwed || 0);
-  // 奢侈税只扣一半、下限抬到 128：不然三十季以后只剩「熬」，没法经营
-  const taxApplied = Math.round(tax * 0.5 * 10) / 10;
-  const grown = (run.baseCap || BASE_CAP) + 1.8 - taxApplied;
-  run.baseCap = Math.round(Math.max(128, Math.min(158, grown)) * 10) / 10;
+  const { tax, base } = nextCap(run);
+  run.baseCap = base;
   run.taxOwed = 0;
   run.lastTax = Math.round(tax * 10) / 10;
   run.season = { games: [], idx: 0, record: { w: 0, l: 0 }, log: [] };
@@ -804,9 +813,7 @@ export function canStartSeason(run) {
   if (still.length) {
     return { ok: false, msg: `还有 ${still.length} 份到期合同没处理（去「续约」那一步：留下或放走）` };
   }
-  if (run.cap < 0) {
-    const over = Math.round(-run.cap * 10) / 10;
-    return { ok: true, tax: over, msg: `本季超帽 $${over}M，下季工资帽会扣掉这么多` };
-  }
+  const { tax, limit } = nextCap(run);
+  if (tax) return { ok: true, tax, msg: `计入超帽后，下季工资帽预计 $${limit}M` };
   return { ok: true };
 }

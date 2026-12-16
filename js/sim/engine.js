@@ -74,7 +74,7 @@ const DEF_TEMPO = { man: 1, zone: 1.02, double: 1.02, switch: 1, press: 0.94 };
 export function teamFromSnapshot(entry) {
   const ps = (entry.players || []).slice(0, 8);
   const players = ps.map((p, i) => ({
-    id: 'c' + i,
+    id: 'c' + i, faceId: p.faceId,
     cn: p.cn || `挑战球员 ${i + 1}`,
     pos: p.pos || POS_ORDER[Math.min(4, i)],
     r: { off: 70, def: 70, play: 70, reb: 70, phys: 70, clutch: 70, ...(p.r || {}) },
@@ -145,7 +145,7 @@ export function makeOpponent(team, pool, seed) {
     players.push({
       id: 'o' + i,
       // 比赛用席位编号隔离同名对手，美术资源用原始球员编号。
-      sourceId: found?.id,
+      sourceId: found?.id, faceId: found?.faceId,
       en: found?.en,
       era: found?.era,
       cn: found ? found.cn : `角色球员 ${i + 1}`,
@@ -192,10 +192,10 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
     return out;
   };
   const ours = (profile.starters || []).map((p) => ({
-    id: p.id, cn: p.cn, pos: p.pos, r: dims(p), num: p.num, traits: p.traits, usage: 1, injured: !!p.injury,
+    id: p.id, faceId: p.faceId, cn: p.cn, pos: p.pos, r: dims(p), num: p.num, traits: p.traits, usage: 1, injured: !!p.injury,
   }));
   const bench = (profile.bench || []).map((p) => ({
-    id: p.id, cn: p.cn, pos: p.pos, r: dims(p), num: p.num, traits: p.traits, usage: 0.85, injured: !!p.injury,
+    id: p.id, faceId: p.faceId, cn: p.cn, pos: p.pos, r: dims(p), num: p.num, traits: p.traits, usage: 0.85, injured: !!p.injury,
   }));
 
   const game = {

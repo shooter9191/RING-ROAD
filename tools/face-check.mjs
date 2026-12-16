@@ -38,9 +38,22 @@ for (const p of POOL) {
 }
 assert.equal(regions.size,POOL.length);
 assert.equal(Object.keys(FACE_ATLAS).length,198);
-assert.equal(images.filter(i=>i.url.endsWith('.png')).length,5);
+assert.equal(images.filter(i=>i.url.endsWith('.png')).length,6);
+for (let faceId = 0; faceId < 64; faceId++) {
+  const p = { id:'rk2-' + faceId, cn:'新秀', pos:'PG', faceId };
+  const calls = render(p);
+  assert.equal(calls.length, 1);
+  const [img,x,y,w,h] = calls[0];
+  assert.ok(img.url.endsWith('/virtual-64.png'));
+  assert.ok(x >= 0 && y >= 0 && x+w <= img.naturalWidth && y+h <= img.naturalHeight);
+  assert.equal(Math.floor(x/40) + 8*Math.floor(y/40), faceId);
+  assert.deepEqual(render({...p,id:'c1'}), calls);
+  assert.deepEqual(render({...p,id:'o2',sourceId:p.id}), calls);
+}
+assert.equal(render({id:'rk1-1',cn:'旧档',pos:'PG'}).length,1);
+assert.equal(render({id:'c1',cn:'旧档新秀',pos:'PG'}).length,1);
 assert.equal(render({id:'rookie',pos:'PG',cn:'新秀'}).length,0);
 const sheet = images.find(i=>i.url.includes('/roster-'));
 sheet.naturalWidth = 0;
 assert.equal(render(POOL[0]).length,0);
-console.log('✓ 202 个独立头像、对手与快照映射、单张图集复用及缺图回退');
+console.log('✓ 202 个原版头像、64 个虚拟头像、对手与快照映射、单张图集复用及缺图回退');

@@ -213,6 +213,13 @@ function applyTierCap(run, before, after) {
   if (!before || !after || after.id <= before.id) return;
   if (!Number.isFinite(run.cap)) return;
   run.cap = Math.round((run.cap + after.capBonus - before.capBonus) * 10) / 10;
+  // 休赛期名单已生成。升级只补差额，不重复刷新已经签走的球星。
+  const off = run.offseason;
+  if (off) {
+    for (const p of run.roster || []) if (off.expiring?.includes(p.id)) delete p.resignPrice;
+    const added = after.starSlots - before.starSlots;
+    if (added > 0 && off.fa) off.fa.unshift(...marketStarFreeAgents(run, off.fa).slice(0, added));
+  }
 }
 
 function pushEntry(run, data) {

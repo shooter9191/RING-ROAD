@@ -85,3 +85,5 @@
   .lg-bar{flex-wrap:wrap}
   .lg-bar .btn{flex:1 1 auto}
 }
+
+@media(max-width:820px){.legacy{padding-bottom:calc(184px + env(safe-area-inset-bottom))}.lg-bar{gap:6px}.lg-bar .btn{padding:9px;min-height:44px}}

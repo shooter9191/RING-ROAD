@@ -23,6 +23,7 @@ function cleanPlayer(p) {
     cn: clampStr(p.cn, 20) || '无名球员',
     pos: ['PG', 'SG', 'SF', 'PF', 'C'].includes(p.pos) ? p.pos : 'SF',
     num: num(p.num, 0, 99),
+    faceId: Number.isInteger(p.faceId) && p.faceId >= 0 && p.faceId < 64 ? p.faceId : undefined,
     age: num(p.age, 18, 45),
     overall: Math.max(40, Math.min(99, Math.round(Number(p.overall) || 70))),
     r: { off: dim('off'), def: dim('def'), play: dim('play'), reb: dim('reb'), phys: dim('phys'), clutch: dim('clutch') },

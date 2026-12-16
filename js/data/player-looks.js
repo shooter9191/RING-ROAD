@@ -1,5 +1,6 @@
 // 球员外观：身高/体型/肤色/发型/配件/招牌动作。
 // 没有真实身高数据，按位置 + 稳定哈希生成；明星用人工外观覆盖，保证一眼能认。
+import { faceIndex, virtualFace } from './virtual-face.js';
 import { SKIN_BY_ID } from './player-skin.js';
 import { POOL_BY_ID } from './players.js';
 import { hashStr } from '../ui/hash.js';
@@ -77,8 +78,13 @@ const byName = new Map();
 for (const p of Object.values(POOL_BY_ID)) byName.set(p.cn, byName.has(p.cn) ? null : p.id);
 
 export function appearanceId(p) {
+  const index = faceIndex(p);
+  if (index != null) return 'virtual-' + index;
   if (p.sourceId) return p.sourceId;
-  if (/^[oc]\d+$/.test(p.id)) return byName.get(p.cn) || p.id;
+  if (/^[oc]\d+$/.test(p.id)) {
+    // 老挑战只留下名字，找不到历史球员时给同名虚拟球员固定分配一张脸。
+    return byName.get(p.cn) || 'virtual-' + (hashStr(p.cn || p.id) % 64);
+  }
   return p.id;
 }
 
@@ -90,7 +96,8 @@ export function lookOf(p) {
   const src = POOL_BY_ID[id] || null;
   const en = p.en || (src && src.en) || '';
   const star = STARS[en] || null;
-  const n = hashStr(id + en);
+  const face = virtualFace(p);
+  const n = face?.seed ?? hashStr(id + en);
   const h = star ? star.h : POS_H[p.pos] + ((n % 9) - 4) * 0.012;
   // 注意用无符号右移：n 有可能超过 2^31，带符号右移会得到负数，取模后变成负下标，
   // 发型 / 发色 / 鞋袜就全丢了（一半球员因此长得一模一样）。
@@ -120,11 +127,16 @@ export function lookOf(p) {
     knee: ss && ss.knee != null ? ss.knee : ((n >>> 25) % 5 === 0),
     sleeveArm: (n >>> 27) % 2,
   };
+  if (face) {
+    style.hair = face.hair;
+    style.hairColor = face.hairColor;
+    style.beard = face.beard;
+  }
   return {
     h,
     build,
-    skin: star ? star.skin : (SKIN_BY_ID[id] ?? n % 6),
-    hair,
+    skin: face?.skin ?? (star ? star.skin : (SKIN_BY_ID[id] ?? n % 6)),
+    hair: face?.hair || hair,
     accessory,
     signature: star ? star.signature : 'normal',
     heightScale: Math.max(0.86, Math.min(1.18, 0.9 + (h - 1.85) * 0.55)),

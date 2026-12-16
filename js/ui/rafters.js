@@ -63,13 +63,13 @@ export function raftersScene(jerseys, { color = '#f2b23c', color2 = '#1b1f27', e
 
 /** 点开一件球衣：人、队史数据、评分是怎么加出来的 */
 export function showJersey(j, color = '#f2b23c') {
-  const p = POOL_BY_ID[j.id] || { id: j.id, cn: j.cn, num: j.num, pos: j.pos, en: j.en, era: j.era };
+  const p = POOL_BY_ID[j.id] || j;
   const parts = jerseyParts(j);
   const total = Math.max(1, j.score || 0);
 
   const body = el('div.jd');
   const head = el('div.jd-head');
-  head.append(playerFace(p, { cls: 'pd-face', color }));
+  head.append(playerFace(p, { cls: 'pd-face', color, num: false }));
   const info = el('div.jd-info');
   info.append(el('b', { text: j.cn }));
   info.append(el('span', { text: `${j.pos ? `${j.pos} · ` : ''}${j.num} 号${j.when ? ` · 第 ${j.when} 季挂上穹顶` : ''}` }));

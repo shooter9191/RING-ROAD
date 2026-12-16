@@ -1,8 +1,9 @@
 // 球队社媒：涨粉、发帖、回应流言，把球队经营成大球市。
 import { el, toast } from '../ui/dom.js';
-import { appBar, money, sectionTitle } from '../ui/chrome.js';
+import { playerFace } from '../ui/photo.js';
+import { money, sectionTitle } from '../ui/chrome.js';
 import { saveState } from '../state.js';
-import { overallOf } from '../sim/ratings.js';
+import { latestGameNews } from '../sim/news.js';
 import { checkAchievements } from '../data/achievements.js';
 import { personalityOf } from '../data/personalities.js';
 import {
@@ -55,13 +56,14 @@ function postControls(run, social, onChange) {
   };
 }
 
-export function render(host, app) {
+export function render(host, app, { hype } = {}) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
   paint(host, app);
+  if (hype) requestAnimationFrame(() => host.querySelector('.soc-actions button')?.scrollIntoView({ block: 'center' }));
 }
 
-function paint(host, app) {
+function paint(host, app, tab = '动态', selected) {
   const run = app.state;
   const s = ensureSocial(run);
   const social = marketSummary(run);
@@ -72,25 +74,20 @@ function paint(host, app) {
 
   host.innerHTML = '';
   const wrap = el('div.soc-page');
-  wrap.append(appBar(run, {
-    step: `第 ${seasonNo} 季 · 社媒${quotaLabel(social.postsLeft)}`,
-    right: [{ label: backLabel, onClick: () => { saveState(run); app.go(back); } }],
-  }));
-
-  const head = el('div.soc-head');
-  head.append(el('p.eyebrow', { html: '<i></i>球队自媒体' }));
-  head.append(el('h1', { text: '把球队做成一座城' }));
-  head.append(el('p.sub', { text: '发帖涨粉，回应交易流言。粉丝越多，球市越大——工资帽更高、续约和自由球员更便宜、主场更凶，超级明星也更愿意来投。发帖还会给下一场 / 本季的交易带来实际加成。' }));
-  wrap.append(head);
+  wrap.style.setProperty('--team', run.team.palette.primary);
+  const nav = el('header.media-nav');
+  nav.append(el('button', { text: '‹', 'aria-label': backLabel, onclick: () => { saveState(run); app.go(back); } }),
+    el('h1', { text: '球队社媒' }),
+    el('span', { text: `本季剩 ${social.postsLeft} / ${SOCIAL_POSTS_PER_SEASON} 次` }));
+  wrap.append(nav);
 
   const hero = el('div.soc-hero');
   const fans = el('div.soc-fans');
-  fans.append(el('span.soc-k', { text: '球迷总数' }));
+  const brand = el('div.media-brand');
+  brand.append(el('b', { text: run.team.abbr }), el('strong', { text: run.team.city + run.team.name }),
+    el('span', { text: social.tier.name }));
+  fans.append(brand);
   fans.append(el('b.soc-big', { text: fmtFans(social.followers) }));
-  const tierLine = el('div.soc-tierline');
-  tierLine.append(el('em', { text: social.tier.name }));
-  tierLine.append(el('span', { text: social.tier.desc }));
-  fans.append(tierLine);
   const track = el('div.soc-progress');
   const fill = el('i');
   fill.style.width = `${Math.max(0, Math.min(100, Math.round(social.progress * 100)))}%`;
@@ -98,10 +95,15 @@ function paint(host, app) {
   fans.append(track);
   fans.append(el('p.soc-next', {
     text: social.next
-      ? `再涨 ${fmtFans(social.next.min - social.followers)} 升至「${social.next.name}」：工资帽 +$${social.next.capBonus - social.capBonus}M · 续约/自由球员 -${social.next.id}% · 主场 +${((social.next.id - social.tier.id) * 0.6).toFixed(1)}${social.next.starSlots ? ` · 球星 ${social.next.starSlots} 位` : ''}`
+      ? `再涨 ${fmtFans(social.next.min - social.followers)}，晋级${social.next.name}`
       : '已经站在联盟商业价值的顶端。',
   }));
-  fans.append(el('p.soc-marketline', {
+  if (social.next) {
+    const stars = social.next.starSlots - social.tier.starSlots;
+    fans.append(el('b.media-boost', { text: `升级后　工资帽 +$1M　${stars ? '球星来投 +1 人' : '签约折扣多 1%'}` }));
+  }
+  const details = el('section.soc-sec');
+  details.append(el('p.soc-marketline', {
     text: `主场热度：上座率 ${social.attendancePct}% · 门票与周边约 $${money(social.gateM)}M/季`,
   }));
   if (social.shortMode) {
@@ -121,27 +123,59 @@ function paint(host, app) {
   perks.append(perk('续约 / 自由球员', social.discount ? `-${Math.round(social.discount * 100)}%` : '无折扣', '每级 1%，最高 4%；签约与续约都按折后价', social.discount > 0));
   perks.append(perk('主场加成', `进攻 +${social.homeBoost.toFixed(1)}`, '基础 +1.2，每级再 +0.6', social.tier.id > 0));
   perks.append(perk('球星引力', social.tier.starSlots ? `每季 ${social.tier.starSlots} 位` : '还没开启', social.tier.starSlots ? '自由市场主动来投' : '升到「全国热门」开启', social.tier.starSlots > 0));
-  hero.append(perks);
+  details.append(perks);
   wrap.append(hero);
+  const tabs = el('nav.media-tabs', { 'aria-label': '社媒栏目' });
+  for (const name of ['动态', '交易流言', '球市']) {
+    tabs.append(el('button', { text: name, 'aria-pressed': String(tab === name),
+      onclick: () => paint(host, app, name, selected) }));
+  }
+  wrap.append(tabs);
 
-  const guide = el('section.soc-guide');
-  guide.append(el('b', { text: '怎么用' }));
+  const guide = el('details.soc-guide');
+  guide.append(el('summary', { text: '怎么用社媒影响比赛和交易？' }));
   const guideList = el('div.soc-guide-list');
   guideList.append(el('p', { text: '赛前喊话：涨粉 + 下一场随机抽「进攻 / 防守 / 节奏 / 默契」一种全队加成；只占 1 次发帖额度（每季共 4 次），不花别的资源。' }));
   guideList.append(el('p', { text: '回应流言：涨粉 + 本季交易对方承担 8% 薪资（新援按 92% 占帽），占用 1 次发帖额度。' }));
   guideList.append(el('p', { text: '点名批评：涨粉比力挺更高。吃激将的性格接下来 2 场手感 +0.3；不吃的下一场手感 -0.15、全队默契 -1。力挺：该球员 4 场手感 +0.3。' }));
   guide.append(guideList);
-  wrap.append(guide);
+  if (tab === '动态') wrap.append(guide);
 
   const buffBox = buffStrip(run, social);
   if (buffBox) wrap.append(buffBox);
 
   const gains = postGains(run);
-  const refresh = () => paint(host, app);
+  const refresh = () => paint(host, app, tab, selected);
   const postButton = postControls(run, social, refresh);
 
-  const grid = el('div.soc-grid');
   const mainCol = el('div.soc-main');
+  const roster = run.roster || [];
+  const news = latestGameNews(run);
+  const player = roster.find(p => p.id === selected) || roster.find(p => p.id === news?.entry.top?.id) || roster[0];
+  if (player) {
+    const fires = criticismFires(player);
+    const persona = personalityOf(player);
+    const story = el('article.soc-sec.media-story');
+    const last = (run.season?.games || []).filter(g => g.result).at(-1);
+    const line = last ? `${last.result.us} 比 ${last.result.them}，${last.result.win ? '赢下' : '输掉'}这场后，` : '';
+    const picker = el('select', { 'aria-label': '选择回应对象', onchange: e => paint(host, app, tab, e.target.value) });
+    for (const p of roster) picker.append(el('option', { value: p.id, selected: p === player, text: p.cn + (criticismFires(p) ? ' · 吃激将' : '') }));
+    story.append(el('div.media-byline', {}, [el('b', { text: run.team.city + '篮球报' }), picker]),
+      el('h2', { text: news?.lead || line + '球队如何评价' + player.cn + '？' }));
+    const art = el('div.media-photo');
+    art.append(playerFace(player, { cls: 'media-player', num: false, lazy: false }),
+      el('strong', { text: '#' + player.num }), el('span', { text: player.pos + '  /  第 ' + seasonNo + ' 季' }));
+    story.append(art,
+      el('h3', { text: player.cn + ' · ' + persona.name }),
+      el('p.media-effect' + (fires ? '.is-fired' : ''), {
+        text: fires ? '吃激将，批评后 2 场手感 +0.3' : '不吃激将，批评后下一场手感 -0.15、全队默契 -1',
+      }));
+    story.append(el('div.media-choice', {}, [
+      postButton('公开力挺', gains.support, () => supportPlayer(run, player.id), 'btn-primary', '4 场手感 +0.3'),
+      postButton('点名批评', gains.criticize, () => criticizePlayer(run, player.id), 'btn-outline.soc-critic', fires ? '2 场手感 +0.3' : '下场手感和默契下降'),
+    ]));
+    mainCol.append(story);
+  }
 
   const ops = el('section.soc-sec');
   ops.append(sectionTitle('运营台'));
@@ -153,37 +187,7 @@ function paint(host, app) {
   }
   ops.append(actions);
 
-  ops.append(el('h3.soc-sub', { text: '球员风向 · 力挺：接下来 4 场手感 +0.3。点名批评：涨粉更高；吃激将的性格（铁血领袖 / 冷血杀手 / 火药桶 / 硬汉）反而 2 场手感 +0.3，其他性格下一场手感 -0.15、全队默契 -1。' }));
-  const rosterList = el('div.soc-players');
-  for (const p of run.roster || []) {
-    const persona = personalityOf(p);
-    const fires = criticismFires(p);
-    const row = el('div.soc-player');
-    const info = el('div.soc-pinfo');
-    info.append(el('b', { text: p.cn }));
-    info.append(el('span', {
-      text: `${p.pos} · 综合 ${Math.round(p.overall || overallOf(p.r))} · $${money(p.price ?? p.salary ?? 0)}M`,
-    }));
-    info.append(el('span.soc-persona' + (fires ? '.is-fired' : ''), {
-      text: `${persona.glyph} ${persona.name} · ${fires ? '吃激将' : '不吃激将'}`,
-    }));
-    info.append(el('span.soc-take-effect', {
-      text: fires ? '点名批评 → 接下来 2 场手感 +0.3' : '点名批评 → 下一场手感 -0.15、全队默契 -1',
-    }));
-    row.append(info);
-    const pacts = el('div.soc-pacts');
-    pacts.append(
-      postButton('力挺', gains.support, () => supportPlayer(run, p.id), 'btn-outline.btn-sm', '4 场手感+'),
-      postButton('点名批评', gains.criticize, () => criticizePlayer(run, p.id), 'btn-outline.btn-sm.soc-critic', fires ? '激将+2 场' : '不服-下场'),
-    );
-    row.append(pacts);
-    rosterList.append(row);
-  }
-  if (!run.roster?.length) rosterList.append(el('p.off-empty', { text: '名单里还没有球员。' }));
-  ops.append(rosterList);
   mainCol.append(ops);
-
-  const sideCol = el('div.soc-side');
 
   const rumorsSec = el('section.soc-sec');
   rumorsSec.append(sectionTitle('交易流言', '可信度越高，回应涨粉越多。回应不占交易机会。'));
@@ -197,10 +201,9 @@ function paint(host, app) {
       onclick: () => { saveState(run); app.go('trade'); },
     }));
   }
-  sideCol.append(rumorsSec);
 
   const pulse = recentPulse(run);
-  if (pulse) sideCol.append(pulse);
+  if (pulse) mainCol.append(pulse);
 
   const feedSec = el('section.soc-sec');
   feedSec.append(sectionTitle('最新动态', '你发出的帖子、赛季结算和官方回应都收在这里。'));
@@ -225,12 +228,10 @@ function paint(host, app) {
     feedList.append(card);
   }
   feedSec.append(feedList);
-  sideCol.append(feedSec);
-
-  grid.append(mainCol, sideCol);
-  wrap.append(grid);
-  wrap.append(el('p.soc-foot', {
-    text: `球市等级：${social.tier.name}（${fmtFans(social.followers)}）。升到下一级会立刻兑现：工资帽 +$1M、续约/自由球员多 1% 折扣、主场多 +0.6 进攻，球市够大还会在休赛期「补齐名单」里出现球星来投。赛前喊话随机抽进攻 / 防守 / 节奏 / 默契一种，给下一场加成；力挺给该球员 4 场手感 +0.3，点名批评涨粉更高，吃激将的性格接下来 2 场手感 +0.3，不吃激将的性格下一场手感 -0.15、全队默契 -1；回应流言让本季交易对方承担 8% 薪资。`,
+  mainCol.append(feedSec);
+  wrap.append(tab === '动态' ? mainCol : tab === '交易流言' ? rumorsSec : details);
+  if (tab === '球市' && social.next) wrap.append(el('p.soc-foot', {
+    text: '升级后立即增加 $1M 工资帽、1% 签约与续约折扣、0.6 主场进攻。球星来投会在休赛期的自由市场出现。',
   }));
   host.append(wrap);
 }

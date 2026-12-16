@@ -81,3 +81,16 @@
   .sc-face.is-sprite{height:96px}
   .rc-face.is-sprite{height:92px}
 }
+
+.face .virtual-portrait{height:100%;width:100%;object-fit:contain;mask-image:radial-gradient(ellipse 68% 85% at center 48%,black 54%,transparent 96%)}
+.face.is-sprite canvas.px-sprite{image-rendering:pixelated;max-height:100%;object-fit:contain}
+
+.pd-face:has(.pixel-badge){overflow:visible;margin-right:8px}
+.face .pixel-badge{position:absolute;z-index:3;bottom:-4px;right:-10px;background:#101b2a;border:1px solid #6884a4;border-radius:6px;image-rendering:pixelated}
+
+.pdetail .pd-stage{order:0;margin:0}
+.pdetail .pd-stage-canvas{height:194px}
+.pdetail .pd-stage-foot{font-size:13px;color:var(--dim)}
+.pdetail .pd-stage-btn{padding:9px 20px;font-size:13px}
+.pdetail .pd-stats{display:flex;flex-wrap:wrap;gap:12px;background:none;border:0;font-size:13px;color:var(--dim)}
+.post-news .pn-face{float:right;width:74px;height:74px;margin:0 0 4px 10px;border-radius:6px}
