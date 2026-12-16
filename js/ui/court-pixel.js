@@ -682,7 +682,7 @@ function defenseReactionPose(reaction, T, { tApproach, tMoveEnd, tShoot, tContes
       hipY: -41 + 4 * fall + 2 * wob,
       hipX: -6 * fall + 4 * wob,
       lean: -0.32 * wob - 0.18 * fall,
-      rot: 0.82 * fall,
+      rot: -0.78 * fall,
       headDx: 1 + 2 * fall, headDy: 1.5 * fall,
       footL: [-17 - 2 * wob, -U.ankle - 5 * Math.max(0, wob)],
       footR: [16 - 3 * wob + 5 * fall, -U.ankle - 4 * Math.max(0, -wob)],
@@ -3383,6 +3383,9 @@ export function playClutchShot({
     const T_SHOOT = 3120;                 // 单人动作做完整再收球起跳
     const T_MOVE_END = T_SHOOT - 560;     // 个人动作收尾，进入收球
     const T_CONTEST = T_SHOOT + 200;      // 防守人起跳封盖
+    const reactAt = reaction === 'bite' ? T_APPROACH + 180
+      : reaction === 'stumble' ? T_APPROACH + 420
+        : reaction === 'frozen' ? T_MOVE_END - 180 : null;
     const shootDur = 1250;
     const releaseAt = T_SHOOT + shootDur * SHOT_RELEASE;
     const flightDur = 1250;
@@ -3464,8 +3467,14 @@ export function playClutchShot({
         defX = Math.min(rim.x - 40, shX + moveMotion.defGap - lunge);
         defY = 250 + (shY - 244) * 0.5;
       }
-      if (reaction === 'stumble' && T >= T_APPROACH + 860) {
-        defX -= 16 * smooth(T_APPROACH + 860, T_MOVE_END, T);
+      if (reactAt != null && T >= reactAt) {
+        // 吃晃之后脚钉在原地，不再跟着投篮人的后撤漂移。
+        const anchorK = clamp01((reactAt - T_APPROACH) / Math.max(1, T_MOVE_END - T_APPROACH));
+        const anchorMotion = clutchMovePath(move, anchorK);
+        const anchorShX = baseX + anchorMotion.dx;
+        const anchorShY = 244 + anchorMotion.dy;
+        defX = Math.min(rim.x - 40, anchorShX + anchorMotion.defGap);
+        defY = 250 + (anchorShY - 244) * 0.5;
       }
       const prevShX = shooter.x; const prevShY = shooter.y;
       const prevDefX = def.x; const prevDefY = def.y;
@@ -3503,9 +3512,7 @@ export function playClutchShot({
       def.contestStart = T_CONTEST; def.contestDur = 900;
       let customPose = null;
       const reactionTiming = { tApproach: T_APPROACH, tMoveEnd: T_MOVE_END, tShoot: T_SHOOT, tContest: T_CONTEST, arrive };
-      if (reaction === 'bite' && T >= T_APPROACH + 180) customPose = defenseReactionPose(reaction, T, reactionTiming);
-      else if (reaction === 'stumble' && T >= T_APPROACH + 420) customPose = defenseReactionPose(reaction, T, reactionTiming);
-      else if (reaction === 'frozen' && T >= T_MOVE_END - 180) customPose = defenseReactionPose(reaction, T, reactionTiming);
+      if (reactAt != null && T >= reactAt) customPose = defenseReactionPose(reaction, T, reactionTiming);
       def.customPose = customPose;
       def.contesting = !customPose && T >= T_CONTEST;
       def.forceContestK = customPose ? null : clutchContestPose(T, T_CONTEST, arrive);
