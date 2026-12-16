@@ -14,6 +14,8 @@ import {
 } from '../data/challenges.js';
 import { markBadge } from '../data/badges.js';
 import { submitDaily } from '../ui/online.js';
+import { loadNick } from '../ui/player.js';
+import { recordDaily } from '../ui/daily.js';
 import { advanceSocialSeason, marketSummary, capLimit, fmtFans } from '../sim/social.js';
 
 const ROUND_CN = ['首轮', '半决赛', '总决赛'];
@@ -308,12 +310,14 @@ export function maybeSubmitPeriod(run, champion) {
   const name = (run.legacyName || `${run.team.city}${run.team.name}`).slice(0, 24);
   const team = String(run.team.abbr || '').slice(0, 12);
   const seasons = weekly ? 5 : 1;
+  if (!weekly) recordDaily(p.key, score);
 
   run.periodPosted = run.periodPosted || {};
   posting.add(run);
   return submitDaily({
     period: p.type,
     key: p.key,
+    manager: weekly ? undefined : loadNick() || '匿名经理',
     name,
     team,
     score,

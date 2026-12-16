@@ -11,7 +11,7 @@ import { json, cors, verify, rateLimit, kvReady, readRows, bad } from './_util.j
 
 const MAX_ROWS = 50;
 const MAX_SCORE = 100000;
-const DAILY_LIMIT = 5;
+const WEEKLY_LIMIT = 5;
 
 const boardKey = (period, key) => `seed:${period}:${key}`;
 
@@ -77,7 +77,9 @@ export async function onRequestPost({ request, env }) {
 
   // 字段顺序必须和 js/ui/online.js 的 submitDaily 一致，用原样发来的值
   const champion = Number(body.champion) ? 1 : 0;
-  const v = await verify(body, [period, key, body.name, body.team, body.score, body.wins, body.losses, champion, body.seasons]);
+  const parts = [period, key, body.name, body.team, body.score, body.wins, body.losses, champion, body.seasons];
+  if (period === 'daily' && body.manager) parts.push(body.manager);
+  const v = await verify(body, parts);
   if (!v.ok) return bad(v.msg);
 
   for (const f of ['score', 'wins', 'losses', 'seasons']) {
@@ -95,13 +97,24 @@ export async function onRequestPost({ request, env }) {
   if (period === 'daily' && (seasons !== 1 || wins + losses > 10)) return bad('daily must be one 10-game season');
   if (period === 'weekly' && (seasons !== 5 || wins + losses > 50)) return bad('weekly must be five seasons');
 
-  const rl = await rateLimit(env, String(body.device), `seed-${period}`, DAILY_LIMIT);
-  if (!rl.ok) return bad('daily limit reached', 429);
-
   const k = boardKey(period, key);
   const rows = await readRows(env, k);
   if (!rows) return bad('榜单暂时读不到，请稍后重试', 503);
   const top = sortTop(dedupeByDevice(rows)).slice(0, MAX_ROWS);
+  // 以挑战日期分组。重发同一个签名不再占用次数，旧版客户端仍可提交。
+  if (period === 'daily') {
+    const counter = `daily-plays:${key}:${body.device}`;
+    try {
+      const seen = await env.LB.get(counter, 'json') ?? [];
+      if (!seen.includes(body.sig)) {
+        if (seen.length >= 3) return bad('今日 3 次挑战已用完', 429);
+        await env.LB.put(counter, JSON.stringify([...seen, body.sig]), { expirationTtl: 604800 });
+      }
+    } catch { return bad('次数校验暂不可用，请稍后重试', 503); }
+  } else {
+    const rl = await rateLimit(env, String(body.device), 'seed-weekly', WEEKLY_LIMIT);
+    if (!rl.ok) return bad('weekly limit reached', 429);
+  }
   const old = top.find((r) => r.device === body.device);
   if (old && (old.score || 0) >= score) {
     return json({ ok: true, dup: true, id: old.id, rank: rankOf(top, old.id), top });
@@ -111,6 +124,7 @@ export async function onRequestPost({ request, env }) {
   const row = {
     id: crypto.randomUUID().slice(0, 8),
     name,
+    ...(period === 'daily' && body.manager ? { manager: clampStr(body.manager, 12) } : {}),
     team,
     score,
     wins,

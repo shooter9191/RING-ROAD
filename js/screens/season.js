@@ -257,10 +257,11 @@ function nextCard(run, profile, game, host, app, idx) {
         done();
       };
       hl = showHighlights(res.g, run, team, {
-        onFinish: () => {
+        onFinish: (skipped) => {
           auto = true;
           if (hl) hl.close();
-          afterHighlight();
+          if (skipped) done();
+          else afterHighlight();
         },
         onClose: () => {
           if (!auto) afterHighlight();

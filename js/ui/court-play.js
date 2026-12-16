@@ -52,6 +52,7 @@ export function startBreak(players, side, kind, ball, rebounder) {
 
 export function createPlay(seq, shot, players, hoop, flank) {
   const att = seq.side === 'us' ? 1 : -1;
+  flank = seq.flank ?? flank;
   const off = players.filter(r => r.side === seq.side).sort(order);
   const def = players.filter(r => r.side !== seq.side).sort(order);
   const find = id => off.find(r => r.id === id);
@@ -73,11 +74,24 @@ export function createPlay(seq, shot, players, hoop, flank) {
   const rest = free.filter(r => r !== big && r !== wing);
   const steps = [];
   const add = (type, by) => { if (by) steps.push({ type, by: by.id }); };
+  const choice = seq.variant ?? 0;
+  const give = choice === 1 && !fast && !iso && !turnover && wing;
+  const slip = paint && big && choice >= 4;
   if (!turnover) {
+    if (give) {
+      steps.push({ type: 'pass', from: pg.id, to: wing.id, entry: true });
+      add('give', pg);
+      steps.push({ type: 'pass', from: wing.id, to: pg.id, entry: true });
+    } else if (choice === 2 && !fast && !iso) add('horns', big);
+    else if (choice === 3 && !fast) add('backdoor', wing);
+    else if (choice === 4 && !paint && !fast) add('flare', wing);
+    else if (choice === 5 && !paint && !fast) add('lift', rest[0]);
     if (fast) add('run', fin);
+    if (fast && choice >= 3) add('trail', rest[0]);
     if (iso) add('clear', pg);
-    if (cut && !fast && !iso && !three && !paint) add('cut', wing);
-    if (screen && big) {
+    if (!choice && cut && !fast && !iso && !three && !paint) add('cut', wing);
+    if (slip) add('slip', big);
+    else if (screen && big && !give) {
       add('screen', big);
       add('use', user);
       add(paint ? 'roll' : 'pop', paint ? big : user);
@@ -95,7 +109,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
 
   const point = (depth, lane) => [hoop.x - att * depth, 200 + flank * lane];
   const outside = shot?.pts >= 3;
-  const finish = outside ? point(three ? 163 : 156, iso ? 34 : 65)
+  const finish = outside ? point(three ? 163 : 156, iso ? 34 : choice === 5 ? 12 : 65)
     : paint || fast ? point(52, 31) : iso ? point(110, 43) : point(97, 48);
   function mark(r, depth, lane, burst = false) {
     if (!r) return;
@@ -126,6 +140,32 @@ export function createPlay(seq, shot, players, hoop, flank) {
         mark(rest[1], 210, -55);
       }
       if (paint && big === fin) mark(big, 99, 43);
+    } else if (action === 'horns') {
+      mark(big, 109, 38, true);
+      mark(wing, 109, -38, true);
+      mark(pg, 187, 0);
+    } else if (action === 'give') {
+      mark(pg, 100, 3, true);
+      mark(big, 55, 54);
+      mark(wing, 154, -61);
+    } else if (action === 'backdoor') {
+      mark(wing, 42, -13, true);
+      mark(rest[0], 144, -79);
+      mark(pg, 177, 26);
+    } else if (action === 'flare') {
+      mark(big, 133, -53, true);
+      mark(wing, 163, -82, true);
+      mark(rest[0], 55, -19);
+    } else if (action === 'lift') {
+      mark(rest[0], 155, -78, true);
+      mark(wing, 52, -51);
+    } else if (action === 'trail') {
+      mark(rest[0], 139, -24, true);
+      mark(pg, 116, 20);
+    } else if (action === 'slip') {
+      mark(big, 42, 18, true);
+      mark(pg, 150, 46);
+      mark(wing, 163, -69);
     } else if (action === 'clear') {
       mark(pg, 166, 69);
       mark(wing, 102, -50, true);
@@ -171,12 +211,12 @@ export function createPlay(seq, shot, players, hoop, flank) {
       if (iso) mark(wing, 68, -46);
     } else if (action === 'pass') {
       const to = find(beat.to);
-      if (to === fin && !turnover) {
+      if (to === fin && !turnover && !beat.entry) {
         // 接到外线出球可以直接投。内线接球后留一步冲筐空间。
         [to.tx, to.ty] = finish;
         to.burst = true;
       }
-      if (beat.from === pg.id && pg !== fin) mark(pg, 195, paint ? 53 : -8);
+      if (!beat.entry && beat.from === pg.id && pg !== fin) mark(pg, 195, paint ? 53 : -8);
     }
   }
 

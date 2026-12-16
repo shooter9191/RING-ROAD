@@ -374,12 +374,12 @@ function poseDribble(rec, now, ph, sw) {
   return pose;
 }
 
-function bounceStep(rec, dt) {
+function bounceStep(rec, dt, audible) {
   const speed = Math.hypot(rec.vx, rec.vy);
   const prev = rec.bounce || 0;
   rec.bounce = prev + dt * (rec.burst || rec.gather ? 2.55 : 1.68 + Math.min(speed, 55) / 95);
   if (Math.floor(rec.bounce) === Math.floor(prev)) return;
-  Sfx.dribble?.(rec.burst || rec.gather ? 0.55 : 0.42);
+  if (audible) Sfx.dribble?.(rec.burst || rec.gather ? 0.55 : 0.42);
   if (rec.cross) rec.hand = -(rec.hand || 1);
   // 急变向优先换手，普通推进隔几拍调整一次，静止时只做护球。
   const lane = Math.sign(rec.vy) * rec.dir;
@@ -1385,57 +1385,51 @@ function drawCourt(g, colors, center) {
   }
 }
 
-/** 篮架：立柱在场外落地，篮板和篮筐按小人比例抬高，球是往「空中的筐」里投的。kick：被砸下去的那一下 */
-function drawHoop(g, side, flash = 0, kick = 0) {
-  const dir = side === 'right' ? 1 : -1;
-  const hoop = HOOPS[side];
-  const rx = hoop.x; const ry = hoop.y - RIM_H;
-  const bx = rx + dir * 11;                          // 篮板中心
-  const poleX = bx + dir * 9;
-  const sh = kick * 1.6;
-  const dy = kick * 2.6;
-  g.fillStyle = '#1d2129';
-  g.fillRect(px(poleX) - 3, ry - 6, 6, RIM_H + 6);
-  g.fillStyle = '#2b313b';
-  g.fillRect(px(poleX) - 5, hoop.y - 10, 10, 14);
-  g.fillStyle = '#1d2129';
-  g.fillRect(px(Math.min(bx, poleX)), ry + 4 + sh, 9, 4);
-  // 透视篮板，篮圈的中心仍与球路共用同一坐标。
-  g.save();
-  g.translate(bx,ry + sh);
-  g.scale(dir,1);
-  fillPoly(g,[[-3,-22],[9,-28],[9,10],[-3,16]],'#94caeaaa','#142239',2);
-  strokePoly(g,[[-3,16],[-3,-22],[9,-28],[9,10],[-3,16]],1.5,'#edf6ff');
-  strokePoly(g,[[0,0],[0,-10],[6,-13],[6,-3],[0,0]],1,'#fff9ed');
-  g.fillStyle = '#354760';
-  g.fillRect(5, 18, 8, RIM_H - 28);
-  g.fillStyle = '#162035';
-  g.fillRect(2, RIM_H - 36, 14, 40);
-  g.fillStyle = '#7185a2';
-  g.fillRect(3, RIM_H - 34, 2, 35);
-  g.restore();
-  g.fillStyle = '#ff5a44';
-  g.fillRect(dir > 0 ? px(bx) - 3 : px(bx), ry - 9 + sh, 3, 9);
-  // 篮筐
-  g.fillStyle = '#ff5a44';
-  g.fillRect(rx - 8, ry - 1 + dy, 16, 3);
-  g.fillStyle = '#b8301f';
-  g.fillRect(rx - 8, ry + 2 + dy, 16, 1);
-  // 网：进球时抖一下、亮一下
-  const n = 1 + flash * 0.4 + kick * 0.55;
-  g.strokeStyle = flash > 0 ? `rgba(255,246,220,${(0.72 + flash * 0.28).toFixed(2)})` : 'rgba(235,240,250,.72)';
-  g.lineWidth = 1;
-  for (let i = 0; i < 5; i++) {
-    const x0 = rx - 7 + i * 3.5;
-    g.beginPath();
-    g.moveTo(x0, ry + 2 + dy);
-    g.lineTo(rx - 4 + i * 2 + (i % 2 ? 1 : -1), ry + 2 + dy + 12 * n);
-    g.stroke();
+// 以球路终点为原点，左右半场和关键球特写共用玻璃板、悬臂和绳网。
+function basket(g, height, flash, kick) {
+  const ink = '#0b1424';
+  const line = (points, width, color) => strokePoly(g, points, width, color);
+  const panel = (points, color) => fillPoly(g, points, color, ink, 1);
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  oval(g, 43, height - 2, 19, 4, '#0006');
+  panel([[37, height-5], [43, 13], [19, 1], [20,-8], [52, 7], [49, height-4]], '#40536b');
+  line([[46,height-20],[48,11],[20,-3]], 2, '#9eb4cb');
+  line([[23,3],[43,37]], 4, ink);
+  line([[24,3],[44,37]], 1.5, '#829ab1');
+  panel([[32,height-44],[47,height-47],[56,height-43],[56,height-2],[39,height+2],[32,height-2]], '#182d4c');
+  fillPoly(g,[[32,height-44],[39,height-40],[39,height+1],[32,height-2]],'#325584');
+  line([[34,height-41],[39,height-38],[53,height-41]], 1.6, '#7db4ea');
+  for (const y of [21, 27]) line([[43,height-y],[47,height-y-4],[51,height-y-2]], 1.8, '#a9d5ff');
+  g.translate(0, kick * 1.4);
+  panel([[10,-20],[31,-31],[34,-29],[34,8],[13,19],[10,17]], '#223a57');
+  fillPoly(g, [[10,-20],[31,-31],[31,6],[10,17]], '#427fa1', '#ebf7ff', 1);
+  fillPoly(g, [[11,-19],[30,-29],[30,-20],[11,0]], '#a9e5ff88');
+  line([[12,3],[12,-10],[22,-15],[22,-2],[12,3]], 1.5, '#fff');
+  line([[11,16],[31,6]], 3, '#162644');
+  line([[12,15],[30,6]], 1, '#7ecdf6');
+  line([[9,1],[14,-1],[14,-5]], 3, '#e33b15');
+  g.translate(0, kick * 1.2);
+  const drop = 15 + flash * 6 + kick * 3;
+  const net = flash ? '#fff7cd' : '#e2f1ff';
+  for (let i = -2; i <= 2; i++) {
+    const x = i * 4;
+    line([[x,2],[x*.75+1.7,drop*.42],[x*.58-1,drop*.76],[x*.54,drop]], .85, net);
+    line([[x,2],[x*.75-1.7,drop*.42],[x*.58+1,drop*.76],[x*.54,drop]], .75, '#c8dceb');
   }
-  g.beginPath();
-  g.moveTo(rx - 6, ry + dy + 8 * n);
-  g.lineTo(rx + 6, ry + dy + 8 * n);
-  g.stroke();
+  oval(g, 0, drop, 4.6, 1, null, net, .55);
+  oval(g, 0, 0, 9, 2.7, null, '#762111', 1.95);
+  oval(g, 0, -.6, 9, 2.55, null, '#ff6025', 1.22);
+  line([[-7,1.1],[-1,2],[5,1.6]], .85, '#ffbd67');
+}
+
+function drawHoop(g, side, flash, kick) {
+  const hoop = HOOPS[side];
+  g.save();
+  g.translate(hoop.x, hoop.y - RIM_H);
+  g.scale(side === 'right' ? 1 : -1, 1);
+  basket(g, RIM_H, flash, kick);
+  g.restore();
 }
 
 /* ---------- 全场画面 ---------- */
@@ -1627,7 +1621,6 @@ export function createPixelCourt(host, opts = {}) {
     }
     state.camX = state.attackRight ? 392 : 248;
     state.ball = null;
-    wrap.animate?.([{ opacity: 0.15 }, { opacity: 1 }], 200);
   }
 
   const DIRECTOR_MS = { pass: 650, to: 700 };
@@ -1667,7 +1660,7 @@ export function createPixelCourt(host, opts = {}) {
         const b = state.ball;
         const dir = state.attackRight ? 1 : -1;
         state.loose = { x: b.x, y: b.y, vx: dir * 40, vy: -18, floorY: b.groundY - 4, t0: now };
-        changeEnds('to');
+        changeEnds('to', null, d.seq.linked);
       }
       return;
     }
@@ -1716,6 +1709,11 @@ export function createPixelCourt(host, opts = {}) {
     state.pass = null;
     const hoop = HOOPS[state.attackRight ? 'right' : 'left'];
     const play = createPlay(seq, shot, [...state.players.values()], hoop, state.shotNo % 2 ? -1 : 1);
+    // 连续反击时，推进者和战术发起人不一致就先传球。
+    const lead = seq.linked && state.players.get(`${seq.side}:${state.ballHolder}`);
+    if (lead && lead.id !== seq.handler) {
+      play.steps.unshift({ type: 'pass', from: lead.id, to: seq.handler, entry: true });
+    }
     state.director = {
       seq: { ...seq, handler: seq.handler },
       shot: shot || null,
@@ -1728,7 +1726,7 @@ export function createPixelCourt(host, opts = {}) {
 
       nextHolder: seq.handler,
     };
-    state.ballHolder = seq.handler || null;
+    state.ballHolder = lead?.id || seq.handler || null;
     retarget();
     // 先让两队跑向站位；持球人到弧顶就立刻开战术，队友边跑边进入自己的动作。
     play.target({ type: 'setup' });
@@ -1737,6 +1735,7 @@ export function createPixelCourt(host, opts = {}) {
     const holder = state.players.get(`${seq.side}:${seq.handler}`);
     const waitDist = holder ? Math.hypot(holder.tx - holder.x, holder.ty - holder.y) : 0;
     state.director.until = now + Math.max(800, (waitDist / speed) * 1000 + 800);
+    if (lead && lead.id !== seq.handler) startDirectorBeat(now);
     return true;
   }
 
@@ -1885,7 +1884,7 @@ export function createPixelCourt(host, opts = {}) {
     const release = shooter.shootDur * (kind === 'dunk' ? DUNK_RELEASE : kind === 'layup' ? LAYUP_RELEASE : SHOT_RELEASE);
     state.shot = {
       key: o.key, side: o.side, made: !!o.made, pts: o.pts || 2, hoop: o.hoop, to, kind, att,
-      rebounder: o.rebounder, endPeriod: o.endPeriod,
+      rebounder: o.rebounder, offensiveBoard: o.offensiveBoard, endPeriod: o.endPeriod, linked: o.linked,
       releaseAt: now + release,
       dur: (kind === 'dunk' ? 90 : kind === 'layup' ? 430 : 400 + dist * 1.15) / pace,
       rise: kind === 'jump' ? 24 + dist * 0.11 + ((o.pts || 2) >= 3 ? 8 : 0) : 10,
@@ -2025,10 +2024,11 @@ export function createPixelCourt(host, opts = {}) {
     }
   }
 
-  function changeEnds(kind, rebounder) {
+  function changeEnds(kind, rebounder, endClip) {
     const side = state.attackRight ? 'them' : 'us';
     const flow = startBreak([...state.players.values()], side, kind, state.loose, rebounder);
     if (!flow) return;
+    flow.endClip = endClip;
     state.transition = flow;
     state.attackRight = side === 'us';
     state.ballHolder = null;
@@ -2047,7 +2047,7 @@ export function createPixelCourt(host, opts = {}) {
       pickup.tx = Math.max(34, Math.min(606, b.x + b.vx * 0.12));
       pickup.ty = b.floorY + 4;
       if (pickup.contesting || gap(pickup) > 15) return;
-      if (kind === 'miss' && b.vy > 0 && b.y < b.floorY - 82 && !pickup.rebStart) {
+      if ((kind === 'miss' || kind === 'orb') && b.vy > 0 && b.y < b.floorY - 82 && !pickup.rebStart) {
         pickup.rebStart = now;
         pickup.rebDur = 440;
       }
@@ -2060,6 +2060,19 @@ export function createPixelCourt(host, opts = {}) {
     }
     if (flow.phase === 'outlet') {
       if (pickup.rebStart || now - flow.caught < 170) return;
+      if (kind === 'orb') {
+        if (now - flow.caught < 480) return;
+        if (flow.endClip) { state.transition = null; return; }
+        const b = state.ball;
+        state.loose = { x: b.x, y: b.y, vx: 0, vy: 0, floorY: pickup.y - 4, t0: now };
+        changeEnds('exchange');
+        return;
+      }
+      // 第二攻在新球权明确后收尾，避免又把第三攻推进到前场才切走。
+      if (flow.endClip) {
+        if (kind !== 'make' || gap(pickup) <= 4) state.transition = null;
+        return;
+      }
       if (pickup !== guard) {
         if (kind === 'make' && gap(pickup) > 4) return;
         if (gap(guard) > 22 && now - flow.caught < 1350) return;
@@ -2203,7 +2216,7 @@ export function createPixelCourt(host, opts = {}) {
       ? state.players.get(`${state.attackRight ? 'us' : 'them'}:${state.ballHolder}`)
       : null;
     for (const rec of state.players.values()) {
-      if (rec === holder) bounceStep(rec, dt);
+      if (rec === holder && state.transition?.phase !== 'outlet') bounceStep(rec, dt, busy());
       rec.hasBall = rec === holder;
     }
 
@@ -2378,7 +2391,9 @@ export function createPixelCourt(host, opts = {}) {
           }
           state.shot = null;
           if (!opts.highlight && !shot.endPeriod && !state.queue.length) {
-            changeEnds(shot.made ? 'make' : 'miss', shot.rebounder);
+            const board = shot.offensiveBoard && state.players.get(`${shot.side}:${shot.offensiveBoard}`);
+            if (board) state.transition = { pickup: board, guard: board, kind: 'orb', phase: 'recover', endClip: shot.linked };
+            else changeEnds(shot.made ? 'make' : 'miss', shot.rebounder, shot.linked);
           }
         }
       }
@@ -2634,30 +2649,11 @@ function drawCinematicCourt(g, v, now, flash, kick, hype) {
   A(392, 236, 190, 122, Math.PI * 0.5, Math.PI * 1.5);
   A(250, 236, 56, 40, 0, Math.PI * 2);
 
-  // 篮架：进球时筐被砸下去一截
-  const rimX = 392; const rimY = 60 + kick * 3;
-  g.fillStyle = '#20252d';
-  R(418, 44, 7, 196);
-  R(404, 50, 16, 5);
-  g.fillStyle = '#2c333e';
-  R(414, 226, 15, 16);
-  g.fillStyle = 'rgba(232,238,248,.96)';
-  R(401, 28 + kick * 1.5, 7, 58);
-  g.fillStyle = '#ff5a44';
-  R(401, 48 + kick * 1.5, 3, 12);
-  R(rimX - 9, rimY - 2, 20, 4);
-  g.fillStyle = '#b8301f';
-  R(rimX - 9, rimY + 2, 20, 1);
-  // 网
-  const n = 1 + flash * 0.35 + kick * 0.5;
-  g.fillStyle = flash > 0 ? '#fff6dc' : 'rgba(235,240,250,.8)';
-  for (let i = 0; i < 6; i++) {
-    const a = P(rimX - 8 + i * 3.2, rimY + 3);
-    const b = P(rimX - 4 + i * 1.6 + (i % 2 ? 1 : -1), rimY + 3 + 20 * n);
-    g.fillRect(Math.round(a[0]), Math.round(a[1]), Math.max(1, Math.round(1.2 * v.z * 0.5)), Math.max(1, Math.round(b[1] - a[1])));
-    g.fillRect(Math.round((a[0] + b[0]) / 2), Math.round((a[1] + b[1]) / 2), Math.max(1, Math.round(1.2 * v.z * 0.5)), Math.max(1, Math.round((b[1] - a[1]) / 2)));
-  }
-  L(rimX - 6, rimY + 12 * n, rimX + 6, rimY + 12 * n);
+  g.save();
+  g.translate(...P(392, 60));
+  g.scale(v.z * 1.32, v.z * 1.32);
+  basket(g, 134, flash, kick);
+  g.restore();
 }
 
 export function playClutchShot({
@@ -2732,18 +2728,19 @@ export function playClutchShot({
     const start = performance.now();
     let done = false;
     let raf = 0;
-    const close = () => {
+    const close = (skipped = false) => {
       if (done) return;
       done = true;
       cancelAnimationFrame(raf);
+      if (skipped) Sfx.stopAll();
       ov.remove();
       document.removeEventListener('keydown', onKey);
-      resolve();
+      resolve(!!skipped);
     };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const onKey = (e) => { if (e.key === 'Escape') close(true); };
     document.addEventListener('keydown', onKey);
-    skip.onclick = close;
-    ov.onclick = (e) => { if (e.target === ov) close(); };
+    skip.onclick = () => close(true);
+    ov.onclick = (e) => { if (e.target === ov) close(true); };
 
     const shooterLook = lookOf(player || { id: 'shooter', en: '', pos: 'SG', era: '1990s' });
     const defLook = defender

@@ -1,6 +1,7 @@
 // 走实际导演、移动、骨骼与球路。只替换 Node 没有的画布、标签和浏览器时钟。
 import assert from 'node:assert/strict';
 import { Sfx } from '../js/ui/audio.js';
+import { createPlay } from '../js/ui/court-play.js';
 import { makeOpponent, teamFromSnapshot } from '../js/sim/engine.js';
 import { POOL } from '../js/data/players.js';
 import { lookOf } from '../js/data/player-looks.js';
@@ -240,6 +241,38 @@ for (const side of ['us', 'them']) {
   }
 }
 console.log('✓ 双向退防、底线发球、指定篮板、失误、过半场、暂停和节末');
+
+{
+  const { state } = court();
+  const actions = new Set();
+  for (const off of ['balanced', 'fast', 'three', 'iso', 'paint']) {
+    for (let variant = 0; variant < 6; variant++) {
+      const plan = createPlay({ side:'us', handler:'a0', off, variant, steps:[{type:'screen', by:'a4'}] },
+        { by:'a1', pts:off === 'three' ? 3 : 2 }, [...state.players.values()], { x:584 }, 1);
+      let holder = 'a0';
+      plan.target({type:'setup'});
+      for (const beat of plan.steps) {
+        plan.target(beat);
+        actions.add(beat.type);
+        if (beat.type === 'pass') { assert.equal(beat.from, holder); holder = beat.to; }
+      }
+      assert.equal(holder, 'a1');
+    }
+  }
+  for (const action of ['horns','give','backdoor','slip','trail','lift','flare']) assert.ok(actions.has(action), action);
+}
+console.log('✓ 七种跑位变化、传球链和最终出手人');
+{
+  const { state, tick, shoot } = court(30);
+  shoot({side:'us', by:'a0', made:false, offensiveBoard:'a3', pts:2});
+  let caught = false;
+  for (let i = 0; i < 600; i++) {
+    tick();
+    if (state.transition?.kind === 'orb' && state.ballHolder === 'a3') caught = true;
+    if (caught && !state.transition) break;
+  }
+  assert.ok(caught && !state.attackRight && !state.transition, '二次前板仍演出投失、抢球和下一攻');
+}
 
 // 两侧使用同一套人选与脚本，比较实际站位、球权和出手，而不依赖内部坐标表。
 function runPlay(off, def, side = 'us', samePos = false, pace = 1) {

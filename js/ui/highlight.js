@@ -112,7 +112,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
   const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
 
   const closeAll = () => {
-    if (!finished) finish();
+    if (!finished) finish(true);
     stopped = true;
     clearTimers();
     ov.remove();
@@ -123,7 +123,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
     }
   };
 
-  const finish = () => {
+  const finish = (skipped = false) => {
     if (finished) return;
     finished = true;
     clearTimers();
@@ -132,8 +132,11 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
     finalEl.classList.add('is-final');
     ticker.querySelector('.hl-play').textContent = '全场结束';
     ticker.querySelector('.hl-text').textContent = '集锦放完了，比分以技术统计为准。';
-    Sfx.horn?.(0.5);
-    if (onFinish) onFinish();
+    court.cancelPlay();
+    court.setPaused(true);
+    if (skipped) Sfx.stopAll();
+    else Sfx.horn?.(0.5);
+    if (onFinish) onFinish(skipped);
   };
 
   const runPlay = (i) => {
@@ -155,7 +158,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
     timers.push(setTimeout(() => runPlay(i + 1), 1300));
   };
 
-  skip.onclick = () => { finish(); skip.disabled = true; };
+  skip.onclick = () => { finish(true); skip.disabled = true; };
   close.onclick = closeAll;
   ov.onclick = (ev) => { if (ev.target === ov) closeAll(); };
 

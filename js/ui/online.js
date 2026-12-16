@@ -209,9 +209,11 @@ export async function submitDaily(row) {
     seasons: int(row.seasons),
   };
   const device = deviceId();
+  if (payload.period === 'daily' && row.manager) payload.manager = str(row.manager, 12);
   const sig = await sign([
     device, payload.period, payload.key, payload.name, payload.team,
     payload.score, payload.wins, payload.losses, payload.champion, payload.seasons,
+    ...(payload.manager ? [payload.manager] : []),
   ]);
   const res = await request(SEED_API, {
     method: 'POST',

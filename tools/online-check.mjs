@@ -83,3 +83,34 @@ await pending;
 assert.equal(run.periodPosted.daily, true, '刷新后旧的上传中标记不能永久拦住提交');
 assert.equal(loadState().seed, 18, '旧请求返回不能覆盖新王朝');
 console.log('✓ 日榜中断恢复及新存档保护');
+const { startDaily, dailyStatus } = await import('../js/ui/daily.js');
+const key = '2026-12-16';
+localStorage.setItem('r2r.nick', '小麦');
+for (const wins of [4, 8, 6]) {
+  const game = newRun({ seed: 123 });
+  game.period = { type: 'daily', key };
+  assert.ok(startDaily(game));
+  game.season.record = { w: wins, l: 10 - wins };
+  await maybeSubmitPeriod(game, false);
+}
+const saved = loadState();
+const repeated = await submitDaily({ period:'daily', key, name: saved.team.city + saved.team.name,
+  team: saved.team.abbr || '', manager:'小麦', score:880, seasons:1, wins:8, losses:2 });
+assert.ok(repeated.ok && repeated.dup, '同一成绩重试不占次数');
+const setItem = localStorage.setItem;
+localStorage.setItem = (k,v) => { if (k === 'r2r.save') throw Error('full'); setItem(k,v); };
+assert.equal(startDaily({ ...saved, period: { type:'daily', key:'2026-12-18' } }), false);
+localStorage.setItem = setItem;
+assert.equal(dailyStatus('2026-12-18').remaining, 3, '存档失败退回次数');
+assert.equal(dailyStatus(key).remaining, 0);
+assert.equal(dailyStatus('2026-12-17').remaining, 3);
+assert.equal(startDaily({ ...saved, seed: 321 }), false);
+assert.equal(loadState().seed, 123);
+const best = (await fetchDaily('daily', key)).top[0];
+assert.equal(best.manager, '小麦');
+assert.equal(best.score, 880);
+assert.equal(dailyStatus(key).best, 880);
+const fourth = await submitDaily({ ...row, period:'daily', key, score:1111, seasons:1, wins:10, losses:0, team:'主队' });
+assert.equal(fourth.status, 429);
+assert.equal((await fetchDaily('daily', key)).top[0].score, 880);
+console.log('✓ 每日三次、本机最高分、经理名、隔日重置及第四次拦截');

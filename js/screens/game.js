@@ -34,6 +34,16 @@ function alive(c) {
   return !!c && !c.dead && ctx === c && !!document.getElementById('gamePanel');
 }
 
+export function leaveGame() {
+  if (!ctx) return;
+  ctx.dead = true;
+  clearInterval(ambWatch);
+  clearTimeout(ctx.bannerTimer);
+  ctx.court.setPaused(true);
+  ctx.host.innerHTML = '';
+  Sfx.stopAll();
+}
+
 /** 观众席底噪：开场铺上，人离开比赛界面（或这一局作废）就收 */
 function startAmbienceWatch(c) {
   Sfx.startAmbience();
@@ -247,9 +257,11 @@ function paintShell(c) {
   c.skipBtn = el('button.cp-btn', { text: '跳过本节' });
   c.skipBtn.onclick = () => {
     c.skip = true;
+    c.skipped = true;
     c.wantTimeout = false;
     pausePlayback(c, false);
     c.court.cancelPlay();
+    Sfx.stopAll();
   };
   // 托管：自动换人、自动过节间、关键三分钟用默认战术；随时可以接管
   c.autoBtn = el('button.cp-btn', { text: '托管', title: '托管：自动换人、自动过节间，关键三分钟用默认战术；随时可以接管' });
@@ -416,6 +428,8 @@ function updateLineups(c) {
 }
 
 const ACTIONS = {
+  horns: '双高位策应', backdoor: '反跑空切', flare: '弱侧外弹', slip: '假掩护顺下',
+  give: '传切配合', trail: '快攻跟进', lift: '底角上提',
   setup: '落位组织', cut: '无球空切', screen: '上前掩护', use: '借掩护',
   roll: '顺下攻筐', pop: '外弹接应', drive: '持球突破', run: '快攻',
   clear: '拉开单打', pass: '传球', to: '持球受压', shot: '出手',
@@ -430,6 +444,8 @@ function syncPossession(c) {
   const flow = c.court.state.transition;
   if (flow) {
     const team = c.court.state.attackRight ? '我方' : '对手';
+    if (flow.kind === 'orb') { poss.textContent = team + ' · 前场篮板'; return; }
+    if (flow.kind === 'exchange' && flow.phase === 'recover') { poss.textContent = '球权交替'; return; }
     const action = flow.phase === 'push' ? '推进过半场'
       : flow.kind === 'make' ? '底线发球'
       : flow.kind === 'to' ? '失误反击' : flow.phase === 'recover' ? '保护篮板' : '一传快攻';
@@ -469,25 +485,26 @@ function playCourtEvents(c, evs) {
   const cue = [...evs].reverse().find((e) => e && e.by && ['make', 'miss', 'ft', 'to'].includes(e.kind));
   if (!cue) return false;
   const endPeriod = cue.clock === 0;
+  const linked = c.animUsed % 2 === 1;
   if (c.cut) {
     c.court.cutTo(cue.side);
     c.cut = false;
   }
   if (cue.kind === 'ft') {
     c.court.shoot({
-      side: cue.side, by: cue.by, ft: true, endPeriod,
+      side: cue.side, by: cue.by, ft: true, endPeriod, linked,
       made: (cue.pts || 0) > 0, pts: Math.max(1, cue.pts || 1),
     });
   } else {
     const shot = cue.kind === 'to' ? null : {
       side: cue.side, by: cue.by, made: cue.kind === 'make',
-      rebounder: cue.rebounder, endPeriod,
+      rebounder: cue.rebounder, offensiveBoard: cue.offensiveBoard, endPeriod, linked,
       pts: cue.pts || cue.attempt || 2,
       blocked: /盖掉/.test(cue.text || ''),
     };
     // 5v5 回合导演：先演完传球/挡拆/空切，再把球交给出球人。
     // 一段里有多球时只演最后一球，比分已经算好了，画面不再回头补旧球。
-    if (!(cue.seq && c.court.directSeq && c.court.directSeq({ ...cue.seq, endPeriod }, shot))) {
+    if (!(cue.seq && c.court.directSeq && c.court.directSeq({ ...cue.seq, endPeriod, linked }, shot))) {
       if (cue.kind === 'to') c.court.setPossession(cue.side === 'us' ? 'them' : 'us');
       else c.court.shoot(shot);
     }
@@ -610,33 +627,28 @@ async function stepPossession(c, { stopAtClutch = true } = {}) {
     pushFeed(c, evs);
     const banner = bigPlay(c, evs, before, scoreMilestone(c));
     if (banner) showBanner(c, banner);
-    playSounds(c, evs, before, animated);
+    if (!c.skipped) playSounds(c, evs, before, animated);
   }))) return false;
   if (!(await wait(c, speedOf(c).gap))) return false;
   return true;
 }
 
-const QUARTER_PLAYS = 3;
+const QUARTER_PLAYS = 6;
 
-/** 每节重新开始数 3 个精华回合；进入加时也是新的一节。 */
+/** 每节三组一攻一防，加时重新计数。 */
 function ensureAnimQuarter(c, g) {
   if (c.animQ === g.q) return;
   c.animQ = g.q;
   c.animUsed = 0;
+  c.clutchQuota = null;
   c.animSpan = g.clock > 0 ? g.clock : (g.q >= 5 ? 300 : 720);
 }
 
-/** 每节的三个时间窗：0.75 / 0.5 / 0.25；第 4 个是关键时刻补演的那一球。 */
+/** 只在每组开始时快进。第二球承接上一球的球权和十人站位。 */
 function animSlotTarget(c, g, slot) {
-  if (slot >= QUARTER_PLAYS) return null;
+  if (slot % 2 || slot >= QUARTER_PLAYS) return null;
   const span = c.animSpan || (g.q >= 5 ? 300 : 720);
-  return Math.max(0, span * [0.75, 0.5, 0.25][slot]);
-}
-
-function animSlotQuota(c, g) {
-  // 前三球演完才进关键三分钟时，再补一球；不能让关键时刻只剩快进。
-  if (g.q === 4 && g.clutchStarted && c.animUsed >= QUARTER_PLAYS) return QUARTER_PLAYS + 1;
-  return QUARTER_PLAYS;
+  return Math.max(0, span * [0.75, 0.5, 0.25][slot / 2]);
 }
 
 /** 把一段时间快进到 target（或本节结束/关键三分钟），只更新比分和战报，不演走位。 */
@@ -656,7 +668,7 @@ async function fastForwardTo(c, target, stopAtClutch) {
   pushFeed(c, evs);
   const banner = bigPlay(c, evs, before, scoreMilestone(c));
   if (banner) showBanner(c, banner);
-  playSounds(c, evs, before);
+  if (!c.skipped) playSounds(c, evs, before);
   const poss = document.getElementById('cpPoss');
   if (poss) poss.textContent = '快进至 ' + clockText(Math.max(0, g.clock));
   if (!(await wait(c, 480 / speedOf(c).rate))) return false;
@@ -664,14 +676,13 @@ async function fastForwardTo(c, target, stopAtClutch) {
 }
 
 /**
- * 推进这一节：只在三个时间点各细演一个回合，其余回合快进。
- * 关键三分钟由 playBlock 接手；加时也是每节三球。
+ * 推进这一节：三个时间点各演一攻一防，节末、暂停和关键时刻优先。
  */
 async function advanceQuarter(c, { stopAtClutch = true } = {}) {
   const g = c.game;
   if (!alive(c) || g.stage !== 'playing' || g.clock <= 0) return;
   ensureAnimQuarter(c, g);
-  const quota = animSlotQuota(c, g);
+  const quota = c.clutchQuota ?? QUARTER_PLAYS;
   while (c.animUsed < quota) {
     if (!alive(c) || g.stage !== 'playing' || g.clock <= 0) return;
     if (c.skip) {
@@ -797,7 +808,10 @@ async function playBlock(c, { first = false } = {}) {
     first = false;
   }
 
-  // 一节只细演三个回合，其余时间快进（关键三分钟会暂停等玩家决定）
+  if (c.skipped && !c.skip) {
+    c.skipped = false;
+    Sfx.startAmbience();
+  }
   const stopAtClutch = !g.clutchStarted;
   await advanceQuarter(c, { stopAtClutch });
   if (!alive(c)) return;
@@ -869,7 +883,7 @@ function revealCourt() {
 function showBreak(c, { timeout = false } = {}) {
   if (!alive(c)) return;
   const g = c.game;
-  if (!timeout) Sfx.buzzer();
+  if (!timeout && !c.skipped) Sfx.buzzer();
   const panel = document.getElementById('gamePanel');
   panel.innerHTML = '';
   panel.classList.add('is-open');
@@ -1002,7 +1016,7 @@ function aiOpponentTactic(g) {
 function showClutch(c) {
   if (!alive(c)) return;
   const g = c.game;
-  Sfx.heartbeat();
+  if (!c.skipped) Sfx.heartbeat();
   Sfx.setAmbience(0.9);
   const panel = document.getElementById('gamePanel');
   panel.innerHTML = '';
@@ -1133,6 +1147,8 @@ function runClutch(c, plan, shooterId) {
   const r = rng((g.seed ^ 0x2f6b1a3d ^ Math.round(g.clock * 13)) >>> 0);
   const themOff = ['three', 'iso', 'paint'];
   g.tactics.them.off = themOff[Math.floor(r() * themOff.length)];
+  ensureAnimQuarter(c, g);
+  c.clutchQuota = c.animUsed + (c.animUsed % 2 ? 1 : 2);
   g.stage = 'playing';
   c.skip = false;
   if (c.paused) c.pauseBtn.click();
@@ -1256,16 +1272,18 @@ async function showFinal(c) {
   if (!alive(c)) return;
   const g = c.game;
   const won = winner(g) === 'us';
-  if (!c.clutchShotShown) {
+  if (!c.clutchShotShown && !c.skipped) {
     c.clutchShotShown = true;
-    await replayFinalShot(g, c.run, c.team);
+    c.skipped = await replayFinalShot(g, c.run, c.team);
     if (!alive(c)) return; // 回放期间玩家退出了：这场作废，不结算
   }
 
-  Sfx.horn();
-  setTimeout(() => Sfx.crowd(1, 1.6), 300);
-  Sfx.setAmbience(1);
-  setTimeout(() => Sfx.stopAmbience(), 5000);
+  if (!c.skipped) {
+    Sfx.horn();
+    setTimeout(() => { if (alive(c)) Sfx.crowd(1, 1.6); }, 300);
+    Sfx.setAmbience(1);
+    setTimeout(() => { if (alive(c)) Sfx.stopAmbience(); }, 5000);
+  }
   const panel = document.getElementById('gamePanel');
   panel.innerHTML = '';
   panel.classList.add('is-open');

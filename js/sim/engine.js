@@ -488,7 +488,8 @@ function simPossessionCore(game, side, r) {
     if (r() < orbProb) {
       const rebounder = weightedPick(r, off, off.map((p) => p.r.reb));
       game.box[rebounder.id].orb++;
-      last = { kind: 'orb', side, by: rebounder.id, text: `${shooter.cn} 投失，${rebounder.cn} 摘下前场篮板` };
+      last = { kind: 'orb', side, by: rebounder.id, shotBy: shooter.id, attempt: isThree ? 3 : 2,
+        text: `${shooter.cn} 投失，${rebounder.cn} 摘下前场篮板` };
       continue;
     }
     const rebounder = weightedPick(r, def, def.map((p) => p.r.reb));
@@ -581,7 +582,8 @@ function possessionSequence(game, side, ev) {
     block: /盖掉/.test(ev.text || ''),
     ft: ev.kind === 'ft',
   });
-  return { ...meta, steps };
+  // 使用转播专用随机数，不改变出手、比分和胜负。
+  return { ...meta, steps, variant: Math.floor(rr() * 6), flank: rr() < 0.5 ? -1 : 1 };
 }
 
 /* ---------------------------------------------------------------- 推进 */
@@ -616,7 +618,11 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
       game.lastAttempt = ev.kind === 'orb' ? null : { ...ev, q: game.q, clock: Math.max(0, game.clock) };
     }
     // 临场画面要看每个回合，不只是文字播报里留下的进球和失误。
-    if (['make', 'miss', 'ft', 'to'].includes(ev.kind)) {
+    if (ev.kind === 'orb') {
+      // 连续两次抢到前板时，模拟器在第二次篮板处收尾，仍要演出这一攻。
+      const attempt = { ...ev, kind: 'miss', by: ev.shotBy, offensiveBoard: ev.by };
+      courtEvents.push({ ...attempt, seq: possessionSequence(game, side, attempt), clock: Math.max(0, game.clock), q: game.q });
+    } else if (['make', 'miss', 'ft', 'to'].includes(ev.kind)) {
       courtEvents.push({ ...ev, clock: Math.max(0, game.clock), q: game.q });
     }
     // 每 18 个回合让电脑自己调整一次轮换；按本节累计，保证逐回合临场与整节快进一致

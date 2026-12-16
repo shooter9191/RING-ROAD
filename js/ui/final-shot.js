@@ -26,7 +26,7 @@ export async function replayFinalShot(game, run, team) {
   const colors = { us: run.team?.palette?.primary || '#f2b23c', them: team?.color || '#3d6fb5' };
   const dark = { us: run.team?.palette?.dark || '#8c5a1f', them: '#1f3d69' };
   try {
-    await playClutchShot({
+    return await playClutchShot({
       player, defender, side, made: kind === 'make', points: shot.pts || shot.attempt,
       label: shotLabel(shot, game.score),
       usAbbr: run.team?.abbr || 'MAM', themAbbr: team?.abbr || (game.oppName || 'OPP').slice(0, 3),

@@ -6,6 +6,9 @@ import { newRun, loadState, saveState, clearSave, dealHand, pickCard, autoLineup
 import { CHALLENGES, CHALLENGE_BY_ID, applyChallenge, dailyChallenge, weeklyChallenge, loadCleared, isUnlocked } from './data/challenges.js';
 import { runOffseason, endDynasty, seedContracts } from './dynasty.js';
 import { loadBoard, fetchDaily } from './ui/online.js';
+import { dailyStatus, startDaily, DAILY_PLAYS } from './ui/daily.js';
+import { loadNick } from './ui/player.js';
+import { deviceId } from './ui/device.js';
 import { showOnboarding } from './ui/onboarding.js';
 import { pendingDynasties, reupload, markUploaded } from './ui/recover.js';
 import { applyTeamTheme, applyGoldTheme } from './ui/theme.js';
@@ -73,6 +76,7 @@ export const App = {
   screen: 'title',
   go(name, payload) {
     const target = document.getElementById('screen-' + name);
+    if (this.screen === 'game' && target) gameScreen.leaveGame();
     if (!target) { toast('这个界面还在施工：' + name, 'bad'); return; }
     // 抽屉开着就走了（节间面板、关键三分钟、终场）：这个标记会一直留在 body 上，
     // 下一场手机上底部操作栏会被它藏掉。每次换界面都清一次。
@@ -101,9 +105,15 @@ function startRun(mode = 'blind', challengeId = 'standard') {
   const run = newRun({ mode, seed: ch.seed });
   applyChallenge(run, ch);
   run.phase = 'team';
+  if (ch.period === 'daily') {
+    if (!startDaily(run)) {
+      toast(dailyStatus(ch.dailyKey).remaining ? '无法保存本局，请检查浏览器存储' : '今日 3 次已用完，明天再来', 'bad');
+      return false;
+    }
+  } else saveState(run);
   App.state = run;
-  saveState(run);
   App.go('team');
+  return true;
 }
 
 /** 模式说明框：挑战模式 / 每日每周挑战 / 娱乐模式（挑战王朝也收在娱乐模式里） */
@@ -166,6 +176,9 @@ function modeModal(kind) {
   } else if (kind === 'period') {
     title = '每日 / 每周挑战';
     const today = dailyChallenge();
+    const daily = dailyStatus(today.dailyKey);
+    const saved = loadState();
+    const resume = saved?.period?.type === 'daily' && saved.period.key === today.dailyKey && saved.phase !== 'result';
     const week = weeklyChallenge();
     body.append(el('p.mode-lead', { text: '同一期、同一套条件。盲选组队，打完按种子榜计分。' }));
     const periodGrid = el('div.mode-pick-grid');
@@ -175,16 +188,21 @@ function modeModal(kind) {
       top.append(el('span.period-flag', { text: opt.meta }), el('span.period-no', { text: opt.no }));
       const rule = el('p.period-rule');
       rule.append(el('span', { text: opt.ruleLabel }), el('b', { text: opt.ruleValue }));
-      const start = el('button.period-action', { type: 'button', 'data-act': opt.act });
+      const start = el('button.period-action', { type: 'button', 'data-act': opt.act, disabled: opt.disabled });
       start.append(el('span', { text: opt.cta }), el('i', { text: '→' }));
       const board = el('button.period-board', { type: 'button', 'data-act': opt.boardAct, text: opt.boardLabel });
-      card.append(top, el('h4', { text: ch.name }), rule, start, board);
+      card.append(top, el('h4', { text: ch.name }), rule);
+      if (opt.act === 'daily') {
+        card.append(el('p.ch-note', { text: '开局扣 1 次，续玩不扣。每天只取最高分，本机零点重置。' }));
+        if (resume) card.append(el('button.period-board', { text: '继续今日存档', 'data-act': 'resume-daily' }));
+      }
+      card.append(start, board);
       return card;
     };
     periodGrid.append(
       periodCard(today, {
-        tone: 'daily', meta: '每日 · 只打 1 季', no: '01', ruleLabel: '今日条件',
-        ruleValue: today.dailyLabel, cta: '接受今日挑战', act: 'daily',
+        tone: 'daily', meta: `每日 · 1 季 · 剩余 ${daily.remaining}/${DAILY_PLAYS} 次`, no: '01', ruleLabel: '今日条件',
+        ruleValue: today.dailyLabel, cta: daily.remaining ? '开始今日挑战' : '今日次数已用完', act: 'daily', disabled: !daily.remaining,
         boardAct: 'daily-board', boardLabel: '看看今日种子榜',
       }),
       periodCard(week, {
@@ -257,37 +275,53 @@ function rankModal() {
 
 /** 每日 / 每周种子榜 */
 function seedBoard(period, key, title) {
-  const body = el('div.seed-board');
+  const body = el('div.seed-board.lb-wrap');
   body.append(el('p.ch-note', { text: '正在拉取…' }));
   modal({ title, body, actions: [{ label: '关闭' }], wide: true });
   fetchDaily(period, key).then(({ online, top, msg }) => {
     body.innerHTML = '';
+    const daily = period === 'daily';
+    const me = deviceId();
+    const rank = top.findIndex(r => r.device === me);
+    const head = el('div.lb-head');
+    head.append(el('b', { text: key }), el('span', { text: daily ? '每日 3 次 · 取最高分 · 前 50 名' : '每周冲刺 · 前 50 名' }));
+    body.append(head);
+    const summary = () => {
+      if (!daily) return;
+      const local = dailyStatus(key);
+      const score = Math.max(local.best ?? -1, top[rank]?.score ?? -1);
+      const place = !online ? '排名待联网' : rank >= 0 ? `第 ${rank + 1} 名` : '暂未上榜';
+      const personal = local.best > (top[rank]?.score ?? 0) ? '本机最高' : '最高';
+      const footer = el('div.lb-head.seed-self');
+      footer.append(el('b', { text: loadNick() || '匿名经理' }),
+        el('span', { text: `${place} · ${score < 0 ? '暂无成绩' : personal + ' ' + score + ' 分'} · 剩余 ${local.remaining} 次` }));
+      body.append(footer);
+    };
     if (!online) {
       body.append(el('p.ch-empty', { text: `种子榜没拉到（${msg || '未联网'}），稍后再试。` }));
       body.append(el('button.btn.btn-outline', { text: '重新连接', onclick: () => seedBoard(period, key, title) }));
+      summary();
       return;
     }
     if (!top.length) {
       body.append(el('p.ch-empty', { text: '这一期还没有人提交。打完一季，榜上第一个就是你。' }));
+      summary();
       return;
     }
-    const list = el('div.seed-rows');
+    const list = el('div.lb-list');
     top.slice(0, 50).forEach((r, i) => {
-      const row = el('div.seed-row');
-      row.append(el('span.seed-rank', { text: String(i + 1) }));
-      const info = el('div.seed-info');
-      const name = el('div.seed-name');
-      name.append(el('b', { text: r.name || '匿名玩家' }));
-      if (r.champion) name.append(el('em.seed-crown', { text: '冠军季' }));
-      info.append(name);
-      info.append(el('span.seed-meta', {
-        text: `${r.team || '—'} · ${r.wins || 0}-${r.losses || 0}${r.seasons ? ` · ${r.seasons} 季` : ''}`,
-      }));
-      row.append(info);
-      row.append(el('b.seed-score', { text: String(r.score || 0) }));
+      const row = el('div.lb-row');
+      if (i === rank) row.classList.add('is-me');
+      const manager = r.manager || (i === rank ? loadNick() : '') || '匿名经理';
+      const details = [daily ? manager : r.team, `${r.wins || 0} 胜 ${r.losses || 0} 负`, r.champion && '冠军季'].filter(Boolean);
+      row.append(el('span.lb-rank', { text: String(i + 1) }),
+        el('b.lb-name', { text: r.name || '未命名球队' }),
+        el('span.lb-score', { text: Number(r.score || 0).toLocaleString('zh-CN') }),
+        el('span.lb-meta', { text: details.join(' · ') }));
       list.append(row);
     });
     body.append(list);
+    summary();
   });
 }
 
@@ -402,6 +436,7 @@ function wireTitle() {
     else if (act === 'mode-period') { Sfx.unlock(); Sfx.tick(); modeModal('period'); }
     else if (act === 'mode-casual') { Sfx.unlock(); Sfx.tick(); modeModal('casual'); }
     else if (act === 'profile') editManager();
+    else if (act === 'resume-daily') { closeModal(); resumeRun(); }
     else if (act === 'daily' || act === 'weekly') {
       Sfx.unlock();
       Sfx.tick();
@@ -480,7 +515,7 @@ function boot() {
     soundBtn.textContent = '音效 · ' + (Sfx.isEnabled() ? '开' : '关');
   }
   if (q.get('dev') === '1') {
-    startRun(q.get('mode') === 'free' ? 'free' : 'blind', q.get('challenge') || 'standard');
+    if (!startRun(q.get('mode') === 'free' ? 'free' : 'blind', q.get('challenge') || 'standard')) return;
     // ?fill=1 时自动选完 8 个人，便于直接看后面的界面
     if (q.get('fill') === '1') {
       const run = App.state;

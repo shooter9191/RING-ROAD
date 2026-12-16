@@ -316,6 +316,20 @@ export function stopAmbience() {
 }
 
 export function isEnabled() { return enabled; }
+// 跳过时切断已经排程的采样、振荡器和底噪。下一次播放使用新的输出节点。
+export function stopAll() {
+  wantBed = false;
+  if (bed) {
+    bed.src.stop();
+    bed.lfo.stop();
+    bed = null;
+  }
+  if (!ctx) return;
+  master.disconnect();
+  master = ctx.createGain();
+  master.gain.value = enabled ? 0.5 : 0;
+  master.connect(ctx.destination);
+}
 export function setEnabled(v) {
   enabled = !!v;
   try { localStorage.setItem('r2r.sfx', enabled ? '1' : '0'); } catch (e) { /* ignore */ }
@@ -345,6 +359,6 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 
 export const Sfx = {
   swish, dunk, clank, backboard, dribble, crowd, buzzer, horn, whistle, tick, heartbeat,
-  startAmbience, setAmbience, stopAmbience,
+  startAmbience, setAmbience, stopAmbience, stopAll,
   unlock, isEnabled, setEnabled,
 };

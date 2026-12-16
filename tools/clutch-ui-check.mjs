@@ -1,6 +1,7 @@
 // 运行真实比赛界面、回合引擎和球场；Node 只补 DOM、画布和时钟。
 import assert from 'node:assert/strict';
 import { render } from '../js/screens/game.js';
+import { Sfx } from '../js/ui/audio.js';
 import { autoLineup, buildSchedule, newRun } from '../js/state.js';
 import { POOL } from '../js/data/players.js';
 
@@ -70,6 +71,32 @@ function start() {
 }
 
 const button = label => body.querySelectorAll('button').find(b => b.textContent?.startsWith(label));
+{
+  const game = start();
+  button('快').click();
+  const court = window.__COURT__;
+  let cuts = 0;
+  const cut = court.cutTo;
+  court.cutTo = side => { cuts++; cut(side); };
+  await until(() => court.state.transition, '第一攻结束');
+  const count = game.posCount;
+  const side = game.courtEvents[0].side;
+  const before = cuts;
+  await until(() => game.posCount !== count, '接着打另一边');
+  assert.equal(game.posCount, count + 1, '一攻一防中间不能跳回合');
+  assert.notEqual(game.courtEvents[0].side, side);
+  assert.equal(cuts, before, '连续回合不切镜');
+  const sounds = [];
+  const original = { ...Sfx };
+  for (const key of ['swish','crowd','dribble','buzzer','horn','clank']) Sfx[key] = () => sounds.push(key);
+  button('跳过本节').click();
+  await until(() => button('开始第'), '节间');
+  const stamp = time;
+  await until(() => time > stamp + 1600, '节间不能继续运球或播放旧音效');
+  Object.assign(Sfx, original);
+  assert.deepEqual(sounds, []);
+}
+console.log('✓ 连续一攻一防、跳节后无残音');
 function fourthQuarter(clock) {
   const game = start();
   Object.assign(game, { q: 4, clock, score: { us: 96, them: 94 } });
