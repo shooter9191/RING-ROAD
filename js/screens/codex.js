@@ -7,6 +7,7 @@ import { overallOf } from '../sim/ratings.js';
 import { loadDex, frameOf, FRAME_LABEL } from '../ui/dex.js';
 import { personalityOf } from '../data/personalities.js';
 import { createPlayerStage } from '../ui/court-pixel.js';
+import { lookOf } from '../data/player-looks.js';
 
 const ERA_LABEL = {
   '1960s': '60 年代', '1970s': '70 年代', '1980s': '80 年代', '1990s': '90 年代',
@@ -306,7 +307,12 @@ function openPlayer(rows, index, count, rosterIds) {
     const stageCanvas = el('canvas.pd-stage-canvas', { 'aria-label': `${p.cn} 场边像素运球` });
     const stageFoot = el('div.pd-stage-foot');
     stageFoot.append(el('span.pd-stage-hint', { text: '点画布或按钮，看他出手' }));
-    const stageBtn = el('button.pd-stage-btn', { text: p.id === 'p074' ? '后仰跳投' : '跳投' });
+    const sig = lookOf(p).signature || 'normal';
+    const shotLabel = {
+      fadeaway: '后仰跳投', highRelease: '高出手', power: '强起跳投',
+      quick: '快速跳投', skyhook: '天勾', normal: '跳投',
+    }[sig] || '跳投';
+    const stageBtn = el('button.pd-stage-btn', { text: shotLabel });
     stageFoot.append(stageBtn);
     stage.append(stageHead, stageCanvas, stageFoot);
     side.append(stage);
