@@ -415,11 +415,10 @@ function actionCard(run, info, host, app) {
       done();
     };
     const hl = showHighlights(g, run, oppTeam, {
-      onFinish: (skipped) => {
+      onFinish: () => {
         auto = true;
         if (hl) hl.close();
-        if (skipped) done();
-        else afterHighlight();
+        afterHighlight();
       },
       onClose: () => { if (!auto) afterHighlight(); },
     });

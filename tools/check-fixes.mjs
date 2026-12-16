@@ -1,6 +1,7 @@
 // 回归检查：把这一轮修的几条纯逻辑盯住，防止以后又改坏。
 // 用法：node tools/check-fixes.mjs
 import { POOL } from '../js/data/players.js';
+import { readFileSync } from 'node:fs';
 import { LEGEND_TEAMS } from '../js/data/league.js';
 import {
   newRun, simulateStandings, autoLineup, dealHand, pickCard, slotRole, ROSTER_SIZE,
@@ -18,6 +19,12 @@ let failed = 0;
 function ok(name, cond, extra = '') {
   if (cond) console.log(`  ✓ ${name}`);
   else { failed++; console.log(`  ✗ ${name} ${extra}`); }
+}
+{
+  const source = ['season', 'bracket']
+    .map((name) => readFileSync(new URL(`../js/screens/${name}.js`, import.meta.url), 'utf8'))
+    .join('\n');
+  ok('集锦跳到最后仍会接着播最后一球', !/if\s*\(\s*skipped\s*\)\s*done\s*\(/.test(source));
 }
 
 console.log('选秀按位置走');

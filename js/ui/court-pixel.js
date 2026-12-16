@@ -389,7 +389,7 @@ function bounceStep(rec, dt, audible) {
 }
 
 function poseSlide(rec, now, ph) {
-  const pose = poseDefend(now, ph);
+  const pose = poseDefend(now, ph, rec);
   const f = rec.gait * 1.45 + ph;
   const step = Math.sin(f) * 5;
   pose.hipY = -40 + 1.6 * Math.abs(Math.sin(f));
@@ -399,17 +399,19 @@ function poseSlide(rec, now, ph) {
   return pose;
 }
 
-function poseDefend(now, ph) {
+function poseDefend(now, ph, rec = {}) {
   const sh = Math.sin(now / 270 + ph * 6.283);
   const up = Math.sin(now / 490 + ph * 4);
+  const dl = rec.defLean || 0;
+  const dx = rec.defHipX || 0;
   return spec({
-    hipY: -40.5 + Math.abs(sh) * 1.4, hipX: sh * 2.2,
-    lean: 0.12, headDx: -1,
-    footL: [-16, -U.ankle - Math.max(0, sh) * 1.6],
-    footR: [16, -U.ankle - Math.max(0, -sh) * 1.6],
+    hipY: -40.5 + Math.abs(sh) * 1.4, hipX: sh * 2.2 + dx,
+    lean: 0.12 + dl, headDx: -1 - dl * 1.5,
+    footL: [-16 - dx * 0.3, -U.ankle - Math.max(0, sh) * 1.6],
+    footR: [16 - dx * 0.3, -U.ankle - Math.max(0, -sh) * 1.6],
     // 一手举起来封投篮、一手放在腰侧封路：肘弯着，不再像张开翅膀
-    handL: [-35, 8 + sh * 4],
-    handR: [32 - 3 * up, -8 - 9 * up],
+    handL: [-35 - dl * 18, 8 + sh * 4],
+    handR: [32 - 3 * up, -8 - 9 * up - Math.max(0, -dl) * 24],
     kneeL: -1, kneeR: 1, elbowL: -0.3, elbowR: 0.2,
   });
 }
@@ -424,7 +426,7 @@ const SHOOT_KEYS = [
   [1.00, -45, 0.00, [-13, 24], [13, 22], [-8, -U.ankle], [8, -U.ankle]],          // 落地缓冲
 ];
 
-function poseShoot(k, sig) {
+function poseShoot(k, sig, hero = false) {
   const kc = clamp01(k);
   let i = 0;
   while (i < SHOOT_KEYS.length - 2 && kc > SHOOT_KEYS[i + 1][0]) i++;
@@ -440,30 +442,44 @@ function poseShoot(k, sig) {
   const hR = mix2(a[4], b[4]);
   const fL = mix2(a[5], b[5]);
   const fR = mix2(a[6], b[6]);
-  if (sig === 'fadeaway') { lean -= 0.2 * rel; fL[0] += 5 * rel; fR[0] += 7 * rel; jumpK = 0.85; }
+  if (sig === 'fadeaway') {
+    lean -= (hero ? 0.36 : 0.2) * rel;
+    fL[0] += (hero ? 10 : 5) * rel; fR[0] += (hero ? 14 : 7) * rel;
+    jumpK = hero ? 0.96 : 0.85;
+  }
   else if (sig === 'highRelease') { hR[1] -= 2 * rel; hL[1] -= 2 * rel; jumpK = 0.75; }
   else if (sig === 'power') { jumpK = 1.3; lean += 0.08 * rel; }
   else if (sig === 'quick') { jumpK = 0.9; }
   else if (sig === 'skyhook') { hR[0] += 12 * rel; hR[1] += 8 * rel; hL[0] = -8; hL[1] = 14; lean -= 0.12 * rel; }
+  let jump = air * 15 * jumpK;
+  if (hero) {
+    jump *= 1.78;
+    const tuck = Math.sin(clamp01((kc - 0.22) / 0.64) * Math.PI);
+    hR[1] -= 5 * tuck; hL[1] -= 2 * tuck;
+    hR[0] += 2 * tuck;
+    fL[1] -= 5 * tuck; fR[1] -= 8 * tuck;
+    fR[0] += 5 * tuck; fL[0] += 2 * tuck;
+  }
   const s = spec({
-    hipY: mix(a[1], b[1]), lean, jump: air * 15 * jumpK,
+    hipY: mix(a[1], b[1]), lean, jump,
     handL: hL, handR: hR, footL: fL, footR: fR, kneeL: 1, kneeR: 1,
   });
   if (kc < SHOT_RELEASE) { s.ball = true; s.ballHand = true; }   // 球还在手上
   return s;
 }
 
-function poseContest(k, block = false) {
+function poseContest(k, block = false, hero = false) {
   const kc = clamp01(k);
   const air = Math.sin(clamp01((kc - 0.1) / 0.7) * Math.PI);
   const up = smooth(0, 0.3, kc) * (1 - smooth(0.75, 1, kc));
   return spec({
     hipY: -45 + up * 2,
-    lean: 0.06,
-    jump: air * (block ? 27 : 13),          // 真盖帽：跳得更高、手伸得更直
-    footL: [-9, -U.ankle], footR: [9, -U.ankle],
-    handL: [-20, 16],
-    handR: [14, 18 - up * (block ? 54 : 46)],
+    lean: hero ? -0.11 : 0.06,
+    jump: air * (block ? 27 : 13) * (hero ? 1.55 : 1),   // 真盖帽：跳得更高、手伸得更直
+    footL: [-9, -U.ankle - (hero ? air * 5 : 0)],
+    footR: [9, -U.ankle - (hero ? air * 7 : 0)],
+    handL: [-20 - (hero ? 6 : 0), 16 - (hero ? 8 : 0)],
+    handR: [14, 18 - up * (block ? 58 : (hero ? 52 : 46))],
     kneeL: 1, kneeR: 1,
   });
 }
@@ -581,13 +597,13 @@ function targetPose(rec, now) {
       : (now - rec.shootStart) / (rec.shootDur || SHOT_ANIM);
     if (rec.dunk) return poseDunk(k, rec.dunkJump);
     if (rec.layup) return poseLayup(k);
-    return poseShoot(k, rec.look && rec.look.signature);
+    return poseShoot(k, rec.look && rec.look.signature, !!rec.heroShot);
   }
   if (rec.contesting) {
     const k = rec.forceContestK != null
       ? rec.forceContestK
       : (now - rec.contestStart) / (rec.contestDur || 820);
-    return poseContest(k, !!rec.block);
+    return poseContest(k, !!rec.block, !!rec.heroShot);
   }
   if (rec.rebStart) {
     const pose = poseRebound((now - rec.rebStart) / (rec.rebDur || 640));
@@ -602,7 +618,7 @@ function targetPose(rec, now) {
   }
   if (rec.defending && rec.moving && rec.slide) return poseSlide(rec, now, ph);
   if (rec.moving) return poseRun(rec.gait || 0, ph, 1, sw);
-  if (rec.defending) return poseDefend(now, ph);
+  if (rec.defending) return poseDefend(now, ph, rec);
   return poseIdle(now, ph, sw);
 }
 
@@ -672,85 +688,174 @@ export function clutchMovePath(move, k) {
   const t = clamp01(k);
   const wave = Math.sin(Math.PI * t);
   switch (move) {
-    case 'crossover':
-      return { dx: 32 * smooth(0, 0.62, t) + 4 * wave, dy: 5 * wave, moving: t < 0.95, defGap: 78 - 12 * wave, burst: true };
-    case 'hesitate':
-      return { dx: 16 * smooth(0, 0.3, t) + 10 * smooth(0.68, 1, t), dy: 0, moving: t < 0.3 || t > 0.68, defGap: 78 + 7 * Math.sin(Math.PI * Math.min(1, t / 0.7)), burst: false };
-    case 'stepback':
-      return { dx: 22 * smooth(0, 0.35, t) - 46 * smooth(0.35, 0.95, t), dy: 0, moving: t < 0.95, defGap: 78 + 30 * smooth(0.25, 0.8, t), burst: true };
-    case 'spin':
-      return { dx: 30 * smooth(0, 0.9, t), dy: 8 * wave, moving: t < 0.92, defGap: 78 - 4 * wave, burst: true };
-    case 'jab':
-      return { dx: 8 * smooth(0, 0.2, t), dy: 0, moving: false, defGap: 78 + 8 * smooth(0.2, 0.6, t), burst: false };
+    case 'crossover': {
+      const go = smooth(0, 0.62, t);
+      const s = Math.sin(Math.PI * 2 * t);
+      return {
+        dx: 64 * go + 6 * wave, dy: 8 * wave, moving: t < 0.96,
+        defGap: 78 - 14 * wave, burst: true,
+        defLean: -0.12 * wave + 0.06 * s, defHipX: -6 * s,
+      };
+    }
+    case 'hesitate': {
+      const fake = smooth(0, 0.28, t) * (1 - smooth(0.46, 0.7, t));
+      const go = smooth(0.68, 1, t);
+      return {
+        dx: 32 * fake + 26 * go, dy: 0, moving: t < 0.3 || t > 0.68,
+        defGap: 78 + 18 * fake, burst: false,
+        defLean: 0.15 * fake, defHipX: 4 * fake,
+      };
+    }
+    case 'stepback': {
+      const step = smooth(0, 0.3, t);
+      const back = smooth(0.32, 0.95, t);
+      return {
+        dx: 34 * step - 98 * back, dy: 0, moving: t < 0.96,
+        defGap: 78 + 44 * back, burst: true,
+        defLean: -0.16 * back + 0.12 * step, defHipX: 7 * back,
+      };
+    }
+    case 'spin': {
+      const s = Math.sin(Math.PI * 2 * t);
+      return {
+        dx: 84 * smooth(0, 0.9, t) + 4 * wave, dy: 10 * wave, moving: t < 0.93,
+        defGap: 78 - 4 * wave + 6 * smooth(0, 0.9, t), burst: true,
+        defLean: 0.18 * s, defHipX: -6 * s,
+      };
+    }
+    case 'jab': {
+      const out = smooth(0, 0.2, t) * (1 - smooth(0.46, 0.7, t));
+      return {
+        dx: 8 + 30 * out, dy: 0, moving: false,
+        defGap: 78 + 14 * out, burst: false,
+        defLean: -0.14 * out, defHipX: 5 * out,
+      };
+    }
     case 'euro':
-      return { dx: 40 * smooth(0, 0.92, t), dy: 10 * wave, moving: t < 0.94, defGap: 82, burst: true };
-    case 'dream':
-      return { dx: 6 * smooth(0, 0.5, t), dy: 6 * wave, moving: false, defGap: 78, burst: true };
+      return {
+        dx: 74 * smooth(0, 0.92, t), dy: 14 * wave, moving: t < 0.94,
+        defGap: 82, burst: true,
+        defLean: 0.1 * wave, defHipX: 0,
+      };
+    case 'dream': {
+      const s = Math.sin(Math.PI * 2 * t);
+      return {
+        dx: 8 * smooth(0, 0.5, t) + 18 * Math.sin(Math.PI * t), dy: 9 * wave, moving: false,
+        defGap: 78 + 14 * wave, burst: true,
+        defLean: -0.12 * s, defHipX: 6 * s,
+      };
+    }
     case 'deep':
-      return { dx: 6 * smooth(0, 0.4, t), dy: 0, moving: t < 0.4, defGap: 78, burst: true };
+      return {
+        dx: 6 * smooth(0, 0.4, t), dy: 0, moving: t < 0.4,
+        defGap: 78, burst: true,
+        defLean: 0, defHipX: 0,
+      };
     default:
-      return { dx: 0, dy: 0, moving: false, defGap: 78, burst: false };
+      return { dx: 0, dy: 0, moving: false, defGap: 78, burst: false, defLean: 0, defHipX: 0 };
   }
 }
 
 function poseClutchDance(rec, now, ph, sw) {
   const { id, k } = rec.clutchDance;
+  if (id === 'gather') return poseShoot(0.08, rec.look && rec.look.signature, true);
+  const t = clamp01(k);
   const p = poseDribble(rec, now, ph, sw);
-  const wave = Math.sin(Math.PI * k);
+  const wave = Math.sin(Math.PI * t);
+  const nudgeBall = (dx, dy = 0) => {
+    if (!p.ball) return;
+    p.ball = [p.ball[0] + dx, p.ball[1] + dy];
+    p.handL = [p.handL[0] + dx * 0.4, p.handL[1] + dy * 0.4];
+    p.handR = [p.handR[0] + dx * 0.8, p.handR[1] + dy * 0.8];
+  };
   switch (id) {
     case 'crossover': {
+      const swing = Math.sin(Math.PI * 2 * t);
+      p.hipX += 8 * swing; p.hipY -= 4 * wave;
+      p.lean += 0.15 * swing; p.headDx += 2.5 * swing;
+      p.footL = [-18 - 6 * Math.max(0, -swing), -U.ankle - 3 * Math.max(0, -swing)];
+      p.footR = [16 + 6 * Math.max(0, swing), -U.ankle - 3 * Math.max(0, swing)];
       if (p.ball) {
-        const side = smooth(0.12, 0.88, k);
-        const nx = 22 - 44 * side;
+        const nx = 28 * swing;
         const d = nx - p.ball[0];
-        p.ball = [nx, p.ball[1]];
+        p.ball = [nx, p.ball[1] - 4 * wave];
         p.handL = [p.handL[0] + d * 0.35, p.handL[1]];
         p.handR = [p.handR[0] + d * 0.75, p.handR[1]];
       }
-      p.hipX += 3.5 * wave; p.lean += 0.08 * wave; p.headDx += 1.5 * wave;
       break;
     }
     case 'hesitate': {
-      const h = smooth(0.18, 0.34, k) * (1 - smooth(0.6, 0.76, k));
-      p.hipY -= 3.5 * h;
-      p.lean += 0.06 * h;
-      p.jump = 2.5 * h * (1 - smooth(0.5, 0.62, k));
-      p.headDy += 1.2 * h;
+      const h = smooth(0.16, 0.32, t) * (1 - smooth(0.58, 0.76, t));
+      p.hipY -= 8 * h;
+      p.hipX += 3 * h;
+      p.lean += 0.12 * h;
+      p.headDy += 1.5 * h;
+      p.jump = 7 * h * (1 - smooth(0.46, 0.62, t));
+      p.handR[1] -= 8 * h;
+      p.handL[1] -= 3 * h;
+      nudgeBall(4 * h, -7 * h);
       break;
     }
     case 'stepback': {
-      const back = smooth(0.22, 0.72, k);
-      p.lean -= 0.16 * back; p.hipX -= 2.4 * back; p.headDx -= 1.5 * back;
+      const push = smooth(0, 0.28, t);
+      const back = smooth(0.32, 0.92, t);
+      p.hipX -= 6 * back;
+      p.hipY -= 4 * wave + 3 * push;
+      p.lean += 0.16 * push - 0.18 * back;
+      p.headDx -= 2 * back;
+      p.footL = [-15 - 8 * back, -U.ankle - 3 * back - 2 * push];
+      p.footR = [13 + 7 * back, -U.ankle - 2 * back];
+      p.jump = 4 * Math.sin(Math.PI * clamp01((t - 0.34) / 0.36));
+      nudgeBall(-5 * back, -6 * wave);
+      p.handL[1] -= 4 * wave;
+      p.handR[1] -= 7 * wave;
       break;
     }
     case 'spin': {
-      p.hipX += 4.5 * wave; p.lean += 0.12 * wave;
-      p.headDx += 2 * Math.sin(Math.PI * 2 * k);
-      if (p.ball) p.ball = [p.ball[0] + 12 * Math.sin(Math.PI * 2 * k), p.ball[1]];
+      const s = Math.sin(Math.PI * 2 * t);
+      p.hipX += 10 * s;
+      p.hipY -= 4 * wave;
+      p.lean += 0.2 * s;
+      p.headDx += 3.5 * s;
+      p.footL = [-17 - 6 * s, -U.ankle - 3 * Math.max(0, s)];
+      p.footR = [15 + 6 * s, -U.ankle - 3 * Math.max(0, -s)];
+      nudgeBall(12 * s, -5 * wave);
       break;
     }
     case 'jab': {
-      const out = smooth(0.05, 0.24, k) * (1 - smooth(0.46, 0.7, k));
-      p.footR = [13 + 12 * out, -U.ankle];
-      p.footL = [-15 - 2 * out, -U.ankle];
-      p.hipX += 2.2 * out; p.lean += 0.07 * out; p.headDx += 2 * out;
-      if (p.ball) p.ball = [p.ball[0] + 3 * out, p.ball[1] - 4 * out];
+      const out = smooth(0.05, 0.24, t) * (1 - smooth(0.46, 0.72, t));
+      p.footR = [13 + 24 * out, -U.ankle];
+      p.footL = [-15 - 4 * out, -U.ankle];
+      p.hipX += 6 * out; p.hipY -= 3 * out;
+      p.lean += 0.1 * out; p.headDx += 3 * out;
+      nudgeBall(5 * out, -7 * out);
+      p.handR[0] += 4 * out; p.handR[1] -= 4 * out;
       break;
     }
-    case 'euro':
-      p.jump = 4.5 * wave * wave; p.hipX += 2.5 * wave; p.lean += 0.05;
+    case 'euro': {
+      const s = Math.sin(Math.PI * 2 * t);
+      p.jump = 14 * wave * wave;
+      p.hipX += 6 * s; p.hipY -= 4 * wave; p.lean += 0.12 * wave;
+      p.footL = [-17 - 4 * s, -U.ankle - 6 * wave];
+      p.footR = [15 + 5 * s, -U.ankle - 4 * wave];
+      nudgeBall(4 * s, -6 * wave);
+      p.handL[1] -= 4 * wave; p.handR[1] -= 6 * wave;
       break;
+    }
     case 'dream': {
-      const s = Math.sin(Math.PI * 2 * k);
-      const fake = Math.sin(Math.PI * k);
-      p.hipX += 3.5 * s; p.lean += 0.05 * s + 0.04 * fake;
-      p.footL = [-15 - 2.5 * s, -U.ankle - Math.max(0, s) * 2.5];
-      p.footR = [13 + 4.5 * s, -U.ankle - Math.max(0, -s) * 2.5];
-      if (p.ball) p.ball = [p.ball[0] + 4 * fake, p.ball[1] - 3 * fake];
+      const s = Math.sin(Math.PI * 2 * t);
+      const fake = Math.sin(Math.PI * t);
+      p.hipX += 7 * s; p.hipY -= 4 * fake;
+      p.lean += 0.1 * s + 0.05 * fake; p.headDx += 2 * s;
+      p.footL = [-16 - 5 * s, -U.ankle - 4 * Math.max(0, s)];
+      p.footR = [14 + 7 * s, -U.ankle - 4 * Math.max(0, -s)];
+      nudgeBall(7 * fake, -6 * fake);
+      p.handR[1] -= 6 * fake;
       break;
     }
     case 'deep':
-      p.hipY += 1.5 * wave; p.lean += 0.06 * wave;
+      p.hipY -= 5 * wave; p.lean += 0.08 * wave; p.headDy -= 1 * wave;
+      nudgeBall(0, -4 * wave);
       break;
     default: break;
   }
@@ -3089,7 +3194,7 @@ export function playClutchShot({
   player, defender, side, made, points = 2, label = '绝杀',
   usAbbr = 'MAM', themAbbr = 'OPP', usScore = 0, themScore = 0,
   color = '#f2b23c', dark = '#8c5a1f', oppColor = '#3d6fb5', oppDark = '#1f3d69',
-  clock = 99, duration = 5300,
+  clock = 99, duration = 6300,
 } = {}) {
   return new Promise((resolve) => {
     if (typeof window !== 'undefined' && window.matchMedia
@@ -3201,21 +3306,28 @@ export function playClutchShot({
     // 动画时间轴（毫秒）。出手那一下、球到筐那一下放慢，其余正常速度
     const rim = { x: 392, y: 60 };
     const three = points >= 3;
-    const baseX = move === 'deep' ? 168 : three ? 196 : 222;
-    const T_APPROACH = 720;               // 先运球靠近防守人
-    const T_SHOOT = 2100;                 // 单人动作做完整再收球起跳
+    const baseX = {
+      deep: 146, stepback: 250, spin: 186, euro: 186,
+      dream: 198, crossover: 194, hesitate: 202, jab: 206,
+    }[move] ?? (three ? 196 : 222);
+    const T_APPROACH = 760;               // 先运球靠近防守人
+    const T_SHOOT = 3120;                 // 单人动作做完整再收球起跳
+    const T_MOVE_END = T_SHOOT - 560;     // 个人动作收尾，进入收球
     const T_CONTEST = T_SHOOT + 200;      // 防守人起跳封盖
-    const shootDur = SHOT_ANIM;
+    const shootDur = 1250;
     const releaseAt = T_SHOOT + shootDur * SHOT_RELEASE;
-    const flightDur = 1100;
+    const flightDur = 1250;
     const arrive = releaseAt + flightDur;
-    const T_END = arrive + 1030;
+    const T_END = arrive + 1350;
     const KEYS = [
       [0, 0],
-      [releaseAt - 120, releaseAt - 120],
-      [releaseAt + 220, releaseAt + 580],
-      [arrive - 260, arrive + 460],
-      [arrive + 180, arrive + 1080],
+      [T_APPROACH, T_APPROACH],
+      [T_MOVE_END, T_MOVE_END + 60],
+      [T_SHOOT, T_SHOOT + 140],
+      [releaseAt - 120, releaseAt + 140],
+      [releaseAt + 360, releaseAt + 650],
+      [arrive - 240, arrive + 400],
+      [arrive + 300, arrive + 1000],
       [T_END, T_END + 700],
     ];
     const span = duration / (T_END + 700);
@@ -3239,6 +3351,9 @@ export function playClutchShot({
     let shake = 0;
     let resultAt = -1;
     let lastReal = 0;
+    let puffed = false;
+    let gatheredFx = false;
+    let releasedFx = false;
     const trail = [];
     const parts = [];                     // 篮网炸开的水花 / 彩带
 
@@ -3258,25 +3373,31 @@ export function playClutchShot({
       const dt = Math.min(0.05, Math.max(0, (real - lastReal) / 1000));
       lastReal = real;
       const approachK = smooth(0, T_APPROACH, T);
-      const moveK = clamp01((T - T_APPROACH) / Math.max(1, T_SHOOT - T_APPROACH));
+      const moveK = clamp01((T - T_APPROACH) / Math.max(1, T_MOVE_END - T_APPROACH));
+      const gatherK = clamp01((T - T_MOVE_END) / Math.max(1, T_SHOOT - T_MOVE_END));
       const motion = clutchMovePath(move, moveK);
+      const motionEnd = clutchMovePath(move, 1);
+      const moveMotion = T < T_MOVE_END ? motion : motionEnd;
       let shX; let shY; let defX; let defY;
       if (T < T_APPROACH) {
-        shX = 118 + (baseX - 118) * approachK;
+        shX = 86 + (baseX - 86) * approachK;
         shY = 244;
         defX = 232 + (baseX + 78 - 232) * approachK;
         defY = 250;
       } else {
-        shX = baseX + motion.dx;
-        shY = 244 + motion.dy;
-        defX = Math.min(rim.x - 44, shX + motion.defGap);
+        const driftK = T < T_SHOOT ? 0 : smooth(0.12, 0.9, clamp01((T - T_SHOOT) / Math.max(1, arrive - T_SHOOT)));
+        const fadeDrift = (shooterLook.signature === 'fadeaway' || move === 'stepback' || move === 'spin' || move === 'deep') ? -30 : -9;
+        const lunge = T >= T_CONTEST ? 10 * smooth(T_CONTEST, arrive, T) : 0;
+        shX = baseX + moveMotion.dx + fadeDrift * driftK;
+        shY = 244 + moveMotion.dy;
+        defX = Math.min(rim.x - 40, shX + moveMotion.defGap - lunge);
         defY = 250 + (shY - 244) * 0.5;
       }
       const prevShX = shooter.x; const prevShY = shooter.y;
       const prevDefX = def.x; const prevDefY = def.y;
       const shMoveDist = Math.hypot(shX - prevShX, shY - prevShY);
       const defMoveDist = Math.hypot(defX - prevDefX, defY - prevDefY);
-      shooter.moving = T < T_APPROACH ? shMoveDist > 0.001 : (T < T_SHOOT - 20 && motion.moving);
+      shooter.moving = T < T_APPROACH ? shMoveDist > 0.001 : (T < T_MOVE_END - 30 && motion.moving);
       def.moving = T < T_CONTEST - 40 && defMoveDist > 0.05;
       shooter.vx = (shX - prevShX) / Math.max(0.012, dt);
       shooter.vy = (shY - prevShY) / Math.max(0.012, dt);
@@ -3286,26 +3407,47 @@ export function playClutchShot({
       shooter.y = shY;
       def.x = defX;
       def.y = defY;
+      shooter.heroShot = true;
+      def.heroShot = true;
       shooter.hasBall = T < T_SHOOT;
-      shooter.clutchDance = T >= T_APPROACH && T < T_SHOOT ? { id: move, k: moveK } : null;
+      if (T >= T_APPROACH && T < T_MOVE_END) shooter.clutchDance = { id: move, k: moveK };
+      else if (T >= T_MOVE_END && T < T_SHOOT) shooter.clutchDance = { id: 'gather', k: gatherK };
+      else shooter.clutchDance = null;
       shooter.burst = T >= T_APPROACH && T < T_SHOOT ? motion.burst : false;
       shooter.cross = false;
       shooter.hand = 1;
       shooter.shooting = T >= T_SHOOT;
       shooter.shootStart = T_SHOOT; shooter.shootDur = shootDur;
-      shooter.forceShootK = clutchFollowPose(T, T_SHOOT, releaseAt, arrive);
+      const holdK = clutchFollowPose(T, T_SHOOT, releaseAt, arrive);
+      if (holdK != null) {
+        const landStart = arrive + 280;
+        const landEnd = landStart + 480;
+        shooter.forceShootK = T > landStart
+          ? CLUTCH_FOLLOW_K + (1 - CLUTCH_FOLLOW_K) * smooth(landStart, landEnd, T)
+          : holdK;
+      } else shooter.forceShootK = null;
       def.contesting = T >= T_CONTEST;
       def.contestStart = T_CONTEST; def.contestDur = 900;
       def.forceContestK = clutchContestPose(T, T_CONTEST, arrive);
       def.defending = T < T_CONTEST;
+      const settle = T < T_MOVE_END ? 1 : 1 - smooth(T_MOVE_END, T_CONTEST, T);
+      def.defLean = T < T_APPROACH ? 0 : (moveMotion.defLean || 0) * settle;
+      def.defHipX = T < T_APPROACH ? 0 : (moveMotion.defHipX || 0) * settle;
 
       // 镜头：先盯着人，球出手后跟着球往筐那边带；进球那一下震一震。
       // 取景要同时装下「出手的人、球路的最高点、篮筐」，所以只轻轻推近，不跟着球上下晃
-      const follow = smooth(releaseAt + 60, arrive - 140, T);
-      const push = 1 + shake * 0.03;
-      const camX = (shooter.x + 46) * (1 - follow) + (rim.x - 36) * follow;
-      const camY = 140;
-      const z = 2 * push;
+      const follow = smooth(releaseAt + 80, arrive - 160, T);
+      const after = smooth(arrive, T_END, T);
+      const movePulse = T >= T_APPROACH && T < T_MOVE_END ? Math.sin(Math.PI * moveK) : 0;
+      const gatherPulse = T >= T_MOVE_END && T < T_SHOOT ? Math.sin(Math.PI * gatherK) : 0;
+      const shotPulse = T >= T_SHOOT ? Math.sin(Math.PI * clamp01((T - T_SHOOT) / Math.max(1, arrive - T_SHOOT))) : 0;
+      let z;
+      if (T < T_APPROACH) z = 2.02 + 0.12 * approachK;
+      else if (T < T_SHOOT) z = 2.14 + 0.14 * smooth(0, 0.22, moveK) + 0.10 * movePulse + 0.10 * gatherPulse;
+      else z = 2.28 + 0.32 * shotPulse - 0.44 * after;
+      z += shake * 0.05;
+      const camX = (250 + (shooter.x - 230) * 0.26) * (1 - follow) + 306 * follow;
+      const camY = 148 - 10 * follow + 7 * after;
       const shx = shake ? (Math.random() - 0.5) * 10 * shake : 0;
       const shy = shake ? (Math.random() - 0.5) * 8 * shake : 0;
       const v = { z, ox: CW / 2 - camX * z + shx, oy: CH / 2 - camY * z + shy };
@@ -3314,8 +3456,56 @@ export function playClutchShot({
       g.fillStyle = '#05070a';
       g.fillRect(0, 0, CW, CH);
       drawCinematicCourt(g, v, real, flash, kick, hype);
+      if (!puffed && T >= T_APPROACH + 140) {
+        puffed = true;
+        spawn(shooter.x - 8, shooter.y - 2, 10, ['#e7d5b8', '#cdb594', '#fff3d4'], 55, 12);
+      }
+      if (!gatheredFx && T >= T_MOVE_END) {
+        gatheredFx = true;
+        spawn(shooter.x + 6, shooter.y - 2, 9, ['#eedcbf', '#c9ad86', '#fff5da'], 50, 10);
+      }
+      // 场地聚光 + 动作速度线，让最后一球更像电影回放
+      const sx = shooter.x * v.z + v.ox;
+      const sy = (shooter.y - 55) * v.z + v.oy;
+      const spot = g.createRadialGradient(sx, sy, 20, sx, sy, 250 * v.z);
+      spot.addColorStop(0, stageHex(shooterColor, 0.18));
+      spot.addColorStop(0.5, stageHex(shooterColor, 0.05));
+      spot.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = spot;
+      g.fillRect(0, 0, CW, CH);
+      const rxs = rim.x * v.z + v.ox;
+      const rys = rim.y * v.z + v.oy;
+      const rimGlow = g.createRadialGradient(rxs, rys, 8, rxs, rys, 170 * v.z);
+      rimGlow.addColorStop(0, 'rgba(255,238,196,.2)');
+      rimGlow.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = rimGlow;
+      g.fillRect(0, 0, CW, CH);
+      const speed = T >= T_APPROACH && T < T_SHOOT
+        ? (moveMotion.burst ? Math.sin(Math.PI * moveK) : 0) : 0;
+      if (speed > 0.08) {
+        g.save();
+        g.lineCap = 'round';
+        g.lineWidth = 2;
+        for (let i = 0; i < 7; i++) {
+          const yy = sy - 42 + i * 15 + (i % 2 ? 5 : 0);
+          const x0 = sx - 26 - ((i * 53 + T * 0.12) % 80);
+          const len = (26 + (i * 17) % 44) * (0.6 + speed * 0.7);
+          g.strokeStyle = `rgba(255,244,220,${(0.24 * speed).toFixed(3)})`;
+          g.beginPath();
+          g.moveTo(x0, yy);
+          g.lineTo(x0 - len, yy + 1);
+          g.stroke();
+        }
+        g.restore();
+      }
       drawSprite(g, def, T, v, { scale: HERO_SCALE, blend: 0.35 });
       drawSprite(g, shooter, T, v, { scale: HERO_SCALE, blend: 0.35 });
+      if (T >= releaseAt && !releasedFx) {
+        releasedFx = true;
+        const rp = shooter.lastBall || [shooter.x + 16, shooter.y - 170];
+        spawn(rp[0], rp[1], 10, [shooterColor, '#fff2c8', '#ffffff'], 85, 18);
+        shake = Math.max(shake, 0.35);
+      }
 
       // 球：手里 → 出手 → 飞行 → 落筐 / 砸框
       let ball = null;
