@@ -101,13 +101,22 @@ export function blindCard(o) {
   const nm = el('div.name', { text: showName ? o.name : '未 知' });
   if (!showName) nm.classList.add('is-hidden');
   body.append(nm);
+  if (o.clueVerified) {
+    const kind = o.clueResult === 'fake' ? 'fake' : o.clueResult === 'true' ? 'true' : 'ok';
+    card.classList.add('clue-' + kind);
+    const stamp = el('div.clue-stamp.is-' + kind, { role: 'status' });
+    stamp.append(el('b', {
+      text: kind === 'fake' ? '⚠ 识破烟雾弹' : kind === 'true' ? '✓ 线索属实' : '✓ 已核实线索',
+    }));
+    if (kind === 'fake') stamp.append(el('span', { text: '原线索是假的，已换成真线索' }));
+    body.append(stamp);
+  }
   const scout = el('div.scout');
   scout.innerHTML = `${o.scout || ''}${o.clue ? `<em>${escapeHtml(o.clue)}</em>` : ''}`;
   if (o.clueSource) {
     const trustCls = o.clueTrust === '低' ? '.is-low' : o.clueTrust === '中' ? '.is-mid' : '.is-high';
     scout.append(el('span.clue-src' + trustCls, { text: o.clueSource }));
   }
-  if (o.clueVerified) scout.append(el('span.clue-src.is-ok', { text: '已核实' }));
   body.append(scout);
   card.append(body);
 

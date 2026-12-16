@@ -158,6 +158,7 @@ function handColumn(run, host, app) {
       clueSource: free ? '' : card.clueSource,
       clueTrust: free ? '' : card.clueTrust,
       clueVerified: free ? false : card.clueVerified,
+      clueResult: free ? '' : card.clueResult || '',
       size: 'lg',
     });
     node.dataset.idx = String(i);
@@ -268,17 +269,35 @@ function paintPickBar(host, app) {
   }
   bar.append(info);
 
+  if (!free && card.clueVerified) {
+    const kind = card.clueResult === 'fake' ? 'fake' : card.clueResult === 'true' ? 'true' : 'ok';
+    const result = el('div.clue-result.is-' + kind, { role: 'status', 'aria-live': 'polite' });
+    result.append(el('b', {
+      text: kind === 'fake' ? '⚠ 识破烟雾弹' : kind === 'true' ? '✓ 线索核实：属实' : '✓ 已核实线索',
+    }));
+    result.append(el('span', {
+      text: kind === 'fake'
+        ? '原线索是假的，已换成真实线索 · 消耗 1 次换牌'
+        : kind === 'true'
+          ? '这条线索可靠 · 已消耗 1 次换牌'
+          : '这条线索已核实 · 已消耗 1 次换牌',
+    }));
+    bar.append(result);
+  }
+
   if (!free && card.clueSource && !card.clueVerified && (run.draft.rerolls || 0) > 0) {
-    const verify = el('button.btn.btn-outline', { html: '核实线索<span class="sub">换牌 −1</span>' });
+    const verify = el('button.btn.btn-outline', { html: '核实线索<span class="sub">消耗 1 次换牌</span>' });
     verify.onclick = () => {
       run.draft.rerolls--;
       card.clueVerified = true;
-      if (card.clueFake) {
+      const fake = Boolean(card.clueFake);
+      card.clueResult = fake ? 'fake' : 'true';
+      if (fake) {
         card.clue = card.clueTruth;
         card.clueFake = false;
-        toast('核实了：之前那条是烟雾弹', 'bad');
+        toast('识破了：之前那条是烟雾弹，真线索已换上', 'warn');
       } else {
-        toast('核实了：线索属实', 'good');
+        toast('核实完成：这条线索属实', 'good');
       }
       saveState(run);
       const hand = host.querySelector('.hand');
