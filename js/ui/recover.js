@@ -42,7 +42,7 @@ export function pendingDynasties() {
 
 /** 把一条本地王朝补传上去（成绩 + 最强阵容），返回结果 */
 export async function reupload(row) {
-  const name = row.name || '匿名王朝';
+  const name = row.name || '';
   const L = row.legacy || {};
   const res = await submitScore({
     key: `${row.seed || 0}|${L.seasons || 0}|${name}`,

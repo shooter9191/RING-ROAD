@@ -1,6 +1,6 @@
 // 入口：界面切换、全局状态、标题页。
 import { $, $$, el, toast, modal, closeModal } from './ui/dom.js';
-import { refreshCover, editManager, confirmNewRun } from './ui/cover.js';
+import { refreshCover, editManager, confirmNewRun, requireNick } from './ui/cover.js';
 import { POOL } from './data/players.js';
 import { newRun, loadState, saveState, clearSave, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, CAP, ROSTER_SIZE } from './state.js';
 import { CHALLENGES, CHALLENGE_BY_ID, applyChallenge, dailyChallenge, weeklyChallenge, loadCleared, isUnlocked } from './data/challenges.js';
@@ -277,7 +277,7 @@ function seedBoard(period, key, title) {
       row.append(el('span.seed-rank', { text: String(i + 1) }));
       const info = el('div.seed-info');
       const name = el('div.seed-name');
-      name.append(el('b', { text: r.name || '匿名玩家' }));
+      name.append(el('b', { text: r.name || '旧榜未留名' }));
       if (r.champion) name.append(el('em.seed-crown', { text: '冠军季' }));
       info.append(name);
       info.append(el('span.seed-meta', {
@@ -310,14 +310,17 @@ function renderRecover() {
   host.append(el('b', { text: `本机有 ${pending.length} 个王朝没上传成功` }));
   host.append(el('span', { text: pending.map((p) => `${p.name} · ${p.legacy.seasons} 季 · ${p.legacy.score} 分`).join('；') }));
   const btn = el('button.btn.btn-primary.btn-sm', { text: '补传这些成绩' });
-  btn.onclick = () => recoverModal(pending);
+  btn.onclick = () => requireNick(() => recoverModal(pending), {
+    actionLabel: '保存并上传',
+    note: '补传前先留个经理名，榜单会显示这个名字。',
+  });
   host.append(btn);
 }
 
 /** 补传确认弹窗：逐条上传，成功的标掉 */
 function recoverModal(pending) {
   const body = el('div.rec-body');
-  body.append(el('p', { text: '这些王朝还在你这台机器上，只是当初没传上去。现在补传到排行榜（名字用首页取的那个）。' }));
+  body.append(el('p', { text: '这些王朝还在你这台机器上，只是当初没传上去。现在补传到排行榜（名字用你的经理名）。' }));
   const list = el('div.rec-list');
   for (const p of pending) {
     const row = el('div.rec-row');
@@ -382,10 +385,15 @@ function resumeRun() {
   if (!s) { toast('还没有存档'); return; }
   // 只校验结构：刚开局（第一签之前）名单本来就是空的，那是合法存档
   if (!s.team || !Array.isArray(s.roster)) { toast('存档损坏', 'bad'); return; }
-  App.state = s;
-  if (s.phase === 'draft') { App.go('draft'); return; }
-  const target = PHASE_SCREEN[s.phase];
-  App.go(target && SCREENS[target] ? target : (s.roster.length ? 'season' : 'draft'));
+  requireNick(() => {
+    App.state = s;
+    if (s.phase === 'draft') { App.go('draft'); return; }
+    const target = PHASE_SCREEN[s.phase];
+    App.go(target && SCREENS[target] ? target : (s.roster.length ? 'season' : 'draft'));
+  }, {
+    actionLabel: '保存并继续',
+    note: '旧存档还没有经理名。补一个再继续：球队名前缀和排行榜都会用这个名字。',
+  });
 }
 
 function wireTitle() {

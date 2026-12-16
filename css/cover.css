@@ -22,6 +22,9 @@
 .profile-link svg{color:var(--amber2)}
 .profile-link span{max-width:9em;overflow:hidden;text-overflow:ellipsis}
 .manager-field{display:grid;gap:10px;color:#c4ccdc}
+.manager-field p{margin:0;font-size:13px;line-height:1.7;color:#c4ccdc}
+.manager-field input[aria-invalid="true"]{border-color:#ff8a73}
+.manager-error{min-height:18px;margin:0;font-size:12.5px;line-height:1.5;color:#ff9b86}
 .manager-field input{
   font:inherit;color:var(--paper,#fff5df);border:1px solid var(--line2);background:var(--bg);padding:12px;width:100%
 }

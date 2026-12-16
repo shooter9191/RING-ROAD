@@ -4,6 +4,7 @@ import {
   ensureSocial, marketSummary, postGains, postHype, supportPlayer, criticizePlayer, postSeasonWrap,
   getRumors, respondRumor, advanceSocialSeason, marketStarFreeAgents, capLimit, fmtFans,
   marketDiscount, homeMarketBoost, teamBuff, playerFormBuff, tradeDiscount, consumeGameBuffs,
+  criticismFires, teamChemBuff,
   SOCIAL_BASE_FOLLOWERS, SHORT_MODE_FOLLOWERS, SOCIAL_POSTS_PER_SEASON,
 } from '../js/sim/social.js';
 import { ACHIEVEMENTS, checkAchievements } from '../js/data/achievements.js';
@@ -105,7 +106,7 @@ function makeRun(over = {}) {
   const gains = postGains(run);
   assert.equal(gains.hype, 5000);
   assert.equal(gains.support, 4800);
-  assert.equal(gains.criticize, 3200);
+  assert.equal(gains.criticize, 6000, '点名批评涨粉高于力挺');
   assert.equal(gains.rumor['高'], 5500);
   assert.equal(gains.wrap, 8000);
   assert.equal(marketSummary(run).postsLeft, 4);
@@ -182,7 +183,7 @@ function makeRun(over = {}) {
   assert.ok(tb && ['off', 'def', 'tempo', 'chem'].includes(tb.kind), '喊话随机抽一种下一场加成');
   consumeGameBuffs(run);
   assert.equal(teamBuff(run), null, '打完一场消耗');
-  // 力挺 4 场 +0.3 / 批评 1 场 -0.18
+  // 力挺 4 场 +0.3 / 不吃激将的批评 1 场 -0.15 并拖累默契
   assert.equal(supportPlayer(run, 'p1').ok, true);
   assert.equal(playerFormBuff(run, 'p1'), 0.3);
   consumeGameBuffs(run); consumeGameBuffs(run); consumeGameBuffs(run);
@@ -190,9 +191,23 @@ function makeRun(over = {}) {
   consumeGameBuffs(run);
   assert.equal(playerFormBuff(run, 'p1'), 0);
   assert.equal(criticizePlayer(run, 'p1').ok, true);
-  assert.equal(playerFormBuff(run, 'p1'), -0.18);
+  assert.equal(playerFormBuff(run, 'p1'), -0.15);
+  assert.equal(teamChemBuff(run), -1, '不吃激将的性格会被批评拖累默契');
   consumeGameBuffs(run);
   assert.equal(playerFormBuff(run, 'p1'), 0, '批评只作用下一场');
+  assert.equal(teamChemBuff(run), 0, '默契惩罚只作用下一场');
+  // 吃激将的性格：点名批评后 2 场手感 +0.3
+  const firedRun = makeRun();
+  const firedPlayer = POOL.find((p) => criticismFires(p));
+  assert.ok(firedPlayer, '卡池里应有吃激将的球员');
+  firedRun.roster[0] = { ...firedPlayer, price: 20 };
+  assert.equal(criticizePlayer(firedRun, firedPlayer.id).ok, true);
+  assert.equal(playerFormBuff(firedRun, firedPlayer.id), 0.3);
+  assert.equal(teamChemBuff(firedRun), 0);
+  consumeGameBuffs(firedRun);
+  assert.equal(playerFormBuff(firedRun, firedPlayer.id), 0.3, '激将效果持续 2 场');
+  consumeGameBuffs(firedRun);
+  assert.equal(playerFormBuff(firedRun, firedPlayer.id), 0);
   // 回应流言：本季交易折扣，换季后失效
   const rumors = getRumors(run, null);
   assert.ok(rumors.length);

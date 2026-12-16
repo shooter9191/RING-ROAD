@@ -15,6 +15,9 @@ import {
 import { markBadge } from '../data/badges.js';
 import { submitDaily } from '../ui/online.js';
 import { advanceSocialSeason, marketSummary, capLimit, fmtFans } from '../sim/social.js';
+import { loadNick } from '../ui/player.js';
+import { seasonNews } from '../sim/news.js';
+import { maybeFirstLossPrompt } from '../ui/social-guide.js';
 
 const ROUND_CN = ['首轮', '半决赛', '总决赛'];
 
@@ -147,11 +150,34 @@ export function render(host, app) {
       text: `社媒：本季${socialGain.gain >= 0 ? `涨了 ${fmtFans(socialGain.gain)}` : `掉了 ${fmtFans(-socialGain.gain)}`}，现在 ${fmtFans(social.followers)}${up ? ` · 升到「${social.tier.name}」` : `（${social.tier.name}）`}`,
     }));
   }
+  if (social.postsLeft > 0) {
+    const hint = el('p.res-social-hint', {
+      text: `社媒还剩 ${social.postsLeft} 次发帖：赛前喊话拿下一场随机加成，回应流言让本季交易对方承担 8% 薪资。`,
+    });
+    hint.append(el('button.btn.btn-outline.btn-sm', {
+      text: '去社媒',
+      onclick: () => { archive(run, champion); app.go('social'); },
+    }));
+    wrap.append(hint);
+  }
   const fixedChallenge = !!(run.period || (run.challenge?.id && run.challenge.id !== 'standard'));
   const modeWord = run.mode === 'free' ? '自选' : run.period?.type === 'daily' ? '每日' : run.period?.type === 'weekly' ? '每周' : '盲选';
   wrap.append(el('p.res-seed', {
     text: `种子 #${run.seed} · ${modeWord}模式 · ${fixedChallenge ? '重开请从标题重新进入同一挑战' : '重开一局会换新种子'}`,
   }));
+  const newsItems = seasonNews(run);
+  if (newsItems.length) {
+    const sec = el('section.res-news');
+    sec.append(el('h3', { text: '赛季新闻' }));
+    const list = el('div.res-news-list');
+    for (const n of newsItems) {
+      const item = el('article.res-news-item');
+      item.append(el('span', { text: n.tag }), el('p', { text: n.text }));
+      list.append(item);
+    }
+    sec.append(list);
+    wrap.append(sec);
+  }
   const goal = goalPanel(run, () => render(host, app));
   if (goal) wrap.append(goal);
 
@@ -281,6 +307,7 @@ export function render(host, app) {
   host.append(wrap);
   archive(run, champion);
   maybeSubmitPeriod(run, champion);
+  maybeFirstLossPrompt(run, app);
 }
 
 // 上传中只记在当前页面。刷新或退出后可以重试，只有成功才写入存档。
@@ -305,7 +332,9 @@ export function maybeSubmitPeriod(run, champion) {
     ? Math.round(wins * 40 + titles * 300 + Math.max(0, 25 - losses) * 4)
     : Math.round(wins * 100 + (champion ? 1000 : 0) + Math.max(0, 10 - losses) * 10);
   // 先截断姓名和队名，再按发送值签名。
-  const name = (run.legacyName || `${run.team.city}${run.team.name}`).slice(0, 24);
+  const base = run.legacyName || `${run.team.city}${run.team.name}`;
+  const nick = loadNick();
+  const name = (nick ? `${nick}的${base}` : base).slice(0, 24);
   const team = String(run.team.abbr || '').slice(0, 12);
   const seasons = weekly ? 5 : 1;
 

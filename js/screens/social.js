@@ -4,10 +4,11 @@ import { appBar, money, sectionTitle } from '../ui/chrome.js';
 import { saveState } from '../state.js';
 import { overallOf } from '../sim/ratings.js';
 import { checkAchievements } from '../data/achievements.js';
+import { personalityOf } from '../data/personalities.js';
 import {
   ensureSocial, marketSummary, postGains, fmtFans, SOCIAL_POSTS_PER_SEASON,
   postHype, supportPlayer, criticizePlayer, postSeasonWrap,
-  getRumors, respondRumor,
+  getRumors, respondRumor, criticismFires,
 } from '../sim/social.js';
 
 function backTarget(run) {
@@ -123,6 +124,15 @@ function paint(host, app) {
   hero.append(perks);
   wrap.append(hero);
 
+  const guide = el('section.soc-guide');
+  guide.append(el('b', { text: '怎么用' }));
+  const guideList = el('div.soc-guide-list');
+  guideList.append(el('p', { text: '赛前喊话：涨粉 + 下一场随机抽「进攻 / 防守 / 节奏 / 默契」一种全队加成；只占 1 次发帖额度（每季共 4 次），不花别的资源。' }));
+  guideList.append(el('p', { text: '回应流言：涨粉 + 本季交易对方承担 8% 薪资（新援按 92% 占帽），占用 1 次发帖额度。' }));
+  guideList.append(el('p', { text: '点名批评：涨粉比力挺更高。吃激将的性格接下来 2 场手感 +0.3；不吃的下一场手感 -0.15、全队默契 -1。力挺：该球员 4 场手感 +0.3。' }));
+  guide.append(guideList);
+  wrap.append(guide);
+
   const buffBox = buffStrip(run, social);
   if (buffBox) wrap.append(buffBox);
 
@@ -142,24 +152,29 @@ function paint(host, app) {
     actions.append(postButton('发赛季总结', gains.wrap, () => postSeasonWrap(run), 'btn-outline.btn-sm', '涨粉最多'));
   }
   ops.append(actions);
-  if (social.postsLeft && s.settledSeason !== seasonNo) {
-    ops.append(el('p.soc-help', { text: '结算前每发一条，赛季涨粉率多 2 个百分点。赛前喊话随机抽一种下一场加成：进攻 / 防守 / 节奏 / 默契。想发赛季总结，记得留 1 次。' }));
-  }
 
-  ops.append(el('h3.soc-sub', { text: '球员风向 · 力挺：该球员接下来 4 场手感 +0.3；点名批评：涨粉更多，但他下一场手感 -0.18' }));
+  ops.append(el('h3.soc-sub', { text: '球员风向 · 力挺：接下来 4 场手感 +0.3。点名批评：涨粉更高；吃激将的性格（铁血领袖 / 冷血杀手 / 火药桶 / 硬汉）反而 2 场手感 +0.3，其他性格下一场手感 -0.15、全队默契 -1。' }));
   const rosterList = el('div.soc-players');
   for (const p of run.roster || []) {
+    const persona = personalityOf(p);
+    const fires = criticismFires(p);
     const row = el('div.soc-player');
     const info = el('div.soc-pinfo');
     info.append(el('b', { text: p.cn }));
     info.append(el('span', {
       text: `${p.pos} · 综合 ${Math.round(p.overall || overallOf(p.r))} · $${money(p.price ?? p.salary ?? 0)}M`,
     }));
+    info.append(el('span.soc-persona' + (fires ? '.is-fired' : ''), {
+      text: `${persona.glyph} ${persona.name} · ${fires ? '吃激将' : '不吃激将'}`,
+    }));
+    info.append(el('span.soc-take-effect', {
+      text: fires ? '点名批评 → 接下来 2 场手感 +0.3' : '点名批评 → 下一场手感 -0.15、全队默契 -1',
+    }));
     row.append(info);
     const pacts = el('div.soc-pacts');
     pacts.append(
       postButton('力挺', gains.support, () => supportPlayer(run, p.id), 'btn-outline.btn-sm', '4 场手感+'),
-      postButton('点名批评', gains.criticize, () => criticizePlayer(run, p.id), 'btn-outline.btn-sm.soc-critic', '下一场手感-'),
+      postButton('点名批评', gains.criticize, () => criticizePlayer(run, p.id), 'btn-outline.btn-sm.soc-critic', fires ? '激将+2 场' : '不服-下场'),
     );
     row.append(pacts);
     rosterList.append(row);
@@ -215,7 +230,7 @@ function paint(host, app) {
   grid.append(mainCol, sideCol);
   wrap.append(grid);
   wrap.append(el('p.soc-foot', {
-    text: `球市等级：${social.tier.name}（${fmtFans(social.followers)}）。升到下一级会立刻兑现：工资帽 +$1M、续约/自由球员多 1% 折扣、主场多 +0.6 进攻，球市够大还会在休赛期「补齐名单」里出现球星来投。赛前喊话随机抽进攻 / 防守 / 节奏 / 默契一种，给下一场加成；力挺给该球员 4 场手感 +0.3、点名批评让他下一场手感 -0.18；回应流言让本季交易对方承担 8% 薪资。`,
+    text: `球市等级：${social.tier.name}（${fmtFans(social.followers)}）。升到下一级会立刻兑现：工资帽 +$1M、续约/自由球员多 1% 折扣、主场多 +0.6 进攻，球市够大还会在休赛期「补齐名单」里出现球星来投。赛前喊话随机抽进攻 / 防守 / 节奏 / 默契一种，给下一场加成；力挺给该球员 4 场手感 +0.3，点名批评涨粉更高，吃激将的性格接下来 2 场手感 +0.3，不吃激将的性格下一场手感 -0.15、全队默契 -1；回应流言让本季交易对方承担 8% 薪资。`,
   }));
   host.append(wrap);
 }
@@ -226,9 +241,10 @@ function buffStrip(run, social) {
   const items = [];
   if (b.team) items.push(`${b.team.text}（赛前喊话）`);
   if (b.trade) items.push(`本季交易 -${Math.round(b.trade.discount * 100)}% 薪资（流言回应）`);
+  if (b.chem) items.push(`全队默契 ${b.chem.chem > 0 ? '+' : ''}${b.chem.chem}（还剩 ${b.chem.games} 场）`);
   for (const [id, v] of Object.entries(b.players || {})) {
     const p = (run.roster || []).find((x) => x.id === id);
-    if (p) items.push(`${p.cn} ${v.form > 0 ? '手感 +' : '手感 -'}（还剩 ${v.games} 场）`);
+    if (p) items.push(`${p.cn} ${v.form > 0 ? '手感 +' : '手感 -'}${Math.abs(v.form)}（${v.label || '发帖'}，还剩 ${v.games} 场）`);
   }
   if (!items.length) return null;
   const box = el('div.soc-buffs');
@@ -271,6 +287,7 @@ export function renderRumorList(host, run, offers, onChange) {
   const gains = postGains(run);
   const postButton = postControls(run, social, onChange);
   host.append(quotaNotice(social.postsLeft, '每次回应消耗 1 次，和赛前喊话、球员点评、赛季总结共用。'));
+  host.append(el('p.soc-rumor-note', { text: '回应后本季交易：对方承担 8% 薪资（新援按 92% 计入工资帽）。' }));
   for (const r of rumors) {
     const card = el('article.soc-rumor' + (r.trust === '高' ? '.is-hot' : ''));
     const top = el('div.soc-rumor-top');

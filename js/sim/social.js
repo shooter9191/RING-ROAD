@@ -3,6 +3,7 @@
 import { POOL } from '../data/players.js';
 import { hashStr } from '../ui/hash.js';
 import { overallOf, salaryOf } from './ratings.js';
+import { personalityOf } from '../data/personalities.js';
 
 export const SOCIAL_BASE_FOLLOWERS = 40000;
 export const SHORT_MODE_FOLLOWERS = 90000; // 单赛季 / 每日 / 每周：起步就接近地区劲旅，短局也吃得到球市效果
@@ -30,6 +31,12 @@ const HYPE_BUFFS = [
   { kind: 'tempo', label: '节奏', text: '下一场节奏 +16、进攻 +2', pace: 16, off: 2 },
   { kind: 'chem', label: '默契', text: '下一场全队手感 +0.12、防守 +2', form: 0.12, def: 2 },
 ];
+
+// 吃激将的四种性格：被点名批评后反而更来劲；其余性格会闹情绪。
+const FIRES_UP = new Set(['leader', 'killer', 'hothead', 'enforcer']);
+export function criticismFires(p) {
+  return FIRES_UP.has(personalityOf(p).id);
+}
 
 function fmtCount(v) {
   if (v >= 100000000) return `${money(v / 100000000)} 亿`;
@@ -70,6 +77,7 @@ export function ensureSocial(run) {
   }
   if (!b.players || typeof b.players !== 'object') b.players = {};
   for (const [id, v] of Object.entries(b.players)) if (!v || !(v.games > 0)) delete b.players[id];
+  if (!b.chem || !(b.chem.games > 0)) b.chem = null;
   if (!b.trade || b.trade.season !== seasonOf(run) || !(b.trade.discount > 0)) b.trade = null;
   if (!Number.isFinite(s.settledSeason)) s.settledSeason = 0;
   if (!Number.isFinite(s.wrapSeason)) s.wrapSeason = 0;
@@ -123,6 +131,12 @@ export function tradeDiscount(run) {
   return s.buffs.trade ? s.buffs.trade.discount : 0;
 }
 
+/** 不吃激将的批评会拖累下一场全队默契。 */
+export function teamChemBuff(run) {
+  const b = run?.social?.buffs?.chem;
+  return b && b.games > 0 ? b.chem || 0 : 0;
+}
+
 /** 每打完一场，消耗一次「下一场」类效果；交易折扣按季过期，赛季结算不会清掉 */
 export function consumeGameBuffs(run) {
   const s = ensureSocial(run);
@@ -134,6 +148,10 @@ export function consumeGameBuffs(run) {
   for (const [id, v] of Object.entries(b.players)) {
     v.games -= 1;
     if (v.games <= 0) delete b.players[id];
+  }
+  if (b.chem) {
+    b.chem.games -= 1;
+    if (b.chem.games <= 0) b.chem = null;
   }
 }
 
@@ -178,7 +196,7 @@ export function postGains(run) {
   return {
     hype: gain(0.07, 5000),
     support: gain(0.065, 4800),
-    criticize: gain(0.05, 2900, 1.12),
+    criticize: gain(0.075, 6000),
     wrap: run.champion ? gain(0.2, 20000, 1.5) : gain(0.08, 8000),
     rumor: { 高: gain(0.045, 4200, 1.3), 中: gain(0.045, 4200, 1.1), 低: gain(0.045, 4200, 0.9) },
   };
@@ -282,6 +300,8 @@ export function postPlayerTake(run, playerId, mode = 'support') {
   const team = teamNameOf(run);
   const ovr = Math.round(overallOf(p.r));
   const criticize = mode === 'criticize';
+  const persona = personalityOf(p);
+  const fired = criticize && criticismFires(p);
   const options = criticize ? [
     { title: `点名批评：${p.cn}该给个交代`, text: `上一场${p.cn}的表现没达到${team}的标准。不是黑他，是希望下一场看到一个更硬的回应。` },
     { title: `说句重话：${p.cn}要醒醒了`, text: `${p.cn}，${ovr} 综合不是拿来站底角的。下一场把侵略性拿出来，不然社交媒体不会替你兜着。` },
@@ -305,13 +325,23 @@ export function postPlayerTake(run, playerId, mode = 'support') {
     gain,
     tag: criticize ? '批评' : '力挺',
   });
-  // 力挺：该球员接下来 4 场手感提升；点名批评：涨粉更多，但他下一场手感下滑
-  s.buffs.players[playerId] = criticize
-    ? { games: 1, form: -0.18, label: '批评' }
-    : { games: 4, form: 0.3, label: '力挺' };
+  // 力挺：接下来 4 场手感提升；批评：吃激将反而 2 场提升，不吃激将下一场下滑并拖累全队默契
+  if (!criticize) {
+    s.buffs.players[playerId] = { games: 4, form: 0.3, label: '力挺' };
+  } else if (fired) {
+    s.buffs.players[playerId] = { games: 2, form: 0.3, label: '激将', fired: true };
+  } else {
+    s.buffs.players[playerId] = { games: 1, form: -0.15, label: '批评', fired: false };
+    s.buffs.chem = { games: 1, chem: -1, label: '批评后遗症' };
+  }
+  const effectMsg = !criticize
+    ? `${p.cn}（${persona.name}）接下来 4 场手感提升`
+    : fired
+      ? `${p.cn}（${persona.name}）吃激将，接下来 2 场手感 +0.3`
+      : `${p.cn}（${persona.name}）不吃激将，下一场手感 -0.15、全队默契 -1`;
   return {
-    ok: true, gain, entry,
-    msg: `发出去了，涨了 ${fmtFans(gain)}；${criticize ? `${p.cn}下一场手感下滑` : `${p.cn}接下来 4 场手感提升`}`,
+    ok: true, gain, entry, persona, fired,
+    msg: `发出去了，涨了 ${fmtFans(gain)}；${effectMsg}`,
   };
 }
 

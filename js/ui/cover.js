@@ -1,6 +1,6 @@
 // 标题页只从真实存档和当日规则生成摘要。切回标题页时重新读取。
 import { $, el, modal } from './dom.js';
-import { loadNick, saveNick, teamLabel } from './player.js';
+import { loadNick, saveNick, teamLabel, nickValid, NICK_MIN, NICK_MAX } from './player.js';
 import { loadState } from '../state.js';
 import { POOL } from '../data/players.js';
 
@@ -15,7 +15,7 @@ function summary(run) {
 
 export function refreshCover() {
   const manager = $('#managerName');
-  if (manager) manager.textContent = loadNick() || '经理签名';
+  if (manager) manager.textContent = loadNick() || '填写经理名';
   const pool = $('#poolCount');
   if (pool) pool.textContent = POOL.length;
   const run = loadState();
@@ -25,30 +25,63 @@ export function refreshCover() {
   if (resume) resume.hidden = !run;
 }
 
-export function editManager() {
-  const body = el('label.manager-field', { text: '经理名会显示在球队名称前，也会用于排行榜。' });
-  const input = el('input', { maxlength: 12, placeholder: '最多 12 个字，可留空', autocomplete: 'off' });
+function managerModal({ title = '先给经理起个名字', note = '经理名会显示在球队名称前，也会用于排行榜。', actionLabel = '保存并继续', cancel = false, onSave } = {}) {
+  const body = el('div.manager-field');
+  body.append(el('p', { text: note }));
+  const input = el('input', { maxlength: NICK_MAX, placeholder: `${NICK_MIN}–${NICK_MAX} 个字，不能留空`, autocomplete: 'off' });
   input.value = loadNick();
-  body.append(input);
-  const dialog = modal({
-    title: '经理签名', body,
-    actions: [
-      { label: '取消' },
-      { label: '保存', kind: 'btn-primary', onClick: () => { saveNick(input.value); refreshCover(); } },
-    ],
-  });
+  const error = el('p.manager-error', { role: 'alert' });
+  body.append(input, error);
+  const actions = [];
+  if (cancel) actions.push({ label: '取消' });
+  let dialog;
+  const submit = () => {
+    const raw = String(input.value || '').trim();
+    if (!nickValid(raw)) {
+      error.textContent = `经理名要 ${NICK_MIN}–${NICK_MAX} 个字，不能留空。`;
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+      return;
+    }
+    const nick = saveNick(raw);
+    refreshCover();
+    dialog?.close();
+    onSave?.(nick);
+  };
+  actions.push({ label: actionLabel, kind: 'btn-primary', keepOpen: true, onClick: submit });
+  dialog = modal({ title, body, actions, dismissible: !cancel ? false : true });
+  input.oninput = () => { error.textContent = ''; input.removeAttribute('aria-invalid'); };
   input.onkeydown = (e) => {
-    if (e.key === 'Enter' && !e.isComposing) dialog.box.querySelector('.btn-primary').click();
+    if (e.key === 'Enter' && !e.isComposing) submit();
   };
   input.focus();
 }
 
+/** 必须先有经理名才能开始/继续。没有名字时不执行 action。 */
+export function requireNick(action, opts = {}) {
+  const nick = loadNick();
+  if (nickValid(nick)) { action(nick); return true; }
+  managerModal({ ...opts, onSave: action });
+  return false;
+}
+
+export function editManager() {
+  managerModal({
+    title: '经理签名',
+    note: '经理名会显示在球队名称前，也会用于排行榜。保存后标题页和榜单会立刻更新。',
+    actionLabel: '保存',
+    cancel: true,
+  });
+}
+
 export function confirmNewRun(start) {
-  const old = loadState();
-  if (!old) { start(); return; }
-  modal({
-    title: '要覆盖当前存档吗？',
-    body: el('p', { text: `新王朝会替换「${summary(old)}」。取消后仍可继续上一局。` }),
-    actions: [{ label: '取消' }, { label: '覆盖并开局', kind: 'btn-primary', onClick: start }],
+  requireNick(() => {
+    const old = loadState();
+    if (!old) { start(); return; }
+    modal({
+      title: '要覆盖当前存档吗？',
+      body: el('p', { text: `新王朝会替换「${summary(old)}」。取消后仍可继续上一局。` }),
+      actions: [{ label: '取消' }, { label: '覆盖并开局', kind: 'btn-primary', onClick: start }],
+    });
   });
 }
