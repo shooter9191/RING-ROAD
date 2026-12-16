@@ -652,7 +652,7 @@ export function pickDefenseReaction(defender = {}, { move = '', blocked = false 
   return 'normal';
 }
 
-function defenseReactionPose(reaction, T, { tApproach, tMoveEnd, tShoot, tContest, arrive }) {
+function defenseReactionPose(reaction, T, { tApproach, tMoveEnd, tShoot, tContest, arrive, reactAt }) {
   if (reaction === 'bite') {
     const start = tApproach + 180;
     const dur = 820;
@@ -674,7 +674,8 @@ function defenseReactionPose(reaction, T, { tApproach, tMoveEnd, tShoot, tContes
     });
   }
   if (reaction === 'stumble') {
-    const start = tApproach + 420;
+    // 等突破动作快收尾再失去平衡，既像被晃开，也不会在投篮人落脚点上倒地。
+    const start = reactAt ?? tMoveEnd - 460;
     const st = clamp01((T - start) / Math.max(1, tContest + 240 - start));
     const wob = Math.sin(Math.PI * 3 * st) * (1 - smooth(0.55, 0.95, st));
     const fall = smooth(0.28, 0.86, st);
@@ -682,7 +683,7 @@ function defenseReactionPose(reaction, T, { tApproach, tMoveEnd, tShoot, tContes
       hipY: -41 + 4 * fall + 2 * wob,
       hipX: -6 * fall + 4 * wob,
       lean: -0.32 * wob - 0.18 * fall,
-      rot: -0.78 * fall,
+      rot: 0.78 * fall,
       headDx: 1 + 2 * fall, headDy: 1.5 * fall,
       footL: [-17 - 2 * wob, -U.ankle - 5 * Math.max(0, wob)],
       footR: [16 - 3 * wob + 5 * fall, -U.ankle - 4 * Math.max(0, -wob)],
@@ -817,6 +818,27 @@ export function clutchMovePath(move, k) {
     default:
       return { dx: 0, dy: 0, moving: false, defGap: 78, burst: false, defLean: 0, defHipX: 0 };
   }
+}
+
+// 防守人吃晃后停在原地的时间点和位置；纯函数，方便测试和验证。
+export function clutchDefenseAnchor(move, reaction, baseX, fadeDrift) {
+  const tApproach = 760;
+  const tMoveEnd = 2560;
+  const reactAt = reaction === 'bite' ? tApproach + 180
+    : reaction === 'stumble' ? tMoveEnd - 460
+      : reaction === 'frozen' ? tMoveEnd - 180 : null;
+  if (reactAt == null) return null;
+  const anchorK = clamp01((reactAt - tApproach) / Math.max(1, tMoveEnd - tApproach));
+  const anchorMotion = clutchMovePath(move, anchorK);
+  const anchorShX = baseX + anchorMotion.dx;
+  const anchorShY = 244 + anchorMotion.dy;
+  const endMotion = clutchMovePath(move, 1);
+  return {
+    reactAt,
+    defX: Math.min(392 - 40, anchorShX + anchorMotion.defGap),
+    defY: 250 + (anchorShY - 244) * 0.5,
+    finalShX: baseX + endMotion.dx + fadeDrift,
+  };
 }
 
 function poseClutchDance(rec, now, ph, sw) {
@@ -3383,9 +3405,8 @@ export function playClutchShot({
     const T_SHOOT = 3120;                 // 单人动作做完整再收球起跳
     const T_MOVE_END = T_SHOOT - 560;     // 个人动作收尾，进入收球
     const T_CONTEST = T_SHOOT + 200;      // 防守人起跳封盖
-    const reactAt = reaction === 'bite' ? T_APPROACH + 180
-      : reaction === 'stumble' ? T_APPROACH + 420
-        : reaction === 'frozen' ? T_MOVE_END - 180 : null;
+    const fadeDrift = (shooterLook.signature === 'fadeaway' || move === 'stepback' || move === 'spin' || move === 'deep') ? -30 : -9;
+    const defenseAnchor = clutchDefenseAnchor(move, reaction, baseX, fadeDrift);
     const shootDur = 1250;
     const releaseAt = T_SHOOT + shootDur * SHOT_RELEASE;
     const flightDur = 1250;
@@ -3460,21 +3481,16 @@ export function playClutchShot({
         defY = 250;
       } else {
         const driftK = T < T_SHOOT ? 0 : smooth(0.12, 0.9, clamp01((T - T_SHOOT) / Math.max(1, arrive - T_SHOOT)));
-        const fadeDrift = (shooterLook.signature === 'fadeaway' || move === 'stepback' || move === 'spin' || move === 'deep') ? -30 : -9;
         const lunge = T >= T_CONTEST ? 10 * smooth(T_CONTEST, arrive, T) : 0;
         shX = baseX + moveMotion.dx + fadeDrift * driftK;
         shY = 244 + moveMotion.dy;
         defX = Math.min(rim.x - 40, shX + moveMotion.defGap - lunge);
         defY = 250 + (shY - 244) * 0.5;
       }
-      if (reactAt != null && T >= reactAt) {
+      if (defenseAnchor && T >= defenseAnchor.reactAt) {
         // 吃晃之后脚钉在原地，不再跟着投篮人的后撤漂移。
-        const anchorK = clamp01((reactAt - T_APPROACH) / Math.max(1, T_MOVE_END - T_APPROACH));
-        const anchorMotion = clutchMovePath(move, anchorK);
-        const anchorShX = baseX + anchorMotion.dx;
-        const anchorShY = 244 + anchorMotion.dy;
-        defX = Math.min(rim.x - 40, anchorShX + anchorMotion.defGap);
-        defY = 250 + (anchorShY - 244) * 0.5;
+        defX = defenseAnchor.defX;
+        defY = defenseAnchor.defY;
       }
       const prevShX = shooter.x; const prevShY = shooter.y;
       const prevDefX = def.x; const prevDefY = def.y;
@@ -3511,8 +3527,8 @@ export function playClutchShot({
       } else shooter.forceShootK = null;
       def.contestStart = T_CONTEST; def.contestDur = 900;
       let customPose = null;
-      const reactionTiming = { tApproach: T_APPROACH, tMoveEnd: T_MOVE_END, tShoot: T_SHOOT, tContest: T_CONTEST, arrive };
-      if (reactAt != null && T >= reactAt) customPose = defenseReactionPose(reaction, T, reactionTiming);
+      const reactionTiming = { tApproach: T_APPROACH, tMoveEnd: T_MOVE_END, tShoot: T_SHOOT, tContest: T_CONTEST, arrive, reactAt: defenseAnchor ? defenseAnchor.reactAt : null };
+      if (defenseAnchor && T >= defenseAnchor.reactAt) customPose = defenseReactionPose(reaction, T, reactionTiming);
       def.customPose = customPose;
       def.contesting = !customPose && T >= T_CONTEST;
       def.forceContestK = customPose ? null : clutchContestPose(T, T_CONTEST, arrive);

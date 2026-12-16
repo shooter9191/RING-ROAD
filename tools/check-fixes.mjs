@@ -13,6 +13,7 @@ import { buildOffers } from '../js/screens/trade.js';
 import {
   clutchFollowPose, clutchContestPose, playerRunSpeed, gaitForDistance, runCycle, beatGate,
   pickClutchMove, clutchMovePath, CLUTCH_MOVE_LABELS, pickDefenseReaction,
+  clutchDefenseAnchor,
 } from '../js/ui/court-pixel.js';
 
 let failed = 0;
@@ -229,6 +230,15 @@ console.log('最后一球防守反应');
   ok('慢脚欧洲步会晃倒，顶级防守不会', pickDefenseReaction({ r: { def: 74 } }, { move: 'euro' }) === 'stumble'
     && pickDefenseReaction({ r: { def: 90 } }, { move: 'euro' }) === 'normal');
   ok('被盖时防守人正常起跳', pickDefenseReaction({ id: 'p099' }, { move: 'crossover', blocked: true }) === 'normal');
+  {
+    const stumbleBase = { crossover: 194, spin: 186, stepback: 250, euro: 186 };
+    const clear = ['crossover', 'spin', 'stepback', 'euro'].every((move) => {
+      const fade = move === 'stepback' || move === 'spin' ? -30 : -9;
+      const a = clutchDefenseAnchor(move, 'stumble', stumbleBase[move], fade);
+      return a && a.defX - a.finalShX >= 60;
+    });
+    ok('晃倒后防守人落在投篮人落脚点之外', clear);
+  }
 }
 
 console.log('临场跑位速度');
