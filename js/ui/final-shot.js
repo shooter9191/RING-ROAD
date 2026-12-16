@@ -32,6 +32,7 @@ export async function replayFinalShot(game, run, team) {
       usAbbr: run.team?.abbr || 'MAM', themAbbr: team?.abbr || (game.oppName || 'OPP').slice(0, 3),
       usScore: game.score.us, themScore: game.score.them,
       color: colors[side], dark: dark[side], oppColor: colors[other], oppDark: dark[other],
+      clock: shot.clock,
     });
   } catch { /* 回放失败不阻断比赛结算 */ }
 }

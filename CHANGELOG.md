@@ -1,5 +1,11 @@
 # 改动记录
 
+## 2026-12-17 最后一球先做动作，社媒选人更顺手
+
+- **最后一球多段动作**（`js/ui/court-pixel.js` / `js/ui/final-shot.js` / `tools/check-fixes.mjs`）：`playClutchShot()` 改为「对峙 → 单人动作 → 收球起跳」三拍，默认时长约 5 秒；新增 `pickClutchMove()` 与 `clutchMovePath()` 纯函数，按球员招牌（`lookOf(player).signature`）、位置、两分/三分和剩余时间确定性选出变向急停、拜佛犹豫、后撤步、转身后仰、试探步、欧洲步、梦幻脚步，三分压哨且具远投特质时出超远压哨彩蛋；动作不消耗比赛随机数、不改变比赛结果和命中率；`replayFinalShot` 把 `clock` 传入回放；底部标签显示动作名；保留跳过/Esc/点击遮罩/reduced-motion；动作中仍用 `clutchFollowPose` / `clutchContestPose` 保持出手跟随和封盖。
+- **社媒球员选择器**（`js/screens/social.js` / `css/social.css`）：替代把「吃激将」拼进球员名的原生 `<select>`，改暗色 `.soc-picker` 自定义下拉，支持键盘上下/Home/End/Enter/Esc 和点外关闭；名字只显示姓名，受激将球员带橙点，菜单顶部有图例；切换球员只重绘故事卡，不重置整页滚动；说明文案统一为「受激将 / 不吃这一套」，菜单滚动条改暗色；同步修改 `js/ui/social-guide.js`、`js/sim/social.js`、`js/data/changelog.js` 及其他提示里的旧措辞。
+- **验证**：`npm test` 全部通过（含 `check-fixes` 新增的最后一球动作选择/路径断言），`npm run build` 通过；CDP 验证社媒下拉的打开/键盘选择/切人重绘、最后一球多段动作（含乔丹后撤步与库里超远压哨）截图及跳过关闭，控制台无报错。
+
 ## 2026-12-16 开局先报名字、赛后头条、社媒性格激将、赛季目标
 
 - **开局就拦**（`js/ui/player.js` / `js/ui/cover.js` / `js/main.js` / `js/ui/online.js`）：`nickValid()` 要求 2–12 个非空字符；开新局（四种模式、挑战链）、继续旧存档、重开王朝都先弹经理名弹窗，空名/1 字/13 字禁用并提示“经理名要 2–12 个字，不能留空。”；旧存档入口显示“提交后会接着当前存档”，旧匿名榜记录不删；排行榜提交不再回退“匿名王朝/匿名球队”。

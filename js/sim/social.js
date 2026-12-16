@@ -32,7 +32,7 @@ const HYPE_BUFFS = [
   { kind: 'chem', label: '默契', text: '下一场全队手感 +0.12、防守 +2', form: 0.12, def: 2 },
 ];
 
-// 吃激将的四种性格：被点名批评后反而更来劲；其余性格会闹情绪。
+// 受激将的四种性格：被点名批评后反而更来劲；其余性格会闹情绪。
 const FIRES_UP = new Set(['leader', 'killer', 'hothead', 'enforcer']);
 export function criticismFires(p) {
   return FIRES_UP.has(personalityOf(p).id);
@@ -131,7 +131,7 @@ export function tradeDiscount(run) {
   return s.buffs.trade ? s.buffs.trade.discount : 0;
 }
 
-/** 不吃激将的批评会拖累下一场全队默契。 */
+/** 不吃这一套的批评会拖累下一场全队默契。 */
 export function teamChemBuff(run) {
   const b = run?.social?.buffs?.chem;
   return b && b.games > 0 ? b.chem || 0 : 0;
@@ -332,7 +332,7 @@ export function postPlayerTake(run, playerId, mode = 'support') {
     gain,
     tag: criticize ? '批评' : '力挺',
   });
-  // 力挺：接下来 4 场手感提升；批评：吃激将反而 2 场提升，不吃激将下一场下滑并拖累全队默契
+  // 力挺：接下来 4 场手感提升；批评：受激将反而 2 场提升，不吃这一套下一场下滑并拖累全队默契
   if (!criticize) {
     s.buffs.players[playerId] = { games: 4, form: 0.3, label: '力挺' };
   } else if (fired) {
@@ -344,8 +344,8 @@ export function postPlayerTake(run, playerId, mode = 'support') {
   const effectMsg = !criticize
     ? `${p.cn}（${persona.name}）接下来 4 场手感提升`
     : fired
-      ? `${p.cn}（${persona.name}）吃激将，接下来 2 场手感 +0.3`
-      : `${p.cn}（${persona.name}）不吃激将，下一场手感 -0.15、全队默契 -1`;
+      ? `${p.cn}（${persona.name}）受激将：点名批评反而来劲，接下来 2 场手感 +0.3`
+      : `${p.cn}（${persona.name}）不吃这一套：下一场手感 -0.15、全队默契 -1`;
   return {
     ok: true, gain, entry, persona, fired,
     msg: `发出去了，涨了 ${fmtFans(gain)}；${effectMsg}`,

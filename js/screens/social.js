@@ -12,6 +12,76 @@ import {
   getRumors, respondRumor, criticismFires,
 } from '../sim/social.js';
 
+let activePickerCleanup = null;
+
+// 球员选择器：名单只显示名字，受激将用一个小橙点标记；菜单是页面自己的暗色浮层。
+function playerPicker(roster, player, onPick) {
+  const root = el('div.soc-picker');
+  const trigger = el('button.soc-picker-trigger', {
+    type: 'button', 'aria-haspopup': 'listbox', 'aria-expanded': 'false',
+  });
+  const nameEl = el('span.soc-picker-name', { text: player.cn });
+  trigger.append(nameEl, el('span.soc-picker-caret', { text: '▾', 'aria-hidden': 'true' }));
+  const menu = el('div.soc-picker-menu', { role: 'listbox', 'aria-label': '选择回应对象' });
+  menu.hidden = true;
+  menu.append(el('p.soc-pick-legend', { text: '● 受激将：点名批评反而来劲' }));
+  const options = [];
+  let open = false;
+
+  const close = (focusTrigger = false) => {
+    if (!open) return;
+    open = false;
+    menu.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', onOutside);
+    document.removeEventListener('keydown', onKey);
+    if (activePickerCleanup === closePicker) activePickerCleanup = null;
+    if (focusTrigger) trigger.focus();
+  };
+  function closePicker() { close(); }
+  const onOutside = (ev) => { if (!root.contains(ev.target)) close(); };
+  const onKey = (ev) => {
+    if (ev.key === 'Escape') { ev.preventDefault(); close(true); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(ev.key)) return;
+    ev.preventDefault();
+    let i = options.indexOf(document.activeElement);
+    if (i < 0) i = options.findIndex((b) => b.classList.contains('is-selected'));
+    if (ev.key === 'Home') i = 0;
+    else if (ev.key === 'End') i = options.length - 1;
+    else i = (i + (ev.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+    options[i]?.focus();
+  };
+  const openMenu = () => {
+    if (open) return;
+    open = true;
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    document.addEventListener('pointerdown', onOutside);
+    document.addEventListener('keydown', onKey);
+    activePickerCleanup = closePicker;
+    (options.find((b) => b.dataset.id === player.id) || options[0])?.focus();
+  };
+
+  for (const p of roster) {
+    const fires = criticismFires(p);
+    const opt = el('button.soc-picker-option' + (p.id === player.id ? '.is-selected' : ''), {
+      type: 'button', role: 'option', 'data-id': p.id, 'aria-selected': String(p.id === player.id),
+      'aria-label': p.cn + (fires ? '，受激将' : ''),
+      onclick: () => { close(); onPick(p.id); },
+    });
+    opt.append(el('span.soc-picker-option-name', { text: p.cn }));
+    if (fires) opt.append(el('span.soc-pick-fire', { title: '受激将：点名批评反而来劲' }));
+    options.push(opt);
+    menu.append(opt);
+  }
+  trigger.onclick = () => (open ? close() : openMenu());
+  trigger.onkeydown = (ev) => {
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); openMenu(); }
+  };
+  root.append(trigger, menu);
+  return root;
+}
+
 function backTarget(run) {
   if (run.phase === 'result') return ['result', '回到结算'];
   if (run.phase === 'offseason' && run.offseason) return ['offseason', '回到休赛期'];
@@ -68,6 +138,9 @@ function paint(host, app, tab = '动态', selected) {
   const s = ensureSocial(run);
   const social = marketSummary(run);
   const seasonNo = run.seasonNo || 1;
+  let selectedId = selected;
+  activePickerCleanup?.();
+  activePickerCleanup = null;
   const canWrap = (run.champion || run.offseason || ['result', 'offseason', 'legacy'].includes(run.phase))
     && s.wrapSeason !== seasonNo;
   const [back, backLabel] = backTarget(run);
@@ -128,7 +201,7 @@ function paint(host, app, tab = '动态', selected) {
   const tabs = el('nav.media-tabs', { 'aria-label': '社媒栏目' });
   for (const name of ['动态', '交易流言', '球市']) {
     tabs.append(el('button', { text: name, 'aria-pressed': String(tab === name),
-      onclick: () => paint(host, app, name, selected) }));
+      onclick: () => paint(host, app, name, selectedId) }));
   }
   wrap.append(tabs);
 
@@ -137,7 +210,7 @@ function paint(host, app, tab = '动态', selected) {
   const guideList = el('div.soc-guide-list');
   guideList.append(el('p', { text: '赛前喊话：涨粉 + 下一场随机抽「进攻 / 防守 / 节奏 / 默契」一种全队加成；只占 1 次发帖额度（每季共 4 次），不花别的资源。' }));
   guideList.append(el('p', { text: '回应流言：涨粉 + 本季交易对方承担 8% 薪资（新援按 92% 占帽），占用 1 次发帖额度。' }));
-  guideList.append(el('p', { text: '点名批评：涨粉比力挺更高。吃激将的性格接下来 2 场手感 +0.3；不吃的下一场手感 -0.15、全队默契 -1。力挺：该球员 4 场手感 +0.3。' }));
+  guideList.append(el('p', { text: '点名批评：涨粉比力挺更高。受激将的性格被批评反而来劲：接下来 2 场手感 +0.3；不吃这一套的下一场手感 -0.15、全队默契 -1。力挺：该球员 4 场手感 +0.3。' }));
   guide.append(guideList);
   if (tab === '动态') wrap.append(guide);
 
@@ -145,21 +218,27 @@ function paint(host, app, tab = '动态', selected) {
   if (buffBox) wrap.append(buffBox);
 
   const gains = postGains(run);
-  const refresh = () => paint(host, app, tab, selected);
+  const refresh = () => paint(host, app, tab, selectedId);
   const postButton = postControls(run, social, refresh);
 
   const mainCol = el('div.soc-main');
   const roster = run.roster || [];
   const news = latestGameNews(run);
-  const player = roster.find(p => p.id === selected) || roster.find(p => p.id === news?.entry.top?.id) || roster[0];
-  if (player) {
+  const storyHost = el('div');
+  mainCol.append(storyHost);
+  const paintStory = () => {
+    const player = roster.find(p => p.id === selectedId) || roster.find(p => p.id === news?.entry.top?.id) || roster[0];
+    if (!player) return;
+    selectedId = player.id;
     const fires = criticismFires(player);
     const persona = personalityOf(player);
     const story = el('article.soc-sec.media-story');
     const last = (run.season?.games || []).filter(g => g.result).at(-1);
     const line = last ? `${last.result.us} 比 ${last.result.them}，${last.result.win ? '赢下' : '输掉'}这场后，` : '';
-    const picker = el('select', { 'aria-label': '选择回应对象', onchange: e => paint(host, app, tab, e.target.value) });
-    for (const p of roster) picker.append(el('option', { value: p.id, selected: p === player, text: p.cn + (criticismFires(p) ? ' · 吃激将' : '') }));
+    const picker = playerPicker(roster, player, (id) => {
+      selectedId = id;
+      paintStory();
+    });
     story.append(el('div.media-byline', {}, [el('b', { text: run.team.city + '篮球报' }), picker]),
       el('h2', { text: news?.lead || line + '球队如何评价' + player.cn + '？' }));
     const art = el('div.media-photo');
@@ -168,14 +247,15 @@ function paint(host, app, tab = '动态', selected) {
     story.append(art,
       el('h3', { text: player.cn + ' · ' + persona.name }),
       el('p.media-effect' + (fires ? '.is-fired' : ''), {
-        text: fires ? '吃激将，批评后 2 场手感 +0.3' : '不吃激将，批评后下一场手感 -0.15、全队默契 -1',
+        text: fires ? '受激将：点名批评反而来劲，接下来 2 场手感 +0.3' : '不吃这一套：点名批评后下一场手感 -0.15、全队默契 -1',
       }));
     story.append(el('div.media-choice', {}, [
       postButton('公开力挺', gains.support, () => supportPlayer(run, player.id), 'btn-primary', '4 场手感 +0.3'),
       postButton('点名批评', gains.criticize, () => criticizePlayer(run, player.id), 'btn-outline.soc-critic', fires ? '2 场手感 +0.3' : '下场手感和默契下降'),
     ]));
-    mainCol.append(story);
-  }
+    storyHost.replaceChildren(story);
+  };
+  paintStory();
 
   const ops = el('section.soc-sec');
   ops.append(sectionTitle('运营台'));

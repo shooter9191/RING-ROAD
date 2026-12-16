@@ -574,6 +574,7 @@ function passBall(pass) {
 function targetPose(rec, now) {
   const ph = rec.phase || 0;
   const sw = rec.body ? rec.body.shoulderW : 12.5;
+  if (rec.clutchDance) return poseClutchDance(rec, now, ph, sw);
   if (rec.shooting) {
     const k = rec.forceShootK != null
       ? rec.forceShootK
@@ -622,6 +623,138 @@ export function clutchContestPose(T, tContest, arrive) {
   if (T >= arrive + 260) return 1;
   if (T >= arrive) return CLUTCH_CONTEST_K;
   return CLUTCH_CONTEST_K * smooth(tContest, Math.min(arrive, tContest + 260), T);
+}
+
+// 最后一球不是「一步直冲 + 起跳」，先把一对一的那一下做出来，再进入投篮。
+// 纯函数：同样的球员/分值/时间总是选到同一套动作，不加随机数也不影响比赛结果。
+export const CLUTCH_MOVE_LABELS = {
+  crossover: '变向急停',
+  hesitate: '拜佛犹豫',
+  stepback: '后撤步',
+  spin: '转身后仰',
+  jab: '试探步',
+  euro: '欧洲步',
+  dream: '梦幻脚步',
+  deep: '超远压哨',
+};
+
+export function pickClutchMove(player = {}, { points = 2, label = '', clock = 99 } = {}) {
+  const look = lookOf(player);
+  const sig = look.signature || 'normal';
+  const three = points >= 3;
+  const traits = Array.isArray(player.traits) ? player.traits : [];
+  const hasRange = traits.some((t) => /三分|超远|后撤|远投/.test(t)) || sig === 'quick' || sig === 'normal';
+  if (three && clock <= 2.5 && hasRange) return 'deep';
+  const pool = [];
+  const add = (id) => { if (!pool.includes(id)) pool.push(id); };
+  if (three) {
+    add('stepback'); add('hesitate'); add('crossover');
+    if (sig === 'quick') { add('hesitate'); add('crossover'); }
+  } else if (sig === 'fadeaway') {
+    add('spin'); add('stepback'); add('jab');
+  } else if (sig === 'quick') {
+    add('crossover'); add('hesitate'); add('euro'); add('stepback');
+  } else if (sig === 'power') {
+    add('euro'); add('dream'); add('jab'); add('spin');
+  } else if (sig === 'skyhook') {
+    add('dream'); add('jab'); add('spin');
+  } else if (sig === 'highRelease') {
+    add('jab'); add('hesitate'); add('stepback'); add('spin');
+  } else {
+    add('crossover'); add('hesitate'); add('jab'); add('stepback'); add('euro'); add('spin');
+  }
+  if (player.pos === 'C' || player.pos === 'PF') { add('dream'); add('euro'); }
+  const key = `${player.id || player.en || player.cn || ''}|${sig}|${player.pos || ''}|${points}|${label}|${Math.floor(clock || 0)}`;
+  return pool[hashStr(key) % pool.length] || 'jab';
+}
+
+export function clutchMovePath(move, k) {
+  const t = clamp01(k);
+  const wave = Math.sin(Math.PI * t);
+  switch (move) {
+    case 'crossover':
+      return { dx: 32 * smooth(0, 0.62, t) + 4 * wave, dy: 5 * wave, moving: t < 0.95, defGap: 78 - 12 * wave, burst: true };
+    case 'hesitate':
+      return { dx: 16 * smooth(0, 0.3, t) + 10 * smooth(0.68, 1, t), dy: 0, moving: t < 0.3 || t > 0.68, defGap: 78 + 7 * Math.sin(Math.PI * Math.min(1, t / 0.7)), burst: false };
+    case 'stepback':
+      return { dx: 22 * smooth(0, 0.35, t) - 46 * smooth(0.35, 0.95, t), dy: 0, moving: t < 0.95, defGap: 78 + 30 * smooth(0.25, 0.8, t), burst: true };
+    case 'spin':
+      return { dx: 30 * smooth(0, 0.9, t), dy: 8 * wave, moving: t < 0.92, defGap: 78 - 4 * wave, burst: true };
+    case 'jab':
+      return { dx: 8 * smooth(0, 0.2, t), dy: 0, moving: false, defGap: 78 + 8 * smooth(0.2, 0.6, t), burst: false };
+    case 'euro':
+      return { dx: 40 * smooth(0, 0.92, t), dy: 10 * wave, moving: t < 0.94, defGap: 82, burst: true };
+    case 'dream':
+      return { dx: 6 * smooth(0, 0.5, t), dy: 6 * wave, moving: false, defGap: 78, burst: true };
+    case 'deep':
+      return { dx: 6 * smooth(0, 0.4, t), dy: 0, moving: t < 0.4, defGap: 78, burst: true };
+    default:
+      return { dx: 0, dy: 0, moving: false, defGap: 78, burst: false };
+  }
+}
+
+function poseClutchDance(rec, now, ph, sw) {
+  const { id, k } = rec.clutchDance;
+  const p = poseDribble(rec, now, ph, sw);
+  const wave = Math.sin(Math.PI * k);
+  switch (id) {
+    case 'crossover': {
+      if (p.ball) {
+        const side = smooth(0.12, 0.88, k);
+        const nx = 22 - 44 * side;
+        const d = nx - p.ball[0];
+        p.ball = [nx, p.ball[1]];
+        p.handL = [p.handL[0] + d * 0.35, p.handL[1]];
+        p.handR = [p.handR[0] + d * 0.75, p.handR[1]];
+      }
+      p.hipX += 3.5 * wave; p.lean += 0.08 * wave; p.headDx += 1.5 * wave;
+      break;
+    }
+    case 'hesitate': {
+      const h = smooth(0.18, 0.34, k) * (1 - smooth(0.6, 0.76, k));
+      p.hipY -= 3.5 * h;
+      p.lean += 0.06 * h;
+      p.jump = 2.5 * h * (1 - smooth(0.5, 0.62, k));
+      p.headDy += 1.2 * h;
+      break;
+    }
+    case 'stepback': {
+      const back = smooth(0.22, 0.72, k);
+      p.lean -= 0.16 * back; p.hipX -= 2.4 * back; p.headDx -= 1.5 * back;
+      break;
+    }
+    case 'spin': {
+      p.hipX += 4.5 * wave; p.lean += 0.12 * wave;
+      p.headDx += 2 * Math.sin(Math.PI * 2 * k);
+      if (p.ball) p.ball = [p.ball[0] + 12 * Math.sin(Math.PI * 2 * k), p.ball[1]];
+      break;
+    }
+    case 'jab': {
+      const out = smooth(0.05, 0.24, k) * (1 - smooth(0.46, 0.7, k));
+      p.footR = [13 + 12 * out, -U.ankle];
+      p.footL = [-15 - 2 * out, -U.ankle];
+      p.hipX += 2.2 * out; p.lean += 0.07 * out; p.headDx += 2 * out;
+      if (p.ball) p.ball = [p.ball[0] + 3 * out, p.ball[1] - 4 * out];
+      break;
+    }
+    case 'euro':
+      p.jump = 4.5 * wave * wave; p.hipX += 2.5 * wave; p.lean += 0.05;
+      break;
+    case 'dream': {
+      const s = Math.sin(Math.PI * 2 * k);
+      const fake = Math.sin(Math.PI * k);
+      p.hipX += 3.5 * s; p.lean += 0.05 * s + 0.04 * fake;
+      p.footL = [-15 - 2.5 * s, -U.ankle - Math.max(0, s) * 2.5];
+      p.footR = [13 + 4.5 * s, -U.ankle - Math.max(0, -s) * 2.5];
+      if (p.ball) p.ball = [p.ball[0] + 4 * fake, p.ball[1] - 3 * fake];
+      break;
+    }
+    case 'deep':
+      p.hipY += 1.5 * wave; p.lean += 0.06 * wave;
+      break;
+    default: break;
+  }
+  return p;
 }
 
 /** 由姿势解出全部关节（朝向为右的本地坐标，最后整体镜像） */
@@ -2956,7 +3089,7 @@ export function playClutchShot({
   player, defender, side, made, points = 2, label = '绝杀',
   usAbbr = 'MAM', themAbbr = 'OPP', usScore = 0, themScore = 0,
   color = '#f2b23c', dark = '#8c5a1f', oppColor = '#3d6fb5', oppDark = '#1f3d69',
-  duration = 4000,
+  clock = 99, duration = 5300,
 } = {}) {
   return new Promise((resolve) => {
     if (typeof window !== 'undefined' && window.matchMedia
@@ -3009,9 +3142,10 @@ export function playClutchShot({
     }));
     idBox.append(meta);
     foot.append(idBox);
+    const move = pickClutchMove(player || {}, { points, label, clock });
     const tag = el('div.pc-tag');
     tag.append(el('b', { text: label }));
-    tag.append(el('span', { text: `${points} 分 · ${made ? '命中' : '不中'}` }));
+    tag.append(el('span', { text: `${CLUTCH_MOVE_LABELS[move]} · ${points} 分 · ${made ? '命中' : '不中'}` }));
     foot.append(tag);
     const skip = el('button.btn.btn-outline.btn-sm', { text: '跳过' });
     foot.append(skip);
@@ -3066,13 +3200,15 @@ export function playClutchShot({
 
     // 动画时间轴（毫秒）。出手那一下、球到筐那一下放慢，其余正常速度
     const rim = { x: 392, y: 60 };
-    const T_DRIVE = 620;                  // 运球推进到什么时候
-    const T_SHOOT = 620;                  // 开始做投篮动作
-    const T_CONTEST = 880;                // 防守人起跳封盖
+    const three = points >= 3;
+    const baseX = move === 'deep' ? 168 : three ? 196 : 222;
+    const T_APPROACH = 720;               // 先运球靠近防守人
+    const T_SHOOT = 2100;                 // 单人动作做完整再收球起跳
+    const T_CONTEST = T_SHOOT + 200;      // 防守人起跳封盖
     const shootDur = SHOT_ANIM;
-    const releaseAt = T_SHOOT + shootDur * SHOT_RELEASE;     // 1170
+    const releaseAt = T_SHOOT + shootDur * SHOT_RELEASE;
     const flightDur = 1100;
-    const arrive = releaseAt + flightDur;                    // 2270
+    const arrive = releaseAt + flightDur;
     const T_END = arrive + 1030;
     const KEYS = [
       [0, 0],
@@ -3121,16 +3257,40 @@ export function playClutchShot({
       const T = animAt(real);
       const dt = Math.min(0.05, Math.max(0, (real - lastReal) / 1000));
       lastReal = real;
-      const drive = smooth(0, T_DRIVE, T);
-      const shX = 118 + drive * 112;
-      const defX = 232 + drive * 92;
-      shooter.moving = T < T_DRIVE - 40;
-      def.moving = T < T_DRIVE - 40;
-      if (shooter.moving) shooter.gait = (shooter.gait || 0) + gaitForDistance(Math.abs(shX - shooter.x), shooter.body.ws);
-      if (def.moving) def.gait = (def.gait || 0) + gaitForDistance(Math.abs(defX - def.x), def.body.ws);
+      const approachK = smooth(0, T_APPROACH, T);
+      const moveK = clamp01((T - T_APPROACH) / Math.max(1, T_SHOOT - T_APPROACH));
+      const motion = clutchMovePath(move, moveK);
+      let shX; let shY; let defX; let defY;
+      if (T < T_APPROACH) {
+        shX = 118 + (baseX - 118) * approachK;
+        shY = 244;
+        defX = 232 + (baseX + 78 - 232) * approachK;
+        defY = 250;
+      } else {
+        shX = baseX + motion.dx;
+        shY = 244 + motion.dy;
+        defX = Math.min(rim.x - 44, shX + motion.defGap);
+        defY = 250 + (shY - 244) * 0.5;
+      }
+      const prevShX = shooter.x; const prevShY = shooter.y;
+      const prevDefX = def.x; const prevDefY = def.y;
+      const shMoveDist = Math.hypot(shX - prevShX, shY - prevShY);
+      const defMoveDist = Math.hypot(defX - prevDefX, defY - prevDefY);
+      shooter.moving = T < T_APPROACH ? shMoveDist > 0.001 : (T < T_SHOOT - 20 && motion.moving);
+      def.moving = T < T_CONTEST - 40 && defMoveDist > 0.05;
+      shooter.vx = (shX - prevShX) / Math.max(0.012, dt);
+      shooter.vy = (shY - prevShY) / Math.max(0.012, dt);
+      if (shooter.moving) shooter.gait = (shooter.gait || 0) + gaitForDistance(shMoveDist, shooter.body.ws);
+      if (def.moving) def.gait = (def.gait || 0) + gaitForDistance(defMoveDist, def.body.ws);
       shooter.x = shX;
+      shooter.y = shY;
       def.x = defX;
+      def.y = defY;
       shooter.hasBall = T < T_SHOOT;
+      shooter.clutchDance = T >= T_APPROACH && T < T_SHOOT ? { id: move, k: moveK } : null;
+      shooter.burst = T >= T_APPROACH && T < T_SHOOT ? motion.burst : false;
+      shooter.cross = false;
+      shooter.hand = 1;
       shooter.shooting = T >= T_SHOOT;
       shooter.shootStart = T_SHOOT; shooter.shootDur = shootDur;
       shooter.forceShootK = clutchFollowPose(T, T_SHOOT, releaseAt, arrive);

@@ -9,7 +9,10 @@ import { makeOpponent, createGame, simulate, simulateFull, nextQuarter, winner }
 import { teamProfile } from '../js/sim/ratings.js';
 import { ensureBracket, currentSeries, simOthers } from '../js/screens/bracket.js';
 import { buildOffers } from '../js/screens/trade.js';
-import { clutchFollowPose, clutchContestPose, playerRunSpeed, gaitForDistance, runCycle, beatGate } from '../js/ui/court-pixel.js';
+import {
+  clutchFollowPose, clutchContestPose, playerRunSpeed, gaitForDistance, runCycle, beatGate,
+  pickClutchMove, clutchMovePath, CLUTCH_MOVE_LABELS,
+} from '../js/ui/court-pixel.js';
 
 let failed = 0;
 function ok(name, cond, extra = '') {
@@ -179,6 +182,33 @@ console.log('最后一球动作保持');
   ok('防守者起跳到球到筐一直举手', clutchContestPose(tContest - 1, tContest, arrive) === null
     && Math.abs(clutchContestPose(arrive, tContest, arrive) - 0.45) < 1e-9);
   ok('球到筐后才收手', clutchContestPose(arrive + 300, tContest, arrive) === 1);
+}
+
+console.log('最后一球多段动作');
+{
+  const jordan = { id: 'p074', en: 'Michael Jordan', pos: 'SG', era: '1980s', traits: ['中距离大师', '关键先生'] };
+  const shaq = { id: 'p075', en: "Shaquille O'Neal", pos: 'C', era: '1990s', traits: ['内线霸主'] };
+  const curry = { id: 'p127', en: 'Stephen Curry', pos: 'PG', era: '2010s', traits: ['三分核弹', '无球跑动'] };
+  const iverson = { id: 'p105', en: 'Allen Iverson', pos: 'SG', era: '2000s', traits: ['突破尖刀', '持球大核'] };
+  const ctx = (points, clock, label = '最后一投') => ({ points, label, clock });
+  const mj = pickClutchMove(jordan, ctx(2, 12));
+  const sh = pickClutchMove(shaq, ctx(2, 12));
+  ok('乔丹关键球走招牌后仰类动作', ['spin', 'stepback', 'jab'].includes(mj), mj);
+  ok('大个子关键球走脚步或强起', ['euro', 'dream', 'jab', 'spin'].includes(sh), sh);
+  ok('同样条件总是选到同一个动作', pickClutchMove(jordan, ctx(2, 12)) === mj);
+  ok('三分压哨彩蛋能出超远', pickClutchMove(curry, ctx(3, 1, '绝杀')) === 'deep');
+  ok('普通三分不乱用超远', pickClutchMove(curry, ctx(3, 30)) !== 'deep');
+  const seen = new Set();
+  for (const p of [jordan, shaq, curry, iverson]) {
+    for (const points of [2, 3]) for (const clock of [1, 5, 10, 20, 30]) {
+      seen.add(pickClutchMove(p, ctx(points, clock)));
+    }
+  }
+  ok('八套动作都能出现', Object.keys(CLUTCH_MOVE_LABELS).every((id) => seen.has(id)), [...seen].join(','));
+  ok('后撤步真的往回走', clutchMovePath('stepback', 1).dx < -15);
+  ok('拜佛会在中间停住', clutchMovePath('hesitate', 0.5).moving === false);
+  ok('试探步先迈再收', clutchMovePath('jab', 1).dx > 5 && clutchMovePath('jab', 1).moving === false);
+  ok('超远压哨站得更靠后', clutchMovePath('deep', 1).dx >= 0 && clutchMovePath('crossover', 1).dx > 20);
 }
 
 console.log('临场跑位速度');
