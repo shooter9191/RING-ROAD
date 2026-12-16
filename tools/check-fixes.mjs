@@ -12,7 +12,7 @@ import { ensureBracket, currentSeries, simOthers } from '../js/screens/bracket.j
 import { buildOffers } from '../js/screens/trade.js';
 import {
   clutchFollowPose, clutchContestPose, playerRunSpeed, gaitForDistance, runCycle, beatGate,
-  pickClutchMove, clutchMovePath, CLUTCH_MOVE_LABELS,
+  pickClutchMove, clutchMovePath, CLUTCH_MOVE_LABELS, pickDefenseReaction,
 } from '../js/ui/court-pixel.js';
 
 let failed = 0;
@@ -216,6 +216,19 @@ console.log('最后一球多段动作');
   ok('拜佛会在中间停住', clutchMovePath('hesitate', 0.5).moving === false);
   ok('试探步先迈再收', clutchMovePath('jab', 1).dx > 5 && clutchMovePath('jab', 1).moving === false);
   ok('超远压哨站得更靠后', clutchMovePath('deep', 1).dx >= 0 && clutchMovePath('crossover', 1).dx > 20);
+}
+
+console.log('最后一球防守反应');
+{
+  ok('超远压哨防守人定在原地', pickDefenseReaction({ id: 'p099' }, { move: 'deep' }) === 'frozen');
+  ok('拜佛会点飞防守人', pickDefenseReaction({ id: 'p099' }, { move: 'hesitate' }) === 'bite');
+  ok('试探步会点飞防守人', pickDefenseReaction({ id: 'p099' }, { move: 'jab' }) === 'bite');
+  ok('变向会晃倒防守人', pickDefenseReaction({ id: 'p099' }, { move: 'crossover' }) === 'stumble');
+  ok('转身会晃倒防守人', pickDefenseReaction({ id: 'p099' }, { move: 'spin' }) === 'stumble');
+  ok('后撤步会晃倒防守人', pickDefenseReaction({ id: 'p099' }, { move: 'stepback' }) === 'stumble');
+  ok('慢脚欧洲步会晃倒，顶级防守不会', pickDefenseReaction({ r: { def: 74 } }, { move: 'euro' }) === 'stumble'
+    && pickDefenseReaction({ r: { def: 90 } }, { move: 'euro' }) === 'normal');
+  ok('被盖时防守人正常起跳', pickDefenseReaction({ id: 'p099' }, { move: 'crossover', blocked: true }) === 'normal');
 }
 
 console.log('临场跑位速度');

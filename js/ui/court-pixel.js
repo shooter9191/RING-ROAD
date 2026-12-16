@@ -281,7 +281,7 @@ function spec(o) {
   const hl = o.handL || [-13, 27];
   const hr = o.handR || [13, 27];
   return {
-    hipX: 0, hipY, lean, jump: 0, headDx: 0, headDy: 0,
+    hipX: 0, hipY, lean, jump: 0, rot: 0, headDx: 0, headDy: 0,
     footL: [-11, -U.ankle], footR: [11, -U.ankle],
     toeL: 0, toeR: 0,
     kneeL: -1, kneeR: 1, elbowL: -0.2, elbowR: 0.2,
@@ -590,6 +590,7 @@ function passBall(pass) {
 function targetPose(rec, now) {
   const ph = rec.phase || 0;
   const sw = rec.body ? rec.body.shoulderW : 12.5;
+  if (rec.customPose) return rec.customPose;
   if (rec.clutchDance) return poseClutchDance(rec, now, ph, sw);
   if (rec.shooting) {
     const k = rec.forceShootK != null
@@ -639,6 +640,68 @@ export function clutchContestPose(T, tContest, arrive) {
   if (T >= arrive + 260) return 1;
   if (T >= arrive) return CLUTCH_CONTEST_K;
   return CLUTCH_CONTEST_K * smooth(tContest, Math.min(arrive, tContest + 260), T);
+}
+
+// 最后一球防守人的反应：按动作类型确定性选择，只为回放表演，不参与比赛结果。
+export function pickDefenseReaction(defender = {}, { move = '', blocked = false } = {}) {
+  if (blocked) return 'normal';
+  if (move === 'deep') return 'frozen';
+  if (move === 'hesitate' || move === 'jab' || move === 'dream') return 'bite';
+  if (move === 'crossover' || move === 'spin' || move === 'stepback') return 'stumble';
+  if (move === 'euro') return Number(defender.r?.def) < 82 ? 'stumble' : 'normal';
+  return 'normal';
+}
+
+function defenseReactionPose(reaction, T, { tApproach, tMoveEnd, tShoot, tContest, arrive }) {
+  if (reaction === 'bite') {
+    const start = tApproach + 180;
+    const dur = 820;
+    const ft = clamp01((T - start) / dur);
+    const air = T >= start && T <= start + dur ? Math.sin(Math.PI * ft) : 0;
+    const land = T > start + dur ? smooth(0, 1, clamp01((T - start - dur) / 520)) : 0;
+    const late = smooth(tContest - 80, tContest + 280, T);
+    return spec({
+      hipY: -41 + 5 * land + 1.5 * air,
+      hipX: 6 * air + 2 * land * Math.sin(T / 210 + 0.6),
+      lean: 0.1 + 0.2 * air - 0.13 * land,
+      jump: air * 32,
+      headDx: -1 - 2 * land,
+      footL: [-16 - 4 * air, -U.ankle - 5 * land],
+      footR: [17 + 2 * land, -U.ankle],
+      handL: [-34, 8 - 34 * air + 10 * land],
+      handR: [31 + 8 * air, 4 - 40 * air + 16 * land - 22 * late],
+      kneeL: -1, kneeR: 1, elbowL: -0.35, elbowR: 0.2,
+    });
+  }
+  if (reaction === 'stumble') {
+    const start = tApproach + 420;
+    const st = clamp01((T - start) / Math.max(1, tContest + 240 - start));
+    const wob = Math.sin(Math.PI * 3 * st) * (1 - smooth(0.55, 0.95, st));
+    const fall = smooth(0.28, 0.86, st);
+    return spec({
+      hipY: -41 + 4 * fall + 2 * wob,
+      hipX: -6 * fall + 4 * wob,
+      lean: -0.32 * wob - 0.18 * fall,
+      rot: 0.82 * fall,
+      headDx: 1 + 2 * fall, headDy: 1.5 * fall,
+      footL: [-17 - 2 * wob, -U.ankle - 5 * Math.max(0, wob)],
+      footR: [16 - 3 * wob + 5 * fall, -U.ankle - 4 * Math.max(0, -wob)],
+      handL: [-34 - 6 * fall, 8 - 22 * Math.abs(wob) + 8 * fall],
+      handR: [30 + 8 * fall, 4 - 24 * Math.abs(wob) + 6 * fall],
+      kneeL: -1, kneeR: 1, elbowL: -0.3, elbowR: 0.25,
+    });
+  }
+  if (reaction === 'frozen') {
+    const p = poseDefend(T, 0.55, {});
+    const drop = smooth(tMoveEnd - 180, tContest + 260, T);
+    p.hipY = -44 + 2 * drop;
+    p.lean = 0.1 - 0.12 * drop;
+    p.headDx -= 3 * drop;
+    p.handL = [p.handL[0] - 3 * drop, p.handL[1] + 13 * drop];
+    p.handR = [p.handR[0] + 2 * drop, p.handR[1] + 21 * drop];
+    return p;
+  }
+  return null;
 }
 
 // 最后一球不是「一步直冲 + 起跳」，先把一对一的那一下做出来，再进入投篮。
@@ -1352,6 +1415,7 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   }
   g.save();
   g.translate(cx, cy);
+  if (sp.rot) g.rotate(sp.rot);
   g.scale(dir * s * b.ws, s * b.hs);
   g.lineCap = 'round';
   g.lineJoin = 'round';
@@ -3191,7 +3255,7 @@ function drawCinematicCourt(g, v, now, flash, kick, hype) {
 }
 
 export function playClutchShot({
-  player, defender, side, made, points = 2, label = '绝杀',
+  player, defender, side, made, blocked = false, points = 2, label = '绝杀',
   usAbbr = 'MAM', themAbbr = 'OPP', usScore = 0, themScore = 0,
   color = '#f2b23c', dark = '#8c5a1f', oppColor = '#3d6fb5', oppDark = '#1f3d69',
   clock = 99, duration = 6300,
@@ -3202,6 +3266,7 @@ export function playClutchShot({
       resolve();
       return;
     }
+    if (blocked) made = false;
     // 两队同色时，防守方用白色/客场色，别让画面糊成一片
     const shooterColor = color;
     let defenderColor = oppColor;
@@ -3220,7 +3285,9 @@ export function playClutchShot({
 
     const canvas = el('canvas.pc-canvas', { width: CW, height: CH });
     card.append(canvas);
-    const stamp = el('div.pc-stamp' + (made ? '' : '.is-miss'), { text: made ? label : '没进' });
+    const stamp = el('div.pc-stamp' + (made ? '' : '.is-miss'), {
+      text: made ? label : (blocked ? '被盖' : '没进'),
+    });
     card.append(stamp);
 
     const foot = el('div.pc-foot');
@@ -3248,9 +3315,11 @@ export function playClutchShot({
     idBox.append(meta);
     foot.append(idBox);
     const move = pickClutchMove(player || {}, { points, label, clock });
+    const reaction = pickDefenseReaction(defender || {}, { move, blocked });
+    const resultWord = blocked ? '被盖' : (made ? '命中' : '不中');
     const tag = el('div.pc-tag');
     tag.append(el('b', { text: label }));
-    tag.append(el('span', { text: `${CLUTCH_MOVE_LABELS[move]} · ${points} 分 · ${made ? '命中' : '不中'}` }));
+    tag.append(el('span', { text: `${CLUTCH_MOVE_LABELS[move]} · ${points} 分 · ${resultWord}` }));
     foot.append(tag);
     const skip = el('button.btn.btn-outline.btn-sm', { text: '跳过' });
     foot.append(skip);
@@ -3354,6 +3423,8 @@ export function playClutchShot({
     let puffed = false;
     let gatheredFx = false;
     let releasedFx = false;
+    let squeakedMove = false;
+    let squeakedShot = false;
     const trail = [];
     const parts = [];                     // 篮网炸开的水花 / 彩带
 
@@ -3393,6 +3464,9 @@ export function playClutchShot({
         defX = Math.min(rim.x - 40, shX + moveMotion.defGap - lunge);
         defY = 250 + (shY - 244) * 0.5;
       }
+      if (reaction === 'stumble' && T >= T_APPROACH + 860) {
+        defX -= 16 * smooth(T_APPROACH + 860, T_MOVE_END, T);
+      }
       const prevShX = shooter.x; const prevShY = shooter.y;
       const prevDefX = def.x; const prevDefY = def.y;
       const shMoveDist = Math.hypot(shX - prevShX, shY - prevShY);
@@ -3426,10 +3500,17 @@ export function playClutchShot({
           ? CLUTCH_FOLLOW_K + (1 - CLUTCH_FOLLOW_K) * smooth(landStart, landEnd, T)
           : holdK;
       } else shooter.forceShootK = null;
-      def.contesting = T >= T_CONTEST;
       def.contestStart = T_CONTEST; def.contestDur = 900;
-      def.forceContestK = clutchContestPose(T, T_CONTEST, arrive);
-      def.defending = T < T_CONTEST;
+      let customPose = null;
+      const reactionTiming = { tApproach: T_APPROACH, tMoveEnd: T_MOVE_END, tShoot: T_SHOOT, tContest: T_CONTEST, arrive };
+      if (reaction === 'bite' && T >= T_APPROACH + 180) customPose = defenseReactionPose(reaction, T, reactionTiming);
+      else if (reaction === 'stumble' && T >= T_APPROACH + 420) customPose = defenseReactionPose(reaction, T, reactionTiming);
+      else if (reaction === 'frozen' && T >= T_MOVE_END - 180) customPose = defenseReactionPose(reaction, T, reactionTiming);
+      def.customPose = customPose;
+      def.contesting = !customPose && T >= T_CONTEST;
+      def.forceContestK = customPose ? null : clutchContestPose(T, T_CONTEST, arrive);
+      def.defending = !customPose && T < T_CONTEST;
+      def.block = blocked;
       const settle = T < T_MOVE_END ? 1 : 1 - smooth(T_MOVE_END, T_CONTEST, T);
       def.defLean = T < T_APPROACH ? 0 : (moveMotion.defLean || 0) * settle;
       def.defHipX = T < T_APPROACH ? 0 : (moveMotion.defHipX || 0) * settle;
@@ -3463,6 +3544,14 @@ export function playClutchShot({
       if (!gatheredFx && T >= T_MOVE_END) {
         gatheredFx = true;
         spawn(shooter.x + 6, shooter.y - 2, 9, ['#eedcbf', '#c9ad86', '#fff5da'], 50, 10);
+      }
+      if (!squeakedMove && T >= T_APPROACH + 180) {
+        squeakedMove = true;
+        Sfx.squeak?.(0.4);
+      }
+      if (!squeakedShot && T >= T_SHOOT) {
+        squeakedShot = true;
+        Sfx.squeak?.(0.35);
       }
       // 场地聚光 + 动作速度线，让最后一球更像电影回放
       const sx = shooter.x * v.z + v.ox;
@@ -3518,7 +3607,21 @@ export function playClutchShot({
           Sfx.tick?.(0.3);
         }
         const ft = (T - releaseAt) / flightDur;
-        if (ft < 1) {
+        const blockAt = 0.16;
+        if (blocked && ft >= blockAt) {
+          if (!loose) {
+            const bp = {
+              x: rel[0] + (rim.x - rel[0]) * blockAt,
+              y: rel[1] + (rim.y - rel[1]) * blockAt - 4 * arc * (blockAt - blockAt * blockAt),
+            };
+            loose = { x: bp.x, y: bp.y, vx: -150, vy: -70, floorY: 226, t0: T };
+            resultAt = real;
+            kick = 0.8; shake = Math.max(shake, 0.65);
+            spawn(bp.x, bp.y, 12, ['#ffffff', '#ffe9a8', shooterColor], 110, 26);
+            Sfx.backboard?.(0.85);
+            stamp.classList.add('is-on');
+          }
+        } else if (ft < 1) {
           ball = {
             x: rel[0] + (rim.x - rel[0]) * ft,
             y: rel[1] + (rim.y - rel[1]) * ft - 4 * arc * ft * (1 - ft),

@@ -226,6 +226,25 @@ export function tick(gain = 0.25) {
   o.stop(c.currentTime + 0.07);
 }
 
+/** 球鞋急停摩擦：短促的扫频噪声 */
+export function squeak(gain = 0.3) {
+  const c = ensure(); if (!c) return;
+  const t = c.currentTime;
+  const src = c.createBufferSource();
+  src.buffer = noiseBuffer(c);
+  const bp = c.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.setValueAtTime(1300, t);
+  bp.frequency.exponentialRampToValueAtTime(2500, t + 0.07);
+  bp.Q.value = 5;
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.12 * gain, t + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+  src.connect(bp).connect(g).connect(master);
+  src.start(t, Math.random() * 0.8, 0.14);
+}
+
 /** 心跳：紧张段落 */
 export function heartbeat(gain = 0.6) {
   const c = ensure(); if (!c) return;
@@ -358,7 +377,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 }
 
 export const Sfx = {
-  swish, dunk, clank, backboard, dribble, crowd, buzzer, horn, whistle, tick, heartbeat,
+  swish, dunk, clank, backboard, dribble, crowd, buzzer, horn, whistle, tick, heartbeat, squeak,
   startAmbience, setAmbience, stopAmbience, stopAll,
   unlock, isEnabled, setEnabled,
 };
