@@ -86,9 +86,11 @@ export async function fetchTop() {
 
 export async function submitScore(row) {
   // 签的就是发出去的这份，两边永远对得上
+  const name = str(row.name, 24).trim();
+  if (!name) return { online: false, ok: false, rejected: true, msg: '先填写经理名字，再上传成绩', top: localTop() };
   const payload = {
     key: str(row.key, 64),
-    name: str(row.name, 24) || '匿名王朝',
+    name,
     score: int(row.score),
     seasons: int(row.seasons),
     titles: int(row.titles),
@@ -131,9 +133,11 @@ export async function fetchChallenges() {
 
 export async function submitChallenge(entry) {
   const players = Array.isArray(entry.players) ? entry.players.slice(0, 8) : [];
+  const name = str(entry.name, 24).trim();
+  if (!name) return { online: false, ok: false, rejected: true, msg: '先填写经理名字，再上传阵容' };
   const payload = {
     key: str(entry.key, 64),
-    name: str(entry.name, 24) || '匿名王朝',
+    name,
     seasonNo: int(entry.seasonNo),
     paper: int(entry.paper),
     w: int(entry.w),
@@ -166,10 +170,12 @@ export async function fetchRecords(teamId) {
 }
 
 export async function submitRecord(row) {
+  const by = str(row.by, 24).trim();
+  if (!by) return { online: false, ok: false, rejected: true, msg: '先填写经理名字，再上传战绩', id: null };
   const payload = {
     teamId: str(row.teamId, 32),
     teamName: str(row.teamName, 24),
-    by: str(row.by, 24) || '匿名玩家',
+    by,
     lineName: str(row.lineName, 24) || '我的阵容',
     margin: int(row.margin),
     us: int(row.us),
@@ -197,10 +203,12 @@ export async function fetchDaily(period, key) {
 
 /** 提交一条种子成绩；签名顺序必须和 functions/api/daily.js 一致 */
 export async function submitDaily(row) {
+  const name = str(row.name, 24).trim();
+  if (!name) return { online: false, ok: false, rejected: true, msg: '先填写经理名字，再提交种子榜', rank: 0, top: [] };
   const payload = {
     period: str(row.period, 8),
     key: str(row.key, 16),
-    name: str(row.name, 24) || '匿名玩家',
+    name,
     team: str(row.team, 12),
     score: int(row.score),
     wins: int(row.wins),
@@ -269,7 +277,7 @@ export function renderBoard(host, { top, online, highlightId, note } = {}) {
         <b class="lb-name"></b>
         <span class="lb-score">${fmt(row.score)}</span>
         <span class="lb-meta">${row.seasons || 0} 季 · ${row.titles || 0} 冠 · ${row.jerseys || 0} 件</span>`;
-      el.querySelector('.lb-name').textContent = row.name || '匿名王朝';
+      el.querySelector('.lb-name').textContent = row.name || '旧榜未留名';
       list.append(el);
     });
   }

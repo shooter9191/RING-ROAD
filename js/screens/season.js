@@ -1,5 +1,5 @@
 // 常规赛：10 场，赛程 + 排名 + 下一场对手 + 赛前侦察。点进去才是临场指挥。
-import { el, toast } from '../ui/dom.js';
+import { el, toast, modal } from '../ui/dom.js';
 import { appBar, sectionTitle, money } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
 import { teamProfile, overallOf } from '../sim/ratings.js';
@@ -7,8 +7,9 @@ import { simulateStandings, saveState, buildSchedule, oppSeed } from '../state.j
 import { leagueHeadlines } from '../sim/league-life.js';
 import { makeOpponent, winner, createGame, simulateFull } from '../sim/engine.js';
 import { settleGame } from '../sim/settle-game.js';
-import { GOALS, selectGoal } from '../sim/season-goals.js';
+import { goalProgress } from '../sim/season-goals.js';
 import { goalPanel } from '../ui/season-goals.js';
+import { maybeFirstLossPrompt, seasonSocialHint } from '../ui/social-guide.js';
 import { PLANS, PLAN_BY_ID, scoutReport, recommendPlan } from '../data/scouting.js';
 import {
   DYNASTY_MAX_SEASONS, activePool, prepareGameLineup, rivalOf,
@@ -18,15 +19,15 @@ import { marketSummary, fmtFans } from '../sim/social.js';
 import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
 import { STORIES, STORY_BY_ID, applyStoryEffect } from '../data/stories.js';
+import { latestGameNews, gameNews } from '../sim/news.js';
 
 export function render(host, app) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
   if (run.phase === 'lineup' || run.phase === 'draft') { app.go(run.phase); return; }
   if (!run.season.games.length) buildSchedule(run);
-  // 已开打的旧档不追认目标，下一季自动开放。
-  if (!run.season.goal && selectGoal(run, GOALS[0].id)) saveState(run);
   paint(host, app);
+  maybeNewsFlash(run);
 }
 
 function paint(host, app) {
@@ -56,6 +57,8 @@ function paint(host, app) {
   const wrap = el('div.season');
   const goal = goalPanel(run, () => paint(host, app));
   if (goal) wrap.append(goal);
+  const lastNews = latestGameNews(run);
+  if (lastNews) wrap.append(newsCard(run, lastNews));
 
   // 左：赛程
   const left = el('div.se-main');
@@ -68,6 +71,8 @@ function paint(host, app) {
     toast('交易窗口开启：赛季中段，只有一次机会', 'good');
   }
   if (tradeOpen) left.append(tradeBanner(run, app));
+  const socialHint = seasonSocialHint(run, app);
+  if (socialHint) left.append(socialHint);
 
   // 近 5 场状态条：连胜/连败一眼看出来
   const recent = run.season.games.slice(Math.max(0, idx - 5), idx).filter((g) => g.result);
@@ -95,6 +100,7 @@ function paint(host, app) {
   side.insertBefore(marketCard(run, app), side.firstChild);
   wrap.append(side);
   host.append(wrap);
+  maybeFirstLossPrompt(run, app);
 }
 
 const STORY_GAMES = [1, 4, 7];
@@ -188,6 +194,12 @@ function nextCard(run, profile, game, host, app, idx) {
   const star = report.stars[0]?.p;
   if (star) note.append(el('em', { text: ' 本场重点盯防：' + star.cn }));
   card.append(note);
+  const gp = goalProgress(run.season);
+  if (gp) {
+    card.append(el('p.ng-goal', {
+      text: `本场目标：${gp.goal.name} · ${gp.goal.rule}（当前 ${gp.count}/${gp.goal.target}）`,
+    }));
+  }
 
   // 对手叙事：以前交过几次手、赢没赢过、算不算宿敌
   const rec = (run.rivalries || {})[team.id];
@@ -233,12 +245,22 @@ function nextCard(run, profile, game, host, app, idx) {
   const actions = el('div.ng-actions');
   const play = el('button.btn.btn-primary.btn-xl', { html: '临场指挥 <svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5l9 7-9 7z" fill="currentColor"/></svg>' });
   play.onclick = () => {
+    if (!goalProgress(run.season)) {
+      toast('先从顶部选一个赛季目标');
+      document.querySelector('.se-goal')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     app.go('game', { gameIndex: idx });
   };
   const sim = el('button.btn.btn-outline', { text: '快速模拟' });
   sim.onclick = async () => {
     // 连点两下别把同一场算两次
     if (game.result) return;
+    if (!goalProgress(run.season)) {
+      toast('先从顶部选一个赛季目标');
+      document.querySelector('.se-goal')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     sim.disabled = true;
     const res = quickSim(run, team, game);
     saveState(run);
@@ -381,6 +403,7 @@ function scheduleList(run, idx) {
   const sec = el('section.se-sched');
   sec.append(sectionTitle('赛程', '十场定成败。前八名进季后赛。'));
   const list = el('div.sched-list');
+  const gp = goalProgress(run.season);
   run.season.games.forEach((g, i) => {
     const row = el('div.sched-row' + (i === idx ? '.is-next' : '') + (g.result ? (g.result.win ? '.is-win' : '.is-loss') : ''));
     row.append(el('span.sr-idx', { text: String(i + 1).padStart(2, '0') }));
@@ -389,6 +412,13 @@ function scheduleList(run, idx) {
     opp.append(el('i', { style: { background: g.oppColor } }));
     opp.append(document.createTextNode(g.oppName));
     if (g.b2b) opp.append(el('em.b2b', { text: '背靠背' }));
+    if (gp && g.result) {
+      const hit = gp.marks[i];
+      opp.append(el('em.sr-goal' + (hit ? '.hit' : '.miss'), {
+        text: hit ? '✓目标' : '未达标',
+        title: `本场目标：${hit ? '达标' : '未达标'}`,
+      }));
+    }
     row.append(opp);
     row.append(el('span.sr-score', {
       text: g.result ? `${g.result.us} - ${g.result.them}` : (i === idx ? '待战' : '—'),
@@ -482,8 +512,62 @@ function standings(run, profile) {
     }
     side.append(box);
   }
+  const log = Array.isArray(run.season.gameLog) ? run.season.gameLog.slice(-3).reverse() : [];
+  if (log.length) {
+    const box = el('div.se-news-feed');
+    box.append(el('div.lg-news-title', { text: '赛后快讯' }));
+    for (const entry of log) {
+      const n = gameNews(run, entry);
+      if (!n) continue;
+      const item = el('button.se-news-item');
+      item.append(el('b', { text: `第 ${entry.no || '—'} 场` }), document.createTextNode(n.lead));
+      box.append(item);
+    }
+    side.append(box);
+  }
   side.append(el('p.st-note', { text: `你现在的纸面实力 ${Math.round(profile.overall)}。常规赛只打 10 场，一场的分量很重。` }));
   return side;
+}
+
+function newsCard(run, news) {
+  const sec = el('section.post-news');
+  const head = el('div.pn-head');
+  head.append(el('span', { text: '赛后头条' }));
+  const e = news.entry || {};
+  head.append(el('em', { text: `第 ${e.no || '—'} 场 · ${e.home ? '主场' : '客场'} vs ${e.oppName || '对手'}` }));
+  sec.append(head);
+  sec.append(el('h3', { text: news.lead }));
+  if (news.briefs?.length) {
+    const list = el('div.pn-briefs');
+    for (const line of news.briefs) list.append(el('span', { text: line }));
+    sec.append(list);
+  }
+  return sec;
+}
+
+/** 只有特别重大的比赛才弹号外；每场只弹一次。 */
+function maybeNewsFlash(run) {
+  if (typeof document !== 'undefined' && document.getElementById('modalRoot')?.classList.contains('is-open')) return;
+  const news = latestGameNews(run);
+  if (!news || !news.big?.length) return;
+  const seen = Array.isArray(run.newsSeen) ? run.newsSeen : [];
+  const key = `${run.seasonNo || 1}:${news.entry?.no || 'x'}:${news.big.map((b) => b.kind).join(',')}`;
+  if (seen.includes(key)) return;
+  seen.push(key);
+  run.newsSeen = seen.slice(-80);
+  saveState(run);
+
+  const body = el('div.news-flash');
+  const tags = el('div.nf-tags');
+  for (const b of news.big) tags.append(el('span', { text: b.label }));
+  body.append(tags);
+  body.append(el('p.nf-lead', { text: news.lead }));
+  if (news.briefs?.length) {
+    const list = el('div.nf-briefs');
+    for (const line of news.briefs) list.append(el('span', { text: line }));
+    body.append(list);
+  }
+  modal({ title: '号外', body, actions: [{ label: '知道了', kind: 'btn-primary' }] });
 }
 
 function finishedCard(run, host, app) {

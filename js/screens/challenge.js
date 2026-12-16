@@ -119,7 +119,7 @@ function load(list, note, run, app) {
       row.append(el('span.ch-rank', { text: String(i + 1) }));
       const info = el('div.ch-info');
       const nameRow = el('div.ch-name');
-      nameRow.append(el('b', { text: entry.name || '匿名王朝' }));
+      nameRow.append(el('b', { text: entry.name || '旧榜未留名' }));
       if (entry.champion) nameRow.append(el('em.ch-crown', { text: '冠军季' }));
       info.append(nameRow);
       info.append(el('span.ch-meta', {
@@ -131,7 +131,7 @@ function load(list, note, run, app) {
         const line = el('span.ch-record');
         line.append(el('i', { text: '战绩' }));
         line.append(el('b', { text: `+${best.margin}` }));
-        line.append(el('span', { text: `${best.by || '匿名玩家'} · ${best.lineName} · ${best.us}-${best.them}` }));
+        line.append(el('span', { text: `${best.by || '旧榜未留名'} · ${best.lineName} · ${best.us}-${best.them}` }));
         info.append(line);
       }
       row.append(info);
@@ -177,7 +177,7 @@ function showRecords(entry) {
       const row = el('div.rec-row');
       row.append(el('span', { text: String(i + 1) }));
       row.append(el('b', { text: `+${r.margin}` }));
-      row.append(el('span', { text: r.by || '匿名玩家' }));
+      row.append(el('span', { text: r.by || '旧榜未留名' }));
       row.append(el('em', { text: `${r.lineName || ''} · ${r.us}-${r.them}` }));
       list.append(row);
     });
@@ -229,4 +229,3 @@ async function submitMine(run, app, btn, note) {
   const list = document.querySelector('.ch-list');
   if (list) load(list, note, run, app);
 }
-

@@ -1383,7 +1383,7 @@ function finishGame(c, won) {
         teamId: c.exhibition.id,
         teamName: c.exhibition.name,
         // 谁赢的：玩家名字 + 出战阵容，让大家看得见
-        by: teamLabel(c.run) || '匿名玩家',
+        by: teamLabel(c.run),
         lineName: c.lineName || '当前阵容',
         margin,
         us: g.score.us,

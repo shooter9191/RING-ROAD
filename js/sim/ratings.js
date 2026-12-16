@@ -112,7 +112,11 @@ export function teamProfile(run) {
 
   // 默契：球员之间的默契 + 体系自带的默契 + 晋级奖励
   const chemDetail = chemistryDetail(roster, run.lineup);
-  const chem = clamp(chemDetail.total + (eff.chem || 0), -8, 18);
+  const chemDebuff = run?.social?.buffs?.chem;
+  const chem = clamp(
+    chemDetail.total + (eff.chem || 0) + (chemDebuff && chemDebuff.games > 0 ? chemDebuff.chem || 0 : 0),
+    -8, 18,
+  );
 
   // 训练
   const tr = run.training || { off: 0, def: 0, phys: 0, chem: 0 };

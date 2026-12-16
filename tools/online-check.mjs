@@ -94,7 +94,8 @@ for (const wins of [4, 8, 6]) {
   await maybeSubmitPeriod(game, false);
 }
 const saved = loadState();
-const repeated = await submitDaily({ period:'daily', key, name: saved.team.city + saved.team.name,
+// 客户端 maybeSubmitPeriod 现在把经理名拼进提交名（小麦的<队名>），重试同一条要发同样的 name
+const repeated = await submitDaily({ period:'daily', key, name: '小麦的' + saved.team.city + saved.team.name,
   team: saved.team.abbr || '', manager:'小麦', score:880, seasons:1, wins:8, losses:2 });
 assert.ok(repeated.ok && repeated.dup, '同一成绩重试不占次数');
 const setItem = localStorage.setItem;

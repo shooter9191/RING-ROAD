@@ -6,24 +6,43 @@ const value = (n) => String(Math.round(n * 10) / 10);
 
 export function goalPanel(run, refresh) {
   const progress = goalProgress(run.season);
-  if (!progress) return null;
-  const { goal, marks, count, remaining, earned, missed, reward } = progress;
   const box = el('section.se-goal', { 'aria-label': '赛季目标' });
   const choosing = run.season.idx === 0;
+  if (!progress && !choosing) return null;
+  if (!progress) {
+    box.append(el('h3', {}, ['赛季目标', el('span', { text: '开局前选一个' })]));
+    box.append(el('p', { text: '选一个本季目标。首战开打后锁定；达成后可以指定一名球员特训一次。' }));
+    const picks = el('div.sg-picks');
+    for (const item of GOALS) {
+      const pick = el('button.sg-pick', { 'aria-pressed': 'false' });
+      pick.append(el('b', { text: item.name }), el('span', { text: item.rule }), el('em', { text: `+${item.bonus}` }));
+      pick.onclick = () => {
+        if (!selectGoal(run, item.id)) return;
+        saveState(run);
+        refresh?.();
+      };
+      picks.append(pick);
+    }
+    box.append(picks);
+    return box;
+  }
+  const { goal, marks, count, remaining, earned, missed, reward } = progress;
   const status = choosing ? '首战后锁定' : earned ? '已达成' : missed ? '未达成' : `剩 ${remaining} 场`;
   box.append(el('h3', {}, ['赛季目标', el('span', { text: status })]));
   if (choosing) {
+    box.append(el('p', { text: `已选「${goal.name}」· 首战开打前可以改；达成后让一名球员特训 +${goal.bonus}。` }));
+    const picks = el('div.sg-picks');
     for (const item of GOALS) {
       const pick = el('button.sg-pick', { 'aria-pressed': String(item.id === goal.id) });
       pick.append(el('b', { text: item.name }), el('span', { text: item.rule }), el('em', { text: `+${item.bonus}` }));
       pick.onclick = () => {
         if (!selectGoal(run, item.id)) return;
         saveState(run);
-        for (const b of box.querySelectorAll('.sg-pick')) b.setAttribute('aria-pressed', String(b === pick));
+        refresh?.();
       };
-      box.append(pick);
+      picks.append(pick);
     }
-    box.append(el('p', { text: '任选一项，达成后可让一名球员特训一次。' }));
+    box.append(picks);
     return box;
   }
 

@@ -44,6 +44,16 @@ function tripleDouble(game) {
   return null;
 }
 
+function biggestDeficit(quarters) {
+  let diff = 0;
+  let worst = 0;
+  for (const q of quarters || []) {
+    diff += (q.us || 0) - (q.them || 0);
+    worst = Math.min(worst, diff);
+  }
+  return -worst;
+}
+
 /** 记一场正式比赛。playoff=true 时只更新纪录/瞬间，不重复改常规赛战绩和日志。 */
 export function recordAlmanacGame(run, game, fixture, { won, playoff = false, oppName = '' } = {}) {
   if (!run || !game || !game.score) return;
@@ -66,6 +76,8 @@ export function recordAlmanacGame(run, game, fixture, { won, playoff = false, op
     close: margin <= 3,
     top,
     tripleDouble: td,
+    buzzer: !!(game.lastAttempt && game.lastAttempt.kind === 'make' && game.lastAttempt.clock <= 3 && margin <= 3),
+    deficit: biggestDeficit(game.quarters),
     quarters: Array.isArray(game.quarters) ? game.quarters.map((q) => ({ us: q.us, them: q.them })) : [],
   };
   // 季后赛不重复改常规赛日志，只留年鉴里的瞬间和记录
@@ -89,6 +101,7 @@ export function recordAlmanacGame(run, game, fixture, { won, playoff = false, op
   }
   if (won) a.streak = (a.streak || 0) > 0 ? a.streak + 1 : 1;
   else a.streak = (a.streak || 0) < 0 ? a.streak - 1 : -1;
+  entry.streak = won ? a.streak : 0;
   if (a.streak > (a.bestStreak || 0)) a.bestStreak = a.streak;
 
   const addMoment = (kind, text) => {
@@ -96,7 +109,7 @@ export function recordAlmanacGame(run, game, fixture, { won, playoff = false, op
     if (a.moments.length > 40) a.moments.length = 40;
   };
   if (margin <= 3) addMoment(won ? 'clutch' : 'heartbreak', `${won ? '险胜' : '惜败'} ${opp} ${us}-${them}${entry.close ? '，打到最后一球' : ''}`);
-  if (game.lastAttempt && game.lastAttempt.kind === 'make' && game.lastAttempt.clock <= 3 && margin <= 3) {
+  if (entry.buzzer) {
     addMoment('buzzer', `${top?.cn || '我们'} 压哨命中，${won ? '绝杀' : '仍差一口气'} ${opp}`);
   }
   if (top && top.pts >= 40) addMoment('show', `${top.cn} 砍下 ${top.pts} 分，对手是 ${opp}`);
