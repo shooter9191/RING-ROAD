@@ -2164,6 +2164,35 @@ export function createPixelCourt(host, opts = {}) {
   const BEAT_MAX_MS = 2600;   // 无球跑位到位就结束这一拍，跑不到位最多等这么久
   const beatTempo = () => Math.max(0.85, Math.min(1.6, state.pace || 1));
 
+  // 每拍只等这一拍真正要做动作的人（掩护、空切、接球点），其他人可以边走边接下一拍。
+  // 时间按当前距离和球员自己的速度估算，快后卫早到、慢内线晚到，不再统一卡 1.3 秒。
+  function beatKeyFrame(beat) {
+    if (!beat.frame) return [];
+    const focus = new Set(beat.focus || []);
+    const key = beat.frame.filter(m => m.burst || m.screen || focus.has(m.r.id));
+    return key.length ? key : beat.frame;
+  }
+
+  function beatEtaMs(d, rec, burst = false) {
+    if (!rec) return 0;
+    const prof = athleteProfile(rec.p);
+    let speed = playerRunSpeed(state.pace || 1) * prof.top;
+    if (rec.id === d.seq.handler && rec === state.ballHolder) speed *= prof.handle;
+    if (burst) speed *= 1.28;
+    const dist = Math.hypot(rec.tx - rec.x, rec.ty - rec.y);
+    return dist / Math.max(12, speed) * 1000;
+  }
+
+  function beatEstimateMs(d, beat) {
+    if (!beat.frame) return BEAT_MAX_MS;
+    let eta = 0;
+    for (const m of beatKeyFrame(beat)) {
+      eta = Math.max(eta, beatEtaMs(d, state.players.get(`${d.seq.side}:${m.r.id}`), m.burst));
+    }
+    const minMs = beat.min ?? 260;
+    return Math.max(minMs + 160, Math.min(3400, eta + 300));
+  }
+
   // 球权突然易手时在球员头上飘字，别让球静悄悄消失。
   function showTurnover(side, by, now = courtTime) {
     const rec = by != null ? state.players.get(`${side}:${by}`) : null;
@@ -2195,7 +2224,7 @@ export function createPixelCourt(host, opts = {}) {
     const beat = d.curBeat;
     if (!beat || beat.type === 'pass' || beat.type === 'to') return false;
     const rec = state.players.get(`${d.seq.side}:${beat.by}`);
-    const frameReady = !beat.frame || beat.frame.every(m => {
+    const frameReady = !beat.frame || beatKeyFrame(beat).every(m => {
       const fr = state.players.get(`${d.seq.side}:${m.r.id}`);
       return !fr || Math.hypot(fr.tx - fr.x, fr.ty - fr.y) < 9;
     });
@@ -2203,7 +2232,7 @@ export function createPixelCourt(host, opts = {}) {
       && frameReady;
     const tempo = beatTempo();
     const minMs = (beat.frame ? (beat.min ?? 260) : 620) / tempo;
-    const maxMs = (beat.frame ? Math.max(beat.max ?? 1000, 1300) : BEAT_MAX_MS) / tempo;
+    const maxMs = (beat.frame ? (d.beatMax ?? beatEstimateMs(d, beat)) : BEAT_MAX_MS) / tempo;
     if (beat.type === 'screen' && rec) {
       if (!rec.moving && ready) d.planted ??= now;
       else d.planted = null;
@@ -2238,7 +2267,9 @@ export function createPixelCourt(host, opts = {}) {
     const side = d.seq.side;
     d.setup = false;
     d.curBeat = beat;
+    d.passPending = null;
     d.play.target(beat);
+    d.beatMax = beatEstimateMs(d, beat);
     const tagText = beat.tag || {
       screen: d.seq.def === 'switch' ? '换防' : '挡拆',
       use: d.seq.def === 'switch' ? '换防' : '借掩护',
@@ -2258,14 +2289,26 @@ export function createPixelCourt(host, opts = {}) {
       const from = state.players.get(`${side}:${beat.from}`);
       const to = state.players.get(`${side}:${beat.to}`);
       if (!from || !to || from === to) { d.until = now; return; }
-      const dist = Math.hypot(to.x - from.x, to.y - from.y);
-      state.pass = {
-        from, to, start: state.ball, side: (to.x < from.x ? -1 : 1) * (state.attackRight ? 1 : -1),
-        t0: now, dur: Math.max(DIRECTOR_MS.pass, 250 + dist * 4) / beatTempo(),
-      };
-      state.ballHolder = null;
+      if (!beat.frame) {
+        const dist = Math.hypot(to.x - from.x, to.y - from.y);
+        state.pass = {
+          from, to, start: state.ball, side: (to.x < from.x ? -1 : 1) * (state.attackRight ? 1 : -1),
+          t0: now, dur: Math.max(DIRECTOR_MS.pass, 250 + dist * 4) / beatTempo(),
+        };
+        state.ballHolder = null;
+        d.nextHolder = beat.to;
+        d.seq.handler = beat.to;
+        d.beatStart = now;
+        d.until = now + state.pass.dur;
+        return;
+      }
+      d.passPending = { from, to, beat };
       d.nextHolder = beat.to;
-      d.seq.handler = beat.to;
+      // 先等接球人跑到这一拍的位置再传；接球人没到最多等 2.2 秒。
+      const eta = beatEtaMs(d, to, true);
+      d.beatStart = now;
+      d.until = now + Math.max(260, Math.min(2200, eta + 320)) / beatTempo();
+      return;
     } else if (beat.type === 'to') {
       state.ballHolder = beat.by;
       showTurnover(d.seq.side, beat.by, now);
@@ -2274,15 +2317,33 @@ export function createPixelCourt(host, opts = {}) {
     }
     const tempo = beatTempo();
     d.beatStart = now;
-    const beatMax = beat.frame ? Math.max(beat.max ?? 1000, 1300) : BEAT_MAX_MS;
+    const beatMax = beat.type === 'to' ? DIRECTOR_MS.to : (beat.frame ? d.beatMax : BEAT_MAX_MS);
     d.until = now + (state.pass?.dur ?? (beat.type === 'to' ? DIRECTOR_MS.to : beatMax) / tempo);
     if (beat.type === 'screen') {
       const big = state.players.get(`${side}:${beat.by}`);
       const gap = Math.hypot(big.tx - big.x, big.ty - big.y);
       d.until = now + (beat.frame
-        ? Math.max(beat.max ?? 1000, 1300) / tempo
+        ? d.beatMax / tempo
         : 820 + gap * 1000 / playerRunSpeed(state.pace));
     }
+  }
+
+  // 接球人到位后真正传球；飞行时间按当时两人的距离算。
+  function startPass(d, now) {
+    const p = d.passPending;
+    if (!p) return;
+    const { from, to, beat } = p;
+    d.passPending = null;
+    const dist = Math.hypot(to.x - from.x, to.y - from.y);
+    state.pass = {
+      from, to, start: state.ball, side: (to.x < from.x ? -1 : 1) * (state.attackRight ? 1 : -1),
+      t0: now, dur: Math.max(DIRECTOR_MS.pass, 250 + dist * 4) / beatTempo(),
+    };
+    state.ballHolder = null;
+    d.nextHolder = beat.to;
+    d.seq.handler = beat.to;
+    d.beatStart = now;
+    d.until = now + state.pass.dur;
   }
 
   /** 5v5 回合导演：先演传球/挡拆/空切，演完再执行真正的出手 */
@@ -2313,6 +2374,8 @@ export function createPixelCourt(host, opts = {}) {
       setup: true,
       holderReady: false,
       curBeat: null,
+      passPending: null,
+      beatMax: null,
       tags: 0,
 
       nextHolder: seq.handler,
@@ -2799,8 +2862,13 @@ export function createPixelCourt(host, opts = {}) {
         if (d.holderReady || now >= d.until) startDirectorBeat(now);
       } else if (!d.until) startDirectorBeat(now);
       else {
+        if (d.passPending) {
+          const toRec = state.players.get(`${d.seq.side}:${d.passPending.to.id}`);
+          const arrived = toRec && Math.hypot(toRec.tx - toRec.x, toRec.ty - toRec.y) < 10;
+          if (arrived || now >= d.until) startPass(d, now);
+        }
         // 到位才切下一拍，进攻人提前站稳，防守仍逐帧反应。
-        if (now >= d.until || beatReady(d, now)) {
+        if (!d.passPending && (now >= d.until || beatReady(d, now))) {
           if (state.pass) {
             const { to } = state.pass;
             if (state.ball) to.control = { time: now, dur: 125, start: [state.ball.x, state.ball.y] };
