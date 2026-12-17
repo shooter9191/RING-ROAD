@@ -1,5 +1,12 @@
 # 改动记录
 
+## 2026-12-18 盖帽不再静悄悄：横幅、场上飘字和封盖音效
+
+- **盖帽横幅**（`js/sim/engine.js` / `js/screens/game.js`）：投失事件新增 `blocked`、`blocker`、`blockerName` 字段；`playCourtEvents()` 把 `blocked` 和 `blocker` 传进 canvas；`bigPlay()` 新增导出的 `blockBanner()`，直播与快进兜底都按本段最后一次可播出的出手判断，只给被封盖的出手做横幅：对手被我们盖「盖帽！封盖人」，我们被盖「被盖！出手人」；盖帽后补进不报，关键抢断/反超等大事件优先级不变；`stepPossession()` 和 `fastForwardTo()` 在 `courtEvents` 非空时用它判断，避免盖帽/防守篮板这类不进 `events` 文字战报的出手漏掉提示。
+- **场上飘字和音效**（`js/ui/court-pixel.js`）：新增 `showBlock()`，镜头里盖帽发生时我方被盖飘「被盖！」、对手被封盖飘「盖帽！」，在对应球员头顶大字显示；普通盖帽音效从 0.55 提到 0.8；最后一球回放的「被盖」不变。
+- **全链路检查**：得分/三分/压哨/关键反超/一波流/失误/抢断有横幅；罚球和防守篮板保留场上动画与文字战报；前场篮板、助攻、封盖继续进战报；不改命中率、比分和随机数。
+- **验证**：`clutch-ui-check.mjs` 新增 `blockBanner()` 四种断言和 `court.block()` 两种飘字断言；`check-fixes.mjs` 新增被盖事件必须带封盖人 id/名字的断言；`npm test` 全套 13 项通过，`npm run build` 通过（12991 KB）。
+
 ## 2026-12-18 失误不再静悄悄：横幅、场上飘字和哨声
 
 - **失误提示**（`js/screens/game.js` / `js/ui/court-pixel.js` / `tools/clutch-ui-check.mjs`）：`bigPlay()` 增加失误横幅兜底：我方失误拉「失误！球员名」，对手失误拉「抢断！」，最后两分钟分差 6 分以内仍优先「关键抢断！」；`playCourtEvents()` 在没有回放导演的直接换边路径调用 `court.turnover(side, by)`；5v5 导演走到「失误」拍时也在球员头上飘「失误！」/「抢断！」；`playSounds()` 在失误段响短哨。

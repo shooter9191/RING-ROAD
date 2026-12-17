@@ -1,6 +1,6 @@
 // 运行真实比赛界面、回合引擎和球场；Node 只补 DOM、画布和时钟。
 import assert from 'node:assert/strict';
-import { render, turnoverBanner } from '../js/screens/game.js';
+import { render, blockBanner, turnoverBanner } from '../js/screens/game.js';
 import { Sfx } from '../js/ui/audio.js';
 import { autoLineup, buildSchedule, newRun } from '../js/state.js';
 import { POOL } from '../js/data/players.js';
@@ -199,4 +199,23 @@ for (const action of ['执行关键战术', '托管', '交给教练']) {
   court.turnover('them', null);
   assert.deepEqual(court.state.popups.map((p) => p.text), ['失误！', '抢断！']);
   console.log('✓ 失误/抢断横幅与场上飘字');
+
+  assert.deepEqual(
+    blockBanner([{ kind: 'miss', side: 'them', by: 'b1', blocked: true, blocker: 'a1', blockerName: '测试甲' }], g),
+    { text: '盖帽！测试甲', cls: 'us' },
+  );
+  assert.deepEqual(
+    blockBanner([{ kind: 'miss', side: 'us', by: 'a1', blocked: true, blocker: 'b1', blockerName: '测试乙' }], g),
+    { text: '被盖！测试甲', cls: 'them' },
+  );
+  assert.equal(blockBanner([{ kind: 'miss', side: 'them', by: 'b1', text: '三分不中' }], g), null);
+  assert.equal(blockBanner([
+    { kind: 'miss', side: 'them', by: 'b1', blocked: true, blockerName: '测试甲' },
+    { kind: 'make', side: 'them', by: 'b1', pts: 2 },
+  ], g), null, '盖帽后补进不报盖帽横幅');
+  court.state.popups.length = 0;
+  court.block('us', null, null);
+  court.block('them', null, null);
+  assert.deepEqual(court.state.popups.map((p) => p.text), ['被盖！', '盖帽！']);
+  console.log('✓ 盖帽横幅与场上飘字');
 }
