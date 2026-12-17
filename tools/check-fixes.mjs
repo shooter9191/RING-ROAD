@@ -275,11 +275,13 @@ console.log('逐回合临场与整场快进一致');
   b.autoManageUs = true;
   let guard = 0;
   let sequences = 0;
+  let blocked = null;
   while (b.stage !== 'final' && guard++ < 400) {
     if (b.stage === 'break') nextQuarter(b);
     simulate(b, { maxPossessions: 1, stopAtClutch: false });
     for (const e of b.courtEvents || []) {
       if (e.seq?.steps?.some((s) => ['pass', 'screen', 'cut', 'run'].includes(s.type))) sequences++;
+      if (!blocked && e.kind === 'miss' && e.blocked) blocked = e;
     }
     if (b.stage === 'break') nextQuarter(b);
   }
@@ -287,6 +289,8 @@ console.log('逐回合临场与整场快进一致');
   ok('临场逐回合结果与快进完全相同', a.score.us === b.score.us && a.score.them === b.score.them
     && JSON.stringify(a.quarters) === JSON.stringify(b.quarters), `${a.score.us}-${a.score.them} / ${b.score.us}-${b.score.them}`);
   ok('5v5 回合脚本里真的跑传球 / 掩护 / 空切', sequences > 0, `sequences=${sequences}`);
+  ok('被盖事件带封盖人 id 和名字', !!blocked && !!blocked.blocker && !!blocked.blockerName
+    && blocked.text.includes(blocked.blockerName), blocked ? `${blocked.blockerName}` : 'no blocked miss');
 }
 
 console.log('');

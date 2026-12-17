@@ -2176,6 +2176,20 @@ export function createPixelCourt(host, opts = {}) {
     });
   }
 
+  // 盖帽发生时在封盖人/出手人头上飘字；横幅由游戏界面另给。
+  function showBlock(side, by, blockerId, now = courtTime) {
+    const mk = side === 'us' ? 'them' : 'us';
+    const shooter = by != null ? state.players.get(`${side}:${by}`) : null;
+    const blocker = blockerId != null ? state.players.get(`${mk}:${blockerId}`) : null;
+    const rec = side === 'them' ? (blocker || shooter) : (shooter || blocker);
+    const x = rec ? rec.x : W / 2;
+    const y = rec ? Math.max(86, rec.y - 82) : 170;
+    state.popups.push({
+      text: side === 'them' ? '盖帽！' : '被盖！',
+      x, y, t0: now, color: side === 'them' ? '#ffe3a0' : '#ffb4a1', big: true,
+    });
+  }
+
   // 这一拍的人到位就提前结束；传球/失误按球的飞行时间走
   function beatReady(d, now) {
     const beat = d.curBeat;
@@ -2495,7 +2509,7 @@ export function createPixelCourt(host, opts = {}) {
     const dist = Math.hypot(to[0] - shooter.x, to[1] - (shooter.y - 80));
     const release = shooter.shootDur * (kind === 'dunk' ? DUNK_RELEASE : kind === 'layup' ? LAYUP_RELEASE : SHOT_RELEASE);
     state.shot = {
-      key: o.key, side: o.side, made: !!o.made, pts: o.pts || 2, hoop: o.hoop, to, kind, att,
+      key: o.key, side: o.side, by: shooter.id, made: !!o.made, pts: o.pts || 2, hoop: o.hoop, to, kind, att,
       rebounder: o.rebounder, offensiveBoard: o.offensiveBoard, endPeriod: o.endPeriod, linked: o.linked,
       releaseAt: now + release,
       dur: (kind === 'dunk' ? 90 : kind === 'layup' ? 430 : 400 + dist * 1.15) / pace,
@@ -2505,6 +2519,7 @@ export function createPixelCourt(host, opts = {}) {
       glass: kind === 'layup' ? [hoop.x + att * 10, hoop.y - RIM_H - 9] : null,
       far: shooter.y < 165,
       blocked: !!o.blocked && kind === 'jump', def,
+      blocker: o.blocker || null,
       quick: !!o.quick,
       from: null,                         // 出手那一帧才记
     };
@@ -3092,7 +3107,8 @@ export function createPixelCourt(host, opts = {}) {
         if (tt >= 1) {
           state.rimSide = shot.hoop;
           if (shot.blocked) {
-            Sfx.backboard?.(0.55);
+            Sfx.backboard?.(0.8);
+            showBlock(shot.side, shot.by, shot.blocker, now);
             state.loose = {
               x: shot.to[0], y: shot.to[1],
               vx: -shot.att * (110 + (hashStr(shot.key) % 50)), vy: -40,
@@ -3296,6 +3312,7 @@ export function createPixelCourt(host, opts = {}) {
     cancelPlay,
     setPossession,
     turnover: showTurnover,
+    block: showBlock,
     setColors,
     setBallSkin,
     setCenter,

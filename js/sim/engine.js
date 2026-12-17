@@ -518,12 +518,16 @@ function simPossessionCore(game, side, r) {
     const rebounder = weightedPick(r, def, def.map((p) => p.r.reb));
     game.box[rebounder.id].drb++;
     let text = `${shooter.cn} ${isThree ? '三分不中' : '投篮不中'}，${rebounder.cn} 保护篮板`;
+    let blocker = null;
     if (!isThree && r() < 0.22) {
-      const blocker = weightedPick(r, def, def.map((p) => Math.pow(p.r.def / 60, 2)));
+      blocker = weightedPick(r, def, def.map((p) => Math.pow(p.r.def / 60, 2)));
       game.box[blocker.id].blk++;
       text = `${shooter.cn} 出手被 ${blocker.cn} 盖掉`;
     }
-    return { kind: 'miss', side, attempt: isThree ? 3 : 2, by: shooter.id, rebounder: rebounder.id, text };
+    return {
+      kind: 'miss', side, attempt: isThree ? 3 : 2, by: shooter.id, rebounder: rebounder.id, text,
+      blocked: !!blocker, blocker: blocker ? blocker.id : null, blockerName: blocker ? blocker.cn : '',
+    };
   }
   return last || { kind: 'miss', side, text: '篮板混战，球权易手' };
 }
@@ -602,7 +606,7 @@ function possessionSequence(game, side, ev) {
     pts: ev.pts || ev.attempt || 2,
     made: ev.kind === 'make',
     kind: ev.kind,
-    block: /盖掉/.test(ev.text || ''),
+    block: !!ev.blocked || /盖掉/.test(ev.text || ''),
     ft: ev.kind === 'ft',
   });
   // 使用转播专用随机数，不改变出手、比分和胜负。

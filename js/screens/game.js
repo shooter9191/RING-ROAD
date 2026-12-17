@@ -501,7 +501,8 @@ function playCourtEvents(c, evs) {
       side: cue.side, by: cue.by, made: cue.kind === 'make',
       rebounder: cue.rebounder, offensiveBoard: cue.offensiveBoard, endPeriod, linked,
       pts: cue.pts || cue.attempt || 2,
-      blocked: /盖掉/.test(cue.text || ''),
+      blocked: !!cue.blocked || /盖掉/.test(cue.text || ''),
+      blocker: cue.blocker || null,
     };
     // 5v5 回合导演：先演完传球/挡拆/空切，再把球交给出球人。
     // 一段里有多球时只演最后一球，比分已经算好了，画面不再回头补旧球。
@@ -621,6 +622,7 @@ async function stepPossession(c, { stopAtClutch = true } = {}) {
   };
   c.ptsBefore = pointsOf(g);
   const evs = simulate(g, { maxPossessions: 1, stopAtClutch });
+  const shown = g.courtEvents && g.courtEvents.length ? g.courtEvents : evs;
   const animated = playCourtEvents(c, g.courtEvents || evs);
   // 引擎可能在该球之后自动换人，先用这次进攻的原阵容开演。
   updateLineups(c);
@@ -628,7 +630,7 @@ async function stepPossession(c, { stopAtClutch = true } = {}) {
   if (!(await waitCourt(c, () => {
     updateBoard(c);
     pushFeed(c, evs);
-    const banner = bigPlay(c, evs, before, scoreMilestone(c));
+    const banner = bigPlay(c, shown, before, scoreMilestone(c));
     if (banner) showBanner(c, banner);
     if (!c.skipped) playSounds(c, evs, before, animated);
   }))) return false;
@@ -665,11 +667,12 @@ async function fastForwardTo(c, target, stopAtClutch) {
   };
   c.ptsBefore = pointsOf(g);
   const evs = simulate(g, { untilClock: target, stopAtClutch });
+  const shown = g.courtEvents && g.courtEvents.length ? g.courtEvents : evs;
   c.cut = true;
   updateBoard(c);
   updateLineups(c);
   pushFeed(c, evs);
-  const banner = bigPlay(c, evs, before, scoreMilestone(c));
+  const banner = bigPlay(c, shown, before, scoreMilestone(c));
   if (banner) showBanner(c, banner);
   if (!c.skipped) playSounds(c, evs, before);
   const poss = document.getElementById('cpPoss');
@@ -732,9 +735,26 @@ function bigPlay(c, evs, before, mile) {
   if (tight && evs.some((e) => e.kind === 'make' && e.side === 'us' && e.pts >= 3)) return { text: '关键三分！', cls: 'us' };
   if (tight && evs.some((e) => e.kind === 'make' && e.side === 'them' && e.pts >= 3)) return { text: '对手关键三分', cls: 'them' };
   if (tight && evs.some((e) => e.kind === 'to' && e.side === 'them')) return { text: '关键抢断！', cls: 'us' };
+  const block = blockBanner(evs, g);
+  if (block) return block;
   const turnover = turnoverBanner(evs, g);
   if (turnover) return turnover;
   return null;
+}
+
+/** 被盖掉的一球也要有醒目提示；只认这一段最后一次出手，避免盖帽后补进还误报。 */
+export function blockBanner(evs, g) {
+  const cue = [...evs].reverse().find((x) => x && x.by && ['make', 'miss', 'ft', 'to'].includes(x.kind));
+  if (!cue || cue.kind !== 'miss') return null;
+  if (!(cue.blocked || /盖掉/.test(cue.text || ''))) return null;
+  const all = [...(g.rosters?.us || []), ...(g.rosters?.them || [])];
+  if (cue.side === 'them') {
+    const p = all.find((x) => x.id === cue.blocker);
+    const name = cue.blockerName || p?.cn;
+    return { text: name ? `盖帽！${name}` : '盖帽！', cls: 'us' };
+  }
+  const p = (g.rosters?.us || []).find((x) => x.id === cue.by);
+  return { text: p?.cn ? `被盖！${p.cn}` : '被盖！', cls: 'them' };
 }
 
 /** 球权突然易手时也要有醒目提示；按失误方给出横幅，不依赖比赛结果随机数。 */
