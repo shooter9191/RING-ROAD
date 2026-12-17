@@ -8,7 +8,7 @@ import { lookOf } from '../js/data/player-looks.js';
 import { hasPhoto } from '../js/ui/photo.js';
 import {
   createPixelCourt, threePointLine, ik2, runCycle, runArmFk, fkArmJoint, defenseStepCycle,
-  runStrideScale, gaitForDistance, armLayers,
+  runStrideScale, gaitForDistance, armLayers, runArmLayersActive,
 } from '../js/ui/court-pixel.js';
 
 // 手腕经过肩膀前方时，肘不能突然从身体一侧跳到另一侧。
@@ -378,6 +378,11 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   assert.ok(jrBack.hand[0] > 0, '外侧手不越过身体中线');
   assert.deepEqual(armLayers(1), { inner: 'R', outer: 'L' }, '镜像由画布完成，向右跑层次不能翻边');
   assert.deepEqual(armLayers(-1), { inner: 'R', outer: 'L' }, '向左跑层次一致');
+  assert.equal(runArmLayersActive({ moving: true }), true, '跑动时分前后层次');
+  assert.equal(runArmLayersActive({ moving: true, defending: true }), false, '防守移动不能把手藏到身后');
+  assert.equal(runArmLayersActive({ moving: true, exchange: {} }), false, '传球时双手留在身体前层');
+  assert.equal(runArmLayersActive({ moving: true, shooting: true }), false, '投篮时双手留在身体前层');
+  assert.equal(runArmLayersActive({ moving: true, contesting: true }), false, '封盖起跳时双手留在身体前层');
 }
   const f1 = runArmFk(Math.PI / 2); const f2 = runArmFk(Math.PI * 1.5);
   assert.ok(f1.armUpL < 0 && f1.armUpR > 0 && f2.armUpL > 0 && f2.armUpR < 0, '左右臂反相摆动');

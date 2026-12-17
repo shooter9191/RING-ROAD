@@ -152,6 +152,13 @@ export function armLayers() {
   return { inner: 'R', outer: 'L' };
 }
 
+/** 只有真正在跑动（含运球推进）时才把远侧手画在球衣后面；防守、传球、投篮等动作双手仍画在最前。 */
+export function runArmLayersActive(rec) {
+  return !!(rec && rec.moving
+    && !rec.defending && !rec.shooting && !rec.contesting
+    && !rec.rebStart && !rec.exchange && !rec.customPose && !rec.clutchDance);
+}
+
 /** 由肩关节和两段角度算肘、手位置（本地坐标，朝向为右）。 */
 export function fkArmJoint(sh, upper, fore, l1 = U.upper, l2 = U.fore) {
   const elbow = [sh[0] + Math.sin(upper) * l1, sh[1] + Math.cos(upper) * l1];
@@ -1451,9 +1458,10 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
   leg('L');
   shorts('R');
   shorts('L');
-  // 外侧（近侧）手固定在身体前层/最上层，内侧（远侧）手画在球衣后面，只从另一侧露出来。
+  // 跑动才分前后层次；防守、传球、投篮等动作双手都留在身体前层，别把手藏到背后。
+  const runningLayers = runArmLayersActive(rec);
   const layers = armLayers(dir);
-  arm(layers.inner);
+  if (runningLayers) arm(layers.inner);
   const w = b.hipW + b.legW * .9, top = b.shoulderW;
   // 连续的腰封和裆片覆盖两条裤腿的旋转轴。
   g.save();
@@ -1501,7 +1509,11 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
     hairFront(g,x,y,r,sty,1,1);
     drawHeadAcc(g,x,y,r,look,kit[2],kit[1],1,1);
   }
-  arm(layers.outer);
+  if (runningLayers) arm(layers.outer);
+  else {
+    arm('R');
+    arm('L');
+  }
 }
 
 function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
