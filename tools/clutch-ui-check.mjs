@@ -52,7 +52,7 @@ globalThis.requestAnimationFrame = cb => frames.push(cb);
 let time = 0;
 Object.defineProperty(globalThis, 'performance', { value: { now: () => time } });
 async function until(done, message) {
-  for (let i = 0; !done() && i < 1500; i++) {
+  for (let i = 0; !done() && i < 3000; i++) {
     await new Promise(setImmediate);
     time += 50;
     for (const frame of frames.splice(0)) frame(time);

@@ -559,6 +559,37 @@ console.log('✓ 5v5 读防小剧场按脚本触发');
 }
 console.log('✓ 十八套 5v5 战术脚本都能跑完且不重叠');
 
+// 战术拍长跟人的速度走：同一套战术，全后卫阵容应该比全中锋阵容先跑完。
+{
+  function runPlay(positions) {
+    const game = court(60, positions);
+    game.directSeq({ side: 'us', off: 'three', def: 'man', handler: 'a0', shooter: 'a1',
+      play: 'spain', steps: [] }, { side: 'us', by: 'a1', pts: 2, made: true });
+    let ticks = 0;
+    let last = null;
+    let beatStart = 0;
+    const spans = [];
+    for (let i = 0; i < 900 && !game.state.shot; i++) {
+      const d = game.state.director;
+      if (d && d.curBeat && d.curBeat !== last) {
+        if (last) spans.push(Math.round(time - beatStart));
+        last = d.curBeat;
+        beatStart = time;
+      }
+      game.tick();
+      ticks++;
+    }
+    return { ticks, spans, shot: !!game.state.shot };
+  }
+  const fast = runPlay(Array(5).fill('PG'));
+  const slow = runPlay(Array(5).fill('C'));
+  assert.ok(fast.shot !== false && slow.shot !== false, '速度测试的两套阵容都要跑完');
+  assert.ok(fast.ticks > 60, '战术不能一瞬跳完');
+  assert.ok(fast.ticks < slow.ticks * 0.9, `全后卫应比全中锋先跑完 (${fast.ticks} / ${slow.ticks} 帧)`);
+  assert.ok(new Set(fast.spans).size > 1, '战术每拍时长不再固定');
+}
+console.log('✓ 战术拍长随球员速度变化');
+
 // 碰撞保护：持球人不会被防守人推走，推挤只落到防守人身上。
 {
   const holder = { x: 330, y: 190, side: 'us' };
