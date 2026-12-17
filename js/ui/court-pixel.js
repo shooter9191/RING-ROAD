@@ -284,7 +284,7 @@ function spec(o) {
     hipX: 0, hipY, lean, jump: 0, rot: 0, headDx: 0, headDy: 0,
     footL: [-11, -U.ankle], footR: [11, -U.ankle],
     toeL: 0, toeR: 0,
-    kneeL: -1, kneeR: 1, elbowL: -0.2, elbowR: 0.2,
+    kneeL: 1, kneeR: 1, elbowL: -0.2, elbowR: 0.2,
     ball: null,
     ...o,
     handL: [shX + hl[0], shY + hl[1]],
@@ -324,9 +324,9 @@ function poseRun(gait, ph, amt = 1, sw = 12.5) {
     footL: cyc.footL,
     footR: cyc.footR,
     toeL: cyc.toeL, toeR: cyc.toeR,
-    // 摆臂围绕身体中线对称地前后甩：一前一后，幅度够大，不在胸口交叉
-    handL: [-sw + 5 - s * 13 * amt, 16 + s * 5 * amt],
-    handR: [sw + 5 + s * 13 * amt, 16 - s * 5 * amt],
+    // 两臂分居身体两侧前后摆：一前一后，不交叉到胸前
+    handL: [-sw + 5 - s * 8 * amt, 15 + s * 8 * amt],
+    handR: [sw + 5 + s * 8 * amt, 15 - s * 8 * amt],
     elbowL: -1, elbowR: 1, headDx: -3,
     kneeL: 1, kneeR: 1,
   });
@@ -410,9 +410,9 @@ function poseDefend(now, ph, rec = {}) {
     footL: [-16 - dx * 0.3, -U.ankle - Math.max(0, sh) * 1.6],
     footR: [16 - dx * 0.3, -U.ankle - Math.max(0, -sh) * 1.6],
     // 一手举起来封投篮、一手放在腰侧封路：肘弯着，不再像张开翅膀
-    handL: [-35 - dl * 18, 8 + sh * 4],
-    handR: [32 - 3 * up, -8 - 9 * up - Math.max(0, -dl) * 24],
-    kneeL: -1, kneeR: 1, elbowL: -0.3, elbowR: 0.2,
+    handL: [-25 - dl * 12, 19 + sh * 3],
+    handR: [14, -19 - 10 * up - Math.max(0, -dl) * 18],
+    kneeL: 1, kneeR: 1, elbowL: -0.4, elbowR: 0.3,
   });
 }
 
@@ -615,7 +615,7 @@ function targetPose(rec, now) {
   if (rec.hasBall) return poseDribble(rec, now, ph, sw);
   if (rec.screening && !rec.moving) {
     return spec({ hipY: -41, lean: 0.04, footL: [-16, -3], footR: [16, -3],
-      handL: [4, 17], handR: [-4, 15], kneeL: -1, kneeR: 1 });
+      handL: [4, 17], handR: [-4, 15], kneeL: 1, kneeR: 1 });
   }
   if (rec.defending && rec.moving && rec.slide) return poseSlide(rec, now, ph);
   if (rec.moving) return poseRun(rec.gait || 0, ph, 1, sw);
@@ -670,7 +670,7 @@ function defenseReactionPose(reaction, T, { tApproach, tMoveEnd, tShoot, tContes
       footR: [17 + 2 * land, -U.ankle],
       handL: [-34, 8 - 34 * air + 10 * land],
       handR: [31 + 8 * air, 4 - 40 * air + 16 * land - 22 * late],
-      kneeL: -1, kneeR: 1, elbowL: -0.35, elbowR: 0.2,
+      kneeL: 1, kneeR: 1, elbowL: -0.35, elbowR: 0.2,
     });
   }
   if (reaction === 'stumble') {
@@ -689,7 +689,7 @@ function defenseReactionPose(reaction, T, { tApproach, tMoveEnd, tShoot, tContes
       footR: [16 - 3 * wob + 5 * fall, -U.ankle - 4 * Math.max(0, -wob)],
       handL: [-34 - 6 * fall, 8 - 22 * Math.abs(wob) + 8 * fall],
       handR: [30 + 8 * fall, 4 - 24 * Math.abs(wob) + 6 * fall],
-      kneeL: -1, kneeR: 1, elbowL: -0.3, elbowR: 0.25,
+      kneeL: 1, kneeR: 1, elbowL: -0.3, elbowR: 0.25,
     });
   }
   if (reaction === 'frozen') {
@@ -2537,7 +2537,15 @@ export function createPixelCourt(host, opts = {}) {
       if (rec.rebStart && now - rec.rebStart > (rec.rebDur || 640)) rec.rebStart = 0;
     }
 
+    const preSep = actors.map((rec) => [rec.x, rec.y]);
     separatePlayers(actors);
+    for (let i = 0; i < actors.length; i++) {
+      const rec = actors[i];
+      const shift = Math.hypot(rec.x - preSep[i][0], rec.y - preSep[i][1]);
+      if (shift > 0.001 && rec.moving) {
+        rec.gait = (rec.gait || 0) + gaitForDistance(shift, rec.body ? rec.body.ws : 1);
+      }
+    }
     const holder = !state.shot && !state.loose && state.ballHolder
       ? state.players.get(`${state.attackRight ? 'us' : 'them'}:${state.ballHolder}`)
       : null;

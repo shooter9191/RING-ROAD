@@ -347,6 +347,7 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
     const p = r.pose;
     const middle = (p.handL[0] + p.handR[0]) / 2 - 28 * Math.sin(p.lean);
     assert.ok(Math.abs(middle - 5) < 0.1, '左右手的平均位置保持在肩前，不能一起甩到身后');
+    assert.ok(p.handR[0] - p.handL[0] > 6, '跑动时双手不能交叉抱在胸前');
   }
 }
 const right = runPlay('three', 'switch');
