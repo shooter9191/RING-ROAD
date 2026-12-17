@@ -8,6 +8,7 @@ import { lookOf } from '../js/data/player-looks.js';
 import { hasPhoto } from '../js/ui/photo.js';
 import {
   createPixelCourt, threePointLine, ik2, runCycle, runArmFk, fkArmJoint, defenseStepCycle,
+  runStrideScale, gaitForDistance,
 } from '../js/ui/court-pixel.js';
 
 // 手腕经过肩膀前方时，肘不能突然从身体一侧跳到另一侧。
@@ -371,6 +372,24 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   const legR = runCycle(Math.PI * 1.5, 1); const armR = runArmFk(Math.PI * 1.5, 1);
   assert.ok(legL.footL[0] > legL.footR[0] && armL.armUpR > armL.armUpL, '左脚在前时右手在前');
   assert.ok(legR.footR[0] > legR.footL[0] && armR.armUpL > armR.armUpR, '右脚在前时左手在前');
+}
+
+// 长距离跑动要跨大步、大摆臂；临近目标或贴身防守收回碎步，步幅与步频同步。
+{
+  assert.equal(runStrideScale(90, 46, true), 1, '贴身防守保持碎步');
+  assert.ok(runStrideScale(90, 46) >= 1.45, '远距离奔跑跨大步');
+  assert.ok(runStrideScale(18, 46) < 1.12, '临近目标收回碎步');
+  assert.ok(runStrideScale(90, 21) < 1.12, '慢速移动不拖大步');
+  const base = runCycle(Math.PI / 2, 1, 1);
+  const long = runCycle(Math.PI / 2, 1, 1.5);
+  assert.ok((long.footL[0] - long.footR[0]) > (base.footL[0] - base.footR[0]) + 8, '长跑步幅明显更大');
+  assert.ok(long.bob > base.bob, '长跑身体起伏更大');
+  const armBase = runArmFk(Math.PI / 2, 1, 1);
+  const armLong = runArmFk(Math.PI / 2, 1, 1.5);
+  assert.ok((armLong.armUpR - armLong.armUpL) > (armBase.armUpR - armBase.armUpL) + 0.3, '长跑摆臂更大');
+  const g1 = gaitForDistance(30, 1, 1);
+  const g15 = gaitForDistance(30, 1, 1.5);
+  assert.ok(Math.abs(g15 * 1.5 - g1) < 1e-9, '步幅放大后步频按比例放慢，脚不滑');
 }
 
 // 小位移到位 / 防守碎步同样要推进步态，不能身体动了腿不动。

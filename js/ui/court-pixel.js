@@ -75,10 +75,19 @@ export function beatGate(elapsed, ready, minMs, maxMs) {
   return elapsed >= maxMs || (ready && elapsed >= minMs);
 }
 
+/** 远距离移动跨大步，到了目标附近自动收回碎步；贴身防守永远保持碎步。 */
+export function runStrideScale(dist, speed, onBall = false) {
+  if (onBall) return 1;
+  const far = smooth(16, 58, Number(dist) || 0);
+  const fast = smooth(20, 42, Number(speed) || 0);
+  return 1 + 0.5 * clamp01(far * fast);
+}
+
 /** 跑动相位按实际走过的距离累加：脚落地那一下往后蹬，身体才往前，不靠人在冰上滑。 */
-export function gaitForDistance(dist, ws = 1) {
+export function gaitForDistance(dist, ws = 1, strideScale = 1) {
   const w = Math.max(0, Number(dist) || 0);
-  return w * Math.PI / (2 * RUN_STRIDE * SPRITE * (ws || 1));
+  const scale = Math.max(1, Number(strideScale) || 1);
+  return w * Math.PI / (2 * RUN_STRIDE * SPRITE * (ws || 1) * scale);
 }
 
 // 脚掌角度（弧度）：落地脚跟着地时脚尖翘起，蹬地时脚尖下压，摆腿时先拖后翘。
@@ -91,37 +100,40 @@ function toeAngle(s, c, amt = 1) {
 }
 
 /** 跑姿的腿和上下起伏；抽出来做纯函数，方便回归检查左右脚交替和抬脚。 */
-export function runCycle(gait, amt = 1) {
+export function runCycle(gait, amt = 1, strideScale = 1) {
   const g = Number(gait) || 0;
   const s = Math.sin(g);
   const c = Math.cos(g);
+  const scale = Math.max(1, Number(strideScale) || 1);
+  const extra = (scale - 1) / 0.5;
   // 支撑期脚相对躯干匀速往后，抵消身体前移。摆腿期抬膝、落脚前减速。
-  const stride = RUN_STRIDE * amt;
+  const stride = RUN_STRIDE * amt * scale;
   const step = 2 * Math.asin(s) / Math.PI;
   const swing = step * (1.5 - 0.5 * step * step);
-  const lift = 8.5 * amt;
+  const lift = (8.5 + 3.0 * extra) * amt;
   // 抬脚时膝盖往前提一点，脚不只是在水平方向前后划
-  const knee = Math.max(0, c) * 1.2 * amt;
+  const knee = Math.max(0, c) * (1.2 + 0.4 * extra) * amt;
   return {
     footL: [-3 + (c > 0 ? swing : step) * stride + knee, -U.ankle - Math.max(0, c) * lift],
     footR: [3 - (c < 0 ? swing : step) * stride - knee, -U.ankle - Math.max(0, -c) * lift],
     toeL: toeAngle(s, c, amt),
     toeR: toeAngle(-s, -c, amt),
-    bob: Math.abs(c) * 2.2 * amt,
+    bob: Math.abs(c) * (2.2 + 0.9 * extra) * amt,
   };
 }
 
 /** 跑动摆臂用 FK：直接给上臂/前臂角度，不让 IK 在胸口附近把肘翻到外侧。 */
-export function runArmFk(phase, amt = 1) {
+export function runArmFk(phase, amt = 1, swingScale = 1) {
   const s = Math.sin(Number(phase) || 0);
-  const swing = 0.5 * s * amt;
-  // 前摆时肘略收，后摆时手肘打开一点；两只手不会在胸前并在一起。
-  const bend = 1.15;
-  const extra = 0.22 * s * amt;
+  const scale = Math.max(1, Number(swingScale) || 1);
+  const swing = 0.5 * s * amt * scale;
+  // 前摆臂把手甩向前方，后摆臂肘收紧；两只手不再一起折回胸口。
+  const bendL = 1.15 + 0.23 * s;
+  const bendR = 1.15 - 0.23 * s;
   return {
     armFkL: 1, armFkR: 1,
-    armUpL: -swing, armForeL: -swing + bend - extra,
-    armUpR: swing, armForeR: swing + bend + extra,
+    armUpL: -swing, armForeL: -swing + bendL,
+    armUpR: swing, armForeR: swing + bendR,
   };
 }
 
@@ -354,21 +366,22 @@ function poseIdle(now, ph, sw = 12.5) {
   });
 }
 
-function poseRun(gait, ph, amt = 1, sw = 12.5) {
+function poseRun(gait, ph, amt = 1, sw = 12.5, strideScale = 1) {
   const f = (gait || 0) + ph * 6.283;
   const s = Math.sin(f); const c = Math.cos(f);
-  const cyc = runCycle(f, amt);
+  const scale = Math.max(1, Number(strideScale) || 1);
+  const cyc = runCycle(f, amt, scale);
   return spec({
     hipY: -44.6 - cyc.bob,
-    hipX: s * 1.8 * amt,
-    lean: 0.19 * amt,
+    hipX: s * 1.8 * amt * scale,
+    lean: 0.19 * amt + 0.04 * (scale - 1),
     footL: cyc.footL,
     footR: cyc.footR,
     toeL: cyc.toeL, toeR: cyc.toeR,
-    // 两臂分居身体两侧前后摆：一前一后，不交叉到胸前
+    // IK 手位只作为过渡/持球手的保底；真正摆臂由上面的 FK 角度决定
     handL: [-sw + 5 - s * 8 * amt, 15 + s * 8 * amt],
     handR: [sw + 5 + s * 8 * amt, 15 - s * 8 * amt],
-    ...runArmFk(f, amt),
+    ...runArmFk(f, amt, scale),
     elbowL: -1, elbowR: 1, headDx: -3,
     kneeL: 1, kneeR: 1,
   });
@@ -378,7 +391,7 @@ function poseRun(gait, ph, amt = 1, sw = 12.5) {
 function poseDribble(rec, now, ph, sw) {
   const speed = Math.hypot(rec.vx || 0, rec.vy || 0);
   const drive = rec.burst || rec.gather;
-  const run = rec.moving ? poseRun(rec.gait, ph, 0.96, sw) : null;
+  const run = rec.moving ? poseRun(rec.gait, ph, 0.96, sw, rec.runStride || 1) : null;
   const cycle = rec.bounce ?? (now / 505 + ph);
   const t = cycle % 1;
   const side = rec.hand || 1;
@@ -601,7 +614,7 @@ function poseRebound(k) {
 // 传球前收至胸口，蹬地伸臂。接球人提前亮出手掌，接稳后屈肘卸力。
 function poseExchange(rec, now, ph, sw) {
   const { reach, side } = rec.exchange;
-  const pose = rec.moving ? poseRun(rec.gait, ph, 0.86, sw) : poseIdle(now, ph, sw);
+  const pose = rec.moving ? poseRun(rec.gait, ph, 0.86, sw, rec.runStride || 1) : poseIdle(now, ph, sw);
   const x = side * (4 + 11 * reach);
   const y = -57 - 5 * reach;
   pose.lean = 0.06 + 0.12 * reach;
@@ -673,7 +686,7 @@ function targetPose(rec, now) {
       handL: [4, 17], handR: [-4, 15], kneeL: 1, kneeR: 1 });
   }
   if (rec.defending && rec.moving && rec.onBall) return poseDefendMove(rec, now, ph);
-  if (rec.moving) return poseRun(rec.gait || 0, ph, 1, sw);
+  if (rec.moving) return poseRun(rec.gait || 0, ph, 1, sw, rec.runStride || 1);
   if (rec.defending) return poseDefend(now, ph, rec);
   return poseIdle(now, ph, sw);
 }
@@ -1419,8 +1432,12 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
     g.restore();
   }
 
-  // 远侧手臂在身体后面，近侧手臂压在最前面，侧视跑动才有前后层次。
-  arm('R');
+  // 摆臂时前摆手压在最前、后摆手藏在身后，奔跑的前后层次更清楚。
+  const upL = Number(foot?.armUpL) || 0;
+  const upR = Number(foot?.armUpR) || 0;
+  const frontArm = upL > upR + 0.01 ? 'L' : (upR > upL + 0.01 ? 'R' : 'L');
+  const backArm = frontArm === 'L' ? 'R' : 'L';
+  arm(backArm);
   leg('R');
   leg('L');
   shorts('R');
@@ -1472,7 +1489,7 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
     hairFront(g,x,y,r,sty,1,1);
     drawHeadAcc(g,x,y,r,look,kit[2],kit[1],1,1);
   }
-  arm('L');
+  arm(frontArm);
 }
 
 function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
@@ -2589,6 +2606,8 @@ export function createPixelCourt(host, opts = {}) {
       const avoid = rec.shooting || rec.contesting || rec.gather || rec.screening ? 0 : Math.min(1, dist / 24);
       const wantX = dx * wantV + rec.avoidX * avoid;
       const wantY = dy * wantV + rec.avoidY * avoid;
+      const strideScale = runStrideScale(dist, Math.hypot(wantX, wantY), rec.onBall);
+      rec.runStride = strideScale;
       // 速度慢慢加上去、慢慢收住，变向不瞬间硬拐。
       const k = 1 - Math.exp(-dt * 8);
       let vx = (rec.vx || 0) + (wantX - (rec.vx || 0)) * k;
@@ -2614,7 +2633,7 @@ export function createPixelCourt(host, opts = {}) {
       }
       // 到位吸附、撞人让位那一下也算位移；否则身体动了腿还停在原地。
       const actual = Math.hypot(rec.x - beforeX, rec.y - beforeY);
-      if (actual > 0.001) rec.gait = (rec.gait || 0) + gaitForDistance(actual, rec.body ? rec.body.ws : 1);
+      if (actual > 0.001) rec.gait = (rec.gait || 0) + gaitForDistance(actual, rec.body ? rec.body.ws : 1, strideScale);
       rec.moving = actual > 0.12 || dist > 1.2 || oldV > 4;
       rec.exchange = null;
       rec.dt = dt;
@@ -2639,7 +2658,7 @@ export function createPixelCourt(host, opts = {}) {
       const rec = actors[i];
       const shift = Math.hypot(rec.x - preSep[i][0], rec.y - preSep[i][1]);
       if (shift > 0.001) {
-        rec.gait = (rec.gait || 0) + gaitForDistance(shift, rec.body ? rec.body.ws : 1);
+        rec.gait = (rec.gait || 0) + gaitForDistance(shift, rec.body ? rec.body.ws : 1, rec.runStride || 1);
         if (shift > 0.12) rec.moving = true;
       }
     }
