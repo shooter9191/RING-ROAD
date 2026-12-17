@@ -126,14 +126,21 @@ export function runCycle(gait, amt = 1, strideScale = 1) {
 export function runArmFk(phase, amt = 1, swingScale = 1) {
   const s = Math.sin(Number(phase) || 0);
   const scale = Math.max(1, Number(swingScale) || 1);
-  const swing = 0.5 * s * amt * scale;
-  // 前摆臂把手甩向前方，后摆臂肘收紧；两只手不再一起折回胸口。
-  const bendL = 1.15 + 0.23 * s;
-  const bendR = 1.15 - 0.23 * s;
+  // 向前摆的幅度随大步幅放大；向后摆保持同一幅度，避免外侧手甩过身体中线。
+  const mag = Math.abs(s);
+  const fwd = (0.62 + 0.55 * (scale - 1)) * mag * amt;
+  const back = (0.62 + 0.10 * (scale - 1)) * mag * amt;
+  const upL = s > 0 ? -back : fwd;
+  const upR = s > 0 ? fwd : -back;
+  // 后摆时肘打开、手臂向后拉长；前摆时屈肘抬手，摆臂更有弹性。
+  const fwdBend = 1.4;
+  const backBend = 0.55;
+  const bendL = backBend + (fwdBend - backBend) * (0.5 - 0.5 * s);
+  const bendR = backBend + (fwdBend - backBend) * (0.5 + 0.5 * s);
   return {
     armFkL: 1, armFkR: 1,
-    armUpL: -swing, armForeL: -swing + bendL,
-    armUpR: swing, armForeR: swing + bendR,
+    armUpL: upL, armForeL: upL + bendL,
+    armUpR: upR, armForeR: upR + bendR,
   };
 }
 
@@ -1432,12 +1439,6 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
     g.restore();
   }
 
-  // 摆臂时前摆手压在最前、后摆手藏在身后，奔跑的前后层次更清楚。
-  const upL = Number(foot?.armUpL) || 0;
-  const upR = Number(foot?.armUpR) || 0;
-  const frontArm = upL > upR + 0.01 ? 'L' : (upR > upL + 0.01 ? 'R' : 'L');
-  const backArm = frontArm === 'L' ? 'R' : 'L';
-  arm(backArm);
   leg('R');
   leg('L');
   shorts('R');
@@ -1489,7 +1490,9 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
     hairFront(g,x,y,r,sty,1,1);
     drawHeadAcc(g,x,y,r,look,kit[2],kit[1],1,1);
   }
-  arm(frontArm);
+  // 内侧（远侧）手臂只从另一侧露出，外侧（近侧）手臂永远压在最前，不随步频交换层次。
+  arm('L');
+  arm('R');
 }
 
 function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {

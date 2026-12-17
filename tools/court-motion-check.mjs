@@ -358,13 +358,24 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   for (const phase of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
     const a = runArmFk(phase);
     assert.equal(a.armFkL, 1); assert.equal(a.armFkR, 1);
-    assert.ok((a.armForeL - a.armUpL) > 0.9 && (a.armForeL - a.armUpL) < 1.4, '肘保持自然弯曲');
-    assert.ok((a.armForeR - a.armUpR) > 0.9 && (a.armForeR - a.armUpR) < 1.4, '肘保持自然弯曲');
+    assert.ok((a.armForeL - a.armUpL) > 0.45 && (a.armForeL - a.armUpL) < 1.55, '肘保持自然弯曲');
+    assert.ok((a.armForeR - a.armUpR) > 0.45 && (a.armForeR - a.armUpR) < 1.55, '肘保持自然弯曲');
     const sl = [-12.5, -70]; const sr = [12.5, -70];
     const jl = fkArmJoint(sl, a.armUpL, a.armForeL);
     const jr = fkArmJoint(sr, a.armUpR, a.armForeR);
     assert.ok(jl.elbow[1] > sl[1] && jr.elbow[1] > sr[1], '手肘不能翻到肩膀上面');
     assert.ok(jl.hand[0] < sr[0] && jr.hand[0] > sl[0], '跑动摆臂不过身体中线');
+  }
+  {
+    const fBack = runArmFk(Math.PI / 2);
+    const jlBack = fkArmJoint([-12.5, -70], fBack.armUpL, fBack.armForeL);
+    const jrFwd = fkArmJoint([12.5, -70], fBack.armUpR, fBack.armForeR);
+    const fFwd = runArmFk(Math.PI * 1.5);
+    const jlFwd = fkArmJoint([-12.5, -70], fFwd.armUpL, fFwd.armForeL);
+    const jrBack = fkArmJoint([12.5, -70], fFwd.armUpR, fFwd.armForeR);
+    assert.ok(jlBack.hand[0] < 0 && jrFwd.hand[0] > 0, '后摆的手在本侧、前摆的外侧手仍在外侧');
+    assert.ok(jlFwd.hand[0] > 0, '只有内侧手摆到身体另一侧');
+    assert.ok(jrBack.hand[0] > 0, '外侧手不越过身体中线');
   }
   const f1 = runArmFk(Math.PI / 2); const f2 = runArmFk(Math.PI * 1.5);
   assert.ok(f1.armUpL < 0 && f1.armUpR > 0 && f2.armUpL > 0 && f2.armUpR < 0, '左右臂反相摆动');
