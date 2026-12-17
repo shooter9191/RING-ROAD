@@ -62,3 +62,8 @@
   .sp-card .sys-desc{min-height:0}
   .sp-card .sys-effect,.sp-card .sys-req{grid-column:1 / -1}
 }
+
+/* 体系页：效果落点说明（门槛按比例、维度对应比赛里的什么） */
+.sp-note{
+  margin:10px 2px 0;font-size:11.5px;line-height:1.7;color:var(--dim2);
+}

@@ -3,7 +3,7 @@
 // 所有界面上的「纸面实力」「本场强度」都从这里出，避免各算各的。
 
 import { clamp } from '../ui/dom.js';
-import { SYSTEM_BY_ID, checkSystem } from '../data/systems.js';
+import { SYSTEM_BY_ID, checkSystem, systemFactor } from '../data/systems.js';
 import { personalityOf, personalityPair } from '../data/personalities.js';
 
 export const POS_ORDER = ['PG', 'SG', 'SF', 'PF', 'C'];
@@ -70,6 +70,56 @@ export function eraCn(era) {
   })[era] || era;
 }
 
+/** 射手口径（与体系文案一致）：三分/射手标签，或者组织 ≥ 80。 */
+export function isShooter(p) {
+  return (p?.traits || []).some((t) => /三分|射手/.test(t)) || (p?.r?.play ?? 0) >= 80;
+}
+
+/** 体系门槛统计：全队 8 人平均（和界面文案「全队均值」一致，不再按首发加权）。 */
+export function gateStats(roster) {
+  const list = Array.isArray(roster) ? roster : [];
+  const dims = ['off', 'def', 'play', 'reb', 'phys', 'clutch'];
+  const avg = {};
+  for (const d of dims) {
+    const sum = list.reduce((s, p) => s + ((p.r && p.r[d]) || 0), 0);
+    avg[d] = list.length ? sum / list.length : 0;
+  }
+  return {
+    avg,
+    shooters: list.filter(isShooter).length,
+    stars: list.filter((p) => (p.r?.off ?? 0) >= 90).length,
+    bigs: list.filter((p) => (p.pos === 'PF' || p.pos === 'C') && (p.r?.reb ?? 0) >= 80).length,
+    picked: list.length,
+  };
+}
+
+/** 给选秀/阵容/体系页用的门槛进度（按当前已选球员估算；选满 8 人后与结算口径一致）。 */
+export function gateProgress(run) {
+  const sys = SYSTEM_BY_ID[run?.system] || SYSTEM_BY_ID.system;
+  const stats = gateStats(run?.roster || []);
+  const gate = checkSystem(sys, stats);
+  const factor = systemFactor(sys, gate);
+  const pct = Math.round(factor * 100);
+  const picked = stats.picked;
+  let text = '无门槛';
+  if (sys.req) {
+    const { key, min, avg: isAvg, count } = sys.req;
+    if (isAvg) {
+      const dimName = { off: '得分', def: '防守', play: '组织', reb: '篮板', phys: '体能', clutch: '关键球' }[key] || key;
+      text = `全队${dimName}均值 ${(stats.avg[key] || 0).toFixed(1)} / ${min}`;
+    } else if (key === 'shooters') text = `射手 ${stats.shooters} / ${min} 名`;
+    else if (key === 'star') text = `火力≥90 ${stats.stars} / ${min} 名`;
+    else if (key === 'bigs') text = `篮板≥80 的内线 ${stats.bigs} / ${min} 名`;
+  }
+  return {
+    ok: gate.ok, factor, pct, text,
+    label: sys.req?.label || '无门槛',
+    kind: sys.req ? (sys.req.avg ? 'avg' : 'count') : 'none',
+    picked, ready: picked >= 8,
+    note: gate.note,
+  };
+}
+
 /**
  * 计算球队档案
  * @param {object} run  存档对象，需要 roster / lineup / system / training
@@ -94,15 +144,11 @@ export function teamProfile(run) {
     avg[d] = den ? num / den : 60;
   }
 
-  // 体系：门槛没到只吃一部分
+  // 体系：门槛按「全队均值 / 标签」判定；没到门槛按达成比例生效（最低 partial），不再一破门槛砍半
   const sys = SYSTEM_BY_ID[run.system] || SYSTEM_BY_ID.system;
-  const gate = checkSystem(sys, {
-    avg,
-    shooters: roster.filter((p) => (p.traits || []).some((t) => /三分|射手/.test(t))).length,
-    stars: roster.filter((p) => p.r.off >= 90).length,
-    bigs: roster.filter((p) => (p.pos === 'PF' || p.pos === 'C') && p.r.reb >= 80).length,
-  });
-  const sysFactor = gate.ok ? 1 : (sys.partial ?? 0.5);
+  const gs = gateStats(roster);
+  const gate = checkSystem(sys, gs);
+  const sysFactor = systemFactor(sys, gate);
   const perks = run.perks || { off: 0, def: 0, chem: 0 };
   const eff = {};
   for (const [k, v] of Object.entries(sys.effect || {})) eff[k] = v * sysFactor;
@@ -141,17 +187,26 @@ export function teamProfile(run) {
 
   // 只把「体系 + 训练 + 默契」带来的增量单独拎出来，供比赛引擎使用。
   // 位置错位的惩罚已经体现在球员个人评分里，不能在这里重复计算。
+  // 现在六个维度都真的进引擎：off/def 命中率、reb 前场篮板、play 失误/助攻/出手质量、
+  // clutch 最后两分钟、phys 体能消耗、chem 失误/助攻；three 只给空间五外。
   const bonus = {
     off: (eff.off || 0) + (tr.off || 0) * 1.1 + chem * 0.18,
     def: (eff.def || 0) + (tr.def || 0) * 1.1,
+    reb: eff.reb || 0,
+    play: eff.play || 0,
+    clutch: eff.clutch || 0,
+    phys: eff.phys || 0,
+    // 默契对失误/助攻的新增落点只吃体系给的 chem；球员性格/训练那部分默契仍通过 bonus.off 生效，避免双重放大
+    chem: eff.chem || 0,
+    three: sys.id === 'pace-space' ? 0.12 * sysFactor : 0,
   };
 
   return {
-    ratings, avg, overall, chem, chemDetail, gate, system: sys, pace, bonus,
+    ratings, avg, overall, chem, chemDetail, gate: { ...gate, factor: sysFactor }, system: sys, pace, bonus,
     starters, bench,
-    shooters: roster.filter((p) => (p.traits || []).some((t) => /三分|射手/.test(t))).length,
-    stars: roster.filter((p) => p.r.off >= 90).length,
-    bigs: roster.filter((p) => (p.pos === 'PF' || p.pos === 'C') && p.r.reb >= 80).length,
+    shooters: gs.shooters,
+    stars: gs.stars,
+    bigs: gs.bigs,
     missing: missingPositions(starters),
   };
 }
