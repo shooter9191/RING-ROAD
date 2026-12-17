@@ -1,7 +1,7 @@
 // 走实际导演、移动、骨骼与球路。只替换 Node 没有的画布、标签和浏览器时钟。
 import assert from 'node:assert/strict';
 import { Sfx } from '../js/ui/audio.js';
-import { createPlay } from '../js/ui/court-play.js';
+import { createPlay, separatePlayers } from '../js/ui/court-play.js';
 import { makeOpponent, teamFromSnapshot } from '../js/sim/engine.js';
 import { POOL } from '../js/data/players.js';
 import { lookOf } from '../js/data/player-looks.js';
@@ -499,6 +499,65 @@ assert.equal(pickLiveDrama({ off: 'iso', steps: [{ type: 'drive' }] }).reaction,
 assert.equal(pickLiveDrama({ off: 'three', steps: [] }).reaction, 'frozen', '三分空位看呆');
 assert.equal(pickLiveDrama({ off: 'three', steps: [] }, true), null, '被封盖不演防守吃晃');
 console.log('✓ 5v5 读防小剧场按脚本触发');
+
+// 新 5v5 战术库：每套都要能完整跑完、不重叠、不出界，球仍是原出手人投。
+{
+  const plays = ['spain', 'elevator', 'hammer', 'ucla', 'fake_dho', 'stagger', 'flex', 'drag', 'alley', 'handoff', 'highlow', 'backdoor', 'iso'];
+  for (const [pi, play] of plays.entries()) {
+    const { state, tick, directSeq } = court(30);
+    // 让回合各不相同，覆盖同队射手/持球人/大个子的角色分配。
+    const shooter = pi % 2 ? 'a0' : 'a1';
+    assert.ok(directSeq({ side: 'us', off: pi % 3 ? 'three' : 'balanced', def: pi % 2 ? 'switch' : 'man',
+      handler: 'a0', shooter, play, steps: [] }, { side: 'us', by: shooter, pts: pi % 2 ? 3 : 2, made: true }),
+    play + ' 能开场');
+    let shot = false;
+    let holderId = null;
+    let seenFront = false;
+    for (let i = 0; i < 700; i++) {
+      tick();
+      const actors = [...state.players.values()];
+      for (const r of actors) {
+        assert.ok(Number.isFinite(r.x) && Number.isFinite(r.y), play + ' 坐标有效');
+        assert.ok(r.x >= 10 && r.x <= 630 && r.y >= 80 && r.y <= 330, play + ' 不出场');
+      }
+      for (let n = 0; n < actors.length; n++) {
+        for (const b of actors.slice(n + 1)) {
+          const gap = Math.hypot(actors[n].x - b.x, (actors[n].y - b.y) * 0.8);
+          assert.ok(gap >= 16, `${play} 第 ${i} 帧 ${actors[n].id}/${b.id} 重叠 ${gap.toFixed(1)}`);
+        }
+      }
+      if (state.ballHolder && !state.transition && !state.loose) {
+        const holder = actors.find(r => r.id === state.ballHolder);
+        if (holder) {
+          if (state.ballHolder !== holderId) { holderId = state.ballHolder; seenFront = false; }
+          const minX = state.attackRight ? 326 : 34;
+          const maxX = state.attackRight ? 606 : 314;
+          const inside = holder.x >= minX - 0.5 && holder.x <= maxX + 0.5;
+          if (inside) seenFront = true;
+          else assert.ok(!seenFront, play + ' 持球人进入前场后不能被顶过中线');
+        }
+      }
+      if (state.shot) {
+        shot = true;
+        assert.equal(state.shot.key, 'us:' + shooter, play + ' 仍由原出手人完成');
+      }
+      if (shot && !state.shot && !state.loose) break;
+    }
+    assert.ok(shot, play + ' 能跑完并出手');
+  }
+}
+console.log('✓ 十三套 5v5 战术脚本都能跑完且不重叠');
+
+// 碰撞保护：持球人不会被防守人推走，推挤只落到防守人身上。
+{
+  const holder = { x: 330, y: 190, side: 'us' };
+  const guard = { x: 336, y: 190, side: 'them' };
+  separatePlayers([holder, guard], { holder });
+  assert.equal(holder.x, 330, '持球人在碰撞中不被推走');
+  assert.equal(holder.y, 190, '持球人在碰撞中不被上下推走');
+  assert.ok(Math.hypot(holder.x - guard.x, holder.y - guard.y) >= 23, '防守人被推离持球人');
+}
+console.log('✓ 持球人碰撞保护');
 
 // 贴身防守人不能每帧来回抢：两个防守人距离接近时加滞回。
 {

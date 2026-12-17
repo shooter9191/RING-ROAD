@@ -583,7 +583,17 @@ function possessionSequence(game, side, ev) {
     ft: ev.kind === 'ft',
   });
   // 使用转播专用随机数，不改变出手、比分和胜负。
-  return { ...meta, steps, variant: Math.floor(rr() * 6), flank: rr() < 0.5 ? -1 : 1 };
+  const variant = Math.floor(rr() * 6);
+  const flank = rr() < 0.5 ? -1 : 1;
+  const playPool = {
+    balanced: ['spain', 'elevator', 'ucla', 'fake_dho', 'stagger', 'flex', 'handoff', 'highlow'],
+    three: ['elevator', 'hammer', 'stagger', 'ucla', 'handoff', 'highlow'],
+    paint: ['spain', 'highlow', 'hammer', 'backdoor', 'drag', 'handoff'],
+    fast: ['drag', 'alley', 'hammer', 'flex', 'backdoor', 'handoff'],
+    iso: ['iso', 'fake_dho', 'backdoor', 'handoff'],
+  }[offTactic] || ['spain', 'ucla', 'fake_dho', 'handoff'];
+  const play = playPool[Math.floor(rr() * playPool.length)];
+  return { ...meta, steps, variant, flank, play };
 }
 
 /* ---------------------------------------------------------------- 推进 */

@@ -2133,11 +2133,12 @@ export function createPixelCourt(host, opts = {}) {
     d.setup = false;
     d.curBeat = beat;
     d.play.target(beat);
-    const tagText = {
+    const tagText = beat.tag || {
       screen: d.seq.def === 'switch' ? '换防' : '挡拆',
       use: d.seq.def === 'switch' ? '换防' : '借掩护',
       cut: '空切', backdoor: '反跑空切', drive: '突破', roll: '顺下', slip: '假掩护',
       horns: '双高位', give: '传切', flare: '弱侧外弹', lift: '底角上提', run: '快攻',
+      fake: '假动作',
     }[beat.type];
     const tagRec = state.players.get(`${side}:${beat.by || d.seq.handler || d.seq.shooter}`);
     if (tagText && tagRec && (d.tags || 0) < 2) {
@@ -2698,8 +2699,11 @@ export function createPixelCourt(host, opts = {}) {
     const att = state.attackRight ? 1 : -1;
 
     const actors = [...state.players.values()];
+    const holderNow = !state.shot && !state.loose && state.ballHolder
+      ? state.players.get(`${state.attackRight ? 'us' : 'them'}:${state.ballHolder}`)
+      : null;
     if (state.director) state.director.play.defend(state.pass?.to.id || state.ballHolder);
-    spacing(actors);
+    spacing(actors, holderNow);
     for (const rec of actors) {
       if (rec.drama && now - rec.drama.t0 > rec.drama.dur) rec.drama = null;
       if (rec.drama && !state.transition) { rec.tx = rec.x; rec.ty = rec.y; rec.vx = rec.vy = 0; rec.burst = false; }
@@ -2757,7 +2761,14 @@ export function createPixelCourt(host, opts = {}) {
       else if (rec.contesting) rec.dir = -att;
       else if (rec.onBall && ballHolderRec) {
         const hdx = ballHolderRec.x - rec.x;
-        if (Math.abs(hdx) > 5) rec.dir = hdx > 0 ? 1 : -1;
+        if (Math.abs(hdx) > 7) {
+          const want = hdx > 0 ? 1 : -1;
+          if (rec.dir === want) { rec._faceHold = 0; rec._faceWant = 0; }
+          else if (rec._faceWant === want) {
+            rec._faceHold = (rec._faceHold || 0) + dt;
+            if (rec._faceHold >= 0.16) { rec.dir = want; rec._faceHold = 0; rec._faceWant = 0; }
+          } else { rec._faceWant = want; rec._faceHold = 0; }
+        }
       }
       else if (rec.shooting || (!rec.defending && rec.id === state.ballHolder)
         || rec === state.pass?.from || rec === state.pass?.to) rec.dir = att;
@@ -2769,13 +2780,24 @@ export function createPixelCourt(host, opts = {}) {
     }
 
     const preSep = actors.map((rec) => [rec.x, rec.y]);
-    separatePlayers(actors);
+    separatePlayers(actors, {
+      protected: [holderNow, state.pass?.to, state.pass?.from].filter(Boolean),
+    });
+    if (!state.transition && !state.loose && holderNow) {
+      const minX = state.attackRight ? 326 : 34;
+      const maxX = state.attackRight ? 606 : 314;
+      // 持球人已经在进攻半场才夹取，避免回合开始从后场冲过来时被瞬移回中线。
+      if (holderNow.x >= minX && holderNow.x <= maxX) {
+        holderNow.x = Math.max(minX, Math.min(maxX, holderNow.x));
+      }
+      holderNow.y = Math.max(96, Math.min(296, holderNow.y));
+    }
     for (let i = 0; i < actors.length; i++) {
       const rec = actors[i];
       const shift = Math.hypot(rec.x - preSep[i][0], rec.y - preSep[i][1]);
-      if (shift > 0.001) {
+      if (shift > 0.25) {
         rec.gait = (rec.gait || 0) + gaitForDistance(shift, rec.body ? rec.body.ws : 1, rec.runStride || 1);
-        if (shift > 0.12) rec.moving = true;
+        if (shift > 0.45) rec.moving = true;
       }
     }
     const holder = !state.shot && !state.loose && state.ballHolder

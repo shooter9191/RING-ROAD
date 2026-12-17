@@ -77,33 +77,121 @@ export function createPlay(seq, shot, players, hoop, flank) {
   const choice = seq.variant ?? 0;
   const give = choice === 1 && !fast && !iso && !turnover && wing;
   const slip = paint && big && choice >= 4;
-  if (!turnover) {
-    if (give) {
-      steps.push({ type: 'pass', from: pg.id, to: wing.id, entry: true });
-      add('give', pg);
-      steps.push({ type: 'pass', from: wing.id, to: pg.id, entry: true });
-    } else if (choice === 2 && !fast && !iso) add('horns', big);
-    else if (choice === 3 && !fast) add('backdoor', wing);
-    else if (choice === 4 && !paint && !fast) add('flare', wing);
-    else if (choice === 5 && !paint && !fast) add('lift', rest[0]);
-    if (fast) add('run', fin);
-    if (fast && choice >= 3) add('trail', rest[0]);
-    if (iso) add('clear', pg);
-    if (!choice && cut && !fast && !iso && !three && !paint) add('cut', wing);
-    if (slip) add('slip', big);
-    else if (screen && big && !give) {
-      add('screen', big);
-      add('use', user);
-      add(paint ? 'roll' : 'pop', paint ? big : user);
-    }
-    if (iso || (fast && pg === fin)) add('drive', fin);
+  const playName = seq.play || '';
+  // 新战术库只换走位脚本，不改出手人/命中率/随机数。原始 steps 仍保留给测试看战术类型。
+  const pass = (from, to, tag) => (from && to && from.id !== to.id
+    ? { type: 'pass', from: from.id, to: to.id, ...(tag ? { tag } : {}) } : null);
+  const pickRole = (test, used) => free.find(r => !used.includes(r) && test(r))
+    || free.find(r => !used.includes(r)) || null;
+  const rBig = pickRole(r => r.pos === 'C' || r.pos === 'PF', [pg, fin]);
+  const rBig2 = pickRole(r => (r.pos === 'C' || r.pos === 'PF') && r !== rBig, [pg, fin, rBig]);
+  const rWing = pickRole(r => r.pos === 'SG' || r.pos === 'SF', [pg, fin, rBig, rBig2]);
+  const rOther = pickRole(() => true, [pg, fin, rBig, rBig2, rWing]);
+  let custom = null;
+  if (playName && !turnover) {
+    const b = rBig || wing || fin;
+    const b2 = rBig2 || rBig || wing || fin;
+    const w = rWing || wing || rBig || fin;
+    const o = rOther || rBig2 || rWing || wing || fin;
+    if (playName === 'spain') custom = [
+      { type: 'screen', by: b.id, for: pg.id, tag: '挡拆' },
+      { type: 'use', by: pg.id, for: pg.id, tag: '借掩护' },
+      { type: 'screen', by: w.id, for: b.id, tag: '背掩护' },
+      { type: 'roll', by: b.id, tag: '顺下' },
+    ];
+    else if (playName === 'elevator') custom = [
+      { type: 'screen', by: b.id, for: fin.id, tag: '双掩护' },
+      { type: 'screen', by: b2.id, for: fin.id },
+      { type: 'cut', by: o.id, weak: true },
+      { type: 'use', by: fin.id, for: fin.id, tag: '电梯门' },
+    ];
+    else if (playName === 'hammer') custom = [
+      { type: 'drive', by: pg.id, tag: '突破' },
+      { type: 'screen', by: b.id, for: fin.id, tag: '背掩护' },
+    ];
+    else if (playName === 'ucla') custom = [
+      { type: 'cut', by: fin.id, ucla: true, tag: 'UCLA切' },
+      pass(pg, o),
+      pass(o, fin),
+    ];
+    else if (playName === 'fake_dho') custom = [
+      { type: 'fake', by: pg.id, tag: '假手递手' },
+      { type: 'cut', by: fin.id, backdoor: true, depth: 44, lane: -12, tag: '反跑空切' },
+    ];
+    else if (playName === 'stagger') custom = [
+      { type: 'screen', by: b.id, for: fin.id, tag: '双掩护' },
+      { type: 'screen', by: b2.id, for: fin.id },
+      { type: 'use', by: fin.id, for: fin.id, tag: '卷切' },
+    ];
+    else if (playName === 'flex') custom = [
+      { type: 'screen', by: b.id, for: o.id, tag: '弱侧交叉' },
+      { type: 'cut', by: fin.id, depth: 54, lane: -70, tag: '弱侧空切' },
+      pass(pg, o),
+    ];
+    else if (playName === 'drag') custom = [
+      { type: 'run', by: b.id, tag: '拖车跟进' },
+      { type: 'screen', by: b.id, for: pg.id, tag: '拖车挡拆' },
+      { type: 'use', by: pg.id, for: pg.id },
+      { type: 'roll', by: b.id, tag: '顺下' },
+    ];
+    else if (playName === 'alley') custom = [
+      { type: 'run', by: fin.id },
+      { type: 'cut', by: fin.id, alley: true, depth: 68, lane: 26, tag: '空接偷下' },
+    ];
+    else if (playName === 'handoff') custom = [
+      { type: 'screen', by: b.id, for: fin.id, tag: '手递手' },
+      pass(pg, b),
+      pass(b, fin),
+    ];
+    else if (playName === 'highlow') custom = [
+      pass(pg, b),
+      { type: 'cut', by: fin.id, depth: 46, lane: 18, tag: '高低位' },
+    ];
+    else if (playName === 'backdoor') custom = [
+      { type: 'fake', by: w.id, tag: '假掩护' },
+      { type: 'cut', by: fin.id, backdoor: true, depth: 42, lane: -14, tag: '背切' },
+    ];
+    else if (playName === 'iso') custom = [
+      { type: 'clear', by: w.id, tag: '拉开单打' },
+      { type: 'drive', by: pg.id, tag: '单打' },
+    ];
+    custom = custom ? custom.filter(Boolean) : null;
+    if (custom && !custom.length) custom = null;
   }
   let last = pg;
-  for (const beat of raw) {
-    if (beat.type === 'pass' && find(beat.to) && last.id !== beat.to) {
-      steps.push({ type: 'pass', from: last.id, to: beat.to });
-      last = find(beat.to);
-    } else if (beat.type === 'to') steps.push(beat);
+  if (custom) {
+    steps.push(...custom);
+    for (const beat of custom) {
+      if (beat.type === 'pass' && find(beat.to)) last = find(beat.to);
+    }
+  } else {
+    if (!turnover) {
+      if (give) {
+        steps.push({ type: 'pass', from: pg.id, to: wing.id, entry: true });
+        add('give', pg);
+        steps.push({ type: 'pass', from: wing.id, to: pg.id, entry: true });
+      } else if (choice === 2 && !fast && !iso) add('horns', big);
+      else if (choice === 3 && !fast) add('backdoor', wing);
+      else if (choice === 4 && !paint && !fast) add('flare', wing);
+      else if (choice === 5 && !paint && !fast) add('lift', rest[0]);
+      if (fast) add('run', fin);
+      if (fast && choice >= 3) add('trail', rest[0]);
+      if (iso) add('clear', pg);
+      if (!choice && cut && !fast && !iso && !three && !paint) add('cut', wing);
+      if (slip) add('slip', big);
+      else if (screen && big && !give) {
+        add('screen', big);
+        add('use', user);
+        add(paint ? 'roll' : 'pop', paint ? big : user);
+      }
+      if (iso || (fast && pg === fin)) add('drive', fin);
+    }
+    for (const beat of raw) {
+      if (beat.type === 'pass' && find(beat.to) && last.id !== beat.to) {
+        steps.push({ type: 'pass', from: last.id, to: beat.to });
+        last = find(beat.to);
+      } else if (beat.type === 'to') steps.push(beat);
+    }
   }
   if (shot && last !== fin) steps.push({ type: 'pass', from: last.id, to: fin.id });
 
@@ -121,6 +209,28 @@ export function createPlay(seq, shot, players, hoop, flank) {
   const guard = o => def.find(r => pairs.get(r) === o);
   let switched = false;
   let action;
+  // 目标点查重：两个人不能把同一个点当成目标，否则每帧被推开又吸回来会原地抖。
+  function spread(list, gap = 22) {
+    const minX = att > 0 ? 326 : 34;
+    const maxX = att > 0 ? 606 : 314;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j];
+        let dx = b.tx - a.tx; let dy = b.ty - a.ty;
+        let d = Math.hypot(dx, dy);
+        if (d >= gap) continue;
+        if (d < 0.01) { dx = 0; dy = j % 2 ? gap : -gap; d = gap; }
+        const push = (gap - d) / 2;
+        a.tx -= dx / d * push; a.ty -= dy / d * push;
+        b.tx += dx / d * push; b.ty += dy / d * push;
+      }
+    }
+    for (const r of list) {
+      r.tx = Math.max(minX, Math.min(maxX, r.tx));
+      r.ty = Math.max(96, Math.min(296, r.ty));
+    }
+  }
   function target(beat) {
     action = beat.type;
     for (const r of off) {
@@ -178,36 +288,52 @@ export function createPlay(seq, shot, players, hoop, flank) {
       mark(big, 49, -12, true);
       mark(rest[0], 175, -65);
     } else if (action === 'cut') {
-      mark(wing, 71, -24, true);
-      mark(pg, 171, -31);
-      mark(rest[0], 92, -88);
+      const cutter = find(beat.by) || wing;
+      const depth = beat.depth ?? (beat.alley ? 38 : beat.ucla ? 118 : 71);
+      const lane = beat.lane ?? (beat.alley ? -10 : beat.ucla ? 10 : -24);
+      mark(cutter, depth, lane, true);
+      if (pg !== cutter) mark(pg, 171, -31);
+      if (rest[0] && rest[0] !== cutter) mark(rest[0], 92, -88);
+    } else if (action === 'fake') {
+      const actor = find(beat.by) || pg;
+      mark(actor, beat.depth ?? 132, beat.lane ?? 28, true);
+      if (fin !== actor) mark(fin, 150, 58);
+      if (pg !== actor) mark(pg, 171, -31);
     } else if (action === 'screen' || action === 'use') {
       const using = action === 'use';
-      const onBall = user === pg;
-      mark(big, onBall ? 139 : 106, onBall ? 15 : 36, !using);
-      big.screening = true;
+      const userBeat = custom
+        ? (using ? (find(beat.by) || user) : (find(beat.for) || find(beat.by) || user))
+        : user;
+      const scr = (custom
+        ? (using ? (find(beat.for) !== userBeat ? find(beat.for) : null) : find(beat.by))
+        : big) || big;
+      const onBall = userBeat === pg;
+      mark(scr, onBall ? 139 : 106, onBall ? 15 : 36, !using);
+      if (scr) scr.screening = true;
       if (onBall) mark(pg, using ? 136 : 171, using ? 51 : 18, using);
       else {
         mark(pg, using ? 183 : 195, using ? -3 : -24);
-        mark(fin, using ? 119 : 75, using ? 65 : 57, true);
+        mark(userBeat, using ? 119 : 75, using ? 65 : 57, true);
       }
       // 弱侧有人切入，底角球员随之上提，腾出篮下。
-      if (three || paint) {
+      if (!custom && (three || paint)) {
         mark(wing, using ? 62 : 98, using ? -31 : -48, true);
         mark(rest[0], using ? 131 : 89, -86);
         mark(rest[1], 201, -61);
       }
       if (using && seq.def === 'switch' && !switched) {
-        const a = guard(big), b = guard(user);
-        if (a && b) { pairs.set(a, user); pairs.set(b, big); switched = true; }
+        const a = guard(scr), b = guard(userBeat);
+        if (a && b) { pairs.set(a, userBeat); pairs.set(b, scr); switched = true; }
       }
     } else if (action === 'roll' || action === 'pop') {
-      mark(big, paint ? 56 : 80, paint ? 22 : 7, true);
-      if (fin !== big) mark(fin, outside ? 163 : 105, outside ? 65 : 61, true);
-      if (pg !== fin) mark(pg, paint ? 142 : 181, paint ? 75 : -21);
+      const roller = (custom && find(beat.by)) || big;
+      mark(roller, paint ? 56 : 80, paint ? 22 : 7, true);
+      if (fin !== roller) mark(fin, outside ? 163 : 105, outside ? 65 : 61, true);
+      if (pg !== fin && pg !== roller) mark(pg, paint ? 142 : 181, paint ? 75 : -21);
       mark(wing, 34, -73);
     } else if (action === 'drive') {
-      mark(pg, outside ? 158 : 119, outside ? 35 : 38, true);
+      const driver = find(beat.by) || pg;
+      mark(driver, outside ? 158 : 119, outside ? 35 : 38, true);
       if (iso) mark(wing, 68, -46);
     } else if (action === 'pass') {
       const to = find(beat.to);
@@ -218,6 +344,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
       }
       if (!beat.entry && beat.from === pg.id && pg !== fin) mark(pg, 195, paint ? 53 : -8);
     }
+    spread(off, 20);
   }
 
   function defend(holder) {
@@ -225,6 +352,9 @@ export function createPlay(seq, shot, players, hoop, flank) {
     const pressure = seq.def === 'press';
     const help = seq.def === 'double' && def.find(r => r !== guard(fin) && pairs.get(r) !== big);
     const zone = [[150, -46], [150, 46], [70, -73], [70, 73], [44, 0]];
+    const screening = off.filter(r => r.screening);
+    const minX = att > 0 ? 326 : 34;
+    const maxX = att > 0 ? 606 : 314;
     for (const [i, r] of def.entries()) {
       const o = pairs.get(r);
       if (!o) continue;
@@ -239,28 +369,33 @@ export function createPlay(seq, shot, players, hoop, flank) {
         r.ty = fin.y - flank * 26;
       } else {
         // 反应跟实际位置走，快攻时先退守篮下。过掩护时盯人挤过，换防延续到出手。
-        const back = pressure ? 21 : o === ball ? 32 : 35;
+        const back = pressure ? 26 : o === ball ? 32 : 35;
         const recover = action === 'setup' && !pressure ? 0.63 : 0;
         r.tx = o.x + (o.tx - o.x) * recover + att * back;
         r.ty = o.y + (o.ty - o.y) * recover + (200 - o.y) * (pressure ? 0.08 : 0.19);
         if (action === 'use' && !switched && o === user && !pressure) {
-          r.tx = big.tx + att * 20;
-          r.ty = big.ty - flank * 22;
+          const screenBy = big || user;
+          r.tx = screenBy.tx + att * 22;
+          r.ty = screenBy.ty - flank * 22;
         }
       }
-      r.tx = Math.max(38, Math.min(602, r.tx));
+      r.tx = Math.max(minX, Math.min(maxX, r.tx));
       // 防守人不会跑进站稳的掩护者体内。
-      if (big?.screening && o !== big && Math.hypot(r.tx - big.tx, r.ty - big.ty) < 22) {
-        r.tx = big.tx + att * 22;
+      for (const scr of screening) {
+        if (scr !== o && Math.hypot(r.tx - scr.tx, r.ty - scr.ty) < 24) {
+          r.tx = scr.tx + att * 24;
+        }
       }
       r.ty = Math.max(106, Math.min(293, r.ty));
+      r.tx = Math.max(minX, Math.min(maxX, r.tx));
     }
+    spread(def, 23);
   }
   return { steps, target, defend, finish };
 }
 
 // 在移动方向上提前给邻近球员留半步。只调整目标速度，不直接挪动坐标。
-export function spacing(players) {
+export function spacing(players, holder = null) {
   for (const r of players) { r.avoidX = 0; r.avoidY = 0; }
   for (let i = 0; i < players.length; i++) {
     const a = players[i];
@@ -269,22 +404,27 @@ export function spacing(players) {
       const dx = a.x - b.x + (a.vx - b.vx) * 0.15;
       const dy = a.y - b.y + (a.vy - b.vy) * 0.15;
       const gap = Math.hypot(dx, dy * 0.78);
-      const radius = a.side === b.side ? 36 : 27;
+      const radius = a.side === b.side ? 32 : 26;
       if (gap >= radius) continue;
+      const active = r => Math.hypot(r.tx - r.x, r.ty - r.y) > 2 || Math.hypot(r.vx || 0, r.vy || 0) > 3;
+      if (!active(a) && !active(b)) continue;
       const push = (radius - gap) * 3.7 / Math.max(1, gap);
       // 迎面相遇时错开路线，两人沿相反方向让道。
       const cross = (a.tx - a.x) * (b.tx - b.x) < 0 && Math.abs(dy) < 12;
       const x = dx * push, y = (dy || 1) * push + (cross ? Math.sign(dy || 1) * 19 : 0);
-      a.avoidX += x; a.avoidY += y;
-      b.avoidX -= x; b.avoidY -= y;
+      if (a === holder) { b.avoidX -= x; b.avoidY -= y; }
+      else if (b === holder) { a.avoidX += x; a.avoidY += y; }
+      else { a.avoidX += x; a.avoidY += y; b.avoidX -= x; b.avoidY -= y; }
     }
   }
 }
 
 // 预判避让在球员到达目标、速度归零时会失效。按脚下的椭圆处理剩余接触。
-export function separatePlayers(players) {
-  const fixed = r => r.shooting || r.gather || r.screening;
-  for (let pass = 0; pass < 5; pass++) {
+export function separatePlayers(players, opts = {}) {
+  const protectedSet = new Set((opts.protected || []).filter(Boolean));
+  if (opts.holder) protectedSet.add(opts.holder);
+  const fixed = r => r.shooting || r.gather || r.screening || r.contesting;
+  for (let pass = 0; pass < 4; pass++) {
     let moved = false;
     for (let i = 0; i < players.length; i++) {
       const a = players[i];
@@ -293,7 +433,11 @@ export function separatePlayers(players) {
         const dx = a.x - b.x, dy = a.y - b.y;
         const d = Math.hypot(dx, dy * 0.8);
         if (d >= 23) continue;
-        const weight = !!fixed(a) === !!fixed(b) ? 0.5 : fixed(a) ? 0 : 1;
+        const pa = protectedSet.has(a), pb = protectedSet.has(b);
+        if (pa && pb) continue;
+        const fa = fixed(a), fb = fixed(b);
+        // 受保护者不动，另一方让开；普通固定姿势（投篮/掩护/封盖）之间保留旧版互相让位，避免卡在一起。
+        const weight = pa ? 0 : pb ? 1 : (fa === fb ? 0.5 : fa ? 0 : 1);
         const x = d ? dx * (23 - d) / d : 23;
         const y = d ? dy * (23 - d) / d : 0;
         a.x += x * weight;
