@@ -505,8 +505,10 @@ function playCourtEvents(c, evs) {
     // 5v5 回合导演：先演完传球/挡拆/空切，再把球交给出球人。
     // 一段里有多球时只演最后一球，比分已经算好了，画面不再回头补旧球。
     if (!(cue.seq && c.court.directSeq && c.court.directSeq({ ...cue.seq, endPeriod, linked }, shot))) {
-      if (cue.kind === 'to') c.court.setPossession(cue.side === 'us' ? 'them' : 'us');
-      else c.court.shoot(shot);
+      if (cue.kind === 'to') {
+        c.court.setPossession(cue.side === 'us' ? 'them' : 'us');
+        c.court.turnover?.(cue.side, cue.by);
+      } else c.court.shoot(shot);
     }
   }
   syncPossession(c);
@@ -729,7 +731,20 @@ function bigPlay(c, evs, before, mile) {
   if (tight && evs.some((e) => e.kind === 'make' && e.side === 'us' && e.pts >= 3)) return { text: '关键三分！', cls: 'us' };
   if (tight && evs.some((e) => e.kind === 'make' && e.side === 'them' && e.pts >= 3)) return { text: '对手关键三分', cls: 'them' };
   if (tight && evs.some((e) => e.kind === 'to' && e.side === 'them')) return { text: '关键抢断！', cls: 'us' };
+  const turnover = turnoverBanner(evs, g);
+  if (turnover) return turnover;
   return null;
+}
+
+/** 球权突然易手时也要有醒目提示；按失误方给出横幅，不依赖比赛结果随机数。 */
+export function turnoverBanner(evs, g) {
+  const e = [...evs].reverse().find((x) => x && x.kind === 'to');
+  if (!e) return null;
+  if (e.side === 'us') {
+    const p = [...(g.rosters?.us || []), ...(g.rosters?.them || [])].find((x) => x.id === e.by);
+    return { text: p ? `失误！${p.cn}` : '失误！', cls: 'them' };
+  }
+  return { text: '抢断！', cls: 'us' };
 }
 
 /** 我方球员此刻的得分快照，用来判断这一段有没有人跨过 30 / 40 / 50 分 */
@@ -781,6 +796,7 @@ function playSounds(c, evs, before, animated = false) {
   const g = c.game;
   const makes = evs.filter((e) => e.kind === 'make' && e.by);
   const threes = makes.filter((e) => e.side === 'us' && e.pts >= 3);
+  if (evs.some((e) => e.kind === 'to')) Sfx.whistle(0.32);
   if (!animated && makes.length) {
     Sfx.swish(makes.some((e) => e.side === 'us') ? 0.5 + Math.min(0.3, makes.length * 0.12) : 0.42);
   }

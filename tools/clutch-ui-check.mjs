@@ -1,6 +1,6 @@
 // 运行真实比赛界面、回合引擎和球场；Node 只补 DOM、画布和时钟。
 import assert from 'node:assert/strict';
-import { render } from '../js/screens/game.js';
+import { render, turnoverBanner } from '../js/screens/game.js';
 import { Sfx } from '../js/ui/audio.js';
 import { autoLineup, buildSchedule, newRun } from '../js/state.js';
 import { POOL } from '../js/data/players.js';
@@ -187,4 +187,16 @@ for (const action of ['执行关键战术', '托管', '交给教练']) {
   assert.equal(game.stage, 'final');
   assert.equal(game.quarters.length, game.q - 3, '没有重复结算');
   console.log('✓ 暂停时' + action + '，收起面板并推进到终场');
+}
+{
+  const g = { rosters: { us: [{ id: 'a1', cn: '测试甲' }], them: [] } };
+  assert.deepEqual(turnoverBanner([{ kind: 'to', side: 'us', by: 'a1' }], g), { text: '失误！测试甲', cls: 'them' });
+  assert.deepEqual(turnoverBanner([{ kind: 'to', side: 'them', by: 'b1' }], g), { text: '抢断！', cls: 'us' });
+  assert.equal(turnoverBanner([], g), null);
+  const court = window.__COURT__;
+  court.state.popups.length = 0;
+  court.turnover('us', null);
+  court.turnover('them', null);
+  assert.deepEqual(court.state.popups.map((p) => p.text), ['失误！', '抢断！']);
+  console.log('✓ 失误/抢断横幅与场上飘字');
 }

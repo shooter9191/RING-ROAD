@@ -2156,6 +2156,18 @@ export function createPixelCourt(host, opts = {}) {
   const BEAT_MAX_MS = 2600;   // 无球跑位到位就结束这一拍，跑不到位最多等这么久
   const beatTempo = () => Math.max(0.85, Math.min(1.6, state.pace || 1));
 
+  // 球权突然易手时在球员头上飘字，别让球静悄悄消失。
+  function showTurnover(side, by, now = courtTime) {
+    const rec = by != null ? state.players.get(`${side}:${by}`) : null;
+    const b = state.ball;
+    const x = rec ? rec.x : (b ? b.x : W / 2);
+    const y = rec ? rec.y - 82 : (b ? b.y - 16 : 170);
+    state.popups.push({
+      text: side === 'us' ? '失误！' : '抢断！',
+      x, y, t0: now, color: side === 'us' ? '#ffb4a1' : '#ffe3a0', big: true,
+    });
+  }
+
   // 这一拍的人到位就提前结束；传球/失误按球的飞行时间走
   function beatReady(d, now) {
     const beat = d.curBeat;
@@ -2234,6 +2246,7 @@ export function createPixelCourt(host, opts = {}) {
       d.seq.handler = beat.to;
     } else if (beat.type === 'to') {
       state.ballHolder = beat.by;
+      showTurnover(d.seq.side, beat.by, now);
     } else if (state.ballHolder == null) {
       state.ballHolder = d.seq.handler;
     }
@@ -3274,6 +3287,7 @@ export function createPixelCourt(host, opts = {}) {
     setPaused,
     cancelPlay,
     setPossession,
+    turnover: showTurnover,
     setColors,
     setCenter,
     setScore,

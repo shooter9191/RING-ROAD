@@ -1,5 +1,11 @@
 # 改动记录
 
+## 2026-12-18 失误不再静悄悄：横幅、场上飘字和哨声
+
+- **失误提示**（`js/screens/game.js` / `js/ui/court-pixel.js` / `tools/clutch-ui-check.mjs`）：`bigPlay()` 增加失误横幅兜底：我方失误拉「失误！球员名」，对手失误拉「抢断！」，最后两分钟分差 6 分以内仍优先「关键抢断！」；`playCourtEvents()` 在没有回放导演的直接换边路径调用 `court.turnover(side, by)`；5v5 导演走到「失误」拍时也在球员头上飘「失误！」/「抢断！」；`playSounds()` 在失误段响短哨。
+- **保留原战报**：`pushFeed()` 仍写入「某某失误，被全场紧逼断掉 / 球权易手」，新增横幅和场上飘字不替代文字播报；不改比分、命中率和随机数。
+- **验证**：`clutch-ui-check.mjs` 新增 `turnoverBanner()` 三种断言与 `court.turnover()` 飘字断言；`npm test` 全套 13 项通过。
+
 ## 2026-12-18 篮球不再穿模：按前后景遮挡，进筐落到网后
 
 - **前后景遮挡**（`js/ui/court-pixel.js` / `tools/court-motion-check.mjs`）：新增 `ballBehind()`，运球、传球、投篮和散球统一按 `groundY` 分前后景；脚底 y 大于球落点的球员在球之后重画，站在球前面的球员会挡住球；持球人与球同深度，球仍显示在自己手上。
