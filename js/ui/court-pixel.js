@@ -68,6 +68,7 @@ export function playerRunSpeed(pace = 1) {
   return 46 * Math.max(0.94, Math.min(1.1, 0.98 + (p - 1) * 0.06));
 }
 const RUN_STRIDE = 15;                 // 跑动时脚在身体前后摆动的幅度（骨骼单位）
+const DEF_STRIDE = 10;                 // 防守碎步更短，频率更快；仍按实际位移推进
 
 // 到位判断：至少演 minMs，到位才提前；没到位最多等到 maxMs
 export function beatGate(elapsed, ready, minMs, maxMs) {
@@ -107,6 +108,42 @@ export function runCycle(gait, amt = 1) {
     toeL: toeAngle(s, c, amt),
     toeR: toeAngle(-s, -c, amt),
     bob: Math.abs(c) * 2.9 * amt,
+  };
+}
+
+/** 跑动摆臂用 FK：直接给上臂/前臂角度，不让 IK 在胸口附近把肘翻到外侧。 */
+export function runArmFk(phase, amt = 1) {
+  const swing = 0.55 * Math.sin(Number(phase) || 0) * amt;
+  const bend = 1.2;
+  return {
+    armFkL: 1, armFkR: 1,
+    armUpL: -swing, armForeL: -swing + bend,
+    armUpR: swing, armForeR: swing + bend,
+  };
+}
+
+/** 由肩关节和两段角度算肘、手位置（本地坐标，朝向为右）。 */
+export function fkArmJoint(sh, upper, fore, l1 = U.upper, l2 = U.fore) {
+  const elbow = [sh[0] + Math.sin(upper) * l1, sh[1] + Math.cos(upper) * l1];
+  return { elbow, hand: [elbow[0] + Math.sin(fore) * l2, elbow[1] + Math.cos(fore) * l2] };
+}
+
+/** 防守移动的短步循环：用 rec.gait 乘 RUN_STRIDE/DEF_STRIDE，保证步幅变短后脚仍与移动同步。 */
+export function defenseStepCycle(gait, amt = 1) {
+  const phase = (Number(gait) || 0) * (RUN_STRIDE / DEF_STRIDE);
+  const s = Math.sin(phase); const c = Math.cos(phase);
+  const stride = DEF_STRIDE * amt;
+  const step = 2 * Math.asin(s) / Math.PI;
+  const swing = step * (1.5 - 0.5 * step * step);
+  const lift = 4.5 * amt;
+  const spread = 14;
+  return {
+    phase,
+    footL: [-spread + (c > 0 ? swing : step) * stride, -U.ankle - Math.max(0, c) * lift],
+    footR: [spread - (c < 0 ? swing : step) * stride, -U.ankle - Math.max(0, -c) * lift],
+    toeL: toeAngle(s, c, 0.65 * amt),
+    toeR: toeAngle(-s, -c, 0.65 * amt),
+    bob: Math.abs(c) * 1.4 * amt,
   };
 }
 const LAYUP_RELEASE = 0.58;
@@ -285,6 +322,7 @@ function spec(o) {
     footL: [-11, -U.ankle], footR: [11, -U.ankle],
     toeL: 0, toeR: 0,
     kneeL: 1, kneeR: 1, elbowL: -0.2, elbowR: 0.2,
+    armFkL: 0, armFkR: 0, armUpL: 0, armUpR: 0, armForeL: 0, armForeR: 0,
     ball: null,
     ...o,
     handL: [shX + hl[0], shY + hl[1]],
@@ -327,6 +365,7 @@ function poseRun(gait, ph, amt = 1, sw = 12.5) {
     // 两臂分居身体两侧前后摆：一前一后，不交叉到胸前
     handL: [-sw + 5 - s * 8 * amt, 15 + s * 8 * amt],
     handR: [sw + 5 + s * 8 * amt, 15 - s * 8 * amt],
+    ...runArmFk(f, amt),
     elbowL: -1, elbowR: 1, headDx: -3,
     kneeL: 1, kneeR: 1,
   });
@@ -363,6 +402,9 @@ function poseDribble(rec, now, ph, sw) {
     // 空着的那只手跟着跑步摆臂；持球手再被球拽住。脚掌也跟跑步同相位。
     pose.handL = run.handL.slice(); pose.handR = run.handR.slice();
     pose.toeL = run.toeL; pose.toeR = run.toeR;
+    pose.armFkL = run.armFkL; pose.armFkR = run.armFkR;
+    pose.armUpL = run.armUpL; pose.armForeL = run.armForeL;
+    pose.armUpR = run.armUpR; pose.armForeR = run.armForeR;
   }
   // 手腕下压、松开、迎球。另一只手护球，变向时两臂交换职责。
   for (const sign of [-1, 1]) {
@@ -371,6 +413,11 @@ function poseDribble(rec, now, ph, sw) {
     hand[0] += (x - hand[0]) * active;
     const wrist = -(low ? 45 : 52) + 7 * (1 - height) + 2 * Math.sin(2 * Math.PI * t);
     hand[1] += (wrist - hand[1]) * active;
+    // 持球手保留 IK 跟球；另一只手用 FK 跟着步频摆，不跟着胸口附近的手位翻肘。
+    if (run) {
+      if (sign > 0) pose.armFkR = run.armFkR * (1 - active);
+      else pose.armFkL = run.armFkL * (1 - active);
+    }
   }
   return pose;
 }
@@ -388,14 +435,17 @@ function bounceStep(rec, dt, audible) {
     || Math.floor(rec.bounce) % (rec.burst ? 2 : 3) === 2);
 }
 
-function poseSlide(rec, now, ph) {
+function poseDefendMove(rec, now, ph) {
   const pose = poseDefend(now, ph, rec);
-  const f = rec.gait * 1.45 + ph;
-  const step = Math.sin(f) * 5;
-  pose.hipY = -40 + 1.6 * Math.abs(Math.sin(f));
-  pose.hipX = step * 0.7;
-  pose.footL = [-15 + step, -U.ankle - 5 * Math.max(0, Math.cos(f))];
-  pose.footR = [15 - step, -U.ankle - 5 * Math.max(0, -Math.cos(f))];
+  const cyc = defenseStepCycle(rec.gait || 0);
+  pose.hipY = -42 + cyc.bob;
+  pose.hipX = Math.sin(cyc.phase) * 1.7;
+  pose.lean = 0.14;
+  pose.headDx = -1.5;
+  pose.footL = cyc.footL;
+  pose.footR = cyc.footR;
+  pose.toeL = cyc.toeL;
+  pose.toeR = cyc.toeR;
   return pose;
 }
 
@@ -404,15 +454,17 @@ function poseDefend(now, ph, rec = {}) {
   const up = Math.sin(now / 490 + ph * 4);
   const dl = rec.defLean || 0;
   const dx = rec.defHipX || 0;
+  const sw = (rec.body && rec.body.shoulderW) || 12.5;
+  const raise = rec.onBall !== false;
   return spec({
     hipY: -40.5 + Math.abs(sh) * 1.4, hipX: sh * 2.2 + dx,
     lean: 0.12 + dl, headDx: -1 - dl * 1.5,
     footL: [-16 - dx * 0.3, -U.ankle - Math.max(0, sh) * 1.6],
     footR: [16 - dx * 0.3, -U.ankle - Math.max(0, -sh) * 1.6],
-    // 一手举起来封投篮、一手放在腰侧封路：肘弯着，不再像张开翅膀
-    handL: [-25 - dl * 12, 19 + sh * 3],
-    handR: [14, -19 - 10 * up - Math.max(0, -dl) * 18],
-    kneeL: 1, kneeR: 1, elbowL: -0.4, elbowR: 0.3,
+    // 只有贴持球人的防守人举手封投；无球防守双手放低在腰侧。
+    handL: raise ? [-25 - dl * 12, 19 + sh * 3] : [-(sw * 0.9 + 2), 23 + sh * 2],
+    handR: raise ? [14, -19 - 10 * up - Math.max(0, -dl) * 18] : [sw * 0.9 + 2, 23 - sh * 2],
+    kneeL: 1, kneeR: 1, elbowL: raise ? -0.4 : -0.55, elbowR: raise ? 0.3 : 0.55,
   });
 }
 
@@ -617,7 +669,7 @@ function targetPose(rec, now) {
     return spec({ hipY: -41, lean: 0.04, footL: [-16, -3], footR: [16, -3],
       handL: [4, 17], handR: [-4, 15], kneeL: 1, kneeR: 1 });
   }
-  if (rec.defending && rec.moving && rec.slide) return poseSlide(rec, now, ph);
+  if (rec.defending && rec.moving && rec.onBall) return poseDefendMove(rec, now, ph);
   if (rec.moving) return poseRun(rec.gait || 0, ph, 1, sw);
   if (rec.defending) return poseDefend(now, ph, rec);
   return poseIdle(now, ph, sw);
@@ -967,8 +1019,19 @@ function jointsOf(sp, b) {
   j.knR = [kR.jx, kR.jy]; j.anR = [kR.ex, kR.ey];
   const aL = ik2(j.shL[0], j.shL[1], sp.handL[0], sp.handL[1] + jy, U.upper, U.fore, sp.elbowL, 1);
   const aR = ik2(j.shR[0], j.shR[1], sp.handR[0], sp.handR[1] + jy, U.upper, U.fore, sp.elbowR, 1);
-  j.elL = [aL.jx, aL.jy]; j.haL = [aL.ex, aL.ey];
-  j.elR = [aR.jx, aR.jy]; j.haR = [aR.ex, aR.ey];
+  const arm = (ik, sh, up, fore, weight) => {
+    const k = clamp01(Number(weight) || 0);
+    if (k <= 0.001) return { elbow: [ik.jx, ik.jy], hand: [ik.ex, ik.ey] };
+    const fk = fkArmJoint(sh, up, fore);
+    return {
+      elbow: [ik.jx + (fk.elbow[0] - ik.jx) * k, ik.jy + (fk.elbow[1] - ik.jy) * k],
+      hand: [ik.ex + (fk.hand[0] - ik.ex) * k, ik.ey + (fk.hand[1] - ik.ey) * k],
+    };
+  };
+  const aLf = arm(aL, j.shL, sp.armUpL, sp.armForeL, sp.armFkL);
+  const aRf = arm(aR, j.shR, sp.armUpR, sp.armForeR, sp.armFkR);
+  j.elL = aLf.elbow; j.haL = aLf.hand;
+  j.elR = aRf.elbow; j.haR = aRf.hand;
   return j;
 }
 
@@ -1822,7 +1885,7 @@ export function createPixelCourt(host, opts = {}) {
           x: 320 + (side === 'us' ? -1 : 1) * [69, 28, 45, 15, 21][i], y: [191, 277, 149, 106, 222][i],
           tx: 320, ty: 240, dir: 1,
           phase: (hashStr(p.id) % 100) / 20, gait: 0, vx: 0, vy: 0,
-          pose: null, moving: false, defending: false,
+          pose: null, moving: false, defending: false, onBall: false,
           shooting: false, contesting: false, hasBall: false,
           ball: null, lastBall: null, headTop: null,
         };
@@ -2425,6 +2488,28 @@ export function createPixelCourt(host, opts = {}) {
     }
   }
 
+  // 只有离持球人最近的防守人算 onBall：他面向持球人并举手；无球防守不举手。
+  function refreshOnBall() {
+    if (state.shot || state.loose || state.ballHolder == null) {
+      for (const r of state.players.values()) r.onBall = false;
+      return null;
+    }
+    const offense = state.attackRight ? 'us' : 'them';
+    const holder = state.players.get(`${offense}:${state.ballHolder}`)
+      || [...state.players.values()].find((r) => r.id === state.ballHolder) || null;
+    let best = null; let bestD = Infinity;
+    if (holder) {
+      for (const r of state.players.values()) {
+        if (r.side === holder.side || r.shooting || r.contesting) continue;
+        const d = Math.hypot(r.x - holder.x, r.y - holder.y);
+        if (d < bestD) { bestD = d; best = r; }
+      }
+    }
+    const active = !state.transition && holder && best && bestD < 96;
+    for (const r of state.players.values()) r.onBall = !!active && r === best;
+    return holder;
+  }
+
   function tick(now) {
     if (!canvas.isConnected) return;
     // RAF 在 30/60/120 Hz 屏幕上间隔不同。切回后台标签时不补一大步。
@@ -2474,6 +2559,7 @@ export function createPixelCourt(host, opts = {}) {
       if (left < 7 || now - o._t0 > 6000) { state.queue.shift(); startShot(o); }
     }
 
+    const ballHolderRec = refreshOnBall();
     const att = state.attackRight ? 1 : -1;
 
     const actors = [...state.players.values()];
@@ -2525,9 +2611,12 @@ export function createPixelCourt(host, opts = {}) {
       }
       rec.exchange = null;
       rec.dt = dt;
-      rec.slide = rec.defending && dist < 76;
       if (state.transition && (rec.contesting || rec.shooting)) rec.dir = rec.contesting ? att : -att;
-      else if (rec.slide || rec.contesting) rec.dir = -att;
+      else if (rec.contesting) rec.dir = -att;
+      else if (rec.onBall && ballHolderRec) {
+        const hdx = ballHolderRec.x - rec.x;
+        rec.dir = Math.abs(hdx) > 2 ? (hdx > 0 ? 1 : -1) : -att;
+      }
       else if (rec.shooting || (!rec.defending && rec.id === state.ballHolder)
         || rec === state.pass?.from || rec === state.pass?.to) rec.dir = att;
       else if (Math.abs(dx) > 5) rec.dir = dx > 0 ? 1 : -1;

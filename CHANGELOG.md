@@ -1,11 +1,11 @@
 # 改动记录
 
-## 2026-12-17 跑动不再抱胸，站姿和防守手型也顺了
+## 2026-12-17 跑动改甩臂，防守改真碎步
 
-- **跑动摆臂**（`js/ui/court-pixel.js`）：`poseRun()` 把两臂摆幅改为贴着各自肩膀前后摆，不再在胸前交叉成抱球姿势；持球推进时非持球手沿用同一套摆臂，持球手仍被运球吸引；新增 `court-motion-check` 断言「跑动时双手不能交叉抱在胸前」。
-- **站姿与防守手型**（`js/ui/court-pixel.js`）：修正默认骨架 `kneeL` 偏好（`-1 → 1`），去掉站立、掩护、防守、最后一球防守反应里左膝反弯的怪姿势；`poseDefend()` 改成一手举高封投篮、一手放腰侧封路，`poseSlide()` 沿用该手型。
-- **人群分离脚步**（`js/ui/court-pixel.js`）：`tick()` 在 `separatePlayers()` 推挤后按实际位移补 `gaitForDistance()`，拥挤处不再原地滑步。
-- **验证**：`npm test` 13 套全绿、`npm run build` 通过；CDP 逐帧截跑动、持球推进、站立、防守、滑步、投篮姿势核对。
+- **跑动摆臂**（`js/ui/court-pixel.js`）：`poseRun()` 改用 `runArmFk()` + `jointsOf()` 的 FK 摆臂：肩绕身体两侧前后摆，肘固定弯 1.2 弧度，肘在肩下，左右反相；`poseDribble()` 只让持球手继续用 IK 追球，非持球手沿用 FK；`court-motion-check` 新增 FK 手肘、不越中线、左右反相断言。
+- **站姿与防守手型**（`js/ui/court-pixel.js`）：修正默认骨架 `kneeL` 偏好（`-1 → 1`）；`refreshOnBall()` 只把离持球人 96 像素内最近的防守人标为 `onBall`，`poseDefend()` 让 `onBall` 一手举高封投并面向持球人，无球防守双手放低到腰侧；`jointsOf()` 增加 IK/FK 手臂混合权重。
+- **防守脚步与人群分离**（`js/ui/court-pixel.js`）：删除统一 `poseSlide()`，新增 `defenseStepCycle()` 与 `poseDefendMove()`：贴身防守用短步幅、1.5 倍步频的真实碎步，无球补位走正常跑动，到位收步；`separatePlayers()` 按实际位移补步频；`court-motion-check` 新增防守举手机制与碎步交替离地断言。
+- **验证**：`npm test` 13 套全绿、`npm run build` 通过；CDP 逐帧截跑动、持球推进、站立、对位防守、无球防守与碎步核对。
 
 ## 2026-12-17 最后一球先做动作，社媒选人更顺手
 

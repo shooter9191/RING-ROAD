@@ -6,7 +6,9 @@ import { makeOpponent, teamFromSnapshot } from '../js/sim/engine.js';
 import { POOL } from '../js/data/players.js';
 import { lookOf } from '../js/data/player-looks.js';
 import { hasPhoto } from '../js/ui/photo.js';
-import { createPixelCourt, threePointLine, ik2 } from '../js/ui/court-pixel.js';
+import {
+  createPixelCourt, threePointLine, ik2, runArmFk, fkArmJoint, defenseStepCycle,
+} from '../js/ui/court-pixel.js';
 
 // 手腕经过肩膀前方时，肘不能突然从身体一侧跳到另一侧。
 for (const side of [-1, 1]) {
@@ -336,19 +338,70 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   return { count, sent, shot, planted };
 }
 
-// 无球直跑时，两只手分别以自己的肩为基准，半个周期后互换摆幅。
+// 跑动摆臂走 FK：肘保持在肩下，双手不过身体中线，左右反相。
 {
   const { state, tick, directSeq, player } = court();
   directSeq({ side: 'us', off: 'fast', handler: 'a0', shooter: 'a1', steps: [] });
+  let sawFk = false;
   for (let i = 0; i < 32; i++) {
     tick();
     const r = player('a1');
     if (i < 8 || !r.moving || r.exchange || state.shot) continue;
     const p = r.pose;
+    if (p.armFkL === 1 && p.armFkR === 1) sawFk = true;
     const middle = (p.handL[0] + p.handR[0]) / 2 - 28 * Math.sin(p.lean);
     assert.ok(Math.abs(middle - 5) < 0.1, '左右手的平均位置保持在肩前，不能一起甩到身后');
     assert.ok(p.handR[0] - p.handL[0] > 6, '跑动时双手不能交叉抱在胸前');
   }
+  assert.ok(sawFk, '跑动摆臂切到 FK');
+  for (const phase of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+    const a = runArmFk(phase);
+    assert.equal(a.armFkL, 1); assert.equal(a.armFkR, 1);
+    assert.ok(Math.abs((a.armForeL - a.armUpL) - 1.2) < 1e-9, '肘固定保持弯曲');
+    assert.ok(Math.abs((a.armForeR - a.armUpR) - 1.2) < 1e-9, '肘固定保持弯曲');
+    const sl = [-12.5, -70]; const sr = [12.5, -70];
+    const jl = fkArmJoint(sl, a.armUpL, a.armForeL);
+    const jr = fkArmJoint(sr, a.armUpR, a.armForeR);
+    assert.ok(jl.elbow[1] > sl[1] && jr.elbow[1] > sr[1], '手肘不能翻到肩膀上面');
+    assert.ok(jl.hand[0] < sr[0] && jr.hand[0] > sl[0], '跑动摆臂不过身体中线');
+  }
+  const f1 = runArmFk(Math.PI / 2); const f2 = runArmFk(Math.PI * 1.5);
+  assert.ok(f1.armUpL < 0 && f1.armUpR > 0 && f2.armUpL > 0 && f2.armUpR < 0, '左右臂反相摆动');
+}
+
+// 只有离持球人最近的防守人举手并面向持球人；无球防守双手放低。
+{
+  const { state, tick, player } = court();
+  const place = (id, x, y) => {
+    const r = player(id);
+    r.x = x; r.y = y; r.tx = x; r.ty = y; r.vx = 0; r.vy = 0;
+  };
+  place('a0', 300, 190); place('a1', 200, 100); place('a2', 200, 220);
+  place('a3', 400, 100); place('a4', 400, 260);
+  place('b0', 340, 190); place('b1', 470, 110); place('b2', 470, 230);
+  place('b3', 520, 170); place('b4', 520, 250);
+  state.ballHolder = 'a0';
+  for (let i = 0; i < 14; i++) tick();
+  const defenders = [...state.players.values()].filter(r => r.side === 'them');
+  assert.equal(defenders.filter(r => r.onBall).length, 1, '同时只有一个贴身防守人');
+  const on = player('b0'); const off = player('b1');
+  assert.ok(on.onBall && !off.onBall, '离持球人最近的防守人负责对位');
+  assert.equal(on.dir, -1, '持球防守人面向持球人');
+  assert.ok(on.pose.handR[1] < -65, '持球防守人举手封投');
+  assert.ok(off.pose.handL[1] > -55 && off.pose.handR[1] > -55, '无球防守人双手放低');
+}
+
+// 防守移动用短碎步：步频比跑动快，左右脚交替离地。
+{
+  assert.ok(Math.abs(defenseStepCycle(1).phase - 1.5) < 1e-9, '防守碎步按短步幅加快步频');
+  let liftL = false; let liftR = false;
+  for (let i = 0; i < 24; i++) {
+    const c = defenseStepCycle(i * 0.22);
+    if (c.footL[1] < -3.5) liftL = true;
+    if (c.footR[1] < -3.5) liftR = true;
+    assert.ok(Math.abs(c.footL[0]) <= 24.01 && Math.abs(c.footR[0]) <= 24.01, '防守碎步脚不甩开');
+  }
+  assert.ok(liftL && liftR, '防守碎步左右脚交替离地');
 }
 const right = runPlay('three', 'switch');
 const left = runPlay('three', 'switch', 'them');
