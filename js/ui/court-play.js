@@ -208,7 +208,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
   let action;
   let activeBeat = null;
   // 目标点查重：两个人不能把同一个点当成目标，否则每帧被推开又吸回来会原地抖。
-  function spread(list, gap = 22) {
+  function spread(list, gap = 30) {
     const minX = att > 0 ? 326 : 34;
     const maxX = att > 0 ? 606 : 314;
     for (let i = 0; i < list.length; i++) {
@@ -240,7 +240,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
       for (const m of setupFrame) {
         mark(m.r, m.d, m.l, false);
       }
-      spread(off, 20);
+      spread(off, 30);
       return;
     }
     if (beat.frame) {
@@ -248,7 +248,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
         mark(m.r, m.d, m.l, m.burst);
         if (m.screen) m.r.screening = true;
       }
-      spread(off, 20);
+      spread(off, 30);
       return;
     }
     if (setupFrame && action === 'pass') {
@@ -257,7 +257,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
         [to.tx, to.ty] = finish;
         to.burst = true;
       }
-      spread(off, 20);
+      spread(off, 30);
       return;
     }
     if (action === 'setup') {
@@ -367,7 +367,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
       }
       if (!beat.entry && beat.from === pg.id && pg !== fin) mark(pg, 195, paint ? 53 : -8);
     }
-    spread(off, 20);
+    spread(off, 30);
   }
 
   function defend(holder) {
@@ -398,15 +398,15 @@ export function createPlay(seq, shot, players, hoop, flank) {
         r.ty = o.y + (o.ty - o.y) * recover + (200 - o.y) * (pressure ? 0.08 : 0.19);
         if (action === 'use' && !switched && o === user && !pressure) {
           const screenBy = big || user;
-          r.tx = screenBy.tx + att * 22;
-          r.ty = screenBy.ty - flank * 22;
+          r.tx = screenBy.tx + att * 32;
+          r.ty = screenBy.ty - flank * 30;
         }
       }
       r.tx = Math.max(minX, Math.min(maxX, r.tx));
       // 防守人不会跑进站稳的掩护者体内。
       for (const scr of screening) {
-        if (scr !== o && Math.hypot(r.tx - scr.tx, r.ty - scr.ty) < 24) {
-          r.tx = scr.tx + att * 24;
+        if (scr !== o && Math.hypot(r.tx - scr.tx, r.ty - scr.ty) < 32) {
+          r.tx = scr.tx + att * 32;
         }
       }
       // 假动作、反跑、假手递手骗得防守人先迈错半步；只是走位，不改出手结果。
@@ -418,7 +418,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
       r.ty = Math.max(106, Math.min(293, r.ty));
       r.tx = Math.max(minX, Math.min(maxX, r.tx));
     }
-    spread(def, 23);
+    spread(def, 30);
   }
   return { steps, target, defend, finish, setupFrame, label: pb?.label || '', play: playName };
 }

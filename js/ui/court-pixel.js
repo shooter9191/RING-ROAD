@@ -67,6 +67,39 @@ export function playerRunSpeed(pace = 1) {
   const p = Number.isFinite(Number(pace)) ? Number(pace) : 1;
   return 46 * Math.max(0.94, Math.min(1.1, 0.98 + (p - 1) * 0.06));
 }
+
+const POS_SPEED = { PG: 1.07, SG: 1.05, SF: 1.0, PF: 0.96, C: 0.94 };
+
+/** 球员速度档案：位置、身体、控球、防守属性决定最高速、加速、持球速度和横移速度。 */
+export function athleteProfile(p) {
+  const r = p && p.r ? p.r : {};
+  const num = (v, fallback = 60) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+  const pos = p && POS_SPEED[p.pos] ? p.pos : 'SF';
+  const phys = num(r.phys); const play = num(r.play); const defense = num(r.def);
+  return {
+    top: Math.max(0.86, Math.min(1.12, POS_SPEED[pos] + (phys - 60) * 0.0014)),
+    accel: Math.max(5.4, Math.min(10.4, 7.4 + (phys - 60) * 0.022 + (pos === 'PG' || pos === 'SG' ? 0.7 : 0))),
+    handle: Math.max(0.78, Math.min(0.92, 0.83 + (play - 60) * 0.0016)),
+    shuffle: Math.max(0.82, Math.min(0.96, 0.88 + (defense - 60) * 0.001)),
+  };
+}
+
+/** 运球节奏（次/秒）：转身试探慢，推进越快拍球越快，持球好的人节奏更稳。 */
+export function dribbleCadence(speed, handle = 0.83, driving = false) {
+  if (driving) return 2.7;
+  const sp = Math.max(0, Number(speed) || 0);
+  const skill = clamp01(((Number(handle) || 0.83) - 0.78) / 0.14);
+  return Math.max(0.8, 1.05 + Math.min(1.25, sp / 45) + skill * 0.25);
+}
+
+/** 空位接球直接起：防守人离得够远，且当前脚下就在正常射程内，不再慢跑去固定出手点。 */
+export function quickShotFor(pts, dist, defenderDist) {
+  const d = Number(dist) || 0;
+  const dd = Number(defenderDist) || 0;
+  if (dd < 42) return false;
+  if ((pts || 2) >= 3) return d >= 128 && d <= 330;
+  return d >= 118 && d <= 270;
+}
 const RUN_STRIDE = 15;                 // 跑动时脚在身体前后摆动的幅度（骨骼单位）
 const DEF_STRIDE = 10;                 // 防守碎步更短，频率更快；仍按实际位移推进
 
@@ -464,7 +497,8 @@ function poseDribble(rec, now, ph, sw) {
 function bounceStep(rec, dt, audible) {
   const speed = Math.hypot(rec.vx, rec.vy);
   const prev = rec.bounce || 0;
-  rec.bounce = prev + dt * (rec.burst || rec.gather ? 2.55 : 1.68 + Math.min(speed, 55) / 95);
+  const prof = rec.speedProfile || athleteProfile(rec.p);
+  rec.bounce = prev + dt * dribbleCadence(speed, prof.handle, !!(rec.burst || rec.gather));
   if (Math.floor(rec.bounce) === Math.floor(prev)) return;
   if (audible) Sfx.dribble?.(rec.burst || rec.gather ? 0.55 : 0.42);
   if (rec.cross) rec.hand = -(rec.hand || 1);
@@ -2268,11 +2302,21 @@ export function createPixelCourt(host, opts = {}) {
       return;
     }
     const pts = o.pts || 2;
+    const defSide = o.side === 'us' ? 'them' : 'us';
+    let nearDefDist = 1e9;
+    for (const rec of state.players.values()) {
+      if (rec.side !== defSide) continue;
+      nearDefDist = Math.min(nearDefDist, Math.hypot(rec.x - shooter.x, rec.y - shooter.y));
+    }
+    const quick = !o.blocked && quickShotFor(pts, Math.hypot(hoop.x - shooter.x, hoop.y - shooter.y), nearDefDist);
     const n = hashStr(`${o.key}#${++state.shotNo}`);
     const table = pts >= 3 ? SPOT3 : SPOT2;
     const spots = table[shooter.pos] || table.SF;
     const base = spots[n % spots.length];
-    o.spot = o.finish || [state.attackRight ? base[0] : W - base[0], base[1]];
+    // 空位接到球就在脚下起，不再慢悠悠跑去固定出手点；被贴防才照常找点。
+    o.spot = quick ? [shooter.x, shooter.y]
+      : o.finish || [state.attackRight ? base[0] : W - base[0], base[1]];
+    o.quick = quick;
     o.roll = (n >> 3) % 100;
     o.att = att;
     o.hoop = state.attackRight ? 'right' : 'left';
@@ -2284,8 +2328,8 @@ export function createPixelCourt(host, opts = {}) {
       const chance = d < 80 ? 64 : d < 100 ? 42 : 24;
       o.kind = o.made && o.roll < chance + (sig === 'power' ? 16 : 0) ? 'dunk' : 'layup';
     }
+    if (o.kind !== 'jump') o.quick = false;
     // 离出手点最近的防守人去贴防
-    const defSide = o.side === 'us' ? 'them' : 'us';
     let best = null; let bd = 1e9;
     for (const rec of state.players.values()) {
       if (rec.side !== defSide) continue;
@@ -2351,7 +2395,8 @@ export function createPixelCourt(host, opts = {}) {
     shooter.tx = shooter.x;
     shooter.ty = shooter.y;
     shooter.shootStart = now;
-    shooter.shootDur = (kind === 'dunk' ? DUNK_ANIM : kind === 'layup' ? LAYUP_ANIM : SHOT_ANIM) / pace;
+    const animDur = kind === 'dunk' ? DUNK_ANIM : kind === 'layup' ? LAYUP_ANIM : o.quick ? 840 : SHOT_ANIM;
+    shooter.shootDur = animDur / pace;
     shooter.dir = att;
     // 扣篮要跳多高才够得到筐：按身高算，矮个子跳得更高
     shooter.dunkJump = Math.max(40, (RIM_H + 4) / (SPRITE * shooter.body.hs) - 97);
@@ -2401,6 +2446,7 @@ export function createPixelCourt(host, opts = {}) {
       glass: kind === 'layup' ? [hoop.x + att * 10, hoop.y - RIM_H - 9] : null,
       far: shooter.y < 165,
       blocked: !!o.blocked && kind === 'jump', def,
+      quick: !!o.quick,
       from: null,                         // 出手那一帧才记
     };
   }
@@ -2726,13 +2772,27 @@ export function createPixelCourt(host, opts = {}) {
       const beforeX = rec.x; const beforeY = rec.y;
       const dx = rec.tx - rec.x; const dy = rec.ty - rec.y;
       const dist = Math.hypot(dx, dy);
-      const oldV = Math.hypot(rec.vx || 0, rec.vy || 0);
+      if (rec._profileFor !== rec.p) { rec._profileFor = rec.p; rec.speedProfile = athleteProfile(rec.p); }
+      const prof = rec.speedProfile;
       // 换边时无球队员先跑通两翼。落入半场后按战术节奏变速。
       const sprint = state.director && dist > 126 && rec.id !== state.ballHolder;
-      let speed = playerRunSpeed(pace) * (sprint ? 1.4 : rec.burst ? 1.27 : rec.gather || rec.rebStart ? 1.22 : 1);
+      let speed;
       if (state.transition) {
         speed = rec.id === state.ballHolder ? 94 : rec.defending ? 127 : 116;
         if (rec.shooting || rec.contesting) speed = 0;
+      } else {
+        speed = playerRunSpeed(pace) * prof.top;
+        const holding = !rec.defending && state.ballHolder != null && rec.id === state.ballHolder;
+        if (holding) {
+          const guard = state.onBallKey ? state.players.get(state.onBallKey) : null;
+          const tight = guard && Math.hypot(guard.x - rec.x, guard.y - rec.y) < 34;
+          speed *= prof.handle * (tight ? 0.86 : 1);
+        } else if (rec.defending) {
+          speed *= rec.onBall ? prof.shuffle : 0.97;
+        }
+        if (sprint) speed *= 1.32;
+        else if (rec.burst) speed *= 1.16;
+        if (rec.gather || rec.rebStart) speed *= 1.22;
       }
       const ease = Math.min(1, 0.45 + dist / 67);
       const wantV = dist > 0.01 ? speed * ease / dist : 0;
@@ -2741,10 +2801,15 @@ export function createPixelCourt(host, opts = {}) {
       const wantY = dy * wantV + rec.avoidY * avoid;
       const strideScale = runStrideScale(dist, Math.hypot(wantX, wantY), rec.onBall);
       rec.runStride = strideScale;
-      // 速度慢慢加上去、慢慢收住，变向不瞬间硬拐。
-      const k = 1 - Math.exp(-dt * 8);
-      let vx = (rec.vx || 0) + (wantX - (rec.vx || 0)) * k;
-      let vy = (rec.vy || 0) + (wantY - (rec.vy || 0)) * k;
+      // 每个球员有不同加速；急停、变向先减速再起步，不瞬间硬拐。
+      const curVx = rec.vx || 0; const curVy = rec.vy || 0;
+      const curMag = Math.hypot(curVx, curVy);
+      const wantMag = Math.hypot(wantX, wantY);
+      const reversing = curMag > 0.1 && wantMag > 0.1 && (curVx * wantX + curVy * wantY) < 0;
+      const rate = prof.accel * (reversing ? 1.8 : wantMag < curMag ? 1.65 : 1);
+      const k = 1 - Math.exp(-dt * rate);
+      let vx = curVx + (wantX - curVx) * k;
+      let vy = curVy + (wantY - curVy) * k;
       const vlen = Math.hypot(vx, vy);
       if (vlen > speed) { vx = vx / vlen * speed; vy = vy / vlen * speed; }
       let stepX = vx * dt; let stepY = vy * dt;
@@ -2765,9 +2830,9 @@ export function createPixelCourt(host, opts = {}) {
         rec.vx = vx; rec.vy = vy;
       }
       // 到位吸附、撞人让位那一下也算位移；否则身体动了腿还停在原地。
-      const actual = Math.hypot(rec.x - beforeX, rec.y - beforeY);
-      if (actual > 0.001) rec.gait = (rec.gait || 0) + gaitForDistance(actual, rec.body ? rec.body.ws : 1, strideScale);
-      rec.moving = actual > 0.12 || dist > 1.2 || oldV > 4;
+      rec._selfFromX = beforeX; rec._selfFromY = beforeY;
+      rec._selfMoved = Math.hypot(rec.x - beforeX, rec.y - beforeY);
+      rec._selfWanted = dist;
       rec.exchange = null;
       rec.dt = dt;
       if (state.transition && (rec.contesting || rec.shooting)) rec.dir = rec.contesting ? att : -att;
@@ -2792,7 +2857,6 @@ export function createPixelCourt(host, opts = {}) {
       if (rec.rebStart && now - rec.rebStart > (rec.rebDur || 640)) rec.rebStart = 0;
     }
 
-    const preSep = actors.map((rec) => [rec.x, rec.y]);
     separatePlayers(actors, {
       protected: [holderNow, state.pass?.to, state.pass?.from].filter(Boolean),
     });
@@ -2805,13 +2869,29 @@ export function createPixelCourt(host, opts = {}) {
       }
       holderNow.y = Math.max(96, Math.min(296, holderNow.y));
     }
-    for (let i = 0; i < actors.length; i++) {
-      const rec = actors[i];
-      const shift = Math.hypot(rec.x - preSep[i][0], rec.y - preSep[i][1]);
-      if (shift > 0.25) {
-        rec.gait = (rec.gait || 0) + gaitForDistance(shift, rec.body ? rec.body.ws : 1, rec.runStride || 1);
-        if (shift > 0.45) rec.moving = true;
+    for (const rec of actors) {
+      const fx = rec._selfFromX == null ? rec.x : rec._selfFromX;
+      const fy = rec._selfFromY == null ? rec.y : rec._selfFromY;
+      const self = rec._selfMoved || 0;
+      const wanted = rec._selfWanted || 0;
+      const net = Math.hypot(rec.x - fx, rec.y - fy);
+      const jammed = wanted > 1.2 && self > 0.005 && net < self * 0.4;
+      // 步态只跟主动移动走：到位被挡住、站立被挤开都不驱动腿。
+      const gaitMove = self > 0.005 && !jammed ? Math.min(net, self * 1.4) : 0;
+      if (gaitMove > 0.001) rec.gait = (rec.gait || 0) + gaitForDistance(gaitMove, rec.body ? rec.body.ws : 1, rec.runStride || 1);
+      const tvx = self > 0.005 && !jammed && dt > 0 ? (rec.x - fx) / dt : 0;
+      const tvy = self > 0.005 && !jammed && dt > 0 ? (rec.y - fy) / dt : 0;
+      const ka = dt > 0 ? 1 - Math.exp(-dt * (jammed ? 20 : 14)) : 0;
+      rec.animVx = (rec.animVx || 0) + (tvx - (rec.animVx || 0)) * ka;
+      rec.animVy = (rec.animVy || 0) + (tvy - (rec.animVy || 0)) * ka;
+      const animSpeed = Math.hypot(rec.animVx || 0, rec.animVy || 0);
+      if (rec.moving) {
+        if (animSpeed < 2.5) rec.moving = false;
+      } else if (animSpeed > 5.5) {
+        rec.moving = true;
       }
+      rec._selfMoved = 0;
+      rec._selfWanted = 0;
     }
     const holder = !state.shot && !state.loose && state.ballHolder
       ? state.players.get(`${state.attackRight ? 'us' : 'them'}:${state.ballHolder}`)

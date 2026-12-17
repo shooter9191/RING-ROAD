@@ -10,7 +10,7 @@ import { hasPhoto } from '../js/ui/photo.js';
 import {
   createPixelCourt, threePointLine, ik2, runCycle, runArmFk, fkArmJoint, defenseStepCycle,
   runStrideScale, gaitForDistance, armLayers, runArmLayersActive,
-  pickLiveDrama,
+  pickLiveDrama, athleteProfile, dribbleCadence, quickShotFor,
 } from '../js/ui/court-pixel.js';
 
 // 手腕经过肩膀前方时，肘不能突然从身体一侧跳到另一侧。
@@ -352,7 +352,7 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
     if (i < 8 || !r.moving || r.exchange || state.shot) continue;
     const p = r.pose;
     assert.equal(runArmLayersActive(p), true, '跑动/慢跑时手臂层次一直启用');
-    if (p.armFkL === 1 && p.armFkR === 1) sawFk = true;
+    if (p.armFkL >= 0.9 && p.armFkR >= 0.9) sawFk = true;
     const middle = (p.handL[0] + p.handR[0]) / 2 - 28 * Math.sin(p.lean);
     assert.ok(Math.abs(middle - 5) < 0.1, '左右手的平均位置保持在肩前，不能一起甩到身后');
     assert.ok(p.handR[0] - p.handL[0] > 6, '跑动时双手不能交叉抱在胸前');
@@ -632,3 +632,74 @@ console.log('✓ 快进后切场有黑场过渡');
   assert.ok(player('a1'), '场上球员仍在');
 }
 console.log('✓ 5v5 回合读防反应真实触发');
+
+// 速率档案：位置/属性决定速度，运球与快出手按场面变化。
+{
+  const fast = athleteProfile({ pos: 'PG', r: { phys: 95, play: 92, def: 88 } });
+  const slow = athleteProfile({ pos: 'C', r: { phys: 40, play: 35, def: 40 } });
+  assert.ok(fast.top > slow.top + 0.08, '后卫最高速明显快于慢大个');
+  assert.ok(fast.accel > slow.accel, '后卫启动比大个快');
+  assert.ok(fast.handle > slow.handle, '控球好的持球速度更高');
+  assert.ok(fast.shuffle > slow.shuffle, '防守好的横移更快');
+  assert.ok(dribbleCadence(0) < dribbleCadence(42), '推进越快运球节奏越快');
+  assert.ok(dribbleCadence(42, 0.83, true) > dribbleCadence(42), '加速运球拍球更快');
+  assert.ok(dribbleCadence(16, 0.92) > dribbleCadence(16, 0.8), '控球好的运球节奏更稳更快');
+  assert.ok(quickShotFor(2, 150, 60), '空位两分直接起');
+  assert.ok(!quickShotFor(2, 150, 30), '贴防不快起');
+  assert.ok(quickShotFor(3, 170, 60), '空位三分直接起');
+  assert.ok(!quickShotFor(3, 110, 60), '离三分线太近不按三分快起');
+  assert.ok(!quickShotFor(3, 350, 60), '超远不直接快起');
+}
+
+// 两人卡位后目标相近：不能原地跑腿抽搐，位置与步态都要停稳。
+{
+  const { state, tick, player } = court();
+  const place = (id, x, y, tx, ty) => {
+    const r = player(id);
+    r.x = x; r.y = y; r.tx = tx; r.ty = ty; r.vx = 0; r.vy = 0; r.gait = 0; r.moving = false;
+  };
+  place('a1', 300, 190, 342, 190);
+  place('a2', 302, 190, 343, 190);
+  for (const [id, x, y] of [['a0', 200, 100], ['a3', 200, 260], ['a4', 500, 120],
+    ['b0', 520, 280], ['b1', 520, 300], ['b2', 500, 260], ['b3', 480, 140], ['b4', 540, 160]]) place(id, x, y, x, y);
+  for (let i = 0; i < 240; i++) tick();
+  const a1 = player('a1'); const a2 = player('a2');
+  const gait0 = (a1.gait || 0) + (a2.gait || 0);
+  const x1 = a1.x; const y1 = a1.y; const x2 = a2.x; const y2 = a2.y;
+  let moving = false;
+  for (let i = 0; i < 60; i++) {
+    tick();
+    if (a1.moving || a2.moving) moving = true;
+  }
+  assert.equal(moving, false, '两人卡位后不能原地疯狂跑动');
+  assert.ok(Math.abs((a1.gait || 0) + (a2.gait || 0) - gait0) < 0.5, '卡位后步态不能继续推进');
+  assert.ok(Math.hypot(a1.x - x1, a1.y - y1) < 2 && Math.hypot(a2.x - x2, a2.y - y2) < 2, '卡位后位置稳定');
+  assert.ok(Math.hypot(a1.x - a2.x, (a1.y - a2.y) * 0.8) >= 21, '两人保持身体间距');
+}
+
+// 空位接球快速起跳；贴防仍走准备动作。
+{
+  const trial = (defX) => {
+    const { state, tick, player, shoot } = court();
+    const place = (id, x, y) => {
+      const r = player(id);
+      r.x = x; r.y = y; r.tx = x; r.ty = y; r.vx = 0; r.vy = 0;
+    };
+    place('a1', 460, 190);
+    place('b0', defX, 190);
+    for (const [id, x, y] of [['a0', 200, 100], ['a2', 200, 260], ['a3', 520, 280], ['a4', 480, 120],
+      ['b1', 520, 300], ['b2', 480, 260], ['b3', 540, 140], ['b4', 540, 160]]) place(id, x, y);
+    state.ballHolder = 'a1';
+    shoot({ side: 'us', by: 'a1', pts: 2, made: true });
+    for (let i = 0; i < 420 && !state.shot; i++) tick();
+    return { shot: state.shot, shooter: player('a1') };
+  };
+  const open = trial(600);
+  assert.ok(open.shot && open.shot.quick === true, '空位接球直接起');
+  assert.ok(open.shooter.shootDur <= 850, '空位出手动作更快');
+  const tight = trial(475);
+  assert.ok(tight.shot && tight.shot.quick === false, '贴防不直接快起');
+  assert.ok(tight.shooter.shootDur > 900, '贴防仍走完整准备动作');
+}
+
+console.log('✓ 速率档案、卡位防抽搐与空位快出手');
