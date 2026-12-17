@@ -392,10 +392,13 @@ export function createPlay(seq, shot, players, hoop, flank) {
         r.ty = fin.y - flank * 26;
       } else {
         // 反应跟实际位置走，快攻时先退守篮下。过掩护时盯人挤过，换防延续到出手。
-        const back = pressure ? 26 : o === ball ? 32 : 35;
+        const onBall = o === ball;
+        const back = pressure ? (onBall ? 22 : 38) : onBall ? 27 : 48;
         const recover = action === 'setup' && !pressure ? 0.63 : 0;
         r.tx = o.x + (o.tx - o.x) * recover + att * back;
-        r.ty = o.y + (o.ty - o.y) * recover + (200 - o.y) * (pressure ? 0.08 : 0.19);
+        r.ty = o.y + (o.ty - o.y) * recover
+          + (200 - o.y) * (pressure ? 0.08 : onBall ? 0.2 : 0.28)
+          + (onBall ? 0 : (200 - ball.y) * 0.04);
         if (action === 'use' && !switched && o === user && !pressure) {
           const screenBy = big || user;
           r.tx = screenBy.tx + att * 32;
@@ -444,6 +447,45 @@ export function spacing(players, holder = null) {
       if (a === holder) { b.avoidX -= x; b.avoidY -= y; }
       else if (b === holder) { a.avoidX += x; a.avoidY += y; }
       else { a.avoidX += x; a.avoidY += y; b.avoidX -= x; b.avoidY -= y; }
+    }
+  }
+}
+
+// 跨队目标也要拉开：防守人和进攻人把同一个点当目标时，避让会把两人
+// 每帧推开又吸回来，画面就是两个人在原地抽搐。持球/出手/掩护的目标保持不动。
+export function spreadTargets(players, holder = null, gap = 28) {
+  const fixed = r => r === holder || r.shooting || r.gather || r.contesting || r.screening;
+  for (let pass = 0; pass < 8; pass++) {
+    let moved = false;
+    const shiftX = new Map();
+    const shiftY = new Map();
+    for (let i = 0; i < players.length; i++) {
+      const a = players[i];
+      for (let j = i + 1; j < players.length; j++) {
+        const b = players[j];
+        const dx = b.tx - a.tx;
+        const dy = b.ty - a.ty;
+        const d = Math.hypot(dx, dy * 0.8);
+        if (d >= gap) continue;
+        const fa = fixed(a);
+        const fb = fixed(b);
+        if (fa && fb) continue;
+        const wa = fa ? 0 : fb ? 1 : 0.5;
+        const ux = d > 0.01 ? dx / d : 0;
+        const uy = d > 0.01 ? dy / d : (String(a.id) < String(b.id) ? 1 : -1);
+        const push = gap - d;
+        shiftX.set(a, (shiftX.get(a) || 0) - ux * push * wa);
+        shiftY.set(a, (shiftY.get(a) || 0) - uy * push * wa);
+        shiftX.set(b, (shiftX.get(b) || 0) + ux * push * (1 - wa));
+        shiftY.set(b, (shiftY.get(b) || 0) + uy * push * (1 - wa));
+        moved = true;
+      }
+    }
+    if (!moved) break;
+    // 同一轮先算完再一起挪，避免处理顺序不同导致左右半场微差。
+    for (const r of players) {
+      r.tx += shiftX.get(r) || 0;
+      r.ty += shiftY.get(r) || 0;
     }
   }
 }

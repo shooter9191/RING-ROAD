@@ -13,7 +13,7 @@ import { VIRTUAL_ATLAS } from '../data/virtual-face.js';
 import { FACE_ATLAS } from '../data/face-atlas.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { Sfx } from './audio.js';
-import { createPlay, spacing, separatePlayers, startBreak } from './court-play.js';
+import { createPlay, spacing, spreadTargets, separatePlayers, startBreak } from './court-play.js';
 
 const W = 640;
 const H = 360;
@@ -68,7 +68,7 @@ export function playerRunSpeed(pace = 1) {
   return 46 * Math.max(0.94, Math.min(1.1, 0.98 + (p - 1) * 0.06));
 }
 
-const POS_SPEED = { PG: 1.07, SG: 1.05, SF: 1.0, PF: 0.96, C: 0.94 };
+const POS_SPEED = { PG: 1.14, SG: 1.09, SF: 1.0, PF: 0.92, C: 0.84 };
 
 /** 球员速度档案：位置、身体、控球、防守属性决定最高速、加速、持球速度和横移速度。 */
 export function athleteProfile(p) {
@@ -77,10 +77,10 @@ export function athleteProfile(p) {
   const pos = p && POS_SPEED[p.pos] ? p.pos : 'SF';
   const phys = num(r.phys); const play = num(r.play); const defense = num(r.def);
   return {
-    top: Math.max(0.86, Math.min(1.12, POS_SPEED[pos] + (phys - 60) * 0.0014)),
-    accel: Math.max(5.4, Math.min(10.4, 7.4 + (phys - 60) * 0.022 + (pos === 'PG' || pos === 'SG' ? 0.7 : 0))),
-    handle: Math.max(0.78, Math.min(0.92, 0.83 + (play - 60) * 0.0016)),
-    shuffle: Math.max(0.82, Math.min(0.96, 0.88 + (defense - 60) * 0.001)),
+    top: Math.max(0.78, Math.min(1.24, POS_SPEED[pos] + (phys - 60) * 0.002)),
+    accel: Math.max(4.4, Math.min(12, 7.2 + (phys - 60) * 0.035 + (pos === 'PG' || pos === 'SG' ? 0.8 : 0))),
+    handle: Math.max(0.68, Math.min(0.98, 0.82 + (play - 60) * 0.0022)),
+    shuffle: Math.max(0.70, Math.min(1.02, 0.86 + (defense - 60) * 0.0018)),
   };
 }
 
@@ -96,9 +96,9 @@ export function dribbleCadence(speed, handle = 0.83, driving = false) {
 export function quickShotFor(pts, dist, defenderDist) {
   const d = Number(dist) || 0;
   const dd = Number(defenderDist) || 0;
-  if (dd < 42) return false;
-  if ((pts || 2) >= 3) return d >= 128 && d <= 330;
-  return d >= 118 && d <= 270;
+  if (dd < 38) return false;
+  if ((pts || 2) >= 3) return d >= 145 && d <= 345;
+  return d >= 72 && d <= 335;
 }
 const RUN_STRIDE = 15;                 // 跑动时脚在身体前后摆动的幅度（骨骼单位）
 const DEF_STRIDE = 10;                 // 防守碎步更短，频率更快；仍按实际位移推进
@@ -711,6 +711,22 @@ function passBall(pass) {
     y: p.y + (ty - p.y) * k - 4 * arc * k * (1 - k),
     groundY: p.groundY + (to.y - p.groundY) * k, spin: k * 4,
   };
+}
+
+/** 球在球员身后时，该球员要在球之后重画，按脚底 y 判前后景。 */
+export function ballBehind(rec, ball) {
+  return !!(rec && ball && Number.isFinite(ball.groundY) && rec.y > ball.groundY);
+}
+
+/** 球正在穿过篮筐时返回那一侧，用来把网和筐前沿盖在球上。 */
+export function ballAtRimEntry(ball) {
+  if (!ball || !Number.isFinite(ball.x) || !Number.isFinite(ball.y)) return null;
+  for (const side of ['left', 'right']) {
+    const h = HOOPS[side];
+    const rimY = h.y - RIM_H;
+    if (Math.abs(ball.x - h.x) <= 18 && ball.y > rimY - 1 && ball.y < rimY + 26) return side;
+  }
+  return null;
 }
 
 function targetPose(rec, now) {
@@ -1884,30 +1900,34 @@ function drawCourt(g, colors, center) {
 }
 
 // 以球路终点为原点，左右半场和关键球特写共用玻璃板、悬臂和绳网。
-function basket(g, height, flash, kick) {
+function basket(g, height, flash, kick, frontOnly = false) {
   const ink = '#0b1424';
   const line = (points, width, color) => strokePoly(g, points, width, color);
   const panel = (points, color) => fillPoly(g, points, color, ink, 1);
   g.lineJoin = 'round';
   g.lineCap = 'round';
-  oval(g, 43, height - 2, 19, 4, '#0006');
-  panel([[37, height-5], [43, 13], [19, 1], [20,-8], [52, 7], [49, height-4]], '#40536b');
-  line([[46,height-20],[48,11],[20,-3]], 2, '#9eb4cb');
-  line([[23,3],[43,37]], 4, ink);
-  line([[24,3],[44,37]], 1.5, '#829ab1');
-  panel([[32,height-44],[47,height-47],[56,height-43],[56,height-2],[39,height+2],[32,height-2]], '#182d4c');
-  fillPoly(g,[[32,height-44],[39,height-40],[39,height+1],[32,height-2]],'#325584');
-  line([[34,height-41],[39,height-38],[53,height-41]], 1.6, '#7db4ea');
-  for (const y of [21, 27]) line([[43,height-y],[47,height-y-4],[51,height-y-2]], 1.8, '#a9d5ff');
-  g.translate(0, kick * 1.4);
-  panel([[10,-20],[31,-31],[34,-29],[34,8],[13,19],[10,17]], '#223a57');
-  fillPoly(g, [[10,-20],[31,-31],[31,6],[10,17]], '#427fa1', '#ebf7ff', 1);
-  fillPoly(g, [[11,-19],[30,-29],[30,-20],[11,0]], '#a9e5ff88');
-  line([[12,3],[12,-10],[22,-15],[22,-2],[12,3]], 1.5, '#fff');
-  line([[11,16],[31,6]], 3, '#162644');
-  line([[12,15],[30,6]], 1, '#7ecdf6');
-  line([[9,1],[14,-1],[14,-5]], 3, '#e33b15');
-  g.translate(0, kick * 1.2);
+  if (frontOnly) {
+    g.translate(0, kick * 2.6);
+  } else {
+    oval(g, 43, height - 2, 19, 4, '#0006');
+    panel([[37, height-5], [43, 13], [19, 1], [20,-8], [52, 7], [49, height-4]], '#40536b');
+    line([[46,height-20],[48,11],[20,-3]], 2, '#9eb4cb');
+    line([[23,3],[43,37]], 4, ink);
+    line([[24,3],[44,37]], 1.5, '#829ab1');
+    panel([[32,height-44],[47,height-47],[56,height-43],[56,height-2],[39,height+2],[32,height-2]], '#182d4c');
+    fillPoly(g,[[32,height-44],[39,height-40],[39,height+1],[32,height-2]],'#325584');
+    line([[34,height-41],[39,height-38],[53,height-41]], 1.6, '#7db4ea');
+    for (const y of [21, 27]) line([[43,height-y],[47,height-y-4],[51,height-y-2]], 1.8, '#a9d5ff');
+    g.translate(0, kick * 1.4);
+    panel([[10,-20],[31,-31],[34,-29],[34,8],[13,19],[10,17]], '#223a57');
+    fillPoly(g, [[10,-20],[31,-31],[31,6],[10,17]], '#427fa1', '#ebf7ff', 1);
+    fillPoly(g, [[11,-19],[30,-29],[30,-20],[11,0]], '#a9e5ff88');
+    line([[12,3],[12,-10],[22,-15],[22,-2],[12,3]], 1.5, '#fff');
+    line([[11,16],[31,6]], 3, '#162644');
+    line([[12,15],[30,6]], 1, '#7ecdf6');
+    line([[9,1],[14,-1],[14,-5]], 3, '#e33b15');
+    g.translate(0, kick * 1.2);
+  }
   const drop = 15 + flash * 6 + kick * 3;
   const net = flash ? '#fff7cd' : '#e2f1ff';
   for (let i = -2; i <= 2; i++) {
@@ -1927,6 +1947,15 @@ function drawHoop(g, side, flash, kick) {
   g.translate(hoop.x, hoop.y - RIM_H);
   g.scale(side === 'right' ? 1 : -1, 1);
   basket(g, RIM_H, flash, kick);
+  g.restore();
+}
+
+function drawHoopFront(g, side, flash, kick) {
+  const hoop = HOOPS[side];
+  g.save();
+  g.translate(hoop.x, hoop.y - RIM_H);
+  g.scale(side === 'right' ? 1 : -1, 1);
+  basket(g, RIM_H, flash, kick, true);
   g.restore();
 }
 
@@ -2135,6 +2164,18 @@ export function createPixelCourt(host, opts = {}) {
   const BEAT_MAX_MS = 2600;   // 无球跑位到位就结束这一拍，跑不到位最多等这么久
   const beatTempo = () => Math.max(0.85, Math.min(1.6, state.pace || 1));
 
+  // 球权突然易手时在球员头上飘字，别让球静悄悄消失。
+  function showTurnover(side, by, now = courtTime) {
+    const rec = by != null ? state.players.get(`${side}:${by}`) : null;
+    const b = state.ball;
+    const x = rec ? rec.x : (b ? b.x : W / 2);
+    const y = rec ? rec.y - 82 : (b ? b.y - 16 : 170);
+    state.popups.push({
+      text: side === 'us' ? '失误！' : '抢断！',
+      x, y, t0: now, color: side === 'us' ? '#ffb4a1' : '#ffe3a0', big: true,
+    });
+  }
+
   // 这一拍的人到位就提前结束；传球/失误按球的飞行时间走
   function beatReady(d, now) {
     const beat = d.curBeat;
@@ -2213,6 +2254,7 @@ export function createPixelCourt(host, opts = {}) {
       d.seq.handler = beat.to;
     } else if (beat.type === 'to') {
       state.ballHolder = beat.by;
+      showTurnover(d.seq.side, beat.by, now);
     } else if (state.ballHolder == null) {
       state.ballHolder = d.seq.handler;
     }
@@ -2321,9 +2363,18 @@ export function createPixelCourt(host, opts = {}) {
     const table = pts >= 3 ? SPOT3 : SPOT2;
     const spots = table[shooter.pos] || table.SF;
     const base = spots[n % spots.length];
+    let spot = [state.attackRight ? base[0] : W - base[0], base[1]];
+    if (!quick && !o.finish) {
+      // 被贴防要挪一步找点，也选离自己最近的出手点，别横跨半场慢慢跑。
+      let bestD = Infinity;
+      for (const s of spots) {
+        const sx = state.attackRight ? s[0] : W - s[0];
+        const dd = Math.hypot(sx - shooter.x, s[1] - shooter.y);
+        if (dd < bestD) { bestD = dd; spot = [sx, s[1]]; }
+      }
+    }
     // 空位接到球就在脚下起，不再慢悠悠跑去固定出手点；被贴防才照常找点。
-    o.spot = quick ? [shooter.x, shooter.y]
-      : o.finish || [state.attackRight ? base[0] : W - base[0], base[1]];
+    o.spot = quick ? [shooter.x, shooter.y] : o.finish || spot;
     o.quick = quick;
     o.roll = (n >> 3) % 100;
     o.att = att;
@@ -2403,7 +2454,7 @@ export function createPixelCourt(host, opts = {}) {
     shooter.tx = shooter.x;
     shooter.ty = shooter.y;
     shooter.shootStart = now;
-    const animDur = kind === 'dunk' ? DUNK_ANIM : kind === 'layup' ? LAYUP_ANIM : o.quick ? 840 : SHOT_ANIM;
+    const animDur = kind === 'dunk' ? DUNK_ANIM : kind === 'layup' ? LAYUP_ANIM : o.quick ? 780 : SHOT_ANIM;
     shooter.shootDur = animDur / pace;
     shooter.dir = att;
     // 扣篮要跳多高才够得到筐：按身高算，矮个子跳得更高
@@ -2759,7 +2810,8 @@ export function createPixelCourt(host, opts = {}) {
       else applyPrep(o);
       const sh = state.players.get(o.key);
       const left = sh ? Math.hypot(sh.x - sh.tx, sh.y - sh.ty) : 0;
-      if (left < 7 || now - o._t0 > 6000) { state.queue.shift(); startShot(o); }
+      const waitLimit = o.quick ? 420 : 2400;
+      if (left < 7 || now - o._t0 > waitLimit) { state.queue.shift(); startShot(o); }
     }
 
     const ballHolderRec = refreshOnBall(now);
@@ -2771,6 +2823,7 @@ export function createPixelCourt(host, opts = {}) {
       : null;
     if (state.director) state.director.play.defend(state.pass?.to.id || state.ballHolder);
     spacing(actors, holderNow);
+    if (!state.shot) spreadTargets(actors, holderNow, 28);
     for (const rec of actors) {
       if (rec.drama && now - rec.drama.t0 > rec.drama.dur) rec.drama = null;
       if (rec.drama && !state.transition) { rec.tx = rec.x; rec.ty = rec.y; rec.vx = rec.vy = 0; rec.burst = false; }
@@ -2786,7 +2839,9 @@ export function createPixelCourt(host, opts = {}) {
       const sprint = state.director && dist > 126 && rec.id !== state.ballHolder;
       let speed;
       if (state.transition) {
-        speed = rec.id === state.ballHolder ? 94 : rec.defending ? 127 : 116;
+        speed = rec.id === state.ballHolder
+          ? 94 * (0.78 + prof.handle * 0.22)
+          : (rec.defending ? 118 : 128) * prof.top;
         if (rec.shooting || rec.contesting) speed = 0;
       } else {
         speed = playerRunSpeed(pace) * prof.top;
@@ -2796,11 +2851,13 @@ export function createPixelCourt(host, opts = {}) {
           const tight = guard && Math.hypot(guard.x - rec.x, guard.y - rec.y) < 34;
           speed *= prof.handle * (tight ? 0.86 : 1);
         } else if (rec.defending) {
-          speed *= rec.onBall ? prof.shuffle : 0.97;
+          speed *= rec.onBall ? prof.shuffle : 0.9;
+        } else if (dist > 70) {
+          speed *= 1.06;
         }
-        if (sprint) speed *= 1.32;
-        else if (rec.burst) speed *= 1.16;
-        if (rec.gather || rec.rebStart) speed *= 1.22;
+        if (sprint) speed *= 1.38;
+        else if (rec.burst) speed *= 1.28;
+        if (rec.gather || rec.rebStart) speed *= 1.18;
       }
       const ease = Math.min(1, 0.45 + dist / 67);
       const wantV = dist > 0.01 ? speed * ease / dist : 0;
@@ -3136,11 +3193,19 @@ export function createPixelCourt(host, opts = {}) {
       g.ellipse(px(bx), px(gy) + 1, 5 * dv.z * sk, 1.8 * dv.z * sk, 0, 0, Math.PI * 2);
       g.fill();
       drawBall(g, bx, by, br, ball.spin || 0);
-      // 散球落到地板后按前后景遮挡。传球、运球和投篮时保留球的可见性。
-      if (state.loose) {
-        for (const rec of list) {
-          if (rec.y > ball.groundY) drawSprite(g, rec, now, dv, { freeze: true });
-        }
+      // 进筐时先让球落到筐/网后面，再把更靠近镜头的球员盖在球、筐和网前面。
+      const rimSide = ballAtRimEntry(ball);
+      if (rimSide) {
+        g.save();
+        g.translate(dv.ox, dv.oy);
+        g.scale(dv.z, dv.z);
+        const flash = state.rimSide === rimSide ? state.netFlash : 0;
+        const kick = state.rimSide === rimSide ? state.rimKick : 0;
+        drawHoopFront(g, rimSide, flash, kick);
+        g.restore();
+      }
+      for (const rec of list) {
+        if (ballBehind(rec, ball)) drawSprite(g, rec, now, dv, { freeze: true });
       }
     }
     if (state.playBanner) {
@@ -3230,6 +3295,7 @@ export function createPixelCourt(host, opts = {}) {
     setPaused,
     cancelPlay,
     setPossession,
+    turnover: showTurnover,
     setColors,
     setBallSkin,
     setCenter,
