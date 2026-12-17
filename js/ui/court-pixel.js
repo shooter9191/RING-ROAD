@@ -126,7 +126,7 @@ export function runCycle(gait, amt = 1, strideScale = 1) {
 export function runArmFk(phase, amt = 1, swingScale = 1) {
   const s = Math.sin(Number(phase) || 0);
   const scale = Math.max(1, Number(swingScale) || 1);
-  // 向前摆的幅度随大步幅放大；向后摆保持同一幅度，避免外侧手甩过身体中线。
+  // 向前摆的幅度随大步幅放大；向后摆保持同一幅度，后摆手留在本侧。
   const mag = Math.abs(s);
   const fwd = (0.62 + 0.55 * (scale - 1)) * mag * amt;
   const back = (0.62 + 0.10 * (scale - 1)) * mag * amt;
@@ -142,6 +142,12 @@ export function runArmFk(phase, amt = 1, swingScale = 1) {
     armUpL: upL, armForeL: upL + bendL,
     armUpR: upR, armForeR: upR + bendR,
   };
+}
+
+/** 近侧（外侧）手按朝向取：向右跑右手在外，向左跑左手在外。镜像后仍按人物本身的手判定。 */
+export function armLayers(dir) {
+  const outer = dir < 0 ? 'L' : 'R';
+  return { inner: outer === 'L' ? 'R' : 'L', outer };
 }
 
 /** 由肩关节和两段角度算肘、手位置（本地坐标，朝向为右）。 */
@@ -1443,6 +1449,9 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
   leg('L');
   shorts('R');
   shorts('L');
+  // 外侧（近侧）手固定在身体前层/最上层，内侧（远侧）手画在球衣后面，只从另一侧露出来。
+  const layers = armLayers(dir);
+  arm(layers.inner);
   const w = b.hipW + b.legW * .9, top = b.shoulderW;
   // 连续的腰封和裆片覆盖两条裤腿的旋转轴。
   g.save();
@@ -1490,9 +1499,7 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
     hairFront(g,x,y,r,sty,1,1);
     drawHeadAcc(g,x,y,r,look,kit[2],kit[1],1,1);
   }
-  // 内侧（远侧）手臂只从另一侧露出，外侧（近侧）手臂永远压在最前，不随步频交换层次。
-  arm('L');
-  arm('R');
+  arm(layers.outer);
 }
 
 function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {

@@ -8,7 +8,7 @@ import { lookOf } from '../js/data/player-looks.js';
 import { hasPhoto } from '../js/ui/photo.js';
 import {
   createPixelCourt, threePointLine, ik2, runCycle, runArmFk, fkArmJoint, defenseStepCycle,
-  runStrideScale, gaitForDistance,
+  runStrideScale, gaitForDistance, armLayers,
 } from '../js/ui/court-pixel.js';
 
 // 手腕经过肩膀前方时，肘不能突然从身体一侧跳到另一侧。
@@ -373,10 +373,12 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
     const fFwd = runArmFk(Math.PI * 1.5);
     const jlFwd = fkArmJoint([-12.5, -70], fFwd.armUpL, fFwd.armForeL);
     const jrBack = fkArmJoint([12.5, -70], fFwd.armUpR, fFwd.armForeR);
-    assert.ok(jlBack.hand[0] < 0 && jrFwd.hand[0] > 0, '后摆的手在本侧、前摆的外侧手仍在外侧');
-    assert.ok(jlFwd.hand[0] > 0, '只有内侧手摆到身体另一侧');
-    assert.ok(jrBack.hand[0] > 0, '外侧手不越过身体中线');
-  }
+  assert.ok(jlBack.hand[0] < 0 && jrFwd.hand[0] > 0, '后摆的手在本侧、前摆的外侧手仍在外侧');
+  assert.ok(jlFwd.hand[0] > 0, '只有内侧手摆到身体另一侧');
+  assert.ok(jrBack.hand[0] > 0, '外侧手不越过身体中线');
+  assert.deepEqual(armLayers(1), { inner: 'L', outer: 'R' }, '向右跑右手在外、左手在内');
+  assert.deepEqual(armLayers(-1), { inner: 'R', outer: 'L' }, '向左跑左手在外、右手在内，镜像不反');
+}
   const f1 = runArmFk(Math.PI / 2); const f2 = runArmFk(Math.PI * 1.5);
   assert.ok(f1.armUpL < 0 && f1.armUpR > 0 && f2.armUpL > 0 && f2.armUpR < 0, '左右臂反相摆动');
   const legL = runCycle(Math.PI / 2, 1); const armL = runArmFk(Math.PI / 2, 1);
