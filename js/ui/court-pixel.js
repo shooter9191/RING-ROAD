@@ -2062,6 +2062,7 @@ export function createPixelCourt(host, opts = {}) {
     state.queue.length = state.popups.length = 0;
     state.shake = state.rimKick = state.flash = 0;
     state.ball = null;
+    state.playBanner = null;
     setPossession(state.attackRight ? 'us' : 'them');
     for (const r of state.players.values()) {
       r.shooting = r.contesting = r.burst = r.gather = r.screening = false;
@@ -2085,6 +2086,7 @@ export function createPixelCourt(host, opts = {}) {
     state.popups.length = 0;
     state.trail.length = 0;
     state.cutFade = 1.25;
+    state.playBanner = null;
   }
 
   const DIRECTOR_MS = { pass: 650, to: 700 };
@@ -2096,14 +2098,21 @@ export function createPixelCourt(host, opts = {}) {
     const beat = d.curBeat;
     if (!beat || beat.type === 'pass' || beat.type === 'to') return false;
     const rec = state.players.get(`${d.seq.side}:${beat.by}`);
-    const ready = !rec || Math.hypot(rec.tx - rec.x, rec.ty - rec.y) < 8;
+    const frameReady = !beat.frame || beat.frame.every(m => {
+      const fr = state.players.get(`${d.seq.side}:${m.r.id}`);
+      return !fr || Math.hypot(fr.tx - fr.x, fr.ty - fr.y) < 9;
+    });
+    const ready = (beat.frame ? true : !rec || Math.hypot(rec.tx - rec.x, rec.ty - rec.y) < 8)
+      && frameReady;
+    const tempo = beatTempo();
+    const minMs = (beat.frame ? (beat.min ?? 260) : 620) / tempo;
+    const maxMs = (beat.frame ? Math.max(beat.max ?? 1000, 1300) : BEAT_MAX_MS) / tempo;
     if (beat.type === 'screen' && rec) {
       if (!rec.moving && ready) d.planted ??= now;
       else d.planted = null;
-      return d.planted != null && now - d.planted >= 180;
+      return d.planted != null && now - d.planted >= 180 && now - (d.beatStart || 0) >= minMs;
     }
-    const tempo = beatTempo();
-    return beatGate(now - (d.beatStart || 0), ready, 620 / tempo, BEAT_MAX_MS / tempo);
+    return beatGate(now - (d.beatStart || 0), ready, minMs, maxMs);
   }
 
   function startDirectorBeat(now) {
@@ -2167,11 +2176,14 @@ export function createPixelCourt(host, opts = {}) {
     }
     const tempo = beatTempo();
     d.beatStart = now;
-    d.until = now + (state.pass?.dur ?? (beat.type === 'to' ? DIRECTOR_MS.to : BEAT_MAX_MS) / tempo);
+    const beatMax = beat.frame ? Math.max(beat.max ?? 1000, 1300) : BEAT_MAX_MS;
+    d.until = now + (state.pass?.dur ?? (beat.type === 'to' ? DIRECTOR_MS.to : beatMax) / tempo);
     if (beat.type === 'screen') {
       const big = state.players.get(`${side}:${beat.by}`);
       const gap = Math.hypot(big.tx - big.x, big.ty - big.y);
-      d.until = now + 820 + gap * 1000 / playerRunSpeed(state.pace);
+      d.until = now + (beat.frame
+        ? Math.max(beat.max ?? 1000, 1300) / tempo
+        : 820 + gap * 1000 / playerRunSpeed(state.pace));
     }
   }
 
@@ -2188,6 +2200,7 @@ export function createPixelCourt(host, opts = {}) {
     state.pass = null;
     const hoop = HOOPS[state.attackRight ? 'right' : 'left'];
     const play = createPlay(seq, shot, [...state.players.values()], hoop, state.shotNo % 2 ? -1 : 1);
+    if (play.label) state.playBanner = { text: play.label, t0: courtTime };
     // 连续反击时，推进者和战术发起人不一致就先传球。
     const lead = seq.linked && state.players.get(`${seq.side}:${state.ballHolder}`);
     if (lead && lead.id !== seq.handler) {
@@ -3040,6 +3053,33 @@ export function createPixelCourt(host, opts = {}) {
         for (const rec of list) {
           if (rec.y > ball.groundY) drawSprite(g, rec, now, dv, { freeze: true });
         }
+      }
+    }
+    if (state.playBanner) {
+      const age = now - state.playBanner.t0;
+      const dur = 1900;
+      if (age > dur) state.playBanner = null;
+      else {
+        const show = Math.min(1, age / 160) * Math.min(1, (dur - age) / 360);
+        const cx = W * RS / 2;
+        const cy = 60 * RS;
+        const fpx = Math.round(15 * RS);
+        g.save();
+        g.globalAlpha = show;
+        g.font = `900 ${fpx}px ${POP_FONT}`;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        const tw = Math.max(56, [...state.playBanner.text].length * fpx * 0.95);
+        const bw = tw + 26 * RS;
+        const bh = 23 * RS;
+        g.fillStyle = 'rgba(7,10,20,.78)';
+        g.fillRect(cx - bw / 2, cy - bh / 2, bw, bh);
+        g.lineWidth = 1.5 * RS;
+        g.strokeStyle = 'rgba(255,214,120,.78)';
+        g.strokeRect(cx - bw / 2, cy - bh / 2, bw, bh);
+        g.fillStyle = '#ffe6a8';
+        g.fillText(state.playBanner.text, cx, cy + 1);
+        g.restore();
       }
     }
     // 进球飘字：+2 / +3 / 扣篮，1 秒内上飘淡出

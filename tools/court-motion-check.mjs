@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Sfx } from '../js/ui/audio.js';
 import { createPlay, separatePlayers } from '../js/ui/court-play.js';
 import { makeOpponent, teamFromSnapshot } from '../js/sim/engine.js';
+import { PLAY_BOOK } from '../js/ui/playbook.js';
 import { POOL } from '../js/data/players.js';
 import { lookOf } from '../js/data/player-looks.js';
 import { hasPhoto } from '../js/ui/photo.js';
@@ -502,7 +503,16 @@ console.log('✓ 5v5 读防小剧场按脚本触发');
 
 // 新 5v5 战术库：每套都要能完整跑完、不重叠、不出界，球仍是原出手人投。
 {
-  const plays = ['spain', 'elevator', 'hammer', 'ucla', 'fake_dho', 'stagger', 'flex', 'drag', 'alley', 'handoff', 'highlow', 'backdoor', 'iso'];
+  const plays = ['spain', 'elevator', 'hammer', 'ucla', 'fake_dho', 'stagger', 'flex', 'drag', 'alley', 'handoff', 'highlow', 'backdoor', 'iso', 'slip', 'zip', 'flare', 'give', 'twist'];
+  const labels = new Set();
+  for (const id of plays) {
+    const pb = PLAY_BOOK[id];
+    assert.ok(pb && pb.label && pb.setup && pb.finish, `缺少战术 ${id}`);
+    assert.ok(pb.phases.length >= 4, `${id} 五段式不足四拍`);
+    assert.ok(!labels.has(pb.label), `${pb.label} 重名`);
+    labels.add(pb.label);
+  }
+  assert.ok(labels.size >= 18, '战术库至少 18 套');
   for (const [pi, play] of plays.entries()) {
     const { state, tick, directSeq } = court(30);
     // 让回合各不相同，覆盖同队射手/持球人/大个子的角色分配。
@@ -546,7 +556,7 @@ console.log('✓ 5v5 读防小剧场按脚本触发');
     assert.ok(shot, play + ' 能跑完并出手');
   }
 }
-console.log('✓ 十三套 5v5 战术脚本都能跑完且不重叠');
+console.log('✓ 十八套 5v5 战术脚本都能跑完且不重叠');
 
 // 碰撞保护：持球人不会被防守人推走，推挤只落到防守人身上。
 {

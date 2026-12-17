@@ -586,13 +586,17 @@ function possessionSequence(game, side, ev) {
   const variant = Math.floor(rr() * 6);
   const flank = rr() < 0.5 ? -1 : 1;
   const playPool = {
-    balanced: ['spain', 'elevator', 'ucla', 'fake_dho', 'stagger', 'flex', 'handoff', 'highlow'],
-    three: ['elevator', 'hammer', 'stagger', 'ucla', 'handoff', 'highlow'],
-    paint: ['spain', 'highlow', 'hammer', 'backdoor', 'drag', 'handoff'],
-    fast: ['drag', 'alley', 'hammer', 'flex', 'backdoor', 'handoff'],
-    iso: ['iso', 'fake_dho', 'backdoor', 'handoff'],
-  }[offTactic] || ['spain', 'ucla', 'fake_dho', 'handoff'];
-  const play = playPool[Math.floor(rr() * playPool.length)];
+    balanced: ['spain', 'elevator', 'ucla', 'fake_dho', 'stagger', 'flex', 'handoff', 'highlow', 'zip', 'flare', 'give', 'twist'],
+    three: ['elevator', 'hammer', 'stagger', 'ucla', 'handoff', 'highlow', 'flare', 'zip', 'fake_dho', 'give'],
+    paint: ['spain', 'highlow', 'hammer', 'backdoor', 'drag', 'slip', 'handoff', 'ucla', 'twist'],
+    fast: ['drag', 'alley', 'hammer', 'flex', 'backdoor', 'handoff', 'zip', 'give', 'slip'],
+    iso: ['iso', 'fake_dho', 'backdoor', 'handoff', 'flare', 'slip', 'give'],
+  }[offTactic] || ['spain', 'ucla', 'fake_dho', 'handoff', 'give'];
+  let play = playPool[Math.floor(rr() * playPool.length)];
+  if (game.lastPlay === play && playPool.length > 1) {
+    play = playPool[(playPool.indexOf(play) + 1) % playPool.length];
+  }
+  game.lastPlay = play;
   return { ...meta, steps, variant, flank, play };
 }
 

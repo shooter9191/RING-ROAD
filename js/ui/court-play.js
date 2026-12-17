@@ -1,5 +1,7 @@
 // 临场五人配合。所有点用「离底线篮筐的纵深，离中路的横移」表示，左右半场共用。
 // 只读本次回合的出手、传球与战术，不参与模拟和抽签。
+import { PLAY_BOOK } from './playbook.js';
+
 const POS = ['PG', 'SG', 'SF', 'PF', 'C'];
 
 const order = (a, b) => POS.indexOf(a.pos) - POS.indexOf(b.pos);
@@ -78,6 +80,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
   const give = choice === 1 && !fast && !iso && !turnover && wing;
   const slip = paint && big && choice >= 4;
   const playName = seq.play || '';
+  const pb = playName && PLAY_BOOK[playName];
   // 新战术库只换走位脚本，不改出手人/命中率/随机数。原始 steps 仍保留给测试看战术类型。
   const pass = (from, to, tag) => (from && to && from.id !== to.id
     ? { type: 'pass', from: from.id, to: to.id, ...(tag ? { tag } : {}) } : null);
@@ -88,75 +91,65 @@ export function createPlay(seq, shot, players, hoop, flank) {
   const rWing = pickRole(r => r.pos === 'SG' || r.pos === 'SF', [pg, fin, rBig, rBig2]);
   const rOther = pickRole(() => true, [pg, fin, rBig, rBig2, rWing]);
   let custom = null;
-  if (playName && !turnover) {
-    const b = rBig || wing || fin;
-    const b2 = rBig2 || rBig || wing || fin;
-    const w = rWing || wing || rBig || fin;
-    const o = rOther || rBig2 || rWing || wing || fin;
-    if (playName === 'spain') custom = [
-      { type: 'screen', by: b.id, for: pg.id, tag: '挡拆' },
-      { type: 'use', by: pg.id, for: pg.id, tag: '借掩护' },
-      { type: 'screen', by: w.id, for: b.id, tag: '背掩护' },
-      { type: 'roll', by: b.id, tag: '顺下' },
-    ];
-    else if (playName === 'elevator') custom = [
-      { type: 'screen', by: b.id, for: fin.id, tag: '双掩护' },
-      { type: 'screen', by: b2.id, for: fin.id },
-      { type: 'cut', by: o.id, weak: true },
-      { type: 'use', by: fin.id, for: fin.id, tag: '电梯门' },
-    ];
-    else if (playName === 'hammer') custom = [
-      { type: 'drive', by: pg.id, tag: '突破' },
-      { type: 'screen', by: b.id, for: fin.id, tag: '背掩护' },
-    ];
-    else if (playName === 'ucla') custom = [
-      { type: 'cut', by: fin.id, ucla: true, tag: 'UCLA切' },
-      pass(pg, o),
-      pass(o, fin),
-    ];
-    else if (playName === 'fake_dho') custom = [
-      { type: 'fake', by: pg.id, tag: '假手递手' },
-      { type: 'cut', by: fin.id, backdoor: true, depth: 44, lane: -12, tag: '反跑空切' },
-    ];
-    else if (playName === 'stagger') custom = [
-      { type: 'screen', by: b.id, for: fin.id, tag: '双掩护' },
-      { type: 'screen', by: b2.id, for: fin.id },
-      { type: 'use', by: fin.id, for: fin.id, tag: '卷切' },
-    ];
-    else if (playName === 'flex') custom = [
-      { type: 'screen', by: b.id, for: o.id, tag: '弱侧交叉' },
-      { type: 'cut', by: fin.id, depth: 54, lane: -70, tag: '弱侧空切' },
-      pass(pg, o),
-    ];
-    else if (playName === 'drag') custom = [
-      { type: 'run', by: b.id, tag: '拖车跟进' },
-      { type: 'screen', by: b.id, for: pg.id, tag: '拖车挡拆' },
-      { type: 'use', by: pg.id, for: pg.id },
-      { type: 'roll', by: b.id, tag: '顺下' },
-    ];
-    else if (playName === 'alley') custom = [
-      { type: 'run', by: fin.id },
-      { type: 'cut', by: fin.id, alley: true, depth: 68, lane: 26, tag: '空接偷下' },
-    ];
-    else if (playName === 'handoff') custom = [
-      { type: 'screen', by: b.id, for: fin.id, tag: '手递手' },
-      pass(pg, b),
-      pass(b, fin),
-    ];
-    else if (playName === 'highlow') custom = [
-      pass(pg, b),
-      { type: 'cut', by: fin.id, depth: 46, lane: 18, tag: '高低位' },
-    ];
-    else if (playName === 'backdoor') custom = [
-      { type: 'fake', by: w.id, tag: '假掩护' },
-      { type: 'cut', by: fin.id, backdoor: true, depth: 42, lane: -14, tag: '背切' },
-    ];
-    else if (playName === 'iso') custom = [
-      { type: 'clear', by: w.id, tag: '拉开单打' },
-      { type: 'drive', by: pg.id, tag: '单打' },
-    ];
-    custom = custom ? custom.filter(Boolean) : null;
-    if (custom && !custom.length) custom = null;
+  let setupFrame = null;
+  if (pb && !turnover) {
+    // 五个场上人按持球发起、终结、其余位置排成固定槽位，白盒脚本按槽位走位。
+    const slots = [];
+    const addSlot = (p) => { if (p && !slots.includes(p)) slots.push(p); };
+    addSlot(pg); addSlot(fin);
+    addSlot(off.find(r => r.pos === 'C' || r.pos === 'PF'));
+    addSlot(off.find(r => r.pos === 'SG' || r.pos === 'SF'));
+    for (const r of off) addSlot(r);
+    const S = slots.slice(0, 5);
+    const frameOf = (phase) => phase.pts.map((pt, i) => {
+      const r = S[i];
+      return r ? { r, d: pt[0], l: pt[1],
+        burst: !!(phase.bursts && phase.bursts.includes(i)),
+        screen: phase.screen === i } : null;
+    }).filter(Boolean);
+    const focusOf = (phase) => [...new Set([
+      ...(phase.bursts || []),
+      ...(phase.screen != null ? [phase.screen] : []),
+      ...(phase.pass ? [phase.pass[1]] : []),
+    ])].map(i => S[i]).filter(Boolean).map(p => p.id).slice(0, 2);
+    const misOf = (phase) => (phase.mislead || [])
+      .map(i => S[i]).filter(Boolean).map(p => p.id);
+    setupFrame = frameOf({ pts: pb.setup, bursts: [] });
+    custom = [];
+    let cur = pg;
+    for (const phase of pb.phases || []) {
+      if (!phase.pts) continue;
+      const frame = frameOf(phase);
+      const tag = phase.tag;
+      const meta = {
+        tag, frame,
+        focus: focusOf(phase),
+        misIds: misOf(phase),
+        screenId: phase.screen != null && S[phase.screen] ? S[phase.screen].id : null,
+        min: phase.min, max: phase.max,
+      };
+      if (phase.pass) {
+        const from = S[phase.pass[0]], to = S[phase.pass[1]];
+        if (!from || !to || from.id === to.id) continue;
+        if (cur.id !== from.id) {
+          custom.push({ type: 'pass', from: cur.id, to: from.id, ...meta, tag: null, min: 240, max: 520, focus: [], misIds: [] });
+          cur = from;
+        }
+        custom.push({ type: 'pass', from: from.id, to: to.id, ...meta });
+        cur = to;
+      } else {
+        const bySlot = phase.screen != null ? phase.screen
+          : (phase.bursts && phase.bursts.length ? phase.bursts[0] : 0);
+        const actor = S[bySlot] || cur;
+        custom.push({
+          type: phase.screen != null ? 'screen' : 'motion',
+          by: actor.id,
+          ...meta,
+        });
+      }
+    }
+    custom = custom.filter(Boolean);
+    if (!custom.length) custom = null;
   }
   let last = pg;
   if (custom) {
@@ -197,8 +190,12 @@ export function createPlay(seq, shot, players, hoop, flank) {
 
   const point = (depth, lane) => [hoop.x - att * depth, 200 + flank * lane];
   const outside = shot?.pts >= 3;
-  const finish = outside ? point(three ? 163 : 156, iso ? 34 : choice === 5 ? 12 : 65)
+  let finish = outside ? point(three ? 163 : 156, iso ? 34 : choice === 5 ? 12 : 65)
     : paint || fast ? point(52, 31) : iso ? point(110, 43) : point(97, 48);
+  if (pb?.finish) {
+    const fp = pb.finish[outside ? 3 : 2];
+    if (fp) finish = point(fp[0], fp[1]);
+  }
   function mark(r, depth, lane, burst = false) {
     if (!r) return;
     [r.tx, r.ty] = point(depth, lane);
@@ -209,6 +206,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
   const guard = o => def.find(r => pairs.get(r) === o);
   let switched = false;
   let action;
+  let activeBeat = null;
   // 目标点查重：两个人不能把同一个点当成目标，否则每帧被推开又吸回来会原地抖。
   function spread(list, gap = 22) {
     const minX = att > 0 ? 326 : 34;
@@ -233,9 +231,34 @@ export function createPlay(seq, shot, players, hoop, flank) {
   }
   function target(beat) {
     action = beat.type;
+    activeBeat = beat;
     for (const r of off) {
       r.burst = false;
       r.screening = false;
+    }
+    if (setupFrame && action === 'setup') {
+      for (const m of setupFrame) {
+        mark(m.r, m.d, m.l, false);
+      }
+      spread(off, 20);
+      return;
+    }
+    if (beat.frame) {
+      for (const m of beat.frame) {
+        mark(m.r, m.d, m.l, m.burst);
+        if (m.screen) m.r.screening = true;
+      }
+      spread(off, 20);
+      return;
+    }
+    if (setupFrame && action === 'pass') {
+      const to = find(beat.to);
+      if (to === fin) {
+        [to.tx, to.ty] = finish;
+        to.burst = true;
+      }
+      spread(off, 20);
+      return;
     }
     if (action === 'setup') {
       mark(pg, fast ? 221 : 204, iso ? 42 : -8, fast);
@@ -386,12 +409,18 @@ export function createPlay(seq, shot, players, hoop, flank) {
           r.tx = scr.tx + att * 24;
         }
       }
+      // 假动作、反跑、假手递手骗得防守人先迈错半步；只是走位，不改出手结果。
+      const misled = activeBeat?.misIds || [];
+      if (o && misled.includes(o.id)) {
+        r.tx += att * 18;
+        r.ty += flank * (i % 2 ? 12 : -12);
+      }
       r.ty = Math.max(106, Math.min(293, r.ty));
       r.tx = Math.max(minX, Math.min(maxX, r.tx));
     }
     spread(def, 23);
   }
-  return { steps, target, defend, finish };
+  return { steps, target, defend, finish, setupFrame, label: pb?.label || '', play: playName };
 }
 
 // 在移动方向上提前给邻近球员留半步。只调整目标速度，不直接挪动坐标。
