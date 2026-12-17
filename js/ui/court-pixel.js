@@ -713,6 +713,22 @@ function passBall(pass) {
   };
 }
 
+/** 球在球员身后时，该球员要在球之后重画，按脚底 y 判前后景。 */
+export function ballBehind(rec, ball) {
+  return !!(rec && ball && Number.isFinite(ball.groundY) && rec.y > ball.groundY);
+}
+
+/** 球正在穿过篮筐时返回那一侧，用来把网和筐前沿盖在球上。 */
+export function ballAtRimEntry(ball) {
+  if (!ball || !Number.isFinite(ball.x) || !Number.isFinite(ball.y)) return null;
+  for (const side of ['left', 'right']) {
+    const h = HOOPS[side];
+    const rimY = h.y - RIM_H;
+    if (Math.abs(ball.x - h.x) <= 18 && ball.y > rimY - 1 && ball.y < rimY + 26) return side;
+  }
+  return null;
+}
+
 function targetPose(rec, now) {
   const ph = rec.phase || 0;
   const sw = rec.body ? rec.body.shoulderW : 12.5;
@@ -1876,30 +1892,34 @@ function drawCourt(g, colors, center) {
 }
 
 // 以球路终点为原点，左右半场和关键球特写共用玻璃板、悬臂和绳网。
-function basket(g, height, flash, kick) {
+function basket(g, height, flash, kick, frontOnly = false) {
   const ink = '#0b1424';
   const line = (points, width, color) => strokePoly(g, points, width, color);
   const panel = (points, color) => fillPoly(g, points, color, ink, 1);
   g.lineJoin = 'round';
   g.lineCap = 'round';
-  oval(g, 43, height - 2, 19, 4, '#0006');
-  panel([[37, height-5], [43, 13], [19, 1], [20,-8], [52, 7], [49, height-4]], '#40536b');
-  line([[46,height-20],[48,11],[20,-3]], 2, '#9eb4cb');
-  line([[23,3],[43,37]], 4, ink);
-  line([[24,3],[44,37]], 1.5, '#829ab1');
-  panel([[32,height-44],[47,height-47],[56,height-43],[56,height-2],[39,height+2],[32,height-2]], '#182d4c');
-  fillPoly(g,[[32,height-44],[39,height-40],[39,height+1],[32,height-2]],'#325584');
-  line([[34,height-41],[39,height-38],[53,height-41]], 1.6, '#7db4ea');
-  for (const y of [21, 27]) line([[43,height-y],[47,height-y-4],[51,height-y-2]], 1.8, '#a9d5ff');
-  g.translate(0, kick * 1.4);
-  panel([[10,-20],[31,-31],[34,-29],[34,8],[13,19],[10,17]], '#223a57');
-  fillPoly(g, [[10,-20],[31,-31],[31,6],[10,17]], '#427fa1', '#ebf7ff', 1);
-  fillPoly(g, [[11,-19],[30,-29],[30,-20],[11,0]], '#a9e5ff88');
-  line([[12,3],[12,-10],[22,-15],[22,-2],[12,3]], 1.5, '#fff');
-  line([[11,16],[31,6]], 3, '#162644');
-  line([[12,15],[30,6]], 1, '#7ecdf6');
-  line([[9,1],[14,-1],[14,-5]], 3, '#e33b15');
-  g.translate(0, kick * 1.2);
+  if (frontOnly) {
+    g.translate(0, kick * 2.6);
+  } else {
+    oval(g, 43, height - 2, 19, 4, '#0006');
+    panel([[37, height-5], [43, 13], [19, 1], [20,-8], [52, 7], [49, height-4]], '#40536b');
+    line([[46,height-20],[48,11],[20,-3]], 2, '#9eb4cb');
+    line([[23,3],[43,37]], 4, ink);
+    line([[24,3],[44,37]], 1.5, '#829ab1');
+    panel([[32,height-44],[47,height-47],[56,height-43],[56,height-2],[39,height+2],[32,height-2]], '#182d4c');
+    fillPoly(g,[[32,height-44],[39,height-40],[39,height+1],[32,height-2]],'#325584');
+    line([[34,height-41],[39,height-38],[53,height-41]], 1.6, '#7db4ea');
+    for (const y of [21, 27]) line([[43,height-y],[47,height-y-4],[51,height-y-2]], 1.8, '#a9d5ff');
+    g.translate(0, kick * 1.4);
+    panel([[10,-20],[31,-31],[34,-29],[34,8],[13,19],[10,17]], '#223a57');
+    fillPoly(g, [[10,-20],[31,-31],[31,6],[10,17]], '#427fa1', '#ebf7ff', 1);
+    fillPoly(g, [[11,-19],[30,-29],[30,-20],[11,0]], '#a9e5ff88');
+    line([[12,3],[12,-10],[22,-15],[22,-2],[12,3]], 1.5, '#fff');
+    line([[11,16],[31,6]], 3, '#162644');
+    line([[12,15],[30,6]], 1, '#7ecdf6');
+    line([[9,1],[14,-1],[14,-5]], 3, '#e33b15');
+    g.translate(0, kick * 1.2);
+  }
   const drop = 15 + flash * 6 + kick * 3;
   const net = flash ? '#fff7cd' : '#e2f1ff';
   for (let i = -2; i <= 2; i++) {
@@ -1919,6 +1939,15 @@ function drawHoop(g, side, flash, kick) {
   g.translate(hoop.x, hoop.y - RIM_H);
   g.scale(side === 'right' ? 1 : -1, 1);
   basket(g, RIM_H, flash, kick);
+  g.restore();
+}
+
+function drawHoopFront(g, side, flash, kick) {
+  const hoop = HOOPS[side];
+  g.save();
+  g.translate(hoop.x, hoop.y - RIM_H);
+  g.scale(side === 'right' ? 1 : -1, 1);
+  basket(g, RIM_H, flash, kick, true);
   g.restore();
 }
 
@@ -3143,11 +3172,19 @@ export function createPixelCourt(host, opts = {}) {
       g.ellipse(px(bx), px(gy) + 1, 5 * dv.z * sk, 1.8 * dv.z * sk, 0, 0, Math.PI * 2);
       g.fill();
       drawBall(g, bx, by, br, ball.spin || 0);
-      // 散球落到地板后按前后景遮挡。传球、运球和投篮时保留球的可见性。
-      if (state.loose) {
-        for (const rec of list) {
-          if (rec.y > ball.groundY) drawSprite(g, rec, now, dv, { freeze: true });
-        }
+      // 进筐时先让球落到筐/网后面，再把更靠近镜头的球员盖在球、筐和网前面。
+      const rimSide = ballAtRimEntry(ball);
+      if (rimSide) {
+        g.save();
+        g.translate(dv.ox, dv.oy);
+        g.scale(dv.z, dv.z);
+        const flash = state.rimSide === rimSide ? state.netFlash : 0;
+        const kick = state.rimSide === rimSide ? state.rimKick : 0;
+        drawHoopFront(g, rimSide, flash, kick);
+        g.restore();
+      }
+      for (const rec of list) {
+        if (ballBehind(rec, ball)) drawSprite(g, rec, now, dv, { freeze: true });
       }
     }
     if (state.playBanner) {

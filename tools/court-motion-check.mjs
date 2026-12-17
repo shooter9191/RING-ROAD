@@ -11,6 +11,7 @@ import {
   createPixelCourt, threePointLine, ik2, runCycle, runArmFk, fkArmJoint, defenseStepCycle,
   runStrideScale, gaitForDistance, armLayers, runArmLayersActive,
   pickLiveDrama, athleteProfile, dribbleCadence, quickShotFor,
+  ballBehind, ballAtRimEntry,
 } from '../js/ui/court-pixel.js';
 
 // 手腕经过肩膀前方时，肘不能突然从身体一侧跳到另一侧。
@@ -737,4 +738,18 @@ console.log('✓ 速率档案、卡位防抽搐与空位快出手');
   spreadTargets(q, q[0], 28);
   assert.deepEqual([q[0].tx, q[0].ty], [400, 200], '持球目标不被挤走');
   assert.ok(Math.hypot(q[0].tx - q[1].tx, (q[0].ty - q[1].ty) * 0.8) >= 27.9, '对面让开持球目标');
+}
+
+// 篮球遮挡：靠前的球员盖住球，靠后的球员在球后面；进筐时网和筐前沿盖住球。
+{
+  assert.equal(ballBehind({ y: 211 }, { groundY: 200 }), true, '靠前球员盖住球');
+  assert.equal(ballBehind({ y: 200 }, { groundY: 200 }), false, '持球人本帧不被重画盖住球');
+  assert.equal(ballBehind({ y: 190 }, { groundY: 200 }), false, '靠后球员在球后面');
+  assert.equal(ballBehind({ y: 200 }, null), false, '没球时不遮挡');
+  assert.equal(ballAtRimEntry({ x: 584, y: 74 }), 'right', '右筐进筐时盖上网');
+  assert.equal(ballAtRimEntry({ x: 56, y: 90 }), 'left', '左筐落网时盖上网');
+  assert.equal(ballAtRimEntry({ x: 584, y: 60 }), null, '球在筐上方不提前遮挡');
+  assert.equal(ballAtRimEntry({ x: 500, y: 74 }), null, '离筐远不遮挡');
+  assert.equal(ballAtRimEntry(null), null, '没球不遮挡');
+  console.log('✓ 篮球按前后景遮挡，进筐不穿网');
 }
