@@ -2,6 +2,8 @@
 // 所有界面都读 --amber / --amber2 / --amber-dim，所以只要改这三个变量，按钮、数据条、
 // 选中态、进度条、比分牌会一起跟着变——这就是「这是我的球队」那层视觉。
 // 计算链始终用十六进制。球衣绘图的 lighten/darken 输出 rgb()，不能再当 hex 读取。
+import { paletteOf } from '../data/chain-rewards.js';
+
 function mix(hex, target, amount) {
   const rgb = hexToRgb(hex);
   return '#' + Object.values(rgb).map((c) =>
@@ -61,8 +63,7 @@ function setVars(main, light, dim) {
 /** 进局：用球队主色 */
 export function applyTeamTheme(run) {
   try {
-    const p = run && run.team && run.team.palette;
-    const primary = p && (p.primary || p[0]);
+    const primary = paletteOf(run).primary;
     if (!primary) { applyGoldTheme(); return; }
     const main = normalize(primary);
     setVars(main, mix(main, 255, 0.42), rgba(main, 0.16));

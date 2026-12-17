@@ -5,6 +5,7 @@ import { applyTeamTheme } from '../ui/theme.js';
 import { CITIES, NICKNAMES, PALETTES } from '../data/league.js';
 import { saveState, CAP, ROSTER_SIZE } from '../state.js';
 import { runKind, runLabel } from '../data/challenges.js';
+import { paletteOf, dropActiveSkin, loadChain, activeSkin } from '../data/chain-rewards.js';
 
 export function render(host, app) {
   const run = app.state;
@@ -78,11 +79,13 @@ export function render(host, app) {
     b.style.setProperty('--b', p.secondary);
     b.append(el('i'));
     b.append(el('span', { text: p.name }));
-    b.onclick = () => { run.team.palette = p; sync(); };
+    b.onclick = () => { run.team.palette = p; dropActiveSkin(); sync(); };
     b.dataset.id = p.id;
     colorRow.append(b);
   }
   colorSec.append(colorRow);
+  const skinNote = el('p.palette-skin-note', { hidden: true });
+  colorSec.append(skinNote);
   form.append(colorSec);
 
   // 赛程长度：标准局固定 15 季；短赛程（自选/挑战/每日/每周）写清这局打多久、怎么算成功
@@ -119,24 +122,28 @@ export function render(host, app) {
 
   function sync() {
     const t = run.team;
+    const pal = paletteOf(run);
+    const skinNow = activeSkin(loadChain());
+    skinNote.hidden = !skinNow;
+    skinNote.textContent = skinNow ? `当前外观：链上皮肤「${skinNow.name}」——换下面的配色会卸下皮肤；想重新穿上，去链上陈列柜。` : '';
     applyTeamTheme(run);
     stage.dataset.abbr = t.abbr;
     // 预览
     jerseyWrap.innerHTML = '';
-    jerseyWrap.style.setProperty('--team', t.palette.primary);
-    jerseyWrap.style.setProperty('--team-lt', lighten(t.palette.primary, 0.35));
-    jerseyWrap.style.setProperty('--team-dk', darken(t.palette.primary, 0.45));
-    jerseyWrap.style.setProperty('--team2', t.palette.secondary);
+    jerseyWrap.style.setProperty('--team', pal.primary);
+    jerseyWrap.style.setProperty('--team-lt', lighten(pal.primary, 0.35));
+    jerseyWrap.style.setProperty('--team-dk', darken(pal.primary, 0.45));
+    jerseyWrap.style.setProperty('--team2', pal.secondary);
     const jw = el('div', { html: jerseySvg(t.abbr) });
     jerseyWrap.append(jw.firstElementChild);
     const circle = el('div.ts-circle');
-    circle.style.borderColor = t.palette.secondary + '44';
+    circle.style.borderColor = pal.secondary + '44';
     stage.querySelector('.ts-circle')?.remove();
     stage.append(circle);
 
     badge.innerHTML = `<b>${t.city}</b><span>${t.name}</span>`;
-    badge.style.setProperty('--a', t.palette.primary);
-    badge.style.setProperty('--b', t.palette.secondary);
+    badge.style.setProperty('--a', pal.primary);
+    badge.style.setProperty('--b', pal.secondary);
     meta.innerHTML = `<div><dt>队名</dt><dd>${t.city}${t.name}</dd></div>
       <div><dt>英文</dt><dd>${t.cityEn} ${t.nameEn}</dd></div>
       <div><dt>缩写</dt><dd>${t.abbr}</dd></div>`;

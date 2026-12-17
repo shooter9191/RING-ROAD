@@ -3,6 +3,7 @@
 import { el, sleep } from './dom.js';
 import { createPixelCourt } from './court-pixel.js';
 import { Sfx } from './audio.js';
+import { paletteOf } from '../data/chain-rewards.js';
 
 function pickHighlights(g) {
   const all = (g.events || [])
@@ -86,12 +87,12 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
 
   const court = createPixelCourt(courtHost, { highlight: true, tall: window.matchMedia('(max-width: 680px)').matches });
   if (court.setPace) court.setPace(1.5);          // 集锦要紧凑：动作放快一点
-  if (run.team && run.team.palette) {
-    court.setColors(run.team.palette.primary, (team && team.color) || '#888', usAbbr, team && team.color2);
+  if (run.team) {
+    court.setColors(paletteOf(run).primary, (team && team.color) || '#888', usAbbr, team && team.color2);
   }
   court.setCenter?.({
     home: !!g.home,
-    us: { abbr: run.team.abbr, name: `${run.team.city || ''}${run.team.name || ''}`, color: run.team.palette.primary },
+    us: { abbr: run.team.abbr, name: `${run.team.city || ''}${run.team.name || ''}`, color: paletteOf(run).primary },
     them: { abbr: (team && team.abbr) || 'OPP', name: (team && team.name) || '对手', color: (team && team.color) || '#888' },
   });
   const onCourt = (side) => {

@@ -8,6 +8,7 @@ import { activePool, recordMatchup } from '../dynasty.js';
 import { makeOpponent, createGame, simulateFull, winner } from '../sim/engine.js';
 import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
+import { paletteOf } from '../data/chain-rewards.js';
 
 const ROUNDS = [
   { name: '首轮', bestOf: 5 },
@@ -285,7 +286,7 @@ function seriesCard(run, s, round, isNow) {
       r.append(el('span', { text: nm.name }));
     } else {
       const chip = el('i');
-      chip.style.background = run.team.palette.primary;
+      chip.style.background = paletteOf(run).primary;
       r.append(chip);
       r.append(el('span', { text: `${run.team.city}${run.team.name}` }));
     }

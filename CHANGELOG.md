@@ -1,5 +1,17 @@
 # 改动记录
 
+## 2026-12-18 挑战链非数值奖励：链环、称号、皮肤、篮球、特刊、挑战码与铁链
+
+给四关挑战链（链一 紧箍咒 → 链二 没有超巨 → 链三 双塔到底 → 链四 上古时代）补上纯收藏/外观奖励；不改工资帽、球员属性、手感、概率、榜单或签名。
+
+- **数据与状态**（新增 `js/data/chain-rewards.js`，存 `r2r.chain.v1`）：四关各一枚链环（紧箍环/无星环/双塔环/古木环）+ 四套球队皮肤 + 四颗篮球 + 四个关卡称号；四关全通解锁「链上宗师」、链环金皮肤/篮球、链环印、合订本与证书；另有「铁链不坏」（铁链四连）与「回响猎手」（用挑战码攻克 2 个不同关卡）。`recordChainResult()` 只做快照、解锁、自动佩戴（未手选时）与保存；首通展品保留，重打只累计 `clearCount`。存储损坏/不可用时安全降级。
+- **陈列柜**（新增 `js/screens/chain.js` + `css/chain.css`，`index.html` 新增 `screen-chain` 与页脚入口，`main.js` 加路由/`chain-room`/`startChainStage()`/`startChainGauntlet()`）：四环进度、链环印、称号佩戴与卸下、球队皮肤与篮球皮肤切换、链环展品卡（首通阵容、比分、日期、条件、引语）、挑战码复制/输入、挑战回响、铁链四连（开打/继续/放弃/断链提示）、合订本与证书入口。挑战模式弹窗每关显示奖励行与陈列柜入口；帮助文案补一句说明。
+- **特刊 / 纪事 / 证书**（新增 `js/ui/chain-paper.js`、`js/data/chain-lore.js`）：`openChampionPaper(stageId, snapshot)` 1080×1440 报纸风冠军特刊，可保存/分享；`openCertificate(chain)` 1440×1020 链上宗师证书；四篇链上纪事 + 终章在弹窗里读；年鉴加「链上纪事」章节。
+- **外观落地**（`js/ui/chain-look.js` + 各渲染点）：`applyChainLook()` 在进界面时把当前篮球皮肤写进 `court-pixel`（`setBallSkin()` 只改球面/球缝/高光/描边），并把皮肤名写进 `body[data-chain-skin]` 供 `css/chain.css` 的球场滤镜使用；`theme.js`、`chrome.js`、`game.js`、`highlight.js`、`lineup.js`、`season.js`、`social.js`、`stats.js`、`bracket.js`、`legacy.js`、`team.js`、`state.js`、`share-card.js` 的队色读取统一走 `paletteOf(run)`（有链上皮肤用皮肤配色，否则本队配色）；建队页手动换配色会卸下皮肤并提示。`cover.js` 标题页显示当前称号与链环进度；分享图/社媒页显示称号；`result.js` 在挑战链结果后加「入柜奖励块」。
+- **图鉴 / 年鉴联动**：`codex.js` 对通关阵容里用过的球员盖链环标并加「链上战将」计数/详情徽记；`almanac.js` 新增链上章节（无存档时也显示）。
+- **顺手修复**：`codex.js` 筛选栏原先把 `el('div.cx-meta').append(counter)` 的返回值（undefined）交给 `chips.append()`，导致筛选栏下多出一行 "undefined" 且总人数不显示；改为先建 meta 再 append(`counter`)。
+- **验证**：`tools/chain-check.mjs` 加入 `npm test`（9 组断言：初始/链一入柜/重通关/全通/手选/挑战码/铁链/存储异常/奖励无任何数值字段）；`npm test` 全绿，`npm run build` 通过；本地浏览器验收见交付说明。
+
 ## 2026-12-16 开局先报名字、赛后头条、社媒性格激将、赛季目标
 
 - **开局就拦**（`js/ui/player.js` / `js/ui/cover.js` / `js/main.js` / `js/ui/online.js`）：`nickValid()` 要求 2–12 个非空字符；开新局（四种模式、挑战链）、继续旧存档、重开王朝都先弹经理名弹窗，空名/1 字/13 字禁用并提示“经理名要 2–12 个字，不能留空。”；旧存档入口显示“提交后会接着当前存档”，旧匿名榜记录不删；排行榜提交不再回退“匿名王朝/匿名球队”。

@@ -3,6 +3,7 @@ import { $, el, modal } from './dom.js';
 import { loadNick, saveNick, teamLabel, nickValid, NICK_MIN, NICK_MAX } from './player.js';
 import { loadState } from '../state.js';
 import { POOL } from '../data/players.js';
+import { loadChain, chainSummary } from '../data/chain-rewards.js';
 
 const PHASES = {
   team: '建队', system: '选体系', draft: '选秀', lineup: '组建阵容', season: '常规赛',
@@ -16,6 +17,18 @@ function summary(run) {
 export function refreshCover() {
   const manager = $('#managerName');
   if (manager) manager.textContent = loadNick() || '填写经理名';
+  const titleEl = $('#managerTitle');
+  if (titleEl) {
+    const t = chainSummary(loadChain()).title;
+    titleEl.textContent = t ? t.name : '';
+    titleEl.hidden = !t;
+  }
+  const chainLit = $('#chainLit');
+  if (chainLit) {
+    const s = chainSummary(loadChain());
+    chainLit.textContent = `${s.count} / ${s.total} 枚链环${s.complete ? ' · 已合印' : ''}`;
+    chainLit.classList.toggle('is-full', s.complete);
+  }
   const pool = $('#poolCount');
   if (pool) pool.textContent = POOL.length;
   const run = loadState();

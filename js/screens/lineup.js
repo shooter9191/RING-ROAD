@@ -10,6 +10,7 @@ import { autoLineup, saveState, buildSchedule } from '../state.js';
 import { seedContracts } from '../dynasty.js';
 import { Sfx } from '../ui/audio.js';
 import { personalityOf, personalityPair } from '../data/personalities.js';
+import { paletteOf } from '../data/chain-rewards.js';
 
 let pickSlot = null;
 
@@ -20,7 +21,7 @@ export function render(host, app) {
   if (!run.lineup.starters.length) autoLineup(run);
   pickSlot = null;
   // 没照片的球员用比赛里的像素小人当头像，球衣颜色跟场上保持一致
-  setSpriteColor(run.team && run.team.palette ? run.team.palette.primary : '#f2b23c');
+  setSpriteColor(paletteOf(run).primary);
 
   host.innerHTML = '';
   paint(host, app);
@@ -449,7 +450,7 @@ function playerDetail(p, run) {
   box.append(head);
   if (virtual) {
     const preview = el('div.pd-stage');
-    preview.style.setProperty('--pd-team', run.team.palette.primary);
+    preview.style.setProperty('--pd-team', paletteOf(run).primary);
     canvas = el('canvas.pd-stage-canvas', { 'aria-label': p.cn + ' 场边运球' });
     shoot = el('button.pd-stage-btn', { text: '试投' });
     preview.append(canvas, el('div.pd-stage-foot', {}, [el('b', { text: '比赛形象' }), shoot]));
@@ -495,7 +496,7 @@ function playerDetail(p, run) {
   box.append(el('p.pd-money', { html: `身价 <b>$${money(p.salary)}M</b>　你花了 <b>$${money(p.price)}M</b>` }));
   modal({ title: '球员档案', body: box, actions: [{ label: '关闭', kind: 'btn-primary' }], onClose: () => stage?.destroy() });
   if (canvas) {
-    stage = createPlayerStage(canvas, p, { color: run.team.palette.primary });
+    stage = createPlayerStage(canvas, p, { color: paletteOf(run).primary });
     canvas.onclick = shoot.onclick = stage.shoot;
   }
 }

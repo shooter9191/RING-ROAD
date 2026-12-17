@@ -6,6 +6,8 @@ import { ROLE_CN } from '../state.js';
 import { portraitSource, renderPortrait } from './photo.js';
 import { playerSprite } from './court-pixel.js';
 import { capLimit } from '../sim/social.js';
+import { paletteOf, loadChain, activeTitle } from '../data/chain-rewards.js';
+import { loadNick } from './player.js';
 
 const W = 1080;
 const H = 1440;
@@ -56,7 +58,7 @@ export async function buildShareCard(run, champion) {
   g.fillRect(0, 0, W, H);
 
   // 球场地板弧线（很淡）
-  const pal = run.team.palette || { primary: '#f2b23c' };
+  const pal = paletteOf(run);
   g.save();
   g.globalAlpha = 0.07;
   g.strokeStyle = pal.primary;
@@ -88,6 +90,12 @@ export async function buildShareCard(run, champion) {
   g.fillStyle = '#8d949c';
   g.font = `400 24px ${FONT}`;
   g.fillText(`${sys ? sys.name : '学院派'}　·　${run.mode === 'free' ? '自选' : '盲选'}${run.challenge ? `　·　${run.challenge.name}` : ''}`, 200, 160);
+  const managerLine = [loadNick(), activeTitle(loadChain())?.name].filter(Boolean).join('　·　');
+  if (managerLine) {
+    g.fillStyle = '#d9c9a6';
+    g.font = `400 22px ${FONT}`;
+    g.fillText(managerLine, 80, 200);
+  }
 
   // 主标题
   g.fillStyle = '#f2b23c';
@@ -235,7 +243,7 @@ export async function buildDynastyCard(run, full = false) {
   c.width = W;
   c.height = Math.max(H, 600 + rows * rowH);
   const g = c.getContext('2d');
-  const primary = run.team.palette?.primary || '#194778';
+  const primary = paletteOf(run).primary || '#194778';
   const gold = '#ffda87';
   const text = (s, x, y, size, color = '#fff', max = 980, font = FONT) => {
     g.font = `900 ${size}px ${font}`;

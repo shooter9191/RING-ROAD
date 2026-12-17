@@ -10,6 +10,7 @@ import { settleGame } from '../sim/settle-game.js';
 import { goalProgress } from '../sim/season-goals.js';
 import { goalPanel } from '../ui/season-goals.js';
 import { maybeFirstLossPrompt, seasonSocialHint } from '../ui/social-guide.js';
+import { paletteOf } from '../data/chain-rewards.js';
 import { PLANS, PLAN_BY_ID, scoutReport, recommendPlan } from '../data/scouting.js';
 import {
   DYNASTY_MAX_SEASONS, activePool, prepareGameLineup, rivalOf,
@@ -173,7 +174,7 @@ function nextCard(run, profile, game, host, app, idx) {
 
   const body = el('div.ng-body');
   const us = el('div.ng-team');
-  us.append(badge(run.team.abbr, run.team.palette.primary));
+  us.append(badge(run.team.abbr, paletteOf(run).primary));
   us.append(el('b', { text: `${run.team.city}${run.team.name}` }));
   us.append(el('span', { text: `纸面 ${Math.round(profile.overall)}` }));
 
@@ -438,7 +439,7 @@ function scheduleList(run, idx) {
 function marketCard(run, app) {
   const social = marketSummary(run);
   const card = el('section.se-market');
-  card.style.setProperty('--c', run.team.palette.primary);
+  card.style.setProperty('--c', paletteOf(run).primary);
   const head = el('div.sm-head');
   head.append(el('span', { text: '球市' }));
   head.append(el('b', { text: social.tier.name }));
