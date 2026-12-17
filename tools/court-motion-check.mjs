@@ -349,6 +349,7 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
     const r = player('a1');
     if (i < 8 || !r.moving || r.exchange || state.shot) continue;
     const p = r.pose;
+    assert.equal(runArmLayersActive(p), true, '跑动/慢跑时手臂层次一直启用');
     if (p.armFkL === 1 && p.armFkR === 1) sawFk = true;
     const middle = (p.handL[0] + p.handR[0]) / 2 - 28 * Math.sin(p.lean);
     assert.ok(Math.abs(middle - 5) < 0.1, '左右手的平均位置保持在肩前，不能一起甩到身后');
@@ -378,11 +379,8 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   assert.ok(jrBack.hand[0] > 0, '外侧手不越过身体中线');
   assert.deepEqual(armLayers(1), { inner: 'R', outer: 'L' }, '镜像由画布完成，向右跑层次不能翻边');
   assert.deepEqual(armLayers(-1), { inner: 'R', outer: 'L' }, '向左跑层次一致');
-  assert.equal(runArmLayersActive({ moving: true }), true, '跑动时分前后层次');
-  assert.equal(runArmLayersActive({ moving: true, defending: true }), false, '防守移动不能把手藏到身后');
-  assert.equal(runArmLayersActive({ moving: true, exchange: {} }), false, '传球时双手留在身体前层');
-  assert.equal(runArmLayersActive({ moving: true, shooting: true }), false, '投篮时双手留在身体前层');
-  assert.equal(runArmLayersActive({ moving: true, contesting: true }), false, '封盖起跳时双手留在身体前层');
+  assert.equal(runArmLayersActive({ runPose: 1 }), true, '跑动/慢跑/运球推进时分前后层次');
+  assert.equal(runArmLayersActive({ runPose: 0 }), false, '防守、传球、投篮等双手留在身体前层');
 }
   const f1 = runArmFk(Math.PI / 2); const f2 = runArmFk(Math.PI * 1.5);
   assert.ok(f1.armUpL < 0 && f1.armUpR > 0 && f2.armUpL > 0 && f2.armUpR < 0, '左右臂反相摆动');
@@ -419,6 +417,7 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   tick();
   assert.ok(r.gait > 0, '小位移也要累计步态');
   assert.equal(r.moving, true, '小位移到位后不能装成站住');
+  assert.equal(runArmLayersActive(r.pose), true, '慢走/小位移也遵循手臂前后层次');
 }
 
 // 只有离持球人最近的防守人举手并面向持球人；无球防守双手放低。
@@ -440,6 +439,7 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   assert.ok(on.onBall && !off.onBall, '离持球人最近的防守人负责对位');
   assert.equal(on.dir, -1, '持球防守人面向持球人');
   assert.ok(on.pose.handR[1] < -65, '持球防守人举手封投');
+  assert.equal(runArmLayersActive(on.pose), false, '防守站姿不把手藏到身后');
   assert.ok(off.pose.handL[1] > -55 && off.pose.handR[1] > -55, '无球防守人双手放低');
 }
 

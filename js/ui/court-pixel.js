@@ -152,11 +152,9 @@ export function armLayers() {
   return { inner: 'R', outer: 'L' };
 }
 
-/** 只有真正在跑动（含运球推进）时才把远侧手画在球衣后面；防守、传球、投篮等动作双手仍画在最前。 */
-export function runArmLayersActive(rec) {
-  return !!(rec && rec.moving
-    && !rec.defending && !rec.shooting && !rec.contesting
-    && !rec.rebStart && !rec.exchange && !rec.customPose && !rec.clutchDance);
+/** 是否处于跑动/慢跑/运球推进姿态（姿态标记随混合平滑过渡，不因零散状态开关闪烁）。 */
+export function runArmLayersActive(pose) {
+  return !!(pose && Number(pose.runPose) > 0.5);
 }
 
 /** 由肩关节和两段角度算肘、手位置（本地坐标，朝向为右）。 */
@@ -356,6 +354,7 @@ function spec(o) {
   const hr = o.handR || [13, 27];
   return {
     hipX: 0, hipY, lean, jump: 0, rot: 0, headDx: 0, headDy: 0,
+    runPose: 0,
     footL: [-11, -U.ankle], footR: [11, -U.ankle],
     toeL: 0, toeR: 0,
     kneeL: 1, kneeR: 1, elbowL: -0.2, elbowR: 0.2,
@@ -395,6 +394,7 @@ function poseRun(gait, ph, amt = 1, sw = 12.5, strideScale = 1) {
   const cyc = runCycle(f, amt, scale);
   return spec({
     hipY: -44.6 - cyc.bob,
+    runPose: 1,
     hipX: s * 1.8 * amt * scale,
     lean: 0.19 * amt + 0.04 * (scale - 1),
     footL: cyc.footL,
@@ -443,6 +443,7 @@ function poseDribble(rec, now, ph, sw) {
     pose.armFkL = run.armFkL; pose.armFkR = run.armFkR;
     pose.armUpL = run.armUpL; pose.armForeL = run.armForeL;
     pose.armUpR = run.armUpR; pose.armForeR = run.armForeR;
+    pose.runPose = 1;
   }
   // 手腕下压、松开、迎球。另一只手护球，变向时两臂交换职责。
   for (const sign of [-1, 1]) {
@@ -637,6 +638,7 @@ function poseRebound(k) {
 function poseExchange(rec, now, ph, sw) {
   const { reach, side } = rec.exchange;
   const pose = rec.moving ? poseRun(rec.gait, ph, 0.86, sw, rec.runStride || 1) : poseIdle(now, ph, sw);
+  pose.runPose = 0;
   const x = side * (4 + 11 * reach);
   const y = -57 - 5 * reach;
   pose.lean = 0.06 + 0.12 * reach;
@@ -1459,7 +1461,7 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
   shorts('R');
   shorts('L');
   // 跑动才分前后层次；防守、传球、投篮等动作双手都留在身体前层，别把手藏到背后。
-  const runningLayers = runArmLayersActive(rec);
+  const runningLayers = runArmLayersActive(foot);
   const layers = armLayers(dir);
   if (runningLayers) arm(layers.inner);
   const w = b.hipW + b.legW * .9, top = b.shoulderW;
