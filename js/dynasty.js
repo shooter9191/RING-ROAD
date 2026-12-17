@@ -547,7 +547,7 @@ export function runOffseason(run) {
     p.peakOvr = Math.max(p.peakOvr, p.overall);
     p.contract = (p.contract || 1) - 1;
     const retire = shouldRetire(p, r);
-    aged.push({ pid: p.id, cn: p.cn, pos: p.pos, age: p.age, before, after: p.overall, retire, contract: p.contract, seasons: p.teamSeasons });
+    aged.push({ pid: p.id, faceId: p.faceId, cn: p.cn, pos: p.pos, age: p.age, before, after: p.overall, retire, contract: p.contract, seasons: p.teamSeasons });
     if (retire) {
       const jersey = maybeRetireJersey(run, p);
       if (jersey) honored.push(jersey);

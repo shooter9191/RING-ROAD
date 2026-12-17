@@ -230,8 +230,8 @@ function paint(host, app) {
   const wrap = el('div.playoffs');
   const head = el('div.po-head');
   head.append(el('p.eyebrow', { html: `<i></i>季后赛 · ${ROUNDS[b.round].name}` }));
-  head.append(el('h1', { text: b.round === 2 ? '最后四场胜利' : '八强淘汰赛' }));
-  head.append(el('p.sub', { text: b.round === 2 ? '总决赛，七战四胜。' : '五战三胜。输掉三场就回家。' }));
+  head.append(el('h1', { text: ['八强淘汰赛', '半决赛', '总决赛'][b.round] }));
+  head.append(el('p.sub', { text: b.round === 2 ? '七战四胜 · 争夺总冠军' : '五战三胜 · 胜者晋级' }));
   wrap.append(head);
 
   const grid = el('div.bracket');

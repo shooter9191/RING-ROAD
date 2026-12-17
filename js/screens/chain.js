@@ -1,17 +1,20 @@
 // 链上陈列柜：挑战链四关的非数值奖励——链环、称号、球队皮肤、篮球皮肤、特刊与纪事、挑战码、铁链四连。
 // 所有按钮只改收藏与外观；不碰比赛、经营、榜单或签名。
 import { el, toast, modal } from '../ui/dom.js';
+import { reportTabs } from '../ui/chrome.js';
+import { playerFace } from '../ui/photo.js';
+import { isUnlocked, CHALLENGE_BY_ID } from '../data/challenges.js';
 import { loadNick } from '../ui/player.js';
 import { applyTeamTheme, applyGoldTheme } from '../ui/theme.js';
 import { applyChainLook } from '../ui/chain-look.js';
 import { openChampionPaper, openCertificate } from '../ui/chain-paper.js';
-import { CHAIN_LORE, loreFor } from '../data/chain-lore.js';
+import { loreFor } from '../data/chain-lore.js';
 import {
   CHAIN_ORDER, CHAIN_REWARDS, CHAIN_TITLES, CHAIN_SKINS, CHAIN_BALLS,
   TITLE_LIST, SKIN_LIST, BALL_LIST,
   loadChain, chainSummary, setActiveTitle, setActiveSkin, setActiveBall,
   clearActiveSkin, codeForStage, parseChainCode, abandonGauntlet,
-  isChainComplete, echoWins, stageRewardLine, localDay,
+  localDay,
 } from '../data/chain-rewards.js';
 
 function fmtDate(value) {
@@ -22,21 +25,15 @@ function teamNameOf(team) {
   return `${team?.city || ''}${team?.name || ''}` || '未命名球队';
 }
 
-function ringSvg(r, on, size = 76) {
-  const stroke = on ? r.ringColor : 'rgba(255,255,255,.14)';
-  const ink = on ? '#0c0e11' : 'rgba(255,255,255,.32)';
-  return `<svg class="cr-ring-svg" viewBox="0 0 100 100" width="${size}" height="${size}" aria-hidden="true">`
-    + `<circle cx="50" cy="50" r="36" fill="none" stroke="${stroke}" stroke-width="11"/>`
-    + `<circle cx="50" cy="50" r="36" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="1.4"/>`
-    + `<text x="50" y="58" text-anchor="middle" font-size="28" font-weight="800" fill="${ink}" font-family="Barlow Condensed,Oswald,sans-serif">${r.numeral}</text>`
-    + '</svg>';
-}
-
-function ringWord(r, on) {
-  const span = el('span.cr-ring-word' + (on ? '.is-on' : ''));
-  span.style.setProperty('--ring', r.ringColor);
-  span.textContent = on ? r.ringWord : '？';
-  return span;
+function ringSvg(r, on) {
+  const metal = on ? r.ringColor : '#61748d';
+  return `<svg class="cr-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
+    <circle cx="50" cy="52" r="39" fill="#0a1220" stroke="${metal}" stroke-width="9"/>
+    <circle cx="50" cy="50" r="41" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="2"/>
+    <circle cx="50" cy="50" r="35" fill="none" stroke="${metal}" stroke-dasharray="2 4" stroke-width="4"/>
+    <path d="M50 15 81 32 81 68 50 85 19 68 19 32Z" fill="${metal}" fill-opacity=".2" stroke="${metal}"/>
+    <text x="50" y="61" text-anchor="middle" font-size="32" font-weight="900" fill="${on ? '#fff2cd' : '#b5c5da'}">${r.numeral}</text>
+  </svg>`;
 }
 
 function ballSwatch(ball) {
@@ -67,8 +64,8 @@ function unlockHintBall(b) {
 }
 
 function stageUnlocked(chain, id) {
-  const idx = CHAIN_ORDER.indexOf(id);
-  return idx === 0 || !!chain.stages[CHAIN_ORDER[idx - 1]];
+  return isUnlocked(CHALLENGE_BY_ID[id]) || !!chain.stages[id]
+    || !!chain.stages[CHAIN_ORDER[CHAIN_ORDER.indexOf(id) - 1]];
 }
 
 function copyText(text) {
@@ -124,24 +121,22 @@ function openCompilation(chain) {
   modal({ title: '链上特刊合订本', body, actions: [{ label: '关闭' }], wide: true });
 }
 
-function goChallenge(app) {
-  app.go('title');
-  setTimeout(() => document.querySelector('[data-act="mode-challenge"]')?.click(), 120);
-}
-
-export function render(host, app) {
+export function render(host, app, { from = 'title', origin, stage, tab } = {}) {
   const chain = loadChain();
   const sum = chainSummary(chain);
   const manager = loadNick() || '匿名经理';
   host.innerHTML = '';
 
+  let current = CHAIN_ORDER.includes(stage) ? stage : CHAIN_ORDER.find(id => chain.stages[id]) || CHAIN_ORDER[0];
   const redraw = () => {
+    const scroll = window.scrollY;
     // 换称号/皮肤/篮球后本页立刻生效；配色跟主题走
     try {
       if (app.state?.team) applyTeamTheme(app.state); else applyGoldTheme();
       applyChainLook(true);
     } catch (e) { /* 主题失败不影响重绘 */ }
-    render(host, app);
+    render(host, app, { from, origin, stage: current, tab });
+    window.scrollTo(0, scroll);
   };
 
   const wrap = el('div.chain-room');
@@ -153,31 +148,35 @@ export function render(host, app) {
   /* ---------- 头部 ---------- */
   const head = el('div.cr-head');
   const top = el('div.cr-top');
-  top.append(el('p.cr-eyebrow', { html: '<i></i>CHAIN VAULT · 链上陈列柜' }));
-  top.append(el('button.btn.btn-ghost.btn-sm', { text: '← 回标题', type: 'button', onclick: () => app.go('title') }));
+  top.append(el('span.report-label', { text: '挑战链 · ' + sum.count + ' / ' + sum.total + ' 枚链环' }));
+  top.append(el('button.btn.btn-ghost.btn-sm', { text: '← 返回', type: 'button', onclick: () => app.go(from, origin) }));
   head.append(top);
   head.append(el('h1.cr-title', { text: '链上陈列柜' }));
-  head.append(el('p.cr-sub', { text: '挑战链四关，每过一关掉一枚链环：链环、称号、球队皮肤、篮球皮肤、冠军特刊都收在这里。全是收藏与外观，不加任何数值。' }));
   const who = el('div.cr-who');
   who.append(el('span.cr-who-label', { text: '经理' }), el('b.cr-who-name', { text: manager }));
   if (sum.title) who.append(el('em.cr-active-title', { text: sum.title.name }));
-  who.append(el('span.cr-who-meta', { text: `链环 ${sum.count} / ${sum.total}${sum.complete ? ' · 四环合印' : ''}${sum.echoWins ? ` · 回响 ${sum.echoWins}` : ''}` }));
   head.append(who);
   wrap.append(head);
 
   /* ---------- 四环进度 ---------- */
   const strip = el('div.cr-strip');
+  const stageList = el('div.cr-stage-list');
+  const selectRing = id => {
+    current = id;
+    for (const cell of strip.children) cell.setAttribute('aria-pressed', String(cell.dataset.stage === id));
+    for (const card of stageList.children) card.hidden = card.dataset.stage !== id;
+  };
   for (const id of CHAIN_ORDER) {
     const r = CHAIN_REWARDS[id];
     const st = chain.stages[id];
-    const cell = el('div.cr-ring' + (st ? '.is-on' : '.is-off'), { 'data-stage': id });
+    const cell = el('button.cr-ring' + (st ? '.is-on' : '.is-off'), { 'data-stage': id });
     cell.style.setProperty('--ring', r.ringColor);
-    cell.append(el('div.cr-ring-art', { html: ringSvg(r, !!st) }), ringWord(r, !!st));
-    cell.append(el('b.cr-ring-name', { text: st ? r.stageName : `链${['一', '二', '三', '四'][r.index]} · 未通关` }));
-    cell.append(el('span.cr-ring-state', { text: st ? `${st.manager || '匿名经理'} · ${fmtDate(st.clearedAt) || '已通关'}` : '待通关' }));
+    cell.append(el('span.cr-ring-art', { html: ringSvg(r, !!st) }));
+    cell.append(el('b.cr-ring-name', { text: r.ringName }));
+    cell.append(el('span.cr-ring-state', { text: st ? '已收集' : stageUnlocked(chain, id) ? '可挑战' : '未解锁' }));
+    cell.onclick = () => selectRing(id);
     strip.append(cell);
   }
-  wrap.append(strip);
 
   /* ---------- 链环印 / 全通 ---------- */
   const master = el('section.cr-sec.cr-master' + (sum.complete ? '.is-on' : '.is-off'));
@@ -209,18 +208,13 @@ export function render(host, app) {
     acts.append(btnPaper, btnCert, btnLore);
     master.append(acts);
   } else {
-    const nextId = CHAIN_ORDER.find((id) => !chain.stages[id]);
-    const r = nextId ? CHAIN_REWARDS[nextId] : null;
-    master.append(el('p.cr-master-hint', {
-      text: r ? `再通关「${r.stageName}」，就能把下一枚链环扣上；四枚齐了合印，解锁称号「链上宗师」、球队皮肤「链环金」、篮球「链环金球」、冠军特刊合订本和证书。` : '四关全通解锁链环印。',
-    }));
+    master.append(el('p.cr-master-hint', { text: '集齐四环可领取宗师证书、特刊合订本和链环金套装。' }));
   }
-  wrap.append(master);
 
   /* ---------- 称号 ---------- */
   const secTitle = el('section.cr-sec');
   const th = el('div.cr-sec-head');
-  th.append(el('h3', { text: '称号' }), el('em', { text: '解锁后点一下佩戴；只能戴一个' }));
+  th.append(el('h3', { text: '称号' }), el('em', { text: '再点一次可卸下' }));
   secTitle.append(th);
   const titleList = el('div.cr-titles');
   for (const t of TITLE_LIST) {
@@ -234,17 +228,12 @@ export function render(host, app) {
     titleList.append(b);
   }
   secTitle.append(titleList);
-  const tNote = el('p.cr-note', { text: '佩戴的称号会出现在陈列柜、首页、分享图和更新后的记录里；卸下就是不带称号。' });
-  secTitle.append(tNote);
-  wrap.append(secTitle);
-
   /* ---------- 外观：球队皮肤 + 篮球皮肤 ---------- */
   const secLook = el('section.cr-sec');
   const lh = el('div.cr-sec-head');
-  lh.append(el('h3', { text: '外观' }), el('em', { text: '球队皮肤只换配色和球场滤镜 · 篮球皮肤只换颜色和球缝 · 都不加数值' }));
+  lh.append(el('h3', { text: '外观' }), el('em', { text: '只改变画面，不影响比赛数值' }));
   secLook.append(lh);
-  secLook.append(el('p.cr-note', { text: '球队皮肤：换上后球衣、界面强调色、球场滤镜一起变。改本队配色会卸下皮肤（回建队页改）。篮球皮肤：球面颜色与球缝颜色，只影响画面。' }));
-
+  secLook.append(el('p.cr-note', { text: '球队皮肤同步改变球衣、界面和主场配色。在建队页改色会卸下皮肤。' }));
   const skinWrap = el('div.cr-look-group');
   skinWrap.append(el('h4', { text: '球队皮肤' }));
   const skinRow = el('div.cr-skins');
@@ -283,25 +272,18 @@ export function render(host, app) {
   }
   ballWrap.append(ballRow);
   secLook.append(ballWrap);
-  wrap.append(secLook);
 
   /* ---------- 链环展品 ---------- */
-  const secStages = el('section.cr-sec');
-  const sh = el('div.cr-sec-head');
-  sh.append(el('h3', { text: '链环展品' }), el('em', { text: '每关的首通阵容、特刊和纪事都留在这里' }));
-  secStages.append(sh);
-  const stageList = el('div.cr-stage-list');
+  const secStages = el('section.cr-exhibit');
+  secStages.append(strip);
   for (const id of CHAIN_ORDER) {
     const r = CHAIN_REWARDS[id];
     const st = chain.stages[id];
     const card = el('article.cr-stage' + (st ? '.is-on' : '.is-off'), { 'data-stage': id });
     card.style.setProperty('--ring', r.ringColor);
-    const art = el('div.cr-stage-art');
-    art.append(el('div', { html: ringSvg(r, !!st, 92) }), ringWord(r, !!st));
-    card.append(art);
     const body = el('div.cr-stage-body');
     const bh = el('div.cr-stage-head');
-    bh.append(el('b', { text: r.stageName }), el('em', { text: st ? `链环${r.numeral}「${r.ringName}」已入柜` : '未通关' }));
+    bh.append(el('b', { text: r.stageName }), el('em', { text: st ? '首通阵容' : r.ringName }));
     body.append(bh);
     if (st) {
       body.append(el('p.cr-stage-meta', {
@@ -311,7 +293,8 @@ export function render(host, app) {
       const roster = el('div.cr-stage-roster');
       for (const p of st.roster || []) {
         roster.append(el('span.cr-player', { title: `${p.pos || ''} · 综合 ${p.ovr ?? '—'}` }, [
-          el('i', { text: p.pos || '—' }),
+          playerFace(p, { cls: 'cr-face', num: false }),
+          el('i', { text: (p.pos || '') + (p.num != null ? '  #' + p.num : '') }),
           el('b', { text: p.cn }),
           p.ovr != null ? el('em', { text: String(p.ovr) }) : null,
         ].filter(Boolean)));
@@ -335,29 +318,31 @@ export function render(host, app) {
     } else {
       const unlocked = stageUnlocked(chain, id);
       body.append(el('p.cr-stage-cond', { text: `条件：${r.rule}` }));
-      body.append(el('p.cr-stage-reward', { text: `通关掉落：${stageRewardLine(id)}` }));
-      body.append(el('p.cr-note', { text: unlocked ? '这一关已经开门。' : '先通关上一关，这一关才开门。' }));
-      const bGo = el('button.btn.btn-outline.btn-sm', { text: unlocked ? '去打这一关 →' : '去挑战模式', type: 'button' });
-      bGo.onclick = () => goChallenge(app);
-      const acts = el('div.cr-actions');
-      acts.append(bGo);
-      body.append(acts);
+      const rewards = el('div.cr-drops');
+      for (const [label, name] of [['称号', CHAIN_TITLES[r.title].name], ['球队皮肤', CHAIN_SKINS[r.skin].name], ['篮球', CHAIN_BALLS[r.ball].name]]) {
+        rewards.append(el('div', {}, [el('small', { text: label }), el('b', { text: name })]));
+      }
+      body.append(rewards);
+      body.append(el('p.cr-note', { text: unlocked ? '夺冠后收录阵容，解锁本关特刊和纪事。' : '通关「' + CHAIN_REWARDS[CHAIN_ORDER[r.index - 1]].short + '」后解锁。' }));
+      const bGo = el('button.btn.btn-primary.btn-sm', { text: '挑战本关', type: 'button' });
+      bGo.onclick = () => app.startChainStage(id);
+      if (unlocked) body.append(bGo);
     }
     card.append(body);
     stageList.append(card);
   }
   secStages.append(stageList);
-  wrap.append(secStages);
+  selectRing(current);
 
   /* ---------- 铁链四连 ---------- */
   const secG = el('section.cr-sec.cr-gauntlet');
   const gh = el('div.cr-sec-head');
   gh.append(el('h3', { text: '铁链四连' }), el('em', { text: '四关全通后解锁 · 四关连打' }));
   secG.append(gh);
-  secG.append(el('p.cr-note', { text: '四关按顺序连打：每关重新盲选并带该关条件，中途任何一关没夺冠，铁链就断。通关得称号「铁链不坏」；纯称号展品，没有数值奖励。' }));
+  secG.append(el('p.cr-note', { text: '每关重新盲选，连续夺冠四次可获「铁链不坏」称号。中途失利须从首关重来。' }));
   const g = sum.gauntlet;
   if (!sum.complete) {
-    secG.append(el('p.cr-locked-line', { text: '先把四关都通关，铁链才接得上。' }));
+    secG.append(el('p.cr-locked-line', { text: '还差 ' + (sum.total - sum.count) + ' 枚链环' }));
   } else {
     const dots = el('div.cr-gdots');
     for (const id of CHAIN_ORDER) {
@@ -386,21 +371,23 @@ export function render(host, app) {
     gActs.append(bStart);
     if (g.active) {
       const bDrop = el('button.btn.btn-ghost.btn-sm', { text: '放弃这一轮', type: 'button' });
-      bDrop.onclick = () => { abandonGauntlet(chain); redraw(); };
+      bDrop.onclick = () => modal({
+        title: '放弃本轮铁链？', body: '本轮进度会清零，已获得的收藏保留。',
+        actions: [{ label: '继续保留' }, { label: '放弃本轮', onClick: () => { abandonGauntlet(chain); redraw(); } }],
+      });
       gActs.append(bDrop);
     }
     secG.append(gActs);
   }
-  wrap.append(secG);
 
   /* ---------- 挑战码 / 挑战回响 ---------- */
   const secCode = el('section.cr-sec');
   const ch = el('div.cr-sec-head');
   ch.append(el('h3', { text: '挑战码 · 挑战回响' }), el('em', { text: '同一关、同一个选秀种子，发给朋友同题比拼' }));
   secCode.append(ch);
-  secCode.append(el('p.cr-note', { text: '每通一关发一个挑战码（RR1–RR4）。用同一个码开局＝同一关条件＋同一个选秀种子。用挑战码攻克 2 个不同关卡，解锁称号「回响猎手」。重复打同一个码只算一次；失败也会留在回响里。' }));
+  secCode.append(el('p.cr-note', { text: '攻克两个不同的挑战码可解锁「回响猎手」。' }));
   const codeBox = el('div.cr-code-entry');
-  const codeInput = el('input', { id: 'crCodeInput', type: 'text', maxlength: 16, placeholder: '输入挑战码，例如 RR1-8K3M2A', autocomplete: 'off', spellcheck: 'false' });
+  const codeInput = el('input', { id: 'crCodeInput', 'aria-label': '挑战码', type: 'text', maxlength: 16, placeholder: '例如 RR1-8K3M2A', autocomplete: 'off', spellcheck: 'false' });
   const codeGo = el('button.btn.btn-primary.btn-sm', { text: '按码开打', type: 'button' });
   codeGo.onclick = () => {
     const parsed = parseChainCode(codeInput.value);
@@ -446,14 +433,19 @@ export function render(host, app) {
     echoes.append(row);
   }
   secCode.append(echoes);
-  wrap.append(secCode);
+  const pages = {
+    链环: () => [secStages, master],
+    称号外观: () => [secTitle, secLook],
+    挑战码: () => [secCode],
+    铁链四连: () => [secG],
+  };
+  wrap.append(...reportTabs('陈列柜栏目', pages, tab, name => { tab = name; }));
 
   /* ---------- 尾部 ---------- */
   const foot = el('div.cr-foot');
-  const bBack = el('button.btn.btn-outline', { text: '回标题', type: 'button', onclick: () => app.go('title') });
-  const bGo = el('button.btn.btn-primary', { text: '去挑战模式', type: 'button', onclick: () => goChallenge(app) });
-  const bCodex = el('button.btn.btn-outline', { text: '球员图鉴（链上战将）', type: 'button', onclick: () => app.go('codex') });
-  foot.append(bBack, bGo, bCodex);
+  const bGo = el('button.btn.btn-primary', { text: '选择关卡', type: 'button', 'data-act': 'mode-challenge' });
+  const bCodex = el('button.btn.btn-outline', { text: '球员图鉴', type: 'button', onclick: () => app.go('codex', { from: 'chain', origin: { from, origin, stage: current, tab } }) });
+  foot.append(bCodex, bGo);
   wrap.append(foot);
 
   host.append(wrap);

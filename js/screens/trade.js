@@ -135,8 +135,8 @@ function paint(host, app) {
   const wrap = el('div.trade');
   const head = el('div.tr-head');
   head.append(el('p.eyebrow', { html: '<i></i>交易截止日' }));
-  head.append(el('h1', { text: '赛季中段，电话开始响' }));
-  head.append(el('p.sub', { text: '交易截止日之前只有一次机会。换进来的人要能补上你最缺的那一块，否则不如不动。' }));
+  head.append(el('h1', { text: '交易市场' }));
+  head.append(el('p.sub', { text: '常规赛结束前可完成一笔交易。' }));
   wrap.append(head);
 
   if (run.trades.done) {
@@ -156,32 +156,7 @@ function paint(host, app) {
     const outP = run.roster.find((p) => p.id === o.giveId);
     const getP = offerPlayer(o);
     if (!outP || !getP) continue;
-    const bad = run.cap - o.delta < 0;
-    const card = el('div.offer');
-    card.style.setProperty('--from', o.fromColor);
-
-    const top = el('div.of-top');
-    top.append(el('span.of-team', { text: o.fromName }));
-    top.append(el('span.of-delta' + (o.delta > 0 ? '.neg' : '.pos'), {
-      text: `${o.delta > 0 ? '多吃' : '省下'} $${money(Math.abs(o.delta))}M`,
-    }));
-    card.append(top);
-    if (o.discount > 0) {
-      card.append(el('p.of-note', { text: `流言回应生效：对方承担 ${Math.round(o.discount * 100)}% 薪资，${getP.cn} 按 $${money(o.getSalary)}M 计入工资帽` }));
-    }
-
-    const swap = el('div.of-swap');
-    swap.append(playerMini(outP, '送出', 'out'));
-    swap.append(el('div.of-arrow', { text: '⇄' }));
-    swap.append(playerMini(getP, '得到', 'in'));
-    card.append(swap);
-
-    const cmp = el('div.of-cmp');
-    cmp.innerHTML = `综合 ${Math.round(overallOf(outP.r) * 10) / 10} → <b>${Math.round(overallOf(getP.r) * 10) / 10}</b>`;
-    card.append(cmp);
-
-    const btn = el('button.btn.btn-primary', { text: bad ? '工资帽不够' : '接受这笔交易' });
-    btn.disabled = bad;
+    const { card, btn } = tradeCard(run, o, outP, getP);
     btn.onclick = () => {
       const out = run.roster.find((p) => p.id === outP.id);
       if (out) maybeRetireJersey(run, out);
@@ -217,10 +192,9 @@ function paint(host, app) {
       // 回赛季，不要回阵容页——那边会重新生成赛程，等于常规赛重来
       app.go('season');
     };
-    card.append(btn);
     offers.append(card);
   }
-  wrap.append(sectionTitle('三份报价', '对面为什么会给你这个价？要么他缺这个位置，要么他在清工资。'));
+  wrap.append(sectionTitle('球队报价', offers.childElementCount + ' 份'));
   wrap.append(offers);
 
   // 买断市场
@@ -299,11 +273,12 @@ function buyoutSection(run, app) {
     const delta = Math.round((p.salary - (weakest ? weakest.price : 0)) * 2) / 2;
     const bad = run.cap - delta < 0;
     const card = el('div.buyout-card');
-    card.append(el('span.bo-pos', { text: p.pos }));
-    card.append(el('b', { text: p.cn }));
+    card.append(playerFace(p, { cls: 'buyout-face', num: false }));
+    card.append(el('b', { text: p.pos + ' · ' + p.cn }));
     card.append(el('span.bo-meta', { text: `综合 ${Math.round(overallOf(p.r) * 10) / 10} · $${money(p.salary)}M` }));
 
-    const btn = el('button.btn.btn-outline.btn-sm', { text: bad ? '签不下' : '签下' });
+    card.append(el('span.bo-cut', { text: '替换 ' + weakest.cn }));
+    const btn = el('button.btn.btn-outline.btn-sm', { text: bad ? '空间不足' : '签下' });
     btn.disabled = bad || run.trades.done;
     btn.onclick = () => {
       if (!weakest) return;
@@ -338,17 +313,41 @@ function buyoutSection(run, app) {
     card.append(btn);
     row.append(card);
   }
+  if (!picks.length) row.append(el('p.off-empty', { text: '暂无符合预算的球员' }));
   sec.append(row);
   return sec;
 }
 
-function playerMini(p, label, kind) {
+export function tradeCard(run, o, outP, getP) {
+  const card = el('article.offer');
+  card.style.setProperty('--from', o.fromColor || 'var(--amber)');
+  const change = o.delta ? (o.delta > 0 ? '增加' : '节省') + ' $' + money(Math.abs(o.delta)) + 'M' : '薪资不变';
+  card.append(el('div.of-top', {}, [
+    el('span.of-team', { text: o.fromName }),
+    el('strong.of-delta' + (o.delta > 0 ? '.neg' : '.pos'), { text: change }),
+  ]));
+  const salary = o.getSalary ?? getP.salary;
+  card.append(el('div.of-swap', {}, [
+    playerMini(outP, '送出', 'out'),
+    el('div.of-arrow', { text: '⇄' }),
+    playerMini(getP, '换入', 'in', salary),
+  ]));
+  if (o.discount) card.append(el('p.of-note', { text: '对方承担 ' + Math.round(o.discount * 100) + '% 薪资，已计入报价' }));
+  const left = Math.round((run.cap - o.delta) * 10) / 10;
+  const btn = el('button.btn.btn-primary', { text: run.trades.done ? '交易已用完' : left < 0 ? '空间不足' : '接受交易' });
+  btn.disabled = run.trades.done || left < 0;
+  card.append(el('div.of-decision', {}, [
+    el('span', { text: (left < 0 ? '还差 $' : '交易后剩 $') + money(Math.abs(left)) + 'M' }), btn,
+  ]));
+  return { card, btn };
+}
+
+function playerMini(p, label, kind, salary = p.price ?? p.salary) {
   const box = el('div.pmini.' + kind);
-  box.append(el('span.pm-label', { text: label }));
-  box.append(playerFace(p, { cls: 'rookie-face', num: false }));
-  box.append(el('span.pm-pos', { text: p.pos }));
+  box.append(el('span.pm-label', { text: label + ' · ' + p.pos }));
+  box.append(playerFace(p, { cls: 'swap-face', num: false }));
   box.append(el('b', { text: p.cn }));
-  box.append(el('span.pm-meta', { text: `综合 ${Math.round(overallOf(p.r) * 10) / 10} · $${money(p.price ?? p.salary)}M` }));
+  box.append(el('span.pm-meta', { text: '综合 ' + Math.round(overallOf(p.r)) + ' · $' + money(salary) + 'M' }));
   return box;
 }
 

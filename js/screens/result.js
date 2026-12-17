@@ -1,5 +1,6 @@
 // 结算：夺冠或者出局，都收尾一次。
 import { el, toast, modal } from '../ui/dom.js';
+import { playerFace } from '../ui/photo.js';
 import { confirmNewRun } from '../ui/cover.js';
 import { goalPanel, trainingModal } from '../ui/season-goals.js';
 import { goalProgress } from '../sim/season-goals.js';
@@ -20,7 +21,7 @@ import { advanceSocialSeason, marketSummary, capLimit, fmtFans } from '../sim/so
 import { seasonNews } from '../sim/news.js';
 import { maybeFirstLossPrompt } from '../ui/social-guide.js';
 import {
-  recordChainResult, loadChain, CHAIN_REWARDS, CHAIN_TITLES, CHAIN_SKINS, CHAIN_BALLS,
+  recordChainResult, loadChain, CHAIN_REWARDS,
 } from '../data/chain-rewards.js';
 import { openChampionPaper } from '../ui/chain-paper.js';
 
@@ -52,33 +53,31 @@ function chainResultBlock(ev, app) {
   else if (ev.reClear) title = `链环${r.numeral}「${r.ringName}」再次入柜`;
   else if (ev.echo) title = ev.echo.won ? '挑战码已攻克' : '挑战码未攻克';
   else title = '这一关没通';
-  head.append(el('b', { text: title }), el('em', { text: 'CHAIN REWARD · 只加收藏与外观' }));
+  box.style.setProperty('--ring', r.ringColor);
+  head.append(el('em', { text: r.stageName }), el('b', { text: title }));
   box.append(head);
 
   const lines = [];
-  if (ev.firstClear) lines.push(`称号「${CHAIN_TITLES[r.title].name}」、球队皮肤「${CHAIN_SKINS[r.skin].name}」、篮球「${CHAIN_BALLS[r.ball].name}」已解锁；冠军特刊和链上纪事也写好了。`);
-  if (ev.fullClear) lines.push('称号「链上宗师」、球队皮肤「链环金」、篮球「链环金球」、冠军特刊合订本和链上宗师证书已解锁。');
-  if (ev.reClear) lines.push('首通阵容、特刊和链环保持第一次的样子；这次计入通关次数。');
+  if (ev.firstClear) lines.push('首通阵容已收录，冠军特刊和纪事已解锁。');
+  if (ev.reClear) lines.push('通关次数已更新，保留首通阵容。');
   if (ev.echo) lines.push(ev.echo.won ? `挑战码 ${ev.echo.code}：已攻克${ev.echo.firstWin ? '（首次）' : ''}，记入挑战回响。` : `挑战码 ${ev.echo.code}：这次没攻克，结果已记入挑战回响，可以再试。`);
   if (ev.gauntlet) {
     if (ev.gauntlet.broken) lines.push(`铁链断了：倒在「${CHAIN_REWARDS[ev.gauntlet.stageId]?.stageName || ''}」。可以到陈列柜重新接上。`);
     else if (ev.gauntlet.done) lines.push('铁链四连通关：称号「铁链不坏」已解锁。');
     else lines.push(`铁链已过 ${ev.gauntlet.index + 1} / 4 关：下一关「${CHAIN_REWARDS[ev.gauntlet.nextStage]?.stageName || ''}」。`);
   }
-  if (!lines.length) lines.push('拿到总冠军才算通关；链环、称号、特刊都不会掉。');
+  if (!lines.length) lines.push('本关需要夺冠。已收集的链环、称号和特刊会保留。');
   box.append(el('p', { text: lines.join(' ') }));
 
   const chips = el('div.res-chain-rewards');
   const kindLabel = { title: '称号', skin: '皮肤', ball: '篮球' };
   for (const nr of ev.newRewards || []) chips.append(el('span', { text: `${kindLabel[nr.kind] || '奖励'}「${nr.name}」` }));
   if (ev.fullClear) chips.append(el('span', { text: '链环印' }), el('span', { text: '冠军特刊合订本' }), el('span', { text: '链上宗师证书' }));
-  if (ev.gauntlet?.done) chips.append(el('span', { text: '铁链不坏' }));
-  if (ev.title) chips.append(el('span', { text: `当前称号「${ev.title.name}」` }));
   if (chips.childElementCount) box.append(chips);
 
   const acts = el('div.res-chain-acts');
   const bRoom = el('button.btn.btn-primary.btn-sm', { text: '打开链上陈列柜', type: 'button' });
-  bRoom.onclick = () => app.go('chain');
+  bRoom.onclick = () => app.go('chain', { stage: ev.stageId, from: 'result' });
   acts.append(bRoom);
   const snap = loadChain().stages[ev.stageId];
   if (snap && good) {
@@ -108,7 +107,7 @@ export function render(host, app) {
     const before = loadCleared().has(run.challenge.id);
     markCleared(run.challenge.id);
     if (!before) {
-      toast(`挑战通关：${run.challenge.name}`, 'good');
+      if (!CHAIN_REWARDS[run.challenge.id]) toast(`挑战通关：${run.challenge.name}`, 'good');
       run.challengeCleared = run.challengeCleared || [];
       if (!run.challengeCleared.includes(run.challenge.id)) run.challengeCleared.push(run.challenge.id);
       saveState(run);
@@ -116,67 +115,33 @@ export function render(host, app) {
   }
 
   // 挑战链奖励：链环入柜、解锁称号/皮肤/篮球、挑战码回响、铁链推进（只写收藏，不改数值）
-  const chainEvents = recordChainResult(run, champion);
-  if (chainEvents) saveState(run);
+  // 从陈列柜或数据馆返回时重用本局结果，不能重复记通关。
+  const chainEvents = run.chainEvents || recordChainResult(run, champion);
+  if (chainEvents && !run.chainEvents) {
+    run.chainEvents = chainEvents;
+    saveState(run);
+  }
 
   host.innerHTML = '';
   const wrap = el('div.result' + (champion ? '.is-champ' : ''));
-  const seasonLabel = run.seasonNo && run.seasonNo > 1 ? `第 ${run.seasonNo} 季 · ` : '';
-  const career = run.career && run.career.seasons > 1
-    ? `<br>王朝 ${run.career.seasons} 季累计 ${run.career.w}-${run.career.l}，${run.career.titles} 座奖杯。`
-    : '';
-
-  if (champion) {
-    const ring = el('div.ring-stage');
-    ring.innerHTML = `
-      <div class="ring-glow"></div>
-      <svg class="ring-svg" viewBox="0 0 200 200" aria-hidden="true">
-        <defs>
-          <linearGradient id="rg" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#ffe9a8"/><stop offset=".45" stop-color="#f2b23c"/><stop offset="1" stop-color="#9c6a12"/>
-          </linearGradient>
-        </defs>
-        <circle cx="100" cy="100" r="64" fill="none" stroke="url(#rg)" stroke-width="13"/>
-        <circle cx="100" cy="100" r="64" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
-        <circle cx="100" cy="100" r="52" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1"/>
-        <path d="M100 40 L120 74 L100 108 L80 74 Z" fill="url(#rg)"/>
-        <path d="M100 40 L120 74 L100 108 L80 74 Z" fill="none" stroke="rgba(255,255,255,.4)" stroke-width="1.2"/>
-        <circle cx="100" cy="74" r="5" fill="#fff8e0" opacity=".9"/>
-      </svg>`;
-    wrap.append(ring);
-    wrap.append(el('p.eyebrow', { html: '<i></i>总冠军' }));
-    wrap.append(el('h1', { text: `${seasonLabel}冠军` }));
-    wrap.append(el('p.res-sub', {
-      html: `${run.team.city}${run.team.name} 拿下了这个赛季的总冠军。<br>八个${run.mode === 'free' ? '自选' : '盲选'}的名字，一路打到了最后一场。${career}`,
-    }));
-  } else {
-    const seed = run.season.seed;
-    const missed = typeof seed === 'number' && seed > 8;
-    const series = lastSeries(run);
-    const roundIndex = series ? series.roundIndex : 0;
-
-    wrap.append(el('p.eyebrow', { html: '<i></i>赛季结束' }));
-    wrap.append(el('h1', {
-      text: seasonLabel + (missed ? '没能进季后赛' : roundIndex >= 2 ? '总决赛惜败' : `止步${ROUND_CN[roundIndex]}`),
-    }));
-
-    let subHtml;
-    if (missed) {
-      subHtml = `常规赛 ${run.season.record.w} 胜 ${run.season.record.l} 负，排在第 ${seed}。前八名才有票。`;
-    } else if (series) {
-      const score = `${series.myW}-${series.oppW}`;
-      if (roundIndex >= 2) {
-        subHtml = `总决赛打到 ${series.myW + series.oppW} 场，${score}。差一场，或者差一个回合。`;
-      } else if (roundIndex === 1) {
-        subHtml = `半决赛 ${score} 出局。距离总决赛还差一轮。`;
-      } else {
-        subHtml = `八强 ${score} 出局。这个阵容能走到这里，已经比纸面实力多赢了几场。`;
-      }
-    } else {
-      subHtml = '季后赛出局。这个阵容还差一块拼图。';
-    }
-    wrap.append(el('p.res-sub', { html: subHtml }));
+  const best = run.roster.slice().sort((a, b) => overallOf(b.r) - overallOf(a.r))[0];
+  const series = lastSeries(run);
+  const missed = !champion && run.season.seed > 8;
+  const round = ROUND_CN[series?.roundIndex ?? 0];
+  const title = champion ? '总冠军' : missed ? '无缘季后赛' : round === '总决赛' ? '总决赛惜败' : '止步' + round;
+  const result = missed ? '常规赛第 ' + run.season.seed + ' 名'
+    : series && (series.myW || series.oppW) ? round + '  ' + series.myW + ' – ' + series.oppW
+    : champion ? '赢得总冠军' : '季后赛出局';
+  const hero = el('header.result-hero');
+  hero.append(el('span.report-label', { text: '第 ' + (run.seasonNo || 1) + ' 季 · ' + run.team.city + run.team.name }),
+    el('h1', { text: title }), el('p.series-score', { text: result }));
+  if (best) {
+    const star = el('div.result-star');
+    star.append(el('strong', { text: '#' + best.num }), playerFace(best, { cls: 'star-face', num: false, lazy: false }),
+      el('b', { text: best.cn }), el('small', { text: '队内最高 · 综合 ' + Math.round(overallOf(best.r)) }));
+    hero.append(star);
   }
+  wrap.append(hero);
 
   // 单赛季玩法（挑战 / 娱乐局）：夺冠才算通关并点亮徽章；没夺冠就是没通关
   const badge = champion ? singleBadge(run) : null;
@@ -187,21 +152,17 @@ export function render(host, app) {
     line.textContent = badge
       ? `单赛季通关 · 点亮徽章「${badge.name}」${newBadge ? '（新徽章）' : ''}`
       : '单赛季玩法没有通关：拿到总冠军才算成功。';
-    wrap.append(line);
-    if (newBadge) toast(`点亮徽章：${badge.name}`, 'good');
+    if (!chainEvents) wrap.append(line);
+    if (newBadge && !chainEvents) toast(`点亮徽章：${badge.name}`, 'good');
   }
-  if (chainEvents) wrap.append(chainResultBlock(chainEvents, app));
 
   // 数据摘要
   const stats = el('div.res-stats');
-  const best = run.roster.slice().sort((a, b) => overallOf(b.r) - overallOf(a.r))[0];
   const items = [
     ['常规赛', `${run.season.record.w} - ${run.season.record.l}`],
     ['纸面实力', Math.round(profile.overall)],
     ['体系', profile.system.name],
     ['默契', `${profile.chem >= 0 ? '+' : ''}${profile.chem.toFixed(1)}`],
-    ['队内最强', best ? best.cn : '—'],
-    ['球迷', fmtFans(social.followers)],
   ];
   for (const [k, v] of items) {
     const cell = el('div.res-cell');
@@ -210,28 +171,25 @@ export function render(host, app) {
     stats.append(cell);
   }
   wrap.append(stats);
-  if (!socialGain.skipped) {
-    const up = socialGain.tier && socialGain.beforeTier && socialGain.tier.id > socialGain.beforeTier.id;
-    wrap.append(el('p.res-social', {
-      text: `社媒：本季${socialGain.gain >= 0 ? `涨了 ${fmtFans(socialGain.gain)}` : `掉了 ${fmtFans(-socialGain.gain)}`}，现在 ${fmtFans(social.followers)}${up ? ` · 升到「${social.tier.name}」` : `（${social.tier.name}）`}`,
-    }));
+  const fans = el('p.report-fans', { text: social.tier.name + ' · ' + fmtFans(social.followers) });
+  if (!socialGain.skipped && socialGain.gain) {
+    fans.append(el('b', { text: (socialGain.gain > 0 ? '+' : '−') + fmtFans(Math.abs(socialGain.gain)) }));
   }
-  if (social.postsLeft > 0) {
-    const hint = el('p.res-social-hint', {
-      text: `社媒还剩 ${social.postsLeft} 次发帖：赛前喊话拿下一场随机加成，回应流言让本季交易对方承担 8% 薪资。`,
-    });
-    hint.append(el('button.btn.btn-outline.btn-sm', {
-      text: '去社媒',
-      onclick: () => { archive(run, champion); app.go('social'); },
-    }));
-    wrap.append(hint);
+  wrap.append(fans);
+  if (chainEvents) {
+    const rewards = chainResultBlock(chainEvents, app);
+    if (newBadge) rewards.querySelector('p').append(' 点亮徽章「' + badge.name + '」。');
+    wrap.append(rewards);
   }
+  const next = el('div.result-next');
+  wrap.append(next);
   const fixedChallenge = !!(run.period || (run.challenge?.id && run.challenge.id !== 'standard'));
   const modeWord = run.mode === 'free' ? '自选' : run.period?.type === 'daily' ? '每日' : run.period?.type === 'weekly' ? '每周' : '盲选';
-  wrap.append(el('p.res-seed', {
+  const details = el('details.report-info');
+  details.append(el('summary', { text: '本局信息' }), el('p.res-seed', {
     text: `种子 #${run.seed} · ${modeWord}模式 · ${fixedChallenge ? '重开请从标题重新进入同一挑战' : '重开一局会换新种子'}`,
   }));
-  const newsItems = seasonNews(run);
+  const newsItems = seasonNews(run).filter(n => n.tag !== '战绩' && n.tag !== '赛季' && n.tag !== '冠军');
   if (newsItems.length) {
     const sec = el('section.res-news');
     sec.append(el('h3', { text: '赛季新闻' }));
@@ -253,7 +211,8 @@ export function render(host, app) {
   const row = el('div.res-cards');
   for (const p of run.roster) {
     const c = el('div.res-card');
-    c.append(el('span', { text: p.pos }));
+    c.append(playerFace(p, { cls: 'result-face', num: false }));
+    c.append(el('span', { text: p.pos + '  #' + p.num }));
     c.append(el('b', { text: p.cn }));
     c.append(el('em', { text: `$${p.price}M` }));
     row.append(c);
@@ -265,10 +224,6 @@ export function render(host, app) {
   const fresh = checkAchievements(run);
   const all = loadUnlocked();
   const achSec = el('section.res-ach');
-  const head = el('div.ach-head');
-  head.append(el('h3', { text: '成就' }));
-  head.append(el('span', { text: `${all.length} / ${ACHIEVEMENTS.length}` }));
-  achSec.append(head);
   if (fresh.length) {
     achSec.append(el('p.ach-fresh', { text: `本次新解锁 ${fresh.length} 个：${fresh.map((a) => a.name).join('、')}` }));
   }
@@ -282,7 +237,10 @@ export function render(host, app) {
     achRow.append(cell);
   }
   achSec.append(achRow);
-  wrap.append(achSec);
+  const wall = el('details.report-info');
+  wall.open = fresh.length > 0;
+  wall.append(el('summary', { text: '成就  ' + all.length + ' / ' + ACHIEVEMENTS.length + (fresh.length ? ' · 新解锁 ' + fresh.length + ' 个' : '') }), achSec);
+  wrap.append(wall, details);
 
   // 行动
   const actions = el('div.res-actions');
@@ -307,7 +265,7 @@ export function render(host, app) {
         ],
       });
     };
-    actions.append(offseasonBtn);
+    next.append(offseasonBtn);
   } else {
     actions.append(el('p.res-endnote', {
       text: single
@@ -368,7 +326,8 @@ export function render(host, app) {
   almanacBtn.onclick = () => { archive(run, champion); app.go('almanac'); };
   const home = el('button.btn.btn-outline', { text: '回标题' });
   home.onclick = () => { archive(run, champion); app.state = null; app.go('title'); };
-  actions.append(again, img, share, statsBtn, socialBtn, almanacBtn, home);
+  next.prepend(img);
+  actions.append(statsBtn, socialBtn, almanacBtn, share, again, home);
   wrap.append(actions);
   host.append(wrap);
   archive(run, champion);

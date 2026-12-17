@@ -18,9 +18,9 @@ export function render(host, app) {
   const wrap = el('div.challenge');
   wrap.append(el('p.eyebrow', { html: '<i></i>挑战王朝' }));
   const head = el('div.ch-head');
-  head.append(el('h1', { text: '打一场别人的最强赛季' }));
+  head.append(el('h1', { text: '挑战巅峰阵容' }));
   head.append(el('p.sub', {
-    text: '榜单上每一支都来自真实玩家某一季的八人阵容。挑一支、挑一套你自己的阵容，打一场——赢多少分排在前面。',
+    text: '用你的球队迎战其他经理的赛季最佳阵容，按净胜分排名。',
   }));
   wrap.append(head);
 

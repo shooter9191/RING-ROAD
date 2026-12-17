@@ -12,11 +12,8 @@ export function render(host, app) {
   nav.append(back);
   wrap.append(nav);
 
-  wrap.append(el('p.eyebrow', { html: '<i></i>更新日志' }));
   wrap.append(el('h1', { text: '更新日志' }));
-  wrap.append(el('p.cl-sub', {
-    text: '从 12 月 9 日的第一版，到现在。点开每一条看细节。',
-  }));
+  wrap.append(el('p.cl-sub', { text: '共 ' + UPDATES.length + ' 次更新 · 点开查看详情' }));
 
   const list = el('div.cl-list');
   UPDATES.forEach((u, i) => {

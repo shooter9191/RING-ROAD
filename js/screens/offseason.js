@@ -1,19 +1,18 @@
-// 休赛期向导：老化 → 续约 → 选秀 → 补位 → 交易 → 开始下一季
+// 休赛期向导：成长 → 续约 → 选秀 → 补位 → 交易 → 开始下一季
 import { hashStr } from '../ui/hash.js';
 import { el, toast, rng, clamp, modal } from '../ui/dom.js';
 import { appBar, money, sectionTitle } from '../ui/chrome.js';
 import { playerFace } from '../ui/photo.js';
-import { POOL } from '../data/players.js';
 import { overallOf, teamProfile } from '../sim/ratings.js';
 import { saveState, ROSTER_SIZE } from '../state.js';
-import { buildOffers, offerPlayer, applyRumorDiscount } from './trade.js';
+import { buildOffers, offerPlayer, applyRumorDiscount, tradeCard } from './trade.js';
 import { makeWalkOn } from '../data/rookies.js';
 import { bumpDex } from '../ui/dex.js';
-import { marketSummary, capLimit } from '../sim/social.js';
+import { marketSummary } from '../sim/social.js';
 import {
   resign, release, signPlayer, startNextSeason, canStartSeason, recomputeCap, refreshLineup,
   renewalQuote, nextCap, marketMul,
-  maybeRetireJersey, legacyScore, JERSEY_THRESHOLD, endDynasty, DYNASTY_MAX_SEASONS, flushHonors,
+  maybeRetireJersey, JERSEY_THRESHOLD, endDynasty, DYNASTY_MAX_SEASONS, flushHonors,
 } from '../dynasty.js';
 
 
@@ -48,7 +47,7 @@ function makeReport(run, p, tier) {
 }
 
 const STEPS = [
-  { id: 'summary', label: '老化' },
+  { id: 'summary', label: '成长' },
   { id: 'resign', label: '续约' },
   { id: 'draft', label: '选秀' },
   { id: 'fill', label: '补位' },
@@ -83,8 +82,8 @@ function paint(host, app) {
   }));
 
   const wrap = el('div.offseason');
-  if (off.step === 'summary') wrap.append(head(run));
   wrap.append(stepBar(run, off, host, app));
+  if (off.step === 'summary') wrap.append(head(run));
   wrap.append(body(run, off, host, app));
   host.append(wrap);
   host.append(footer(run, off, host, app));
@@ -94,14 +93,13 @@ function paint(host, app) {
 function head(run) {
   const h = el('div.off-head');
   const last = run.history?.[run.history.length - 1];
-  h.append(el('p.eyebrow', { html: '<i></i>休赛期' }));
-  h.append(el('h1', { text: last?.champion ? '举起奖杯之后' : '赛季结束了' }));
-  const c = run.career || { w: 0, l: 0, titles: 0, seasons: 1 };
-  const resultText = last ? (last.result || (last.champion ? '总冠军' : last.eliminated ? '止步季后赛' : '赛季结束')) : '';
-  h.append(el('p.sub', {
-    text: `第 ${run.seasonNo || 1} 季：${last ? `${last.w}-${last.l}，${resultText}` : ''}。王朝累计 ${c.w}-${c.l}，${c.titles} 座奖杯。` +
-      (run.seasonNo >= DYNASTY_MAX_SEASONS ? '最后一个休赛期。结算只计已退役球衣，留队球员不计分。' : `本局共 ${DYNASTY_MAX_SEASONS} 季。`),
-  }));
+  const c = run.career || {};
+  const finish = last?.champion ? '总冠军' : last?.seed > 8 ? '无缘季后赛'
+    : ['止步首轮', '止步半决赛', '总决赛惜败'][last?.round] || '赛季回顾';
+  h.append(el('span.report-label', { text: '第 ' + run.seasonNo + ' 季 · ' + finish }),
+    el('h1', { text: last ? last.w + ' 胜 ' + last.l + ' 负' : '休赛期' }),
+    el('p.sub', { text: '王朝累计 ' + (c.w || 0) + ' 胜 ' + (c.l || 0) + ' 负 · ' + (c.titles || 0) + ' 冠' }));
+  if (run.seasonNo >= DYNASTY_MAX_SEASONS) h.append(el('p.sub', { text: '最后一个休赛期，仅已退役球衣计分。' }));
   return h;
 }
 
@@ -132,6 +130,10 @@ function body(run, off, host, app) {
   return box;
 }
 
+function reviewPlayer(run, a) {
+  return run.roster.find(p => p.id === a.pid) || { ...a, id: a.pid };
+}
+
 function summaryStep(run, off) {
   const sec = el('section.off-sec');
 
@@ -140,6 +142,7 @@ function summaryStep(run, off) {
     const rafters = el('div.rafters-banner');
     for (const j of off.honored) {
       const card = el('div.rafters-card');
+      card.append(playerFace(j, { cls: 'review-face', num: false }));
       card.append(el('span.rb-num', { text: `#${j.num}` }));
       const txt = el('div.rb-text');
       txt.append(el('b', { text: j.cn }));
@@ -153,28 +156,33 @@ function summaryStep(run, off) {
     sec.append(rafters);
   }
 
-  sec.append(sectionTitle('这个夏天，每个人都老了一岁', '26 岁前还在长，30 岁后开始掉，33 岁往后随时可能退役。'));
 
   // 上季个人荣誉（MVP / 最佳阵容 / 全明星）
   if (off.awards && off.awards.length) {
     const box = el('div.off-awards');
     box.append(el('b', { text: '上季个人荣誉' }));
-    const row = el('div.oa-row');
+    const row = el('div.award-list');
+    const winners = new Map();
     for (const a of off.awards) {
-      const chip = el('span' + (a.kind === 'mvp' ? '.is-mvp' : a.kind === 'fmvp' ? '.is-fmvp' : ''));
-      chip.append(el('i', { text: a.kind === 'mvp' ? '🏆' : a.kind === 'fmvp' ? '👑' : '⭐' }));
-      chip.append(el('b', { text: a.cn }));
-      chip.append(el('em', { text: a.label }));
-      row.append(chip);
+      if (!winners.has(a.cn)) winners.set(a.cn, []);
+      winners.get(a.cn).push(a.label);
+    }
+    for (const [name, honors] of winners) {
+      const p = off.aged.find(a => a.cn === name);
+      const line = el('div.award-winner');
+      if (p) line.append(playerFace(reviewPlayer(run, p), { cls: 'award-face', num: false }));
+      line.append(el('b', { text: name }), el('span', { text: honors.join(' · ') }));
+      row.append(line);
     }
     box.append(row);
     sec.append(box);
   }
 
+  sec.append(sectionTitle('球员变化', '26 岁前仍有成长空间，30 岁后可能下滑。'));
   // 这一季刚在联盟登场的新面孔
   if (off.entrants && off.entrants.length) {
-    const box = el('div.off-entrants');
-    box.append(el('b', { text: `下季新登场 ${off.entrants.length} 人` }));
+    const box = el('details.report-info');
+    box.append(el('summary', { text: `下季联盟新面孔 · ${off.entrants.length} 人` }));
     const row = el('div.oe-row');
     for (const p of off.entrants) {
       row.append(el('span', { text: `${p.pos} ${p.cn} ${p.overall}` }));
@@ -182,17 +190,24 @@ function summaryStep(run, off) {
     box.append(row);
     sec.append(box);
   }
-  const list = el('div.off-list');
+  const list = el('div.review-list');
   for (const a of off.aged) {
-    const row = el('div.off-row' + (a.retire ? '.is-retire' : ''));
-    row.append(el('span.of-pos', { text: a.pos }));
-    row.append(el('b', { text: a.cn }));
-    row.append(el('span.of-age', { text: `${a.age} 岁 · 第 ${a.seasons || 1} 季` }));
-    const d = Math.round((a.after - a.before) * 10) / 10;
-    row.append(el('span.of-delta' + (d >= 0 ? '.up' : '.down'), { text: `${d >= 0 ? '+' : ''}${d}` }));
-    row.append(el('span.of-ovr', { text: `${a.before.toFixed(1)} → ${a.after.toFixed(1)}` }));
-    if (a.retire) row.append(el('em.of-tag', { text: '退役' }));
-    else if (a.contract <= 0) row.append(el('em.of-tag.warn', { text: '合同到期' }));
+    const p = reviewPlayer(run, a);
+    const row = playerRow({ ...p, age: a.age, overall: a.after }, 'div');
+    const diff = Math.round((a.after - a.before) * 10) / 10;
+    const status = a.retire ? '退役' : off.expiring.includes(a.pid) && run.roster.includes(p) ? '合同到期' : '';
+    const info = row.querySelector('.market-bio');
+    info.querySelector('span').textContent += ' · 效力 ' + (a.seasons || 1) + ' 季';
+    if (status) {
+      row.classList.add('is-pending');
+      info.append(el('small', { text: status }));
+    }
+    const rating = row.querySelector('.market-rating');
+    rating.firstChild.textContent = a.after.toFixed(1);
+    rating.append(el('span.rating-change' + (diff < 0 ? '.down' : '.up'), {
+      text: '上季 ' + a.before.toFixed(1) + '  ' + (diff > 0 ? '+' : '') + diff.toFixed(1),
+      'aria-label': '上季 ' + a.before.toFixed(1) + '，变化 ' + diff,
+    }));
     list.append(row);
   }
   if (off.retired.length) {
@@ -249,7 +264,7 @@ function resignStep(run, off, host, app) {
 }
 
 function playerRow(p, tag, status = '') {
-  const rating = Math.round(p.overall);
+  const rating = Math.round(p.overall ?? overallOf(p.r));
   const row = el(tag + '.market-player');
   const info = el('div.market-bio', {}, [
     el('b', { text: p.cn }), el('span', { text: `${p.pos} · ${p.age} 岁` }),
@@ -283,11 +298,12 @@ function draftStep(run, off, host, app) {
   const pickNo = Math.max(1, Math.min(16, 17 - (run.season.seed || 8)));
   const full = run.roster.length >= ROSTER_SIZE;
   const weakest = full ? run.roster.slice().sort((a, b) => a.overall - b.overall)[0] : null;
-  sec.append(sectionTitle('选秀大会', `你手里还有 ${off.picksLeft || 0} 个签（上季排第 ${run.season.seed || '?'} 种子，按倒序拿第 ${pickNo} 顺位）。新秀按新秀合同打 6.5 折，25 岁前每年还在涨。${full ? '名单满了，选谁就要裁掉最弱的一个。' : ''}`));
+  sec.append(sectionTitle('选秀大会', '第 ' + pickNo + ' 顺位 · 剩余 ' + (off.picksLeft || 0) + ' 个签'));
   if (!off.picksLeft) {
     sec.append(el('p.off-empty', { text: '今年的签已经用完了。' }));
     return sec;
   }
+  sec.append(el('p.draft-terms', { text: '新秀合同 6.5 折，25 岁前持续成长。' + (full && weakest ? '名单已满，选中将裁掉' + weakest.cn + '。' : '') }));
   const list = el('div.draft-list');
   const rookies = (off.rookies || []).slice(0, 6);
   // 球探标记的人初始评分往往很低，排不进前六——单独摆出来，给不赌的机会
@@ -309,11 +325,11 @@ function draftStep(run, off, host, app) {
     const rep = reports[p.id];
     if (!flagged) {
       card.append(el('span.dc-meta', {
-        text: `${p.age} 岁 · 新秀合同 $${money2}M（市价 $${money(p.salary)}M） · ${p.traits.join(' / ') || '没有标签'}${full && weakest ? ` · 顶掉 ${weakest.cn}` : ''}`,
+        text: `${p.age} 岁 · $${money2}M（市价 $${money(p.salary)}M） · ${p.traits.join(' / ') || '没有标签'}`,
       }));
     } else {
       card.append(el('span.dc-meta', {
-        text: `${p.age} 岁 · 新秀合同 $${money2}M · 球探只给了个标签：天选之子（报告只测现在，测不出上限）${full && weakest ? ` · 顶掉 ${weakest.cn}` : ''}`,
+        text: `${p.age} 岁 · $${money2}M · 球探只给了个标签：天选之子（报告只测现在，测不出上限）`,
       }));
       if (rep) {
         // 报告：只有当前能力和发育档位，永远没有「上限」
@@ -442,27 +458,22 @@ function fillStep(run, off, host, app) {
 
 function tradeStep(run, off, host, app) {
   const sec = el('section.off-sec');
-  sec.append(sectionTitle('交易市场', '休赛期只有一笔。换进来的人要能补上你缺的那块。'));
+  sec.append(sectionTitle('交易市场', '休赛期可完成一笔交易'));
+  if (run.trades.done) {
+    const signed = run.roster.find(p => run.trades.bought?.includes(p.id));
+    if (signed) sec.append(playerRow(signed, 'div', '交易完成 · 已加入球队'));
+    else sec.append(el('p.off-empty', { text: '本次交易已完成' }));
+    return sec;
+  }
   if (!run.trades.offers.length) run.trades.offers = buildOffers(run);
 
   applyRumorDiscount(run);
-  const list = el('div.off-trades');
-  if (run.trades.offers.some(o => o.discount)) sec.append(el('p.off-note', { text: '社媒回应生效 · 对方承担 8% 薪资，报价已更新' }));
+  const list = el('div.offers');
   for (const o of run.trades.offers) {
     const outP = run.roster.find((p) => p.id === o.giveId);
     const getP = offerPlayer(o);
     if (!outP || !getP) continue;
-    const card = el('div.off-trade');
-    const line = el('div.ot-line');
-    line.append(el('b', { text: outP.cn }));
-    line.append(el('span', { text: '⇄' }));
-    line.append(el('b', { text: getP.cn }));
-    card.append(line);
-    card.append(el('span.ot-meta', {
-      text: `${o.fromName} · 综合 ${Math.round(outP.overall)} → ${Math.round(overallOf(getP.r))} · 工资 ${o.delta > 0 ? '多花' : '省下'} $${money(Math.abs(o.delta))}M`,
-    }));
-    const btn = el('button.btn.btn-outline.btn-sm', { text: run.trades.done ? '已经用掉' : '接受' });
-    btn.disabled = run.trades.done || run.cap - o.delta < 0;
+    const { card, btn } = tradeCard(run, o, outP, getP);
     btn.onclick = () => {
       const aging = 24 + (o.getPid.length % 8);
       const out = run.roster.find((p) => p.id === outP.id);
@@ -483,7 +494,6 @@ function tradeStep(run, off, host, app) {
       toast(`${getP.cn} 加入`, 'good');
       paint(host, app);
     };
-    card.append(btn);
     list.append(card);
   }
   if (!list.children.length) list.append(el('p.off-empty', { text: '今年没有合适的报价。' }));
@@ -496,7 +506,7 @@ function readyStep(run, off) {
   const ending = run.seasonNo >= DYNASTY_MAX_SEASONS;
   sec.append(ending
     ? sectionTitle('王朝收官', '结算只计已经升上穹顶的退役球衣。')
-    : sectionTitle('准备好开下一季了吗', `第 ${(run.seasonNo || 1) + 1} 季，常规赛十场。`));
+    : sectionTitle('开赛名单', `第 ${(run.seasonNo || 1) + 1} 季 · ${run.roster.length} / ${ROSTER_SIZE} 人`));
   if (ending) {
     sec.append(el('p.off-note', { text: '可以直接收官，不必补满名单。' }));
     return sec;
@@ -522,49 +532,28 @@ function readyStep(run, off) {
   panel.append(delta);
   sec.append(panel);
 
-  const tips = el('div.off-tips');
-  tips.append(el('b', { text: '怎么变强' }));
+  const tips = el('details.off-tips');
   const dims = { 进攻: 'off', 防守: 'def', 组织: 'play', 篮板: 'reb', 体能: 'phys', 关键球: 'clutch' };
   const ratings = teamProfile(run).ratings;
   const weakest = Object.entries(dims).sort((a, b) => ratings[a[1]] - ratings[b[1]])[0];
-  tips.append(el('p', {
-    text: `现在最弱的一环是${weakest[0]}（${Math.round(ratings[weakest[1]] || 0)}）——选秀和交易优先补这一块。`,
-  }));
+  tips.append(el('summary', { text: '补强建议 · ' + weakest[0] + ' ' + Math.round(ratings[weakest[1]]) + ' 分' }));
   tips.append(el('p', { text: '选秀是主要途径：新秀按新秀合同打 6.5 折，而且 25 岁前每年还在涨。' }));
   tips.append(el('p', { text: '老将的合同不会跟着能力降，值不值得续约要算一算；实在留不住就用签位补。' }));
   tips.append(el('p', { text: '基础工资帽每年涨 $1.8M，最高 $158M。超帽会扣税，球市加成另算。' }));
   sec.append(tips);
 
-  const list = el('div.off-list');
+  const list = el('div.review-list');
   for (const p of run.roster || []) {
-    const row = el('div.off-row' + ((p.phenom || p.scout) ? '.is-phenom' : ''));
-    row.append(el('span.of-pos', { text: p.pos }));
-    row.append(el('b', { text: p.cn }));
-    row.append(el('span.of-age', { text: `${p.age} 岁` }));
-    row.append(el('span.of-ovr', { text: `综合 ${Math.round(p.overall)}` }));
-    let cost;
-    if (p.age < 23 && (p.phenom || p.scout)) {
-      cost = '球探标记 · 上限待揭晓（23 岁见）';
-    } else if (p.phenom) {
-      cost = `上限 ${p.ceiling} · 天赋兑现`;
-    } else if (p.scout) {
-      cost = '球探看走眼了（普通球员）';
-    } else {
-      cost = `$${money(p.price)}M · ${p.contract} 年`;
+    const pending = off.expiring.includes(p.id);
+    const row = playerRow(p, 'div', '$' + money(p.price) + 'M · ' + (pending ? '合同到期' : '剩 ' + p.contract + ' 年'));
+    if (pending) row.classList.add('is-pending');
+    if (p.phenom || p.scout) {
+      const note = p.age < 23 ? '球探标记 · 23 岁揭晓' : p.phenom ? '上限 ' + p.ceiling : '普通球员';
+      row.querySelector('.market-bio').append(el('span', { text: note }));
     }
-    row.append(el('span.of-cost', { text: cost }));
     list.append(row);
   }
   sec.append(list);
-  sec.append(el('p.off-note', { text: `工资帽剩余 $${money(run.cap)}M（本赛季帽 $${money(capLimit(run))}M）。` }));
-
-  // 超帽 / 名单不满的提醒：能开季，但要说清代价
-  const gate = canStartSeason(run);
-  if (!gate.ok) {
-    sec.append(el('div.ready-warn', { text: gate.msg + '——回到「补位」那一步，签个 $0 落选秀也能凑满。' }));
-  } else if (gate.tax) {
-    sec.append(el('div.ready-warn', { text: gate.msg }));
-  }
   return sec;
 }
 
@@ -573,12 +562,13 @@ function footer(run, off, host, app) {
   const info = el('div.off-bar-info');
   const idx = STEPS.findIndex((s) => s.id === off.step);
   const need = ROSTER_SIZE - run.roster.length;
+  const pending = off.expiring.filter(id => run.roster.some(p => p.id === id)).length;
   const hints = {
     summary: '本季回顾',
-    resign: off.expiring.length ? `待处理 ${off.expiring.length} 份合同` : '合同已处理',
+    resign: pending ? `待处理 ${pending} 份合同` : '合同已处理',
     draft: `剩余 ${off.picksLeft || 0} 个选秀权`,
     fill: need ? `还差 ${need} 人补齐名单` : '名单已满',
-    trade: run.trades?.done ? '交易已完成' : '查看交易报价',
+    trade: run.trades?.done ? '交易已完成' : '交易可跳过',
   };
   info.textContent = hints[off.step] || '';
   bar.append(info);
@@ -598,8 +588,16 @@ function footer(run, off, host, app) {
       bar.append(end);
       return bar;
     }
-    if (!gate.ok) bar.append(el('span.off-warn', { text: gate.msg }));
-    else if (gate.tax) bar.append(el('span.off-warn', { text: gate.msg }));
+    if (!gate.ok) {
+      const fix = el('button.btn.btn-primary.btn-xl', { text: pending ? '去续约' : '去补位' });
+      info.textContent = pending ? pending + ' 份合同到期' : '还差 ' + need + ' 人';
+      fix.onclick = () => {
+        off.step = pending ? 'resign' : 'fill';
+        saveState(run);
+        paint(host, app);
+      };
+      bar.append(fix);
+    } else if (gate.tax) bar.append(el('span.off-warn', { text: gate.msg }));
     const go = el('button.btn.btn-primary.btn-xl', { text: `开始第 ${(run.seasonNo || 1) + 1} 季` });
     go.disabled = !gate.ok;
     go.onclick = () => {
@@ -611,13 +609,18 @@ function footer(run, off, host, app) {
     };
     // 提前收尾：把这段王朝结算掉
     const stop = el('button.btn.btn-ghost.btn-sm', { text: '提前结束王朝' });
-    stop.onclick = () => {
-      const L = endDynasty(run);
-      saveState(run);
-      toast(`王朝收尾：穹顶总分 ${L.score}`, 'good');
-      app.go('legacy');
-    };
-    bar.append(stop, go);
+    stop.onclick = () => modal({
+      title: '提前结束王朝？',
+      body: '本局将直接结算，无法继续下一季。',
+      actions: [{ label: '取消' }, { label: '确认收官', kind: 'btn-primary', onClick: () => {
+        const L = endDynasty(run);
+        saveState(run);
+        toast('穹顶总分 ' + L.score, 'good');
+        app.go('legacy');
+      } }],
+    });
+    if (gate.ok) bar.append(stop, go);
+    else host.querySelector('.off-body').append(stop);
     return bar;
   }
 

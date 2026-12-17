@@ -880,7 +880,7 @@ function paperView(canvas) {
     borderRadius: '2px',
     boxShadow: '0 18px 46px rgba(0,0,0,.5)',
   });
-  const wrap = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'center' } });
+  const wrap = el('div.cr-paper');
   wrap.append(canvas);
   wrap.append(el('p', {
     text: '手机点「保存图片」会先走系统分享；电脑上直接下载 PNG。',

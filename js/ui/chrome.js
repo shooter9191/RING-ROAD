@@ -95,3 +95,21 @@ export function sectionTitle(text, sub) {
 }
 
 export { toast };
+
+/** 只挂载选中的栏目，切换时保留各自的内容与输入。 */
+export function reportTabs(label, pages, selected, onSelect) {
+  const tabs = el('nav.report-tabs', { 'aria-label': label });
+  const body = el('div.report-content');
+  for (const [name, page] of Object.entries(pages)) {
+    const tab = el('button', { type: 'button', text: name });
+    tab.onclick = () => {
+      for (const button of tabs.children) button.setAttribute('aria-pressed', String(button === tab));
+      body.replaceChildren(...page());
+      onSelect?.(name);
+    };
+    tabs.append(tab);
+  }
+  const active = Object.keys(pages).indexOf(selected);
+  tabs.children[Math.max(active, 0)].click();
+  return [tabs, body];
+}

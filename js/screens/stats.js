@@ -1,23 +1,24 @@
 // 数据馆：本队球员的赛季场均、联盟（对手）得分榜、名人堂排行榜、成就墙。
 import { el } from '../ui/dom.js';
-import { appBar } from '../ui/chrome.js';
-import { teamProfile } from '../sim/ratings.js';
+import { appBar, reportTabs } from '../ui/chrome.js';
+import { playerFace } from '../ui/photo.js';
+import { teamProfile, overallOf } from '../sim/ratings.js';
 import {
   playerAverages, leagueLeaders, championBoard, recordBoard, loadRecords, saveState,
 } from '../state.js';
 import { loadUnlocked, ACHIEVEMENTS } from '../data/achievements.js';
 import { BADGES, loadBadges } from '../data/badges.js';
-import { leagueStarBoard } from '../dynasty.js';
+import { DYNASTY_MAX_SEASONS, leagueStarBoard } from '../dynasty.js';
 import { raftersScene } from '../ui/rafters.js';
-import { capLimit, fmtFans, socialFollowers } from '../sim/social.js';
+import { fmtFans, socialFollowers } from '../sim/social.js';
 import { paletteOf } from '../data/chain-rewards.js';
 
 const fmt1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
 const pct = (v) => `${Math.round(v * 100)}%`;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-export function render(host, app) {
-  const run = app.state;
+export function render(host, app, { from } = {}) {
+  const run = from === 'title' ? null : app.state;
   host.innerHTML = '';
   const wrap = el('div.stats-page');
 
@@ -30,52 +31,64 @@ export function render(host, app) {
     }));
   }
 
-  const head = el('div.st-head');
-  head.append(el('p.eyebrow', { html: '<i></i>数据与名人堂' }));
-  head.append(el('h1', { text: '数据馆' }));
-  head.append(el('p.sub', {
-    text: run
-      ? '本队球员的赛季场均、联盟得分榜（对手），还有历届战绩排行。'
-      : '还没有进行中的一局。这里是历届战绩与成就。',
-  }));
-  wrap.append(head);
-
-  if (run) {
-    wrap.append(teamDashboard(run));
-    if ((run.retiredJerseys || []).length) wrap.append(raftersSection(run));
-    if ((run.history || []).length) wrap.append(dynastyHistory(run));
-    wrap.append(playerTable(run));
-    wrap.append(starBoard(run));
-    wrap.append(leagueBoard(run));
+  if (!run) {
+    wrap.append(el('header.archive-head', {}, [el('h1', { text: '数据馆' }),
+      el('button.btn.btn-outline', { text: '返回首页', onclick: () => app.go('title') })]),
+      hallOfFame(), achievements(), badges());
+  } else {
+    const pages = {
+      本赛季: () => run.stats?.team?.games ? [teamDashboard(run), playerTable(run)] : [openingRoster(run)],
+      联盟: () => [starBoard(run), leagueBoard(run)],
+      队史: () => [
+        run.retiredJerseys?.length && raftersSection(run),
+        run.history?.length && dynastyHistory(run),
+        !run.history?.length && el('p.st-empty', { text: '完成首个赛季后，这里会记录历年战绩。' }),
+      ].filter(Boolean),
+      荣誉: () => [hallOfFame(), achievements(), badges()],
+    };
+    wrap.append(...reportTabs('数据馆栏目', pages));
   }
-
-  wrap.append(hallOfFame());
-  wrap.append(achievements());
-  wrap.append(badges());
-
-  const bar = el('div.st-bar');
-  const back = el('button.btn.btn-primary.btn-xl', { text: '返回' });
-  back.onclick = () => backTo(app, run);
-  bar.append(back);
-  wrap.append(bar);
-
   host.append(wrap);
 }
 
 /** 数据馆的「返回」：按当前阶段回到该回的地方 */
 function backTo(app, run) {
   if (!run) { app.go('title'); return; }
+  if (run.phase === 'offseason') { app.go('offseason'); return; }
   if (run.phase === 'result') { app.go('result'); return; }
   if (run.phase === 'playoffs') { app.go('bracket'); return; }
   if (run.phase === 'season') { app.go('season'); return; }
   app.go('title');
 }
 
-/** 本季仪表盘：战绩、得失分、分差走势是主指标，场次/纸面/工资帽/连胜是副指标 */
+function openingRoster(run) {
+  const prof = teamProfile(run);
+  const game = run.season?.games?.find(g => !g.result);
+  const sec = el('section.opening');
+  const hero = el('div.opening-hero');
+  hero.append(el('span.report-label', { text: game ? '揭幕战 · ' + (game.home ? '主场' : '客场') : '赛前预览' }),
+    el('h2', { text: game ? '对阵 ' + game.oppName : '新赛季阵容' }),
+    el('p.sub', { text: '纸面实力 ' + Math.round(prof.overall) + ' · ' + prof.system.name + ' · ' + fmtFans(socialFollowers(run)) }));
+  sec.append(hero, el('div.st-title', {}, [el('h2', { text: '出战名单' }),
+    el('span', { text: '首战后更新球员场均和分差走势' })]));
+  const list = el('div.review-list');
+  for (const p of run.roster) {
+    const starter = run.lineup.starters.includes(p.id);
+    list.append(el('div.market-player', {}, [
+      playerFace(p, { cls: 'market-face', num: false }),
+      el('div.market-bio', {}, [el('b', { text: p.cn }),
+        el('span', { text: (starter ? '首发' : '替补') + ' · ' + p.pos + '  #' + p.num })]),
+      el('div.market-rating', {}, [el('b', { text: Math.round(overallOf(p.r)) })]),
+    ]));
+  }
+  sec.append(list);
+  return sec;
+}
+
 function teamDashboard(run) {
   const prof = teamProfile(run);
-  const t = run.stats?.team || { pts: 0, opp: 0, games: 0 };
-  const g = Math.max(1, t.games);
+  const t = run.stats.team;
+  const g = t.games;
   const rec = run.season?.record || { w: 0, l: 0 };
   const played = rec.w + rec.l;
   const rate = played ? Math.round((rec.w / played) * 100) : 0;
@@ -107,23 +120,22 @@ function teamDashboard(run) {
     c.append(el('span.st-k', { text: k }), el('b', { text: v }));
     return c;
   };
-  scores.append(stat('场均得分', t.games ? fmt1(ppg) : '—'));
-  scores.append(stat('场均失分', t.games ? fmt1(oppg) : '—'));
-  scores.append(stat('净胜', t.games ? `${diff >= 0 ? '+' : ''}${fmt1(diff)}` : '—', !t.games ? '' : diff >= 0 ? 'is-good' : 'is-bad'));
+  scores.append(stat('场均得分', fmt1(ppg)));
+  scores.append(stat('场均失分', fmt1(oppg)));
+  scores.append(stat('净胜', `${diff >= 0 ? '+' : ''}${fmt1(diff)}`, diff >= 0 ? 'is-good' : 'is-bad'));
   dash.append(scores);
 
   // 主指标三：每场分差走势
-  const trend = el('div.st-trend');
-  trend.append(el('span.st-k', { text: '本季分差' }));
-  trend.append(trendChart(games));
-  const last5 = games.slice(-5);
-  const last5w = last5.filter((x) => x.result.win).length;
-  trend.append(el('p.st-note', {
-    text: games.length
-      ? `近 ${last5.length} 场 ${last5w} 胜 ${last5.length - last5w} 负${streakText(games) ? ` · ${streakText(games)}` : ''}`
-      : '打完一场之后，这里会画出每场的分差。',
-  }));
-  dash.append(trend);
+  if (games.length) {
+    const trend = el('div.st-trend');
+    trend.append(el('span.st-k', { text: '本季分差' }), trendChart(games));
+    const last5 = games.slice(-5);
+    const wins = last5.filter(x => x.result.win).length;
+    trend.append(el('p.st-note', {
+      text: `近 ${last5.length} 场 ${wins} 胜 ${last5.length - wins} 负 · ${streakText(games)}`,
+    }));
+    dash.append(trend);
+  }
 
   // 副指标
   const chips = el('div.st-chips');
@@ -132,11 +144,8 @@ function teamDashboard(run) {
     c.append(el('span', { text: k }), el('b', { text: v }));
     return c;
   };
-  chips.append(chip('已打场次', String(t.games)));
   chips.append(chip('纸面实力', String(Math.round(prof.overall))));
-  chips.append(chip('工资帽', `$${fmt1(capLimit(run) - run.cap)}M / $${fmt1(capLimit(run))}M`));
   chips.append(chip('球迷', fmtFans(socialFollowers(run))));
-  chips.append(chip('当前走势', streakText(games) || '—'));
   dash.append(chips);
   return dash;
 }
@@ -151,7 +160,6 @@ function streakText(games) {
 
 /** 分差柱状图：赢的往上、输的往下，鼠标停上去能看比分 */
 function trendChart(games) {
-  if (!games.length) return el('div.st-trend-empty');
   const W = 240;
   const H = 76;
   const mid = 38;
@@ -217,7 +225,7 @@ function raftersSection(run) {
   title.append(el('span', { text: `${run.retiredJerseys.length} 件球衣挂在这里 · 点一下旗帜看来历` }));
   sec.append(title);
   const scoreLine = el('p.st-rafter-score');
-  scoreLine.innerHTML = `王朝总分 <b>${run.retiredJerseys.reduce((s, j) => s + (j.score || 0), 0)}</b>　<span>（已挂球衣的队史评分之和，第 ${dynastyLimit(run)} 季或提前收尾时结算）</span>`;
+  scoreLine.innerHTML = `王朝总分 <b>${run.retiredJerseys.reduce((s, j) => s + (j.score || 0), 0)}</b>　<span>（已挂球衣的队史评分之和，第 ${DYNASTY_MAX_SEASONS} 季或提前收尾时结算）</span>`;
   sec.append(scoreLine);
   const pal = paletteOf(run);
   sec.append(raftersScene(run.retiredJerseys, { color: pal.primary || '#f2b23c', color2: pal.secondary || '#1b1f27' }));
@@ -234,8 +242,9 @@ function dynastyHistory(run) {
   // 编年史：每季的战绩、季后赛走到哪、纸面、场均得失、奖项、退役球衣
   const roundCn = ['未进季后赛', '首轮', '半决赛', '总决赛', '总冠军'];
   const rows = run.history.map((h) => {
-    const result = h.champion ? '🏆 总冠军' : (h.eliminated ? (roundCn[Math.max(1, (h.round || 0) + 1)] || '出局') : (h.seed && h.seed <= 8 ? '季后赛' : '未进季后赛'));
-    const awards = (h.awards || []).map((a) => (a.kind === 'mvp' ? '🏆' : a.kind === 'fmvp' ? '👑' : a.kind === 'allstar' ? '⭐' : '✩')).join('');
+    const result = h.champion ? '总冠军' : h.seed > 8 ? '未进季后赛'
+      : h.eliminated ? roundCn[(h.round || 0) + 1] : '季后赛';
+    const awards = (h.awards || []).map(a => a.label).filter(Boolean).join(' · ');
     const jerseys = (h.jerseys || []).length ? `#${h.jerseys.map((j) => j.num).join(' #')}` : '—';
     return [
       `第 ${h.seasonNo} 季`,
@@ -256,7 +265,7 @@ function dynastyHistory(run) {
     return top ? `${top.cn} ${top.ppg}` : '—';
   });
   if (keyCols.some((x) => x !== '—')) {
-    sec.append(table(['得分王（每季）'], keyCols.map((x, i) => [`第 ${run.history[i].seasonNo} 季`, x]), 'st-history-key'));
+    sec.append(table(['赛季', '得分王（每季）'], keyCols.map((x, i) => [`第 ${run.history[i].seasonNo} 季`, x]), 'st-history-key'));
   }
 
   // 宿敌榜：交手最多的几支队
@@ -291,20 +300,20 @@ function playerTable(run) {
 
   const data = rows.map((r) => {
     const name = el('span.st-name');
-    name.append(el('i', { text: r.p.pos }));
+    name.append(playerFace(r.p, { cls: 'stat-face', num: false }), el('i', { text: r.p.pos }));
     name.append(document.createTextNode(r.p.cn));
     const h = r.p.honors || {};
-    const honorIcons = [
-      h.mvps ? `🏆${h.mvps}` : '',
-      h.fmvps ? `👑${h.fmvps}` : '',
-      h.allNba ? `✩${h.allNba}` : '',
-      h.allstars ? `⭐${h.allstars}` : '',
+    const honors = [
+      h.mvps ? `MVP ×${h.mvps}` : '',
+      h.fmvps ? `FMVP ×${h.fmvps}` : '',
+      h.allNba ? `最佳阵容 ×${h.allNba}` : '',
+      h.allstars ? `全明星 ×${h.allstars}` : '',
     ].filter(Boolean).join(' ') || '—';
     return [
       name, `${r.p.age} 岁`,
       fmt1(r.ppg), fmt1(r.rpg), fmt1(r.apg),
       pct(r.fg), pct(r.tp), fmt1(r.mpg),
-      honorIcons,
+      honors,
     ];
   });
   sec.append(table(['球员', '年龄', '得分', '篮板', '助攻', '命中率', '三分', '时间', '荣誉'], data, 'st-players'));

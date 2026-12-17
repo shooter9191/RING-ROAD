@@ -14,7 +14,7 @@ import { pendingDynasties, reupload, markUploaded } from './ui/recover.js';
 import { applyTeamTheme, applyGoldTheme } from './ui/theme.js';
 import { applyChainLook } from './ui/chain-look.js';
 import {
-  loadChain, CHAIN_ORDER, CHAIN_TITLES, stageRewardLine, startGauntlet,
+  loadChain, CHAIN_ORDER, CHAIN_REWARDS, startGauntlet,
   parseChainCode, isChainStage, isChainComplete, chainSummary,
 } from './data/chain-rewards.js';
 import * as draftScreen from './screens/draft.js';
@@ -118,10 +118,11 @@ export const App = {
   startChainGauntlet() {
     const chain = loadChain();
     if (!isChainComplete(chain)) { toast('先把四关都通了，再开铁链', 'bad'); return false; }
-    const nextId = startGauntlet(chain);
-    if (!nextId) { toast('铁链开不起来', 'bad'); return false; }
-    const idx = CHAIN_ORDER.indexOf(nextId);
-    confirmNewRun(() => startRun('blind', nextId, { gauntletIndex: idx }));
+    confirmNewRun(() => {
+      const nextId = startGauntlet(chain);
+      if (!nextId) { toast('铁链开不起来', 'bad'); return; }
+      startRun('blind', nextId, { gauntletIndex: CHAIN_ORDER.indexOf(nextId) });
+    });
     return true;
   },
 };
@@ -155,16 +156,10 @@ function modeModal(kind) {
   let title = '模式';
 
   if (kind === 'challenge') {
-    title = '挑战模式';
+    title = '挑战链';
     const chain = CHALLENGES.filter((c) => c.group === 'challenge');
     const chainDone = chain.filter((c) => cleared.has(c.id)).length;
-    const chainRules = {
-      'chain-cap': { chips: ['工资帽 $110M'], note: '八个人怎么分这口饭。' },
-      'chain-nostar': { chips: ['$110M 工资帽', '无 86+ 超巨'], note: '只能靠体系和深度赢球。' },
-      'chain-twin': { chips: ['双塔内线', '$120M 工资帽'], note: '核心位置是大前和中锋，外线得靠捡。' },
-      'chain-old': { chips: ['60–70 年代', '$125M 工资帽'], note: '没有三分，只有肌肉和内线。' },
-    };
-    body.append(el('p.mode-lead', { text: '盲选 8 人，单赛季夺冠才算通关。过了这一关，下一关才开门。' }));
+    body.append(el('p.mode-lead', { text: '盲选 8 人，单赛季夺冠解锁下一关。' }));
     const progress = el('div.chain-progress');
     const bar = el('div.chain-progress-bar');
     bar.append(el('i', { style: { width: `${chain.length ? (chainDone / chain.length) * 100 : 0}%` } }));
@@ -174,22 +169,19 @@ function modeModal(kind) {
       el('b', { text: `${chainDone} / ${chain.length}` }),
     );
     body.append(progress);
-    const chainNow = loadChain();
-    const nowTitle = chainNow.activeTitle ? CHAIN_TITLES[chainNow.activeTitle]?.name : '';
+    const collection = chainSummary(loadChain());
     const roomRow = el('div.chain-room-row');
-    roomRow.append(el('span', {
-      text: chainNow.stages && Object.keys(chainNow.stages).length
-        ? `当前称号：${nowTitle || '未佩戴'} · 已得链环 ${chainSummary(chainNow).count} / ${CHAIN_ORDER.length}`
-        : '每过一关掉一枚链环，还送称号、球队皮肤、篮球皮肤和冠军特刊；进度都在链上陈列柜。',
-    }));
-    roomRow.append(el('button.btn.btn-outline.btn-sm', { text: '链上陈列柜 →', type: 'button', 'data-act': 'chain-room' }));
+    roomRow.append(el('span', { text: collection.count
+      ? '链环 ' + collection.count + ' / 4 · ' + (collection.title?.name || '未佩戴称号')
+      : '通关赢链环、外观和冠军特刊' }));
+    roomRow.append(el('button.btn.btn-outline.btn-sm', { text: '陈列柜 →', type: 'button', 'data-act': 'chain-room' }));
     body.append(roomRow);
     const list = el('div.chain-list');
     list.append(el('span.chain-track'));
     for (const [i, ch] of chain.entries()) {
       const done = cleared.has(ch.id);
       const unlocked = isUnlocked(ch, cleared);
-      const meta = chainRules[ch.id] || { chips: [ch.level], note: ch.desc };
+      const reward = CHAIN_REWARDS[ch.id];
       const card = el('button.chain-card' + (done ? '.is-cleared' : unlocked ? '.is-open' : '.is-locked'), {
         type: 'button',
         'data-act': 'mode-run',
@@ -199,15 +191,13 @@ function modeModal(kind) {
       });
       const content = el('span.chain-content');
       const head = el('span.chain-head');
-      head.append(el('b', { text: ch.name.replace(/^链[一二三四]\s*·\s*/, '') }));
+      head.append(el('b', { text: reward.short }));
       head.append(el('em.chain-state', { text: done ? '已通关' : unlocked ? '可挑战' : '未解锁' }));
       content.append(head);
-      const chips = el('span.chain-chips');
-      chips.append(el('span', { text: '盲选' }));
-      for (const chip of meta.chips) chips.append(el('span', { text: chip }));
-      content.append(chips);
-      content.append(el('span.chain-note', { text: meta.note }));
-      content.append(el('span.chain-reward', { text: stageRewardLine(ch.id) }));
+      card.style.setProperty('--ring', reward.ringColor);
+      const rule = reward.rule.split(' · ').filter(s => !s.startsWith('盲选') && s !== '单赛季夺冠').join(' · ');
+      content.append(el('span.chain-note', { text: rule }));
+      content.append(el('span.chain-reward', { text: reward.ringName + ' · ' + reward.loreTitle }));
       card.append(
         el('span.chain-mile', {}, [el('span', { text: String(i + 1).padStart(2, '0') })]),
         content,
@@ -474,8 +464,16 @@ function resumeRun() {
 }
 
 function wireTitle() {
+  const menu = document.querySelector('.cover-more');
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && menu.open) {
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    }
+  });
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-act]');
+    if (menu.open && (!menu.contains(e.target) || (btn && btn.dataset.act !== 'sound'))) menu.open = false;
     if (!btn) return;
     const act = btn.dataset.act;
     if (act === 'mode-standard') {
@@ -513,18 +511,15 @@ function wireTitle() {
     }
     else if (act === 'help') helpModal();
     else if (act === 'onboard') showOnboarding({ force: true });
-    else if (act === 'records') App.go('stats');
+    else if (act === 'records') App.go('stats', { from: 'title' });
     else if (act === 'rank') rankModal();
     else if (act === 'changelog') App.go('changelog');
-    else if (act === 'almanac') App.go('almanac');
-    else if (act === 'social') {
-      const s = App.state || loadState();
-      if (!s) { toast('先开一局王朝', 'bad'); return; }
-      if (!App.state) App.state = s;
-      App.go('social');
+    else if (act === 'almanac') {
+      App.state ||= loadState();
+      App.go('almanac', { from: 'title' });
     }
     else if (act === 'challenge') { closeModal(); App.go('challenge'); }
-    else if (act === 'codex') App.go('codex');
+    else if (act === 'codex') App.go('codex', { from: 'title' });
     else if (act === 'chain-room') { closeModal(); App.go('chain'); }
     else if (act === 'resume') resumeRun();
     else if (act === 'sound') {

@@ -9,17 +9,19 @@ const MOMENT_LABEL = {
 };
 
 /** 年鉴里的「链上纪事」章节：只列挑战链通关陈列，点去陈列柜看特刊与纪事。 */
-function chainCard(app) {
+function chainCard(app, from) {
   const chain = loadChain();
   const cleared = clearedStages(chain);
   if (!cleared.length) return null;
   const card = el('section.alm-card.alm-chain');
-  card.append(sectionTitle('链上纪事', '挑战链通关陈列 · 只记收藏与外观'));
+  card.append(sectionTitle('链上纪事', '点选关卡查看首通阵容和特刊'));
   const list = el('div.alm-chain-list');
   for (const id of cleared) {
     const r = CHAIN_REWARDS[id];
     const st = chain.stages[id];
-    const row = el('div.alm-chain-row');
+    const row = el('button.alm-chain-row', {
+      type: 'button', onclick: () => app.go('chain', { from: 'almanac', origin: { from }, stage: id }),
+    });
     row.style.setProperty('--ring', r.ringColor);
     row.append(
       el('i', { text: r.ringWord }),
@@ -30,15 +32,10 @@ function chainCard(app) {
     list.append(row);
   }
   card.append(list);
-  const acts = el('div.cr-actions');
-  const go = el('button.btn.btn-outline.btn-sm', { text: '去链上陈列柜 →', type: 'button' });
-  go.onclick = () => app.go('chain');
-  acts.append(go);
-  card.append(acts);
   return card;
 }
 
-export function render(host, app) {
+export function render(host, app, { from } = {}) {
   host.innerHTML = '';
   const run = app.state;
   if (!run) {
@@ -51,17 +48,18 @@ export function render(host, app) {
     empty.append(el('p', { text: '开一局盲选，打完第一场常规赛，这里就会开始记你的队史。' }));
     empty.append(el('button.btn.btn-primary', { text: '去开一局', onclick: () => app.go('title') }));
     host.append(empty);
-    const chainNow = loadChain();
-    if (clearedStages(chainNow).length) host.append(chainCard(app));
+    const collection = chainCard(app, from);
+    if (collection) host.append(collection);
     return;
   }
 
+  const target = from || (run.phase === 'playoffs' ? 'bracket' : run.phase);
   host.append(appBar(run, {
     step: '王朝年鉴',
     right: [
-      { label: '回赛季', onClick: () => app.go(run.phase === 'season' || run.phase === 'playoffs' ? 'season' : 'team') },
+      { label: '返回', onClick: () => app.go(target) },
     ],
-    onExit: () => app.go('title'),
+    onExit: target === 'title' ? null : () => app.go('title'),
   }));
 
   const s = almanacSummary(run);
@@ -72,12 +70,22 @@ export function render(host, app) {
   heroCopy.append(el('span.alm-kicker', { text: `第 ${run.seasonNo || 1} 季 · ${run.team?.name || '我们的球队'}` }));
   heroCopy.append(el('h2', { text: '王朝年鉴' }));
   const tagline = !s.gameLog.length
-    ? '第一场还没跳球，队史等你写。'
+    ? (total.w || total.l ? `王朝累计 ${total.w} 胜 ${total.l} 负` : '第一场还没跳球，队史等你写。')
     : s.bestStreak
       ? `最长连胜 ${s.bestStreak} 场。每一场都算数。`
       : '还没尝过胜利，下一场写进队史。';
   heroCopy.append(el('p', { text: tagline }));
   hero.append(heroCopy);
+
+  if (!s.gameLog.length && !s.moments.length && !total.w && !total.l) {
+    const first = run.season?.games?.[0];
+    if (first) hero.append(el('p', { text: '揭幕战 · ' + (first.home ? '主场' : '客场') + '对阵 ' + first.oppName }));
+    page.append(hero);
+    const collection = chainCard(app, from);
+    if (collection) page.append(collection);
+    host.append(page);
+    return;
+  }
 
   const stats = el('div.alm-stats');
   for (const [label, value, sub] of [
@@ -96,14 +104,13 @@ export function render(host, app) {
   page.append(hero);
 
   const grid = el('div.alm-grid');
-  if (clearedStages(loadChain()).length) grid.append(chainCard(app));
+  const collection = chainCard(app, from);
+  if (collection) grid.append(collection);
 
   // 当前赛季：每场比分、核心数据和标签
   const seasonCard = el('section.alm-card');
   seasonCard.append(sectionTitle('本季比赛', '比分 · 最佳球员 · 关键时刻'));
-  if (!s.gameLog.length) {
-    seasonCard.append(el('p.alm-muted', { text: '还没打完任何一场。去赛季页开始第一场吧。' }));
-  } else {
+  if (s.gameLog.length) {
     const list = el('div.alm-games');
     for (const g of s.gameLog) {
       const row = el('div.alm-game' + (g.win ? '.is-win' : '.is-loss'));
@@ -117,8 +124,8 @@ export function render(host, app) {
       list.append(row);
     }
     seasonCard.append(list);
+    grid.append(seasonCard);
   }
-  grid.append(seasonCard);
 
   // 队史纪录
   const recCard = el('section.alm-card');

@@ -46,7 +46,7 @@ function paint(host, app) {
   host.append(appBar(run, {
     step,
     right: [
-      { label: `${run.season.record.w} 胜 ${run.season.record.l} 负` },
+      { href: `${run.season.record.w} 胜 ${run.season.record.l} 负` },
       { label: '阵容', onClick: () => app.go('lineup') },
       { label: '数据', onClick: () => app.go('stats') },
       { label: '社媒', onClick: () => { saveState(run); app.go('social'); } },
@@ -73,9 +73,6 @@ function paint(host, app) {
     toast('交易窗口开启：赛季中段，只有一次机会', 'good');
   }
   if (tradeOpen) left.append(tradeBanner(run, app));
-  const socialHint = seasonSocialHint(run, app);
-  if (socialHint) left.append(socialHint);
-
   // 近 5 场状态条：连胜/连败一眼看出来
   const recent = run.season.games.slice(Math.max(0, idx - 5), idx).filter((g) => g.result);
   if (recent.length) {
@@ -90,6 +87,8 @@ function paint(host, app) {
   if (next) {
     if (run.storyPending) left.append(storyCard(run, host, app));
     left.append(nextCard(run, profile, next, host, app, idx));
+    const socialHint = seasonSocialHint(run, app);
+    if (socialHint) left.append(socialHint);
   } else {
     left.append(finishedCard(run, host, app));
   }

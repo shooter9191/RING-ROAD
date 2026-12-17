@@ -2,6 +2,7 @@
 import { el, hash } from '../ui/dom.js';
 import { appBar, sectionTitle } from '../ui/chrome.js';
 import { POOL } from '../data/players.js';
+import { playerFace } from '../ui/photo.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { overallOf } from '../sim/ratings.js';
 import { loadDex, frameOf, FRAME_LABEL } from '../ui/dex.js';
@@ -16,7 +17,7 @@ const ERA_LABEL = {
 };
 const POS5 = ['PG', 'SG', 'SF', 'PF', 'C'];
 
-export function render(host, app) {
+export function render(host, app, { from, origin } = {}) {
   host.innerHTML = '';
   const run = app.state;
   const dex = loadDex();
@@ -28,10 +29,10 @@ export function render(host, app) {
   const wrap = el('div.codex');
   wrap.append(el('p.eyebrow', { html: '<i></i>球员图鉴' }));
   const head = el('div.cx-head');
-  head.append(el('h1', { text: '两百零二张牌，全在这' }));
+  head.append(el('h1', { text: '传奇收藏' }));
   const lit0 = POOL.filter((p) => count(p.id) > 0).length;
   head.append(el('p.sub', {
-    text: `带过的人会点亮，带得越多框越好——所有存档共用这一份收藏。点亮 ${lit0} / ${POOL.length} · 链上战将 ${Object.keys(chainUse).length} / ${POOL.length}`,
+    text: `已点亮 ${lit0} / ${POOL.length} 人 · 链上战将 ${Object.keys(chainUse).length} 人`,
   }));
   const prog = el('div.cx-prog');
   const progBar = el('i');
@@ -44,7 +45,7 @@ export function render(host, app) {
   legend.append(el('span.frame-bronze', { text: '铜框 ×1' }));
   legend.append(el('span.frame-silver', { text: '银框 ×3' }));
   legend.append(el('span.frame-gold', { text: '金框 ×10' }));
-  legend.append(el('em', { text: '每把一个球员带进名单算一次（同一存档不重复刷）' }));
+  legend.append(el('em', { text: '入队点亮，同一存档只计一次' }));
   legend.append(el('em.cx-chain-legend', { text: '链环标 = 在挑战链通关阵容里用过' }));
   head.append(legend);
   wrap.append(head);
@@ -75,10 +76,10 @@ export function render(host, app) {
       card.dataset.playerId = p.id;
       if (rosterIds.has(p.id)) card.classList.add('in-team');
       const top = el('div.cx-top');
-      top.append(el('span.cx-num', { text: String(p.num) }));
+      top.append(el('span.cx-num', { text: '#' + p.num }));
       top.append(el('span.cx-pos', { text: p.pos }));
       top.append(el('b.cx-ovr' + (ovr >= 90 ? '.elite' : ovr >= 84 ? '.star' : ''), { text: String(ovr) }));
-      card.append(top);
+      card.append(top, playerFace(p, { cls: 'collection-face', num: false }));
       card.append(el('b.cx-name', { text: p.cn }));
       card.append(el('span.cx-era', { text: `${ERA_LABEL[p.era] || p.era_cn || p.era} · ${(p.teams || []).join(' ') || '—'}` }));
       if (p.traits && p.traits.length) {
@@ -128,9 +129,7 @@ export function render(host, app) {
     eraRow.append(chip(label, state.era === k, () => { state.era = k; repaint(); }));
   }
   chips.append(posRow, eraRow);
-  const meta = el('div.cx-meta');
-  meta.append(counter);
-  chips.append(meta);
+  chips.append(el('div.cx-meta', {}, [counter]));
 
   function repaint() {
     chips.querySelectorAll('.cx-row').forEach((row) => {
@@ -144,7 +143,7 @@ export function render(host, app) {
   }
 
   wrap.append(chips, list);
-  if (run) {
+  if (run && !from) {
     host.append(appBar(run, {
       step: '球员图鉴',
       onExit: () => app.go('season'),
@@ -152,8 +151,8 @@ export function render(host, app) {
     }));
   } else {
     const bar = el('div.cx-topbar');
-    const back = el('button.btn.btn-ghost.btn-sm', { text: '← 回标题' });
-    back.onclick = () => app.go('title');
+    const back = el('button.btn.btn-ghost.btn-sm', { text: from === 'chain' ? '← 回陈列柜' : '← 回标题' });
+    back.onclick = () => app.go(from || 'title', origin);
     bar.append(back);
     bar.append(el('span', { text: '球员图鉴' }));
     host.append(bar);

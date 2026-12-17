@@ -48,6 +48,7 @@ export function raftersScene(jerseys, { color = '#f2b23c', color2 = '#1b1f27', e
     flag.setAttribute('aria-label', `${j.cn}，${j.num} 号，效力 ${j.seasons} 季，${j.titles} 座总冠军，评分 ${j.score}`);
     const cloth = el('span.raf-cloth');
     cloth.append(
+      playerFace(j, { cls: 'banner-face', num: false, color }),
       el('b.raf-num', { text: String(j.num) }),
       el('span.raf-name', { text: flagName(j.cn) }),
       el('span.raf-meta', { text: `${j.seasons} 季 · ${j.titles} 冠` }),

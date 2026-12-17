@@ -89,20 +89,11 @@
 
 /* ---------- 结算 ---------- */
 .result{max-width:900px;margin:0 auto;padding:clamp(20px,4vh,50px) clamp(16px,3vw,32px) 70px;text-align:center}
-.ring-stage{position:relative;height:clamp(180px,26vh,240px);display:grid;place-items:center;margin-bottom:8px}
-.ring-glow{
-  position:absolute;width:320px;height:320px;border-radius:50%;
-  background:radial-gradient(circle, rgba(255,205,120,.28), rgba(255,170,60,.06) 45%, transparent 70%);
-  filter:blur(6px);animation:pulse 4.5s ease-in-out infinite;
-}
-@keyframes pulse{0%,100%{transform:scale(1);opacity:.85}50%{transform:scale(1.08);opacity:1}}
-.ring-svg{width:clamp(150px,20vh,190px);height:auto;position:relative;z-index:1;filter:drop-shadow(0 18px 40px color-mix(in srgb, var(--amber) 35%, transparent))}
 .result h1{font-size:clamp(40px,7vw,76px);line-height:1;letter-spacing:-.03em;margin:6px 0 12px}
 .result.is-champ h1{
   background:linear-gradient(178deg,#ffeab0 10%,var(--amber) 60%,#a9761b 100%);
   -webkit-background-clip:text;background-clip:text;color:transparent;
 }
-.res-sub{color:var(--dim);font-size:14px;line-height:1.85;max-width:52ch;margin:0 auto}
 .res-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:28px 0 24px}
 .res-cell{padding:12px 8px;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,.025)}
 .res-cell span{display:block;font-family:var(--f-mono);font-size:9px;letter-spacing:.16em;color:var(--dim2);text-transform:uppercase}
@@ -117,7 +108,6 @@
 .res-actions{display:flex;gap:10px;justify-content:center;margin-top:30px;flex-wrap:wrap}
 .res-badge{max-width:640px;margin:14px auto 0;text-align:center;font-size:13px;line-height:1.7;color:var(--amber2);border:1px solid color-mix(in srgb,var(--amber) 40%,transparent);background:color-mix(in srgb,var(--amber) 7%,transparent);padding:9px 14px}
 .res-badge.is-miss{color:var(--dim);border-color:var(--line);background:rgba(255,255,255,.02)}
-.res-social{max-width:640px;margin:12px auto 0;text-align:center;font-size:11.5px;line-height:1.7;color:var(--dim)}
 .res-endnote{width:100%;text-align:center;font-size:12px;line-height:1.7;color:var(--dim2);margin:0 0 4px}
 
 @media (max-width:900px){

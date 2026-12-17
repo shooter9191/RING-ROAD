@@ -47,7 +47,6 @@
 .stats-page .st-trend-mid{stroke:rgba(255,255,255,.18);stroke-width:1}
 .stats-page .st-trend-svg rect.is-up{fill:#6ecf9e}
 .stats-page .st-trend-svg rect.is-down{fill:#e2725b}
-.stats-page .st-trend-empty{height:76px;margin-top:10px}
 
 .stats-page .st-chips{grid-column:1 / -1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .stats-page .st-chip{
@@ -122,14 +121,6 @@
 .stats-page .bd-meta{font-family:var(--f-mono);font-size:10.5px;color:var(--amber2)}
 .stats-page .bd-date{font-family:var(--f-mono);font-size:9.5px;color:var(--dim2)}
 .stats-page .st-empty{color:var(--dim2);font-size:12px;padding:12px 2px}
-
-.stats-page .st-bar{
-  position:fixed;left:0;right:0;bottom:0;z-index:45;
-  display:flex;justify-content:flex-end;
-  padding:12px clamp(14px,3vw,30px) calc(12px + env(safe-area-inset-bottom));
-  background:linear-gradient(to top,rgba(8,10,13,.99) 30%,rgba(8,10,13,.9));
-  border-top:1px solid var(--line2);
-}
 
 @media (max-width:1080px){
   .stats-page .st-hero,.stats-page .st-scores{grid-column:span 6}
