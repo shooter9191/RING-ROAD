@@ -692,6 +692,15 @@ function targetPose(rec, now) {
     if (rec.layup) return poseLayup(k);
     return poseShoot(k, rec.look && rec.look.signature, !!rec.heroShot);
   }
+  if (rec.drama) {
+    const T = now - rec.drama.t0;
+    if (T < rec.drama.dur) {
+      const p = defenseReactionPose(rec.drama.reaction, T, {
+        tApproach: 0, tMoveEnd: 200, tShoot: 1e9, tContest: 900, arrive: 1e9, reactAt: 0,
+      });
+      if (p) return p;
+    } else rec.drama = null;
+  }
   if (rec.contesting) {
     const k = rec.forceContestK != null
       ? rec.forceContestK
@@ -742,6 +751,17 @@ export function pickDefenseReaction(defender = {}, { move = '', blocked = false 
   if (move === 'crossover' || move === 'spin' || move === 'stepback') return 'stumble';
   if (move === 'euro') return Number(defender.r?.def) < 82 ? 'stumble' : 'normal';
   return 'normal';
+}
+
+// 普通 5v5 回合的读防小剧场：只看这一回合的战术脚本，给防守人一个吃晃/被过/看呆的反应，不改结果。
+export function pickLiveDrama(seq = {}, blocked = false, kind = '') {
+  if (blocked) return null;
+  const steps = seq.steps || [];
+  if (steps.some(b => b.type === 'drive') || seq.off === 'iso') return { reaction: 'stumble', text: '晃开' };
+  if (steps.some(b => b.type === 'screen' || b.type === 'use')) return { reaction: 'bite', text: '吃晃' };
+  if (steps.some(b => b.type === 'cut' || b.type === 'backdoor' || b.type === 'slip')) return { reaction: 'bite', text: '空切得手' };
+  if (kind !== 'layup' && kind !== 'dunk' && (seq.off === 'three' || seq.off === 'paint')) return { reaction: 'frozen', text: '看呆' };
+  return null;
 }
 
 function defenseReactionPose(reaction, T, { tApproach, tMoveEnd, tShoot, tContest, arrive, reactAt }) {
@@ -1916,6 +1936,10 @@ export function createPixelCourt(host, opts = {}) {
     director: null,       // 5v5 走位脚本：传球 / 挡拆 / 空切，演完再交给出球
     pass: null,           // 正在空中飞的传球
     center: null,         // 中圈队标：{ home, us:{abbr,name,color}, them:{abbr,name,color} }
+    onBallKey: null,      // 贴身防守人：滞回保持，避免每帧来回换人抽搐
+    onBallHolder: null,
+    onBallSwitchAt: -Infinity,
+    cutFade: 0,           // 快进后切回比赛时用短暂黑场遮住瞬移
   };
 
   const keyOf = (side, p) => `${side}:${p.id}`;
@@ -2008,6 +2032,7 @@ export function createPixelCourt(host, opts = {}) {
     for (const o of state.queue) o._prep = false;
     const list = side === 'us' ? state.us : state.them;
     state.ballHolder = list[0] ? list[0].id : null;
+    for (const r of state.players.values()) r.drama = null;
     retarget();
   }
 
@@ -2057,6 +2082,9 @@ export function createPixelCourt(host, opts = {}) {
     }
     state.camX = state.attackRight ? 392 : 248;
     state.ball = null;
+    state.popups.length = 0;
+    state.trail.length = 0;
+    state.cutFade = 1.25;
   }
 
   const DIRECTOR_MS = { pass: 650, to: 700 };
@@ -2105,6 +2133,20 @@ export function createPixelCourt(host, opts = {}) {
     d.setup = false;
     d.curBeat = beat;
     d.play.target(beat);
+    const tagText = {
+      screen: d.seq.def === 'switch' ? '换防' : '挡拆',
+      use: d.seq.def === 'switch' ? '换防' : '借掩护',
+      cut: '空切', backdoor: '反跑空切', drive: '突破', roll: '顺下', slip: '假掩护',
+      horns: '双高位', give: '传切', flare: '弱侧外弹', lift: '底角上提', run: '快攻',
+    }[beat.type];
+    const tagRec = state.players.get(`${side}:${beat.by || d.seq.handler || d.seq.shooter}`);
+    if (tagText && tagRec && (d.tags || 0) < 2) {
+      d.tags = (d.tags || 0) + 1;
+      state.popups.push({
+        text: tagText, x: tagRec.x, y: tagRec.y - 78, t0: now,
+        color: side === 'us' ? '#ffe3a0' : '#ffc0af', big: false,
+      });
+    }
     if (beat.type === 'pass') {
       const from = state.players.get(`${side}:${beat.from}`);
       const to = state.players.get(`${side}:${beat.to}`);
@@ -2159,10 +2201,12 @@ export function createPixelCourt(host, opts = {}) {
       setup: true,
       holderReady: false,
       curBeat: null,
+      tags: 0,
 
       nextHolder: seq.handler,
     };
     state.ballHolder = lead?.id || seq.handler || null;
+    if (shot) shot.seq = seq;
     retarget();
     // 先让两队跑向站位；持球人到弧顶就立刻开战术，队友边跑边进入自己的动作。
     play.target({ type: 'setup' });
@@ -2171,6 +2215,10 @@ export function createPixelCourt(host, opts = {}) {
     const holder = state.players.get(`${seq.side}:${seq.handler}`);
     const waitDist = holder ? Math.hypot(holder.tx - holder.x, holder.ty - holder.y) : 0;
     state.director.until = now + Math.max(800, (waitDist / speed) * 1000 + 800);
+    const readTag = { double: '夹击', zone: '联防', press: '紧逼' }[seq.def];
+    if (readTag && holder) {
+      state.popups.push({ text: readTag, x: holder.x, y: holder.y - 78, t0: now, color: '#ffd18a', big: false });
+    }
     if (lead && lead.id !== seq.handler) startDirectorBeat(now);
     return true;
   }
@@ -2313,6 +2361,16 @@ export function createPixelCourt(host, opts = {}) {
       def.contestStart = now + (kind === 'dunk' ? 430 : 140) / pace;
       def.contestDur = 860 / pace;
       def.dir = -att;
+    }
+    // 5v5 读防小剧场：按这一回合的战术脚本给防守人一个反应；只影响演出，不改结果。
+    const nearDef = def && Math.hypot(def.x - shooter.x, def.y - shooter.y) < 84;
+    const drama = def && nearDef && !o.ft && !o.blocked ? pickLiveDrama(o.seq || {}, false, kind) : null;
+    if (drama) {
+      def.drama = { reaction: drama.reaction, t0: now, dur: drama.reaction === 'bite' ? 1150 : 1100 };
+      state.popups.push({
+        text: drama.text, x: def.x, y: Math.max(86, def.y - 80), t0: now,
+        color: o.side === 'us' ? '#ffe3a0' : '#ffc0af', big: false,
+      });
     }
 
     const to = [hoop.x, hoop.y - RIM_H];
@@ -2468,6 +2526,7 @@ export function createPixelCourt(host, opts = {}) {
     state.transition = flow;
     state.attackRight = side === 'us';
     state.ballHolder = null;
+    for (const r of state.players.values()) r.drama = null;
   }
 
   function runBreak(flow, now) {
@@ -2536,24 +2595,53 @@ export function createPixelCourt(host, opts = {}) {
   }
 
   // 只有离持球人最近的防守人算 onBall：他面向持球人并举手；无球防守不举手。
-  function refreshOnBall() {
+  // 加滞回：换防要多近一截或等冷却，避免两个距离差不多的防守人每帧来回抢。
+  function refreshOnBall(now = courtTime) {
     if (state.shot || state.loose || state.ballHolder == null) {
       for (const r of state.players.values()) r.onBall = false;
+      state.onBallKey = null;
+      state.onBallHolder = null;
       return null;
     }
     const offense = state.attackRight ? 'us' : 'them';
     const holder = state.players.get(`${offense}:${state.ballHolder}`)
       || [...state.players.values()].find((r) => r.id === state.ballHolder) || null;
+    if (!holder) {
+      for (const r of state.players.values()) r.onBall = false;
+      state.onBallKey = null;
+      state.onBallHolder = null;
+      return null;
+    }
     let best = null; let bestD = Infinity;
-    if (holder) {
-      for (const r of state.players.values()) {
-        if (r.side === holder.side || r.shooting || r.contesting) continue;
-        const d = Math.hypot(r.x - holder.x, r.y - holder.y);
-        if (d < bestD) { bestD = d; best = r; }
+    for (const r of state.players.values()) {
+      if (r.side === holder.side || r.shooting || r.contesting) continue;
+      const d = Math.hypot(r.x - holder.x, r.y - holder.y);
+      if (d < bestD) { bestD = d; best = r; }
+    }
+    const changed = state.onBallHolder !== state.ballHolder;
+    let prev = null;
+    if (!changed && state.onBallKey) {
+      const p = state.players.get(state.onBallKey);
+      if (p && p.side !== holder.side && !p.shooting && !p.contesting) prev = p;
+    }
+    let pick = null;
+    if (!state.transition) {
+      if (prev && !changed) {
+        const pd = Math.hypot(prev.x - holder.x, prev.y - holder.y);
+        const challenger = best && best !== prev ? bestD : Infinity;
+        const cooling = now - state.onBallSwitchAt < 220;
+        if (pd < 112 && (challenger >= pd - 12 || cooling)) pick = prev;
+        else if (bestD < 96) pick = best;
+        else if (pd < 112) pick = prev;
+      } else if (bestD < 96) {
+        pick = best;
       }
     }
-    const active = !state.transition && holder && best && bestD < 96;
-    for (const r of state.players.values()) r.onBall = !!active && r === best;
+    const nextKey = pick ? `${pick.side}:${pick.id}` : null;
+    if (nextKey !== state.onBallKey) state.onBallSwitchAt = now;
+    state.onBallHolder = state.ballHolder;
+    state.onBallKey = nextKey;
+    for (const r of state.players.values()) r.onBall = r === pick;
     return holder;
   }
 
@@ -2606,13 +2694,15 @@ export function createPixelCourt(host, opts = {}) {
       if (left < 7 || now - o._t0 > 6000) { state.queue.shift(); startShot(o); }
     }
 
-    const ballHolderRec = refreshOnBall();
+    const ballHolderRec = refreshOnBall(now);
     const att = state.attackRight ? 1 : -1;
 
     const actors = [...state.players.values()];
     if (state.director) state.director.play.defend(state.pass?.to.id || state.ballHolder);
     spacing(actors);
     for (const rec of actors) {
+      if (rec.drama && now - rec.drama.t0 > rec.drama.dur) rec.drama = null;
+      if (rec.drama && !state.transition) { rec.tx = rec.x; rec.ty = rec.y; rec.vx = rec.vy = 0; rec.burst = false; }
       if (!state.transition && rec.contesting && now >= rec.contestStart) {
         rec.tx = rec.x; rec.ty = rec.y;
       }
@@ -2667,7 +2757,7 @@ export function createPixelCourt(host, opts = {}) {
       else if (rec.contesting) rec.dir = -att;
       else if (rec.onBall && ballHolderRec) {
         const hdx = ballHolderRec.x - rec.x;
-        rec.dir = Math.abs(hdx) > 2 ? (hdx > 0 ? 1 : -1) : -att;
+        if (Math.abs(hdx) > 5) rec.dir = hdx > 0 ? 1 : -1;
       }
       else if (rec.shooting || (!rec.defending && rec.id === state.ballHolder)
         || rec === state.pass?.from || rec === state.pass?.to) rec.dir = att;
@@ -2724,7 +2814,9 @@ export function createPixelCourt(host, opts = {}) {
       const near = Math.max(...actors.map(r => r.y));
       zoomT = Math.min(zoomT, (VH / 2 - 6) / Math.max(1, near - camYT));
     }
-    state.camX += (camXT - state.camX) * (1 - Math.exp(-5 * dt));
+    const pan = (camXT - state.camX) * (1 - Math.exp(-5 * dt));
+    const maxPan = 340 * dt;
+    state.camX += Math.max(-maxPan, Math.min(maxPan, pan));
     state.camY += (camYT - state.camY) * (1 - Math.exp(-3.7 * dt));
     state.camZoom += (zoomT - state.camZoom) * (1 - Math.exp(-3.7 * dt));
     state.hype = Math.max(0, state.hype - dt * 0.85);
@@ -2951,6 +3043,12 @@ export function createPixelCourt(host, opts = {}) {
       g.fillStyle = `rgba(255,250,235,${(state.flash * 0.5).toFixed(3)})`;
       g.fillRect(0, 0, W * RS, VH * RS);
     }
+    if (state.cutFade > 0) {
+      g.fillStyle = `rgba(7,9,12,${Math.min(1, state.cutFade).toFixed(3)})`;
+      g.fillRect(0, 0, W * RS, VH * RS);
+      state.cutFade = Math.max(0, state.cutFade - dt * 3.8);
+    }
+    tagLayer.style.opacity = state.cutFade > 0.01 ? String(Math.max(0, 1 - state.cutFade)) : '';
     updateNameTags(now);
     if (pendingLineup && !busy()) update(pendingLineup);
 

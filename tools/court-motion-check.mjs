@@ -9,6 +9,7 @@ import { hasPhoto } from '../js/ui/photo.js';
 import {
   createPixelCourt, threePointLine, ik2, runCycle, runArmFk, fkArmJoint, defenseStepCycle,
   runStrideScale, gaitForDistance, armLayers, runArmLayersActive,
+  pickLiveDrama,
 } from '../js/ui/court-pixel.js';
 
 // 手腕经过肩膀前方时，肘不能突然从身体一侧跳到另一侧。
@@ -491,3 +492,74 @@ console.log('✓ 临场攻防、镜像、回传、同位置阵容与出手');
   }
 }
 console.log('✓ 三分线完整留在边线内并朝向场内');
+
+// 5v5 读防小剧场：按回合脚本选反应，被封盖不演；只改演出不改结果。
+assert.equal(pickLiveDrama({ off: 'balanced', steps: [{ type: 'screen' }] }).reaction, 'bite', '挡拆 / 掩护照样吃晃');
+assert.equal(pickLiveDrama({ off: 'iso', steps: [{ type: 'drive' }] }).reaction, 'stumble', '突破 / 单打晃开');
+assert.equal(pickLiveDrama({ off: 'three', steps: [] }).reaction, 'frozen', '三分空位看呆');
+assert.equal(pickLiveDrama({ off: 'three', steps: [] }, true), null, '被封盖不演防守吃晃');
+console.log('✓ 5v5 读防小剧场按脚本触发');
+
+// 贴身防守人不能每帧来回抢：两个防守人距离接近时加滞回。
+{
+  const { state, tick, player } = court();
+  const place = (id, x, y) => {
+    const r = player(id);
+    r.x = x; r.y = y; r.tx = x; r.ty = y; r.vx = 0; r.vy = 0;
+  };
+  place('a0', 300, 190); place('a1', 200, 100); place('a2', 200, 220);
+  place('a3', 400, 100); place('a4', 400, 260);
+  place('b0', 340, 190); place('b1', 470, 130); place('b2', 470, 230);
+  place('b3', 520, 170); place('b4', 520, 250);
+  state.ballHolder = 'a0';
+  tick();
+  assert.ok(player('b0').onBall, '最近防守人先贴上');
+  const keep = () => {
+    place('a0', 300, 190); place('b0', 400, 190); place('b1', 386, 190);
+    place('b2', 470, 230); place('b3', 520, 170); place('b4', 520, 250);
+  };
+  keep();
+  tick();
+  assert.ok(player('b0').onBall && !player('b1').onBall, '冷却内不因小距离差换人');
+  for (let i = 0; i < 18; i++) { keep(); tick(); }
+  assert.ok(player('b1').onBall && !player('b0').onBall, '冷却结束且明显更近才换防');
+  assert.equal([...state.players.values()].filter(r => r.onBall).length, 1, '贴身防守人始终只有一个');
+}
+console.log('✓ 贴身防守滞回，不来回抽搐');
+
+// 快进后切场用短暂黑场遮住瞬移。
+{
+  const { state, tick, cutTo } = court();
+  cutTo('them');
+  assert.ok(state.cutFade > 0.5, '切到下一个画面先盖黑场');
+  const before = state.cutFade;
+  tick(); tick();
+  assert.ok(state.cutFade < before, '黑场随后淡出');
+}
+console.log('✓ 快进后切场有黑场过渡');
+
+// 5v5 普通回合同样会触发读防反应（只演出，不改结果）。
+{
+  const { state, tick, directSeq, player } = court(30);
+  directSeq(
+    { side: 'us', off: 'three', def: 'man', handler: 'a0', shooter: 'a1',
+      steps: [{ type: 'screen', by: 'a4', for: 'a1' }] },
+    { side: 'us', by: 'a1', pts: 3, made: true },
+  );
+  let sawShot = false;
+  let sawDrama = false;
+  for (let i = 0; i < 1800; i++) {
+    tick();
+    if (state.shot) {
+      sawShot = true;
+      const d = [...state.players.values()].find(r => r.drama);
+      if (d) { sawDrama = true; assert.equal(d.drama.reaction, 'bite', '挡拆出手对应吃晃反应'); break; }
+    }
+    if (!state.director && !state.shot && !state.queue.length && !state.transition && !state.loose) break;
+  }
+  assert.ok(sawShot && sawDrama, '5v5 回合会演读防反应');
+  const madeShots = state.shot?.made;
+  if (sawShot) assert.equal(madeShots, true, '读防反应不改命中结果');
+  assert.ok(player('a1'), '场上球员仍在');
+}
+console.log('✓ 5v5 回合读防反应真实触发');
