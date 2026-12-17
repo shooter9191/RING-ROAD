@@ -11,6 +11,7 @@ import { buildDynastyCard, shareCard } from '../ui/share-card.js';
 import { raftersScene } from '../ui/rafters.js';
 import { capLimit } from '../sim/social.js';
 import { checkAchievements } from '../data/achievements.js';
+import { paletteOf } from '../data/chain-rewards.js';
 
 export function render(host, app) {
   const run = app.state;
@@ -28,8 +29,9 @@ function paint(host, app) {
   const wrap = el('div.legacy' + (L.score > 0 ? '.has-score' : ''));
   // 背景水印用球队缩写；旗帜墙用球队主色
   wrap.dataset.wm = run.team.abbr || '';
-  const primary = (run.team.palette && run.team.palette.primary) || '#f2b23c';
-  const secondary = (run.team.palette && run.team.palette.secondary) || '#1b1f27';
+  const pal = paletteOf(run);
+  const primary = pal.primary || '#f2b23c';
+  const secondary = pal.secondary || '#1b1f27';
 
   wrap.append(el('p.eyebrow', { html: '<i></i>王朝终结' }));
 

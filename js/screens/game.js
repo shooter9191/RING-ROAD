@@ -12,6 +12,7 @@ import { teamLabel } from '../ui/player.js';
 import { PLAN_BY_ID } from '../data/scouting.js';
 import { currentSeries, recordPlayoffGame, advanceRound } from './bracket.js';
 import { Sfx } from '../ui/audio.js';
+import { paletteOf } from '../data/chain-rewards.js';
 import { createPixelCourt } from '../ui/court-pixel.js';
 import { playerFace } from '../ui/photo.js';
 import { replayFinalShot, shotLabel } from '../ui/final-shot.js';
@@ -192,9 +193,9 @@ function paintShell(c) {
   board.id = 'sb';
 
   const usBadge = el('div.sb-team.us');
-  usBadge.style.setProperty('--c', run.team.palette.primary);
+  usBadge.style.setProperty('--c', paletteOf(run).primary);
   const ub = el('div.sb-badge');
-  ub.style.setProperty('--c', run.team.palette.primary);
+  ub.style.setProperty('--c', paletteOf(run).primary);
   ub.append(el('span', { text: run.team.abbr }));
   usBadge.append(ub);
   usBadge.append(el('b', { text: `${run.team.city}${run.team.name}` }));
@@ -293,7 +294,7 @@ function paintShell(c) {
   cpHead.append(ctl);
 
   const legend = el('div.cp-legend');
-  legend.style.setProperty('--us', run.team.palette.primary);
+  legend.style.setProperty('--us', paletteOf(run).primary);
   legend.innerHTML = '<span class="u"><i></i>我们</span><span class="t"><i></i>对手</span>';
   cpHead.append(legend);
   const courtHost = el('div');
@@ -302,12 +303,12 @@ function paintShell(c) {
   courtPanel.append(cpHead, courtHost, c.bannerEl, benchRow);
   // 手机竖屏用 4:3 取景（镜头更近、小人更大），宽屏还是 16:9
   c.court = createPixelCourt(courtHost, { tall: window.matchMedia('(max-width: 680px)').matches });
-  c.court.setColors(run.team.palette.primary, team.color || '#888', run.team.abbr, team.color2);
+  c.court.setColors(paletteOf(run).primary, team.color || '#888', run.team.abbr, team.color2);
   legend.style.setProperty('--them', c.court.state.colors.them);
   // 中圈队标：主场放我方，客场放对手
   c.court.setCenter?.({
     home: !!sched.home,
-    us: { abbr: run.team.abbr, name: `${run.team.city || ''}${run.team.name || ''}`, color: run.team.palette.primary },
+    us: { abbr: run.team.abbr, name: `${run.team.city || ''}${run.team.name || ''}`, color: paletteOf(run).primary },
     them: { abbr: team.abbr || 'OPP', name: team.name || '对手', color: team.color || '#888' },
   });
   setSpeed(c, c.speed);
@@ -1083,7 +1084,7 @@ function showClutch(c) {
   for (const p of onCourt) {
     const chip = el('button.cs-chip');
     chip.dataset.id = p.id;
-    chip.append(playerFace(p, { cls: 'cs-face-chip', num: false, color: c.run.team.palette.primary }));
+    chip.append(playerFace(p, { cls: 'cs-face-chip', num: false, color: paletteOf(c.run).primary }));
     chip.append(el('b', { text: p.cn }));
     chip.append(el('span', { text: `关键 ${Math.round(p.r.clutch)} · 火力 ${Math.round(p.r.off)}` }));
     chip.onclick = () => { shooterId = p.id; paintShooters(); };
@@ -1304,7 +1305,7 @@ async function showFinal(c) {
     const potg = el('div.potg');
     const face = playerFace(mvp.p, {
       cls: 'potg-face', num: false, lazy: false,
-      color: mvp.side === 'us' ? c.run.team.palette.primary : (c.team.color || '#888'),
+      color: mvp.side === 'us' ? paletteOf(c.run).primary : (c.team.color || '#888'),
     });
     potg.append(face);
     const info = el('div.potg-info');
@@ -1336,7 +1337,7 @@ async function showFinal(c) {
     for (const { p, b } of boxRows(g, side)) {
       const row = el('div.bs-row');
       const name = el('span.bs-name', { title: p.cn });
-      name.append(playerFace(p, { cls: 'bs-chip', num: false, color: side === 'us' ? c.run.team.palette.primary : c.team.color }),
+      name.append(playerFace(p, { cls: 'bs-chip', num: false, color: side === 'us' ? paletteOf(c.run).primary : c.team.color }),
         el('b', { text: p.cn }));
       row.append(name);
       row.append(el('span', { text: String(b.pts) }));

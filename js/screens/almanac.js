@@ -2,10 +2,41 @@
 import { el } from '../ui/dom.js';
 import { appBar, sectionTitle } from '../ui/chrome.js';
 import { almanacSummary } from '../sim/almanac.js';
+import { loadChain, clearedStages, CHAIN_REWARDS, CHAIN_TITLES, localDay } from '../data/chain-rewards.js';
 
 const MOMENT_LABEL = {
   clutch: '险胜', heartbreak: '心碎', buzzer: '压哨', show: '爆发', triple: '三双',
 };
+
+/** 年鉴里的「链上纪事」章节：只列挑战链通关陈列，点去陈列柜看特刊与纪事。 */
+function chainCard(app) {
+  const chain = loadChain();
+  const cleared = clearedStages(chain);
+  if (!cleared.length) return null;
+  const card = el('section.alm-card.alm-chain');
+  card.append(sectionTitle('链上纪事', '挑战链通关陈列 · 只记收藏与外观'));
+  const list = el('div.alm-chain-list');
+  for (const id of cleared) {
+    const r = CHAIN_REWARDS[id];
+    const st = chain.stages[id];
+    const row = el('div.alm-chain-row');
+    row.style.setProperty('--ring', r.ringColor);
+    row.append(
+      el('i', { text: r.ringWord }),
+      el('b', { text: r.stageName }),
+      el('span', { text: `${st.manager || '匿名经理'} 的 ${(st.team?.city || '') + (st.team?.name || '')} · ${localDay(st.clearedAt)} · 常规赛 ${st.record.w}-${st.record.l}` }),
+      el('em', { text: CHAIN_TITLES[r.title]?.name || '' }),
+    );
+    list.append(row);
+  }
+  card.append(list);
+  const acts = el('div.cr-actions');
+  const go = el('button.btn.btn-outline.btn-sm', { text: '去链上陈列柜 →', type: 'button' });
+  go.onclick = () => app.go('chain');
+  acts.append(go);
+  card.append(acts);
+  return card;
+}
 
 export function render(host, app) {
   host.innerHTML = '';
@@ -20,6 +51,8 @@ export function render(host, app) {
     empty.append(el('p', { text: '开一局盲选，打完第一场常规赛，这里就会开始记你的队史。' }));
     empty.append(el('button.btn.btn-primary', { text: '去开一局', onclick: () => app.go('title') }));
     host.append(empty);
+    const chainNow = loadChain();
+    if (clearedStages(chainNow).length) host.append(chainCard(app));
     return;
   }
 
@@ -63,6 +96,7 @@ export function render(host, app) {
   page.append(hero);
 
   const grid = el('div.alm-grid');
+  if (clearedStages(loadChain()).length) grid.append(chainCard(app));
 
   // 当前赛季：每场比分、核心数据和标签
   const seasonCard = el('section.alm-card');

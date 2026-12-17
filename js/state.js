@@ -7,6 +7,7 @@ import { LEGEND_TEAMS, CITIES, NICKNAMES, PALETTES } from './data/league.js';
 import { seasonTeams } from './data/teams.js';
 import { corePositions } from './data/systems.js';
 import { filterPool } from './data/challenges.js';
+import { paletteOf } from './data/chain-rewards.js';
 import { simulateLeague, formSummary } from './sim/league-life.js';
 
 export const CAP = 140;
@@ -352,7 +353,7 @@ export function simulateStandings(run) {
     myStreak = win ? (myStreak > 0 ? myStreak + 1 : 1) : (myStreak < 0 ? myStreak - 1 : -1);
   }
   rows.push({
-    id: 'me', name: `${run.team.city}${run.team.name}`, color: run.team.palette.primary,
+    id: 'me', name: `${run.team.city}${run.team.name}`, color: paletteOf(run).primary,
     w: run.season.record.w, l: run.season.record.l, rating: myRating, me: true,
     form: myLast5.length ? formSummary(myLast5, myStreak) : null,
   });

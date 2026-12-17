@@ -4,6 +4,7 @@ import { el, toast, modal } from './dom.js';
 import { teamLabel } from './player.js';
 import { CAP, ROSTER_SIZE } from '../state.js';
 import { capLimit } from '../sim/social.js';
+import { paletteOf } from '../data/chain-rewards.js';
 
 export function money(v) {
   const n = Math.round(v * 10) / 10;
@@ -15,8 +16,9 @@ export function appBar(run, { step = '', right = [], onExit, exit } = {}) {
   const bar = el('header.appbar');
 
   const badge = el('div.team-badge');
-  badge.style.setProperty('--team', run.team.palette.primary);
-  badge.style.setProperty('--team2', run.team.palette.secondary);
+  const pal = paletteOf(run);
+  badge.style.setProperty('--team', pal.primary);
+  badge.style.setProperty('--team2', pal.secondary);
   badge.append(el('span', { text: run.team.abbr }));
 
   const brand = el('div.appbar-brand');

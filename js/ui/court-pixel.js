@@ -1636,18 +1636,26 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
 
 /* ---------- 球 ---------- */
 
+// 篮球皮肤（挑战链奖励）：只改球的颜色和球缝，不参与任何比赛计算。
+const CLASSIC_BALL = { base: '#e07a2f', seam: '#8f4318', hi: 'rgba(255,214,170,.9)', outline: '#1a0e07' };
+let ballColors = { ...CLASSIC_BALL };
+
+export function setBallSkin(colors) {
+  ballColors = { ...CLASSIC_BALL, ...(colors || {}) };
+}
+
 function drawBall(g, x, y, r = 4, spin = 0, alpha = 1) {
   g.globalAlpha = alpha;
-  oval(g, x, y, r + Math.max(1, r * 0.2), r + Math.max(1, r * 0.2), '#1a0e07');
-  oval(g, x, y, r, r, '#e07a2f');
+  oval(g, x, y, r + Math.max(1, r * 0.2), r + Math.max(1, r * 0.2), ballColors.outline);
+  oval(g, x, y, r, r, ballColors.base);
   g.save();
   g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.clip();
   const cs = Math.cos(spin); const sn = Math.sin(spin);
-  g.strokeStyle = '#8f4318'; g.lineWidth = Math.max(1, r * 0.16);
+  g.strokeStyle = ballColors.seam; g.lineWidth = Math.max(1, r * 0.16);
   g.beginPath(); g.moveTo(x - cs * r, y - sn * r); g.lineTo(x + cs * r, y + sn * r); g.stroke();
   g.beginPath(); g.moveTo(x + sn * r * 0.55, y - cs * r * 0.55); g.lineTo(x - sn * r * 0.55, y + cs * r * 0.55); g.stroke();
   g.restore();
-  oval(g, x - r * 0.36, y - r * 0.36, r * 0.24, r * 0.24, 'rgba(255,214,170,.9)');
+  oval(g, x - r * 0.36, y - r * 0.36, r * 0.24, r * 0.24, ballColors.hi);
   g.globalAlpha = 1;
 }
 
@@ -3223,6 +3231,7 @@ export function createPixelCourt(host, opts = {}) {
     cancelPlay,
     setPossession,
     setColors,
+    setBallSkin,
     setCenter,
     setScore,
     attack: () => state.attackRight,

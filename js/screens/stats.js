@@ -10,6 +10,7 @@ import { BADGES, loadBadges } from '../data/badges.js';
 import { leagueStarBoard } from '../dynasty.js';
 import { raftersScene } from '../ui/rafters.js';
 import { capLimit, fmtFans, socialFollowers } from '../sim/social.js';
+import { paletteOf } from '../data/chain-rewards.js';
 
 const fmt1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
 const pct = (v) => `${Math.round(v * 100)}%`;
@@ -218,7 +219,7 @@ function raftersSection(run) {
   const scoreLine = el('p.st-rafter-score');
   scoreLine.innerHTML = `王朝总分 <b>${run.retiredJerseys.reduce((s, j) => s + (j.score || 0), 0)}</b>　<span>（已挂球衣的队史评分之和，第 ${dynastyLimit(run)} 季或提前收尾时结算）</span>`;
   sec.append(scoreLine);
-  const pal = (run.team && run.team.palette) || {};
+  const pal = paletteOf(run);
   sec.append(raftersScene(run.retiredJerseys, { color: pal.primary || '#f2b23c', color2: pal.secondary || '#1b1f27' }));
   return sec;
 }

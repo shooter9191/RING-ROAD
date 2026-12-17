@@ -19,6 +19,10 @@ import { recordDaily } from '../ui/daily.js';
 import { advanceSocialSeason, marketSummary, capLimit, fmtFans } from '../sim/social.js';
 import { seasonNews } from '../sim/news.js';
 import { maybeFirstLossPrompt } from '../ui/social-guide.js';
+import {
+  recordChainResult, loadChain, CHAIN_REWARDS, CHAIN_TITLES, CHAIN_SKINS, CHAIN_BALLS,
+} from '../data/chain-rewards.js';
+import { openChampionPaper } from '../ui/chain-paper.js';
 
 const ROUND_CN = ['首轮', '半决赛', '总决赛'];
 
@@ -33,6 +37,62 @@ function lastSeries(run) {
   const myW = s.a === 'me' ? s.w.a : s.w.b;
   const oppW = s.a === 'me' ? s.w.b : s.w.a;
   return { series: s, myW, oppW, roundIndex: b.round, oppId: s.a === 'me' ? s.b : s.a };
+}
+
+/** 挑战链结果块：链环/称号/皮肤/篮球/挑战码/铁链。只展示收藏与外观，没有数值奖励。 */
+function chainResultBlock(ev, app) {
+  const r = CHAIN_REWARDS[ev.stageId];
+  const good = ev.firstClear || ev.reClear || ev.fullClear || ev.echo?.won || ev.gauntlet?.done;
+  const box = el('div.res-chain' + (good ? '' : '.is-miss'));
+  const head = el('div.res-chain-h');
+  let title;
+  if (ev.fullClear) title = '四环合印 · 链上宗师';
+  else if (ev.gauntlet?.done) title = '铁链四连 · 铁链不坏';
+  else if (ev.firstClear) title = `链环${r.numeral}「${r.ringName}」入柜`;
+  else if (ev.reClear) title = `链环${r.numeral}「${r.ringName}」再次入柜`;
+  else if (ev.echo) title = ev.echo.won ? '挑战码已攻克' : '挑战码未攻克';
+  else title = '这一关没通';
+  head.append(el('b', { text: title }), el('em', { text: 'CHAIN REWARD · 只加收藏与外观' }));
+  box.append(head);
+
+  const lines = [];
+  if (ev.firstClear) lines.push(`称号「${CHAIN_TITLES[r.title].name}」、球队皮肤「${CHAIN_SKINS[r.skin].name}」、篮球「${CHAIN_BALLS[r.ball].name}」已解锁；冠军特刊和链上纪事也写好了。`);
+  if (ev.fullClear) lines.push('称号「链上宗师」、球队皮肤「链环金」、篮球「链环金球」、冠军特刊合订本和链上宗师证书已解锁。');
+  if (ev.reClear) lines.push('首通阵容、特刊和链环保持第一次的样子；这次计入通关次数。');
+  if (ev.echo) lines.push(ev.echo.won ? `挑战码 ${ev.echo.code}：已攻克${ev.echo.firstWin ? '（首次）' : ''}，记入挑战回响。` : `挑战码 ${ev.echo.code}：这次没攻克，结果已记入挑战回响，可以再试。`);
+  if (ev.gauntlet) {
+    if (ev.gauntlet.broken) lines.push(`铁链断了：倒在「${CHAIN_REWARDS[ev.gauntlet.stageId]?.stageName || ''}」。可以到陈列柜重新接上。`);
+    else if (ev.gauntlet.done) lines.push('铁链四连通关：称号「铁链不坏」已解锁。');
+    else lines.push(`铁链已过 ${ev.gauntlet.index + 1} / 4 关：下一关「${CHAIN_REWARDS[ev.gauntlet.nextStage]?.stageName || ''}」。`);
+  }
+  if (!lines.length) lines.push('拿到总冠军才算通关；链环、称号、特刊都不会掉。');
+  box.append(el('p', { text: lines.join(' ') }));
+
+  const chips = el('div.res-chain-rewards');
+  const kindLabel = { title: '称号', skin: '皮肤', ball: '篮球' };
+  for (const nr of ev.newRewards || []) chips.append(el('span', { text: `${kindLabel[nr.kind] || '奖励'}「${nr.name}」` }));
+  if (ev.fullClear) chips.append(el('span', { text: '链环印' }), el('span', { text: '冠军特刊合订本' }), el('span', { text: '链上宗师证书' }));
+  if (ev.gauntlet?.done) chips.append(el('span', { text: '铁链不坏' }));
+  if (ev.title) chips.append(el('span', { text: `当前称号「${ev.title.name}」` }));
+  if (chips.childElementCount) box.append(chips);
+
+  const acts = el('div.res-chain-acts');
+  const bRoom = el('button.btn.btn-primary.btn-sm', { text: '打开链上陈列柜', type: 'button' });
+  bRoom.onclick = () => app.go('chain');
+  acts.append(bRoom);
+  const snap = loadChain().stages[ev.stageId];
+  if (snap && good) {
+    const bPaper = el('button.btn.btn-outline.btn-sm', { text: '看冠军特刊', type: 'button' });
+    bPaper.onclick = () => openChampionPaper(ev.stageId, snap);
+    acts.append(bPaper);
+  }
+  if (ev.gauntlet && !ev.gauntlet.done) {
+    const bNext = el('button.btn.btn-outline.btn-sm', { text: ev.gauntlet.broken ? '重新接链' : '打下一关铁链', type: 'button' });
+    bNext.onclick = () => app.startChainGauntlet();
+    acts.append(bNext);
+  }
+  box.append(acts);
+  return box;
 }
 
 export function render(host, app) {
@@ -54,6 +114,10 @@ export function render(host, app) {
       saveState(run);
     }
   }
+
+  // 挑战链奖励：链环入柜、解锁称号/皮肤/篮球、挑战码回响、铁链推进（只写收藏，不改数值）
+  const chainEvents = recordChainResult(run, champion);
+  if (chainEvents) saveState(run);
 
   host.innerHTML = '';
   const wrap = el('div.result' + (champion ? '.is-champ' : ''));
@@ -126,6 +190,7 @@ export function render(host, app) {
     wrap.append(line);
     if (newBadge) toast(`点亮徽章：${badge.name}`, 'good');
   }
+  if (chainEvents) wrap.append(chainResultBlock(chainEvents, app));
 
   // 数据摘要
   const stats = el('div.res-stats');

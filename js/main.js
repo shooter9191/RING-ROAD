@@ -12,6 +12,11 @@ import { deviceId } from './ui/device.js';
 import { showOnboarding } from './ui/onboarding.js';
 import { pendingDynasties, reupload, markUploaded } from './ui/recover.js';
 import { applyTeamTheme, applyGoldTheme } from './ui/theme.js';
+import { applyChainLook } from './ui/chain-look.js';
+import {
+  loadChain, CHAIN_ORDER, CHAIN_TITLES, stageRewardLine, startGauntlet,
+  parseChainCode, isChainStage, isChainComplete, chainSummary,
+} from './data/chain-rewards.js';
 import * as draftScreen from './screens/draft.js';
 import * as teamScreen from './screens/team.js';
 import * as systemScreen from './screens/system.js';
@@ -26,6 +31,7 @@ import * as offseasonScreen from './screens/offseason.js';
 import * as legacyScreen from './screens/legacy.js';
 import * as challengeScreen from './screens/challenge.js';
 import * as codexScreen from './screens/codex.js';
+import * as chainScreen from './screens/chain.js';
 import * as changelogScreen from './screens/changelog.js';
 import * as almanacScreen from './screens/almanac.js';
 import * as socialScreen from './screens/social.js';
@@ -47,6 +53,7 @@ const SCREENS = {
   legacy: legacyScreen,
   challenge: challengeScreen,
   codex: codexScreen,
+  chain: chainScreen,
   changelog: changelogScreen,
   almanac: almanacScreen,
   social: socialScreen,
@@ -89,21 +96,46 @@ export const App = {
     // 队伍配色接管主题：有局就上球队色，标题页回到品牌金
     if (name === 'title' || !this.state || !this.state.team) applyGoldTheme();
     else applyTeamTheme(this.state);
+    applyChainLook(name !== 'title');
     if (name === 'title') { refreshCover(); renderRecover(); }
     const mod = SCREENS[name];
     if (mod && mod.render) mod.render(target, this, payload || {});
     window.scrollTo({ top: 0, behavior: 'instant' });
   },
+  /** 陈列柜：用挑战码开一关（同一关、同一选秀种子）；不带码就是普通开这一关。 */
+  startChainStage(stageId, opts = {}) {
+    if (!isChainStage(stageId) || !CHALLENGE_BY_ID[stageId]) { toast('没有这一关', 'bad'); return false; }
+    if (opts.code) {
+      const parsed = parseChainCode(opts.code);
+      if (!parsed || parsed.stageId !== stageId) { toast('挑战码对不上这一关', 'bad'); return false; }
+      confirmNewRun(() => startRun('blind', stageId, { seed: parsed.seed, code: parsed.code }));
+    } else {
+      confirmNewRun(() => startRun('blind', stageId));
+    }
+    return true;
+  },
+  /** 铁链四连：四关全通后，从陈列柜开打或继续下一关。 */
+  startChainGauntlet() {
+    const chain = loadChain();
+    if (!isChainComplete(chain)) { toast('先把四关都通了，再开铁链', 'bad'); return false; }
+    const nextId = startGauntlet(chain);
+    if (!nextId) { toast('铁链开不起来', 'bad'); return false; }
+    const idx = CHAIN_ORDER.indexOf(nextId);
+    confirmNewRun(() => startRun('blind', nextId, { gauntletIndex: idx }));
+    return true;
+  },
 };
 
-function startRun(mode = 'blind', challengeId = 'standard') {
+function startRun(mode = 'blind', challengeId = 'standard', opts = {}) {
   const ch = challengeId === 'daily'
     ? dailyChallenge()
     : challengeId === 'weekly'
       ? weeklyChallenge()
       : (CHALLENGE_BY_ID[challengeId] || CHALLENGE_BY_ID.standard);
-  const run = newRun({ mode, seed: ch.seed });
+  const run = newRun({ mode, seed: opts.seed != null ? opts.seed : ch.seed });
   applyChallenge(run, ch);
+  if (opts.code) run.chainCode = opts.code;
+  if (opts.gauntletIndex != null) run.chainGauntlet = { index: opts.gauntletIndex };
   run.phase = 'team';
   if (ch.period === 'daily') {
     if (!startDaily(run)) {
@@ -142,6 +174,16 @@ function modeModal(kind) {
       el('b', { text: `${chainDone} / ${chain.length}` }),
     );
     body.append(progress);
+    const chainNow = loadChain();
+    const nowTitle = chainNow.activeTitle ? CHAIN_TITLES[chainNow.activeTitle]?.name : '';
+    const roomRow = el('div.chain-room-row');
+    roomRow.append(el('span', {
+      text: chainNow.stages && Object.keys(chainNow.stages).length
+        ? `当前称号：${nowTitle || '未佩戴'} · 已得链环 ${chainSummary(chainNow).count} / ${CHAIN_ORDER.length}`
+        : '每过一关掉一枚链环，还送称号、球队皮肤、篮球皮肤和冠军特刊；进度都在链上陈列柜。',
+    }));
+    roomRow.append(el('button.btn.btn-outline.btn-sm', { text: '链上陈列柜 →', type: 'button', 'data-act': 'chain-room' }));
+    body.append(roomRow);
     const list = el('div.chain-list');
     list.append(el('span.chain-track'));
     for (const [i, ch] of chain.entries()) {
@@ -165,6 +207,7 @@ function modeModal(kind) {
       for (const chip of meta.chips) chips.append(el('span', { text: chip }));
       content.append(chips);
       content.append(el('span.chain-note', { text: meta.note }));
+      content.append(el('span.chain-reward', { text: stageRewardLine(ch.id) }));
       card.append(
         el('span.chain-mile', {}, [el('span', { text: String(i + 1).padStart(2, '0') })]),
         content,
@@ -402,7 +445,7 @@ function helpModal() {
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">4 · 常规赛 10 场</b>　分节临场指挥，第 5 场之后开交易窗口。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">5 · 季后赛</b>　8 强 → 半决赛 → 总决赛（七战四胜，主场 2-2-1-1-1）。第四节最后三分钟内分差不超过 9 分，可指定关键战术和出手人。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">6 · 休赛期（王朝）</b>　球员每年老一岁，30 岁后开始掉、33 岁往后随时退役；合同到期要续约；选秀补新人；还能做一笔交易。名单和年龄会一路带进下一季。</p>
-           <p><b style="color:#e9e7e1">7 · 王朝结算</b>　标准局（盲选）一个王朝最多 15 季，每年休赛期都可以提前收尾，穹顶总分上王朝排行榜。每日 1 季、每周 5 季是盲选短赛程，上种子榜。挑战（条件链，只能盲选）和娱乐局（自选：自由组队 / 紧箍咒 / 年代 / 无超巨）都是单赛季，夺冠才算通关并点亮徽章。</p>
+           <p><b style="color:#e9e7e1">7 · 王朝结算</b>　标准局（盲选）一个王朝最多 15 季，每年休赛期都可以提前收尾，穹顶总分上王朝排行榜。每日 1 季、每周 5 季是盲选短赛程，上种子榜。挑战（条件链，只能盲选）和娱乐局（自选：自由组队 / 紧箍咒 / 年代 / 无超巨）都是单赛季，夺冠才算通关并点亮徽章。挑战链每过一关会掉一枚链环，还送称号、球队皮肤、篮球皮肤和冠军特刊——全是收藏和外观，不加任何数值。</p>
            <p style="margin-top:12px;font-size:12px">扣篮采样剪辑自 IESP 的 <a href="https://freesound.org/people/IESP/sounds/340028/" target="_blank" rel="noopener">Basketball Players Drippling and Dunking</a>（<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>）。</p>`,
     actions: [
       { label: '看 60 秒上手', onClick: () => setTimeout(() => showOnboarding({ force: true }), 80) },
@@ -482,6 +525,7 @@ function wireTitle() {
     }
     else if (act === 'challenge') { closeModal(); App.go('challenge'); }
     else if (act === 'codex') App.go('codex');
+    else if (act === 'chain-room') { closeModal(); App.go('chain'); }
     else if (act === 'resume') resumeRun();
     else if (act === 'sound') {
       const next = !Sfx.isEnabled();

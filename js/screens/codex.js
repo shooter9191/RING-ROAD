@@ -8,6 +8,7 @@ import { loadDex, frameOf, FRAME_LABEL } from '../ui/dex.js';
 import { personalityOf } from '../data/personalities.js';
 import { createPlayerStage } from '../ui/court-pixel.js';
 import { lookOf } from '../data/player-looks.js';
+import { loadChain, chainUsedPlayers, CHAIN_REWARDS } from '../data/chain-rewards.js';
 
 const ERA_LABEL = {
   '1960s': '60 年代', '1970s': '70 年代', '1980s': '80 年代', '1990s': '90 年代',
@@ -22,6 +23,7 @@ export function render(host, app) {
   // 本局还没算进图鉴的人（开局八人已经在 seedContracts 记过了）
   const rosterIds = new Set((run?.roster || []).map((p) => p.id));
   const count = (id) => Number(dex[id] || 0);
+  const chainUse = chainUsedPlayers(loadChain());
 
   const wrap = el('div.codex');
   wrap.append(el('p.eyebrow', { html: '<i></i>球员图鉴' }));
@@ -29,7 +31,7 @@ export function render(host, app) {
   head.append(el('h1', { text: '两百零二张牌，全在这' }));
   const lit0 = POOL.filter((p) => count(p.id) > 0).length;
   head.append(el('p.sub', {
-    text: `带过的人会点亮，带得越多框越好——所有存档共用这一份收藏。点亮 ${lit0} / ${POOL.length}`,
+    text: `带过的人会点亮，带得越多框越好——所有存档共用这一份收藏。点亮 ${lit0} / ${POOL.length} · 链上战将 ${Object.keys(chainUse).length} / ${POOL.length}`,
   }));
   const prog = el('div.cx-prog');
   const progBar = el('i');
@@ -43,6 +45,7 @@ export function render(host, app) {
   legend.append(el('span.frame-silver', { text: '银框 ×3' }));
   legend.append(el('span.frame-gold', { text: '金框 ×10' }));
   legend.append(el('em', { text: '每把一个球员带进名单算一次（同一存档不重复刷）' }));
+  legend.append(el('em.cx-chain-legend', { text: '链环标 = 在挑战链通关阵容里用过' }));
   head.append(legend);
   wrap.append(head);
 
@@ -87,6 +90,12 @@ export function render(host, app) {
         const tag = rosterIds.has(p.id) ? `${FRAME_LABEL[frame]} ×${n} · 在你队里` : `${FRAME_LABEL[frame]} ×${n}`;
         card.append(el('span.cx-badge.on', { text: tag }));
       } else card.append(el('span.cx-badge', { text: '未点亮' }));
+      const chainStages = chainUse[p.id] || [];
+      if (chainStages.length) {
+        const mark = el('span.cx-chain-mark', { title: chainStages.map((id) => CHAIN_REWARDS[id].stageName).join(' / ') });
+        mark.append(el('b', { text: '链' }), ...chainStages.map((id) => el('em', { text: CHAIN_REWARDS[id].numeral })));
+        card.append(mark);
+      }
       card.tabIndex = 0;
       card.setAttribute('role', 'button');
       card.setAttribute('aria-label', `${p.cn} 球员详情`);
@@ -119,7 +128,9 @@ export function render(host, app) {
     eraRow.append(chip(label, state.era === k, () => { state.era = k; repaint(); }));
   }
   chips.append(posRow, eraRow);
-  chips.append(el('div.cx-meta', {}).append(counter));
+  const meta = el('div.cx-meta');
+  meta.append(counter);
+  chips.append(meta);
 
   function repaint() {
     chips.querySelectorAll('.cx-row').forEach((row) => {
@@ -222,6 +233,7 @@ function openPlayer(rows, index, count, rosterIds) {
     if (stageApi) { stageApi.destroy(); stageApi = null; }
     const p = rows[i];
     const n = count(p.id);
+    const chainStages = chainUsedPlayers(loadChain())[p.id] || [];
     const frame = frameOf(n);
     const lit = n > 0;
     const color = teamColor((p.teams && p.teams[0]) || 'NBA');
@@ -251,6 +263,7 @@ function openPlayer(rows, index, count, rosterIds) {
     chips.append(el('span.pd-chip', { text: p.era_cn || ERA_LABEL[p.era] || p.era }));
     for (const t of (p.teams || []).slice(0, 4)) chips.append(el('span.pd-chip', { text: t }));
     if (rosterIds.has(p.id)) chips.append(el('span.pd-chip.is-team', { text: '在你队里' }));
+    if (chainStages.length) chips.append(el('span.pd-chip.is-chain', { text: '链上战将 · ' + chainStages.map((id) => CHAIN_REWARDS[id].stageName).join(' / ') }));
     copy.append(chips);
 
     const ovr = el('div.pd-ovr');

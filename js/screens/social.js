@@ -4,6 +4,7 @@ import { playerFace } from '../ui/photo.js';
 import { money, sectionTitle } from '../ui/chrome.js';
 import { saveState } from '../state.js';
 import { latestGameNews } from '../sim/news.js';
+import { paletteOf, loadChain, activeTitle } from '../data/chain-rewards.js';
 import { checkAchievements } from '../data/achievements.js';
 import { personalityOf } from '../data/personalities.js';
 import {
@@ -147,7 +148,7 @@ function paint(host, app, tab = '动态', selected) {
 
   host.innerHTML = '';
   const wrap = el('div.soc-page');
-  wrap.style.setProperty('--team', run.team.palette.primary);
+  wrap.style.setProperty('--team', paletteOf(run).primary);
   const nav = el('header.media-nav');
   nav.append(el('button', { text: '‹', 'aria-label': backLabel, onclick: () => { saveState(run); app.go(back); } }),
     el('h1', { text: '球队社媒' }),
@@ -159,6 +160,8 @@ function paint(host, app, tab = '动态', selected) {
   const brand = el('div.media-brand');
   brand.append(el('b', { text: run.team.abbr }), el('strong', { text: run.team.city + run.team.name }),
     el('span', { text: social.tier.name }));
+  const titleNow = activeTitle(loadChain());
+  if (titleNow) brand.append(el('em.soc-title-chip', { text: titleNow.name }));
   fans.append(brand);
   fans.append(el('b.soc-big', { text: fmtFans(social.followers) }));
   const track = el('div.soc-progress');
