@@ -99,26 +99,29 @@ export function runCycle(gait, amt = 1) {
   const stride = RUN_STRIDE * amt;
   const step = 2 * Math.asin(s) / Math.PI;
   const swing = step * (1.5 - 0.5 * step * step);
-  const lift = 12.5 * amt;
+  const lift = 8.5 * amt;
   // 抬脚时膝盖往前提一点，脚不只是在水平方向前后划
-  const knee = Math.max(0, c) * 1.6 * amt;
+  const knee = Math.max(0, c) * 1.2 * amt;
   return {
     footL: [-3 + (c > 0 ? swing : step) * stride + knee, -U.ankle - Math.max(0, c) * lift],
     footR: [3 - (c < 0 ? swing : step) * stride - knee, -U.ankle - Math.max(0, -c) * lift],
     toeL: toeAngle(s, c, amt),
     toeR: toeAngle(-s, -c, amt),
-    bob: Math.abs(c) * 2.9 * amt,
+    bob: Math.abs(c) * 2.2 * amt,
   };
 }
 
 /** 跑动摆臂用 FK：直接给上臂/前臂角度，不让 IK 在胸口附近把肘翻到外侧。 */
 export function runArmFk(phase, amt = 1) {
-  const swing = 0.55 * Math.sin(Number(phase) || 0) * amt;
-  const bend = 1.2;
+  const s = Math.sin(Number(phase) || 0);
+  const swing = 0.5 * s * amt;
+  // 前摆时肘略收，后摆时手肘打开一点；两只手不会在胸前并在一起。
+  const bend = 1.15;
+  const extra = 0.22 * s * amt;
   return {
     armFkL: 1, armFkR: 1,
-    armUpL: -swing, armForeL: -swing + bend,
-    armUpR: swing, armForeR: swing + bend,
+    armUpL: -swing, armForeL: -swing + bend - extra,
+    armUpR: swing, armForeR: swing + bend + extra,
   };
 }
 
@@ -358,7 +361,7 @@ function poseRun(gait, ph, amt = 1, sw = 12.5) {
   return spec({
     hipY: -44.6 - cyc.bob,
     hipX: s * 1.8 * amt,
-    lean: 0.23 * amt,
+    lean: 0.19 * amt,
     footL: cyc.footL,
     footR: cyc.footR,
     toeL: cyc.toeL, toeR: cyc.toeR,
@@ -1416,6 +1419,8 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
     g.restore();
   }
 
+  // 远侧手臂在身体后面，近侧手臂压在最前面，侧视跑动才有前后层次。
+  arm('R');
   leg('R');
   leg('L');
   shorts('R');
@@ -1467,7 +1472,6 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
     hairFront(g,x,y,r,sty,1,1);
     drawHeadAcc(g,x,y,r,look,kit[2],kit[1],1,1);
   }
-  arm('R');
   arm('L');
 }
 
@@ -2569,10 +2573,10 @@ export function createPixelCourt(host, opts = {}) {
       if (!state.transition && rec.contesting && now >= rec.contestStart) {
         rec.tx = rec.x; rec.ty = rec.y;
       }
+      const beforeX = rec.x; const beforeY = rec.y;
       const dx = rec.tx - rec.x; const dy = rec.ty - rec.y;
       const dist = Math.hypot(dx, dy);
       const oldV = Math.hypot(rec.vx || 0, rec.vy || 0);
-      rec.moving = dist > 1.2 || oldV > 4;
       // 换边时无球队员先跑通两翼。落入半场后按战术节奏变速。
       const sprint = state.director && dist > 126 && rec.id !== state.ballHolder;
       let speed = playerRunSpeed(pace) * (sprint ? 1.4 : rec.burst ? 1.27 : rec.gather || rec.rebStart ? 1.22 : 1);
@@ -2607,8 +2611,11 @@ export function createPixelCourt(host, opts = {}) {
         rec.x += stepX;
         rec.y = state.director ? Math.max(96, Math.min(296, rec.y + stepY)) : rec.y + stepY;
         rec.vx = vx; rec.vy = vy;
-        rec.gait = (rec.gait || 0) + gaitForDistance(moved, rec.body ? rec.body.ws : 1);
       }
+      // 到位吸附、撞人让位那一下也算位移；否则身体动了腿还停在原地。
+      const actual = Math.hypot(rec.x - beforeX, rec.y - beforeY);
+      if (actual > 0.001) rec.gait = (rec.gait || 0) + gaitForDistance(actual, rec.body ? rec.body.ws : 1);
+      rec.moving = actual > 0.12 || dist > 1.2 || oldV > 4;
       rec.exchange = null;
       rec.dt = dt;
       if (state.transition && (rec.contesting || rec.shooting)) rec.dir = rec.contesting ? att : -att;
@@ -2631,8 +2638,9 @@ export function createPixelCourt(host, opts = {}) {
     for (let i = 0; i < actors.length; i++) {
       const rec = actors[i];
       const shift = Math.hypot(rec.x - preSep[i][0], rec.y - preSep[i][1]);
-      if (shift > 0.001 && rec.moving) {
+      if (shift > 0.001) {
         rec.gait = (rec.gait || 0) + gaitForDistance(shift, rec.body ? rec.body.ws : 1);
+        if (shift > 0.12) rec.moving = true;
       }
     }
     const holder = !state.shot && !state.loose && state.ballHolder

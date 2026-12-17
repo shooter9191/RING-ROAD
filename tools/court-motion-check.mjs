@@ -7,7 +7,7 @@ import { POOL } from '../js/data/players.js';
 import { lookOf } from '../js/data/player-looks.js';
 import { hasPhoto } from '../js/ui/photo.js';
 import {
-  createPixelCourt, threePointLine, ik2, runArmFk, fkArmJoint, defenseStepCycle,
+  createPixelCourt, threePointLine, ik2, runCycle, runArmFk, fkArmJoint, defenseStepCycle,
 } from '../js/ui/court-pixel.js';
 
 // 手腕经过肩膀前方时，肘不能突然从身体一侧跳到另一侧。
@@ -357,8 +357,8 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   for (const phase of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
     const a = runArmFk(phase);
     assert.equal(a.armFkL, 1); assert.equal(a.armFkR, 1);
-    assert.ok(Math.abs((a.armForeL - a.armUpL) - 1.2) < 1e-9, '肘固定保持弯曲');
-    assert.ok(Math.abs((a.armForeR - a.armUpR) - 1.2) < 1e-9, '肘固定保持弯曲');
+    assert.ok((a.armForeL - a.armUpL) > 0.9 && (a.armForeL - a.armUpL) < 1.4, '肘保持自然弯曲');
+    assert.ok((a.armForeR - a.armUpR) > 0.9 && (a.armForeR - a.armUpR) < 1.4, '肘保持自然弯曲');
     const sl = [-12.5, -70]; const sr = [12.5, -70];
     const jl = fkArmJoint(sl, a.armUpL, a.armForeL);
     const jr = fkArmJoint(sr, a.armUpR, a.armForeR);
@@ -367,6 +367,21 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   }
   const f1 = runArmFk(Math.PI / 2); const f2 = runArmFk(Math.PI * 1.5);
   assert.ok(f1.armUpL < 0 && f1.armUpR > 0 && f2.armUpL > 0 && f2.armUpR < 0, '左右臂反相摆动');
+  const legL = runCycle(Math.PI / 2, 1); const armL = runArmFk(Math.PI / 2, 1);
+  const legR = runCycle(Math.PI * 1.5, 1); const armR = runArmFk(Math.PI * 1.5, 1);
+  assert.ok(legL.footL[0] > legL.footR[0] && armL.armUpR > armL.armUpL, '左脚在前时右手在前');
+  assert.ok(legR.footR[0] > legR.footL[0] && armR.armUpL > armR.armUpR, '右脚在前时左手在前');
+}
+
+// 小位移到位 / 防守碎步同样要推进步态，不能身体动了腿不动。
+{
+  const { tick, player } = court();
+  const r = player('a1');
+  tick();
+  r.x = r.tx - 0.7; r.y = r.ty; r.vx = 0; r.vy = 0; r.gait = 0; r.moving = false;
+  tick();
+  assert.ok(r.gait > 0, '小位移也要累计步态');
+  assert.equal(r.moving, true, '小位移到位后不能装成站住');
 }
 
 // 只有离持球人最近的防守人举手并面向持球人；无球防守双手放低。
