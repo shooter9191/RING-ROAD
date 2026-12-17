@@ -144,10 +144,12 @@ export function runArmFk(phase, amt = 1, swingScale = 1) {
   };
 }
 
-/** 近侧（外侧）手按朝向取：向右跑右手在外，向左跑左手在外。镜像后仍按人物本身的手判定。 */
-export function armLayers(dir) {
-  const outer = dir < 0 ? 'L' : 'R';
-  return { inner: outer === 'L' ? 'R' : 'L', outer };
+/**
+ * 本地坐标固定朝右，左/右朝向靠画布整体镜像。
+ * 因此层次只按本地手定：本地外侧手永远是最上层，不能跟着镜像翻边。
+ */
+export function armLayers() {
+  return { inner: 'R', outer: 'L' };
 }
 
 /** 由肩关节和两段角度算肘、手位置（本地坐标，朝向为右）。 */
