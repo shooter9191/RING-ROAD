@@ -271,6 +271,13 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
     // 主场加成：基础 +1.2，球市每级再 +0.6；赛前喊话再按抽到的类型给下一场加成
     off: (profile.bonus?.off || 0) + (home ? homeMarketBoost(run) : 0) + ((tb && tb.off) || 0),
     def: (profile.bonus?.def || 0) + ((tb && tb.def) || 0),
+    // 体系其余维度：篮板、组织、关键、体能、默契、空间五外的三分倾向
+    reb: profile.bonus?.reb || 0,
+    play: profile.bonus?.play || 0,
+    clutch: profile.bonus?.clutch || 0,
+    phys: profile.bonus?.phys || 0,
+    chem: profile.bonus?.chem || 0,
+    three: profile.bonus?.three || 0,
   };
   game.bonus.them = { off: home ? 0 : 1.2, def: 0 };
   if (tb && tb.pace) game.teamRating.us.pace += tb.pace;
@@ -363,14 +370,18 @@ function simPossessionCore(game, side, r) {
   const tacDef = game.tactics[other].def;
   const tacticMod = (MATRIX[tacOff] && MATRIX[tacOff][tacDef]) || 1;
 
+  // 体能：体系 phys 只影响体力消耗速度（+2 = 少掉 2% 体力），不改单次命中
+  const physFactor = (side) => 1 - clamp((game.bonus?.[side]?.phys || 0) * 0.01, -0.2, 0.2);
+  const physOff = physFactor(side);
+  const physDef = physFactor(other);
   for (const p of off) {
     const st = game.state[p.id];
-    st.stamina = clamp(st.stamina - (0.0058 + (game.tactics[side].def === 'press' ? 0.0018 : 0)), 0.45, 1);
+    st.stamina = clamp(st.stamina - (0.0058 + (game.tactics[side].def === 'press' ? 0.0018 : 0)) * physOff, 0.45, 1);
     game.box[p.id].sec += 14;
   }
   for (const p of def) {
     const st = game.state[p.id];
-    st.stamina = clamp(st.stamina - (0.0054 + (game.tactics[other].def === 'press' ? 0.0018 : 0)), 0.45, 1);
+    st.stamina = clamp(st.stamina - (0.0054 + (game.tactics[other].def === 'press' ? 0.0018 : 0)) * physDef, 0.45, 1);
     game.box[p.id].sec += 14;
   }
 
@@ -378,7 +389,14 @@ function simPossessionCore(game, side, r) {
   const defAvg = defStrength(game, other);
   const stam = staminaAvg(game, side);
 
-  const toProb = clamp(0.11 + (tacDef === 'press' ? 0.034 : 0) - (tacOff === 'iso' ? 0.018 : 0) + (tacOff === 'fast' ? 0.016 : 0), 0.055, 0.19);
+  // 组织/默契：少失误、多助攻、出手质量略好（体系效果的落点）
+  const bPlay = game.bonus?.[side]?.play || 0;
+  const bChem = game.bonus?.[side]?.chem || 0;
+  const toProb = clamp(
+    0.11 + (tacDef === 'press' ? 0.034 : 0) - (tacOff === 'iso' ? 0.018 : 0) + (tacOff === 'fast' ? 0.016 : 0)
+      - bPlay * 0.0015 - bChem * 0.0008,
+    0.055, 0.19,
+  );
   if (r() < toProb) {
     const culprit = weightedPick(r, off, usageWeights(game, side));
     game.box[culprit.id].to++;
@@ -396,7 +414,7 @@ function simPossessionCore(game, side, r) {
     let threeProb = 0.3;
     if ((shooter.traits || []).some((t) => /三分|射手/.test(t)) || (shooter.pos === 'SG' && shooter.r.off > 84)) threeProb += 0.16;
     if (shooter.pos === 'C') threeProb -= 0.2;
-    if (game.teamRating[side]?.system === 'pace-space') threeProb += 0.12;
+    if (game.teamRating[side]?.system === 'pace-space') threeProb += (game.bonus?.[side]?.three ?? 0.12);
     if (tacOff === 'three') threeProb += 0.32;
     if (tacOff === 'paint') threeProb -= 0.22;
     // 收缩护框：对面被迫在外线出手
@@ -408,16 +426,18 @@ function simPossessionCore(game, side, r) {
     // 三分大队真的更会投三分：这让「收缩护框」对付射手队时变成赌博
     const sharp = side === 'them' && game.oppStyle === '投' && isThree ? 0.012 : 0;
     const skill = (shooter.r.off - 76) * 0.0024 + (isThree ? (shooter.r.play - 76) * 0.0008 : 0)
-      + (game.bonus?.[side]?.off || 0) * 0.0026 + sharp;
+      + (game.bonus?.[side]?.off || 0) * 0.0026 + sharp + bPlay * 0.0006;
     // 防守加成换算成对手命中率的折扣。系数比进攻略低：这是进攻年代。
     const defAdj = (defAvg - 76) * 0.0018 + (game.bonus?.[other]?.def || 0) * 0.0018;
     const fatigue = (1 - stam) * 0.1;
     const formAdj = (st.form - 0.5) * 0.08;
     const hotAdj = st.hot * 0.026;
     const clutchAdj = clutch ? (shooter.r.clutch - 78) * 0.0011 : 0;
+    // 体系关键：只在最后两分钟生效
+    const teamClutch = clutch ? (game.bonus?.[side]?.clutch || 0) * 0.0009 : 0;
     // 势头：连续得分的一方命中率略升，另一方略降（±1.2%）
     const momentumAdj = game.momentum * (side === 'us' ? 1 : -1) * 0.012;
-    let makeProb = base + skill - defAdj - fatigue + formAdj + hotAdj + clutchAdj + momentumAdj
+    let makeProb = base + skill - defAdj - fatigue + formAdj + hotAdj + clutchAdj + teamClutch + momentumAdj
       - (tacDef === 'double' && shooter.r.off > 90 ? 0.035 : 0)
       - (attemptNo > 1 ? 0.02 : 0);
     makeProb = clamp(makeProb * Math.pow(tacticMod, 0.55), 0.16, 0.78);
@@ -446,7 +466,8 @@ function simPossessionCore(game, side, r) {
 
       let text = `${shooter.cn} ${isThree ? '三分命中' : '拿下两分'}`;
       let passerId = null;
-      if (r() < 0.58) {
+      const assistChance = clamp(0.58 + bPlay * 0.008 + bChem * 0.004, 0.35, 0.85);
+      if (r() < assistChance) {
         const others = off.filter((p) => p.id !== shooter.id);
         if (others.length) {
           const passer = weightedPick(r, others, others.map((p) => Math.max(1, p.r.play - 55)));
@@ -484,7 +505,9 @@ function simPossessionCore(game, side, r) {
       return { kind: 'ft', side, pts: made, by: shooter.id, text: `${shooter.cn} 投篮被犯规，两罚 ${made === 2 ? '全中' : made === 1 ? '一中' : '不中'}` };
     }
 
-    const orbProb = clamp(0.26 + (rebStrength(game, side) - rebStrength(game, other)) * 0.004, 0.12, 0.42);
+    // 篮板：体系篮板加成影响前场篮板概率（我方 +，对面 -）
+    const bReb = (game.bonus?.[side]?.reb || 0) - (game.bonus?.[other]?.reb || 0);
+    const orbProb = clamp(0.26 + (rebStrength(game, side) - rebStrength(game, other)) * 0.004 + bReb * 0.003, 0.12, 0.42);
     if (r() < orbProb) {
       const rebounder = weightedPick(r, off, off.map((p) => p.r.reb));
       game.box[rebounder.id].orb++;

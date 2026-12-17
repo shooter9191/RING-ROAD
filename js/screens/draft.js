@@ -5,7 +5,7 @@ import { blindCard } from '../ui/cards.js';
 import { appBar, money } from '../ui/chrome.js';
 import { POOL } from '../data/players.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
-import { overallOf, POS_CN } from '../sim/ratings.js';
+import { overallOf, POS_CN, gateProgress } from '../sim/ratings.js';
 import { draftBudget } from '../sim/draft-budget.js';
 import { SYSTEM_BY_ID } from '../data/systems.js';
 import { runKind, runLabel } from '../data/challenges.js';
@@ -94,9 +94,15 @@ function rosterColumn(run, idx) {
 
   const sys = SYSTEM_BY_ID[run.system];
   if (sys) {
+    const gp = gateProgress(run);
     const sysNote = el('div.roster-sys');
     sysNote.innerHTML = `体系 <b>${sys.name}</b>　核心位 <b>${(sys.core || []).map((p) => POS_CN[p]).join(' / ')}</b>`;
-    sysNote.append(el('p', { text: sys.req?.label || '体系加成无门槛' }));
+    sysNote.append(el('p', { text: sys.req ? `门槛：${sys.req.label}` : '门槛：无（稳定全额）' }));
+    const prog = el('p.roster-gate' + (gp.ok ? '.is-ok' : '.is-miss'));
+    if (!sys.req) prog.textContent = '体系加成：全额生效';
+    else if (gp.ok) prog.textContent = `${gp.ready ? '门槛达成' : '门槛进度（按已选 ' + gp.picked + '/8 人估算）'}：${gp.text}（全额生效）`;
+    else prog.textContent = `${gp.ready ? '门槛未达' : '门槛进度（按已选 ' + gp.picked + '/8 人估算）'}：${gp.text}（按 ${gp.pct}% 生效）`;
+    sysNote.append(prog);
     col.append(sysNote);
   }
   return col;

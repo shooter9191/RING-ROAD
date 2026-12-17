@@ -32,7 +32,7 @@ function paint(host, app) {
   head.append(el('p.eyebrow', { html: '<i></i>02 / 03　选择体系' }));
   head.append(el('h1', { text: '这支队，准备怎么打？' }));
   head.append(el('p.sub', {
-    html: `亮点标出<b>核心位置</b>。这些签位更容易抽到强将，也更贵。工资帽 $${run.baseCap || CAP}M。`,
+    html: `亮点标出<b>核心位置</b>。这些签位更容易抽到强将，也更贵。工资帽 $${run.baseCap || CAP}M。门槛达成吃满额，差一点按达成比例生效（最低 50%）。`,
   }));
   const back = el('button.btn.btn-ghost', { text: '← 修改球队' });
   back.onclick = () => { run.phase = 'team'; saveState(run); app.go('team'); };
@@ -64,7 +64,9 @@ function paint(host, app) {
     card.append(eff);
 
     const req = el('div.sys-req');
-    req.textContent = sys.req ? `门槛：${sys.req.label}` : '门槛：无';
+    req.textContent = sys.req
+      ? `门槛：${sys.req.label}（未达按比例，最低 ${Math.round((sys.partial ?? 0.5) * 100)}%）`
+      : '门槛：无（稳定全额）';
     card.append(req);
 
     card.onclick = () => {
@@ -77,6 +79,9 @@ function paint(host, app) {
     grid.append(card);
   });
   wrap.append(grid);
+  wrap.append(el('p.sp-note', {
+    text: '效果都会作用到比赛：进攻/防守→命中率，篮板→前场篮板，组织→失误/助攻/出手质量，关键→最后两分钟，体能→体力消耗，默契→失误/助攻，节奏→回合数（双方同加）。',
+  }));
 
   // 选秀顺序预览
   const order = el('div.sp-order');

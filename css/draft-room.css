@@ -192,3 +192,8 @@
 @media (prefers-reduced-motion: reduce) {
   .draft .hand .bcard { transition: none }
 }
+
+/* 选秀页：体系门槛实时进度（按已选球员估算） */
+.draft .roster-gate{margin-top:5px;font-size:11px;line-height:1.55;color:var(--dim)}
+.draft .roster-gate.is-ok{color:#8ddcb8}
+.draft .roster-gate.is-miss{color:#ffc27a}

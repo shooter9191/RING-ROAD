@@ -126,7 +126,7 @@ function mainColumn(run, profile, host, app) {
 
   // 体系（选秀前就定了，这里只展示）
   const s2 = el('section.lu-sec');
-  s2.append(sectionTitle('主打体系', '选秀前定的，已经锁定。凑不齐门槛只吃一半效果。'));
+  s2.append(sectionTitle('主打体系', '选秀前定的，已经锁定。门槛未满按达成比例生效（最低 50%）。'));
   const sys = profile.system;
   const card = el('div.sys-card.is-on.is-locked');
   const top = el('div.sys-top');
@@ -142,9 +142,10 @@ function mainColumn(run, profile, host, app) {
   }
   card.append(eff);
   const req = el('div.sys-req' + (profile.gate.ok ? '.ok' : '.bad'));
+  const gatePct = Math.round((profile.gate.factor ?? 1) * 100);
   req.innerHTML = sys.req
-    ? `${profile.gate.ok ? '✓' : '✕'} ${sys.req.label}${profile.gate.ok ? '' : `（现在 ${profile.gate.note}）`}`
-    : '✓ 无条件';
+  ? `${profile.gate.ok ? '✓' : '✕'} ${sys.req.label}${profile.gate.ok ? '（已达标，全额生效）' : `（现在 ${profile.gate.note}，按 ${gatePct}% 生效）`}`
+  : '✓ 无条件（全额生效）';
   card.append(req);
   s2.append(card);
   col.append(s2);
@@ -287,7 +288,7 @@ function sidePanel(run, profile) {
   card.append(pace);
 
   if (!profile.gate.ok) {
-    const warn = el('div.pc-warn', { text: `体系门槛没达标：${profile.gate.note}，效果打 ${Math.round((profile.system.partial ?? 0.5) * 100)}% 折` });
+  const warn = el('div.pc-warn', { text: `体系门槛没达标：${profile.gate.note}，效果按 ${Math.round((profile.gate.factor ?? 1) * 100)}% 生效` });
     card.append(warn);
   }
   side.append(card);
