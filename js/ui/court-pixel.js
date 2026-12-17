@@ -13,7 +13,7 @@ import { VIRTUAL_ATLAS } from '../data/virtual-face.js';
 import { FACE_ATLAS } from '../data/face-atlas.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { Sfx } from './audio.js';
-import { createPlay, spacing, separatePlayers, startBreak } from './court-play.js';
+import { createPlay, spacing, spreadTargets, separatePlayers, startBreak } from './court-play.js';
 
 const W = 640;
 const H = 360;
@@ -68,7 +68,7 @@ export function playerRunSpeed(pace = 1) {
   return 46 * Math.max(0.94, Math.min(1.1, 0.98 + (p - 1) * 0.06));
 }
 
-const POS_SPEED = { PG: 1.07, SG: 1.05, SF: 1.0, PF: 0.96, C: 0.94 };
+const POS_SPEED = { PG: 1.14, SG: 1.09, SF: 1.0, PF: 0.92, C: 0.84 };
 
 /** 球员速度档案：位置、身体、控球、防守属性决定最高速、加速、持球速度和横移速度。 */
 export function athleteProfile(p) {
@@ -77,10 +77,10 @@ export function athleteProfile(p) {
   const pos = p && POS_SPEED[p.pos] ? p.pos : 'SF';
   const phys = num(r.phys); const play = num(r.play); const defense = num(r.def);
   return {
-    top: Math.max(0.86, Math.min(1.12, POS_SPEED[pos] + (phys - 60) * 0.0014)),
-    accel: Math.max(5.4, Math.min(10.4, 7.4 + (phys - 60) * 0.022 + (pos === 'PG' || pos === 'SG' ? 0.7 : 0))),
-    handle: Math.max(0.78, Math.min(0.92, 0.83 + (play - 60) * 0.0016)),
-    shuffle: Math.max(0.82, Math.min(0.96, 0.88 + (defense - 60) * 0.001)),
+    top: Math.max(0.78, Math.min(1.24, POS_SPEED[pos] + (phys - 60) * 0.002)),
+    accel: Math.max(4.4, Math.min(12, 7.2 + (phys - 60) * 0.035 + (pos === 'PG' || pos === 'SG' ? 0.8 : 0))),
+    handle: Math.max(0.68, Math.min(0.98, 0.82 + (play - 60) * 0.0022)),
+    shuffle: Math.max(0.70, Math.min(1.02, 0.86 + (defense - 60) * 0.0018)),
   };
 }
 
@@ -96,9 +96,9 @@ export function dribbleCadence(speed, handle = 0.83, driving = false) {
 export function quickShotFor(pts, dist, defenderDist) {
   const d = Number(dist) || 0;
   const dd = Number(defenderDist) || 0;
-  if (dd < 42) return false;
-  if ((pts || 2) >= 3) return d >= 128 && d <= 330;
-  return d >= 118 && d <= 270;
+  if (dd < 38) return false;
+  if ((pts || 2) >= 3) return d >= 145 && d <= 345;
+  return d >= 72 && d <= 335;
 }
 const RUN_STRIDE = 15;                 // 跑动时脚在身体前后摆动的幅度（骨骼单位）
 const DEF_STRIDE = 10;                 // 防守碎步更短，频率更快；仍按实际位移推进
@@ -2313,9 +2313,18 @@ export function createPixelCourt(host, opts = {}) {
     const table = pts >= 3 ? SPOT3 : SPOT2;
     const spots = table[shooter.pos] || table.SF;
     const base = spots[n % spots.length];
+    let spot = [state.attackRight ? base[0] : W - base[0], base[1]];
+    if (!quick && !o.finish) {
+      // 被贴防要挪一步找点，也选离自己最近的出手点，别横跨半场慢慢跑。
+      let bestD = Infinity;
+      for (const s of spots) {
+        const sx = state.attackRight ? s[0] : W - s[0];
+        const dd = Math.hypot(sx - shooter.x, s[1] - shooter.y);
+        if (dd < bestD) { bestD = dd; spot = [sx, s[1]]; }
+      }
+    }
     // 空位接到球就在脚下起，不再慢悠悠跑去固定出手点；被贴防才照常找点。
-    o.spot = quick ? [shooter.x, shooter.y]
-      : o.finish || [state.attackRight ? base[0] : W - base[0], base[1]];
+    o.spot = quick ? [shooter.x, shooter.y] : o.finish || spot;
     o.quick = quick;
     o.roll = (n >> 3) % 100;
     o.att = att;
@@ -2395,7 +2404,7 @@ export function createPixelCourt(host, opts = {}) {
     shooter.tx = shooter.x;
     shooter.ty = shooter.y;
     shooter.shootStart = now;
-    const animDur = kind === 'dunk' ? DUNK_ANIM : kind === 'layup' ? LAYUP_ANIM : o.quick ? 840 : SHOT_ANIM;
+    const animDur = kind === 'dunk' ? DUNK_ANIM : kind === 'layup' ? LAYUP_ANIM : o.quick ? 780 : SHOT_ANIM;
     shooter.shootDur = animDur / pace;
     shooter.dir = att;
     // 扣篮要跳多高才够得到筐：按身高算，矮个子跳得更高
@@ -2751,7 +2760,8 @@ export function createPixelCourt(host, opts = {}) {
       else applyPrep(o);
       const sh = state.players.get(o.key);
       const left = sh ? Math.hypot(sh.x - sh.tx, sh.y - sh.ty) : 0;
-      if (left < 7 || now - o._t0 > 6000) { state.queue.shift(); startShot(o); }
+      const waitLimit = o.quick ? 420 : 2400;
+      if (left < 7 || now - o._t0 > waitLimit) { state.queue.shift(); startShot(o); }
     }
 
     const ballHolderRec = refreshOnBall(now);
@@ -2763,6 +2773,7 @@ export function createPixelCourt(host, opts = {}) {
       : null;
     if (state.director) state.director.play.defend(state.pass?.to.id || state.ballHolder);
     spacing(actors, holderNow);
+    if (!state.shot) spreadTargets(actors, holderNow, 28);
     for (const rec of actors) {
       if (rec.drama && now - rec.drama.t0 > rec.drama.dur) rec.drama = null;
       if (rec.drama && !state.transition) { rec.tx = rec.x; rec.ty = rec.y; rec.vx = rec.vy = 0; rec.burst = false; }
@@ -2778,7 +2789,9 @@ export function createPixelCourt(host, opts = {}) {
       const sprint = state.director && dist > 126 && rec.id !== state.ballHolder;
       let speed;
       if (state.transition) {
-        speed = rec.id === state.ballHolder ? 94 : rec.defending ? 127 : 116;
+        speed = rec.id === state.ballHolder
+          ? 94 * (0.78 + prof.handle * 0.22)
+          : (rec.defending ? 118 : 128) * prof.top;
         if (rec.shooting || rec.contesting) speed = 0;
       } else {
         speed = playerRunSpeed(pace) * prof.top;
@@ -2788,11 +2801,13 @@ export function createPixelCourt(host, opts = {}) {
           const tight = guard && Math.hypot(guard.x - rec.x, guard.y - rec.y) < 34;
           speed *= prof.handle * (tight ? 0.86 : 1);
         } else if (rec.defending) {
-          speed *= rec.onBall ? prof.shuffle : 0.97;
+          speed *= rec.onBall ? prof.shuffle : 0.9;
+        } else if (dist > 70) {
+          speed *= 1.06;
         }
-        if (sprint) speed *= 1.32;
-        else if (rec.burst) speed *= 1.16;
-        if (rec.gather || rec.rebStart) speed *= 1.22;
+        if (sprint) speed *= 1.38;
+        else if (rec.burst) speed *= 1.28;
+        if (rec.gather || rec.rebStart) speed *= 1.18;
       }
       const ease = Math.min(1, 0.45 + dist / 67);
       const wantV = dist > 0.01 ? speed * ease / dist : 0;

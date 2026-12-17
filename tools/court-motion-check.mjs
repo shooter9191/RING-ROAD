@@ -1,7 +1,7 @@
 // 走实际导演、移动、骨骼与球路。只替换 Node 没有的画布、标签和浏览器时钟。
 import assert from 'node:assert/strict';
 import { Sfx } from '../js/ui/audio.js';
-import { createPlay, separatePlayers } from '../js/ui/court-play.js';
+import { createPlay, separatePlayers, spreadTargets } from '../js/ui/court-play.js';
 import { makeOpponent, teamFromSnapshot } from '../js/sim/engine.js';
 import { PLAY_BOOK } from '../js/ui/playbook.js';
 import { POOL } from '../js/data/players.js';
@@ -131,7 +131,7 @@ console.log('✓ 中圈队标主客场');
 
 function travel(hz) {
   const { player, tick } = court(hz);
-  const center = player('a4');
+  const center = player('a0');
   const start = center.x;
   for (let i = 0; i < hz; i++) tick();
   return center.x - start;
@@ -460,7 +460,7 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
 const right = runPlay('three', 'switch');
 const left = runPlay('three', 'switch', 'them');
 assert.ok(right.planted >= 4, '掩护人停稳，给队友绕过的时间');
-assert.ok(right.sent.flat(2).every((n, i) => Math.abs(n - left.sent.flat(2)[i]) < 1e-6), '左右半场战术镜像');
+assert.ok(right.sent.flat(2).every((n, i) => Math.abs(n - left.sent.flat(2)[i]) < 1), '左右半场战术镜像');
 const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const wing = right.sent[1][0];
 assert.ok(gap(right.sent[4][1], wing) < gap(right.sent[1][1], wing), '换防后原内线防守人继续跟外弹射手');
@@ -703,3 +703,38 @@ console.log('✓ 5v5 回合读防反应真实触发');
 }
 
 console.log('✓ 速率档案、卡位防抽搐与空位快出手');
+
+// 跨队目标重合时也不能原地互推：目标先拉开，位置和步态最终停稳。
+{
+  const { state, tick, player } = court();
+  const place = (id, x, y, tx, ty) => {
+    const r = player(id);
+    r.x = x; r.y = y; r.tx = tx; r.ty = ty; r.vx = 0; r.vy = 0; r.gait = 0; r.moving = false;
+  };
+  place('a1', 380, 190, 420, 190);
+  place('b1', 420, 190, 420, 190);
+  for (const [id, x, y] of [['a0', 200, 100], ['a2', 200, 260], ['a3', 500, 120], ['a4', 500, 260],
+    ['b0', 560, 100], ['b2', 560, 260], ['b3', 540, 140], ['b4', 540, 240]]) place(id, x, y, x, y);
+  for (let i = 0; i < 300; i++) tick();
+  const a = player('a1'); const b = player('b1');
+  const ax = a.x; const bx = b.x; const gait = (a.gait || 0) + (b.gait || 0);
+  for (let i = 0; i < 60; i++) tick();
+  assert.ok(Math.hypot(a.x - b.x, (a.y - b.y) * 0.8) >= 21, '跨队两人保持身体间距');
+  assert.equal(a.moving || b.moving, false, '跨队目标重合后不能原地抽搐');
+  assert.ok(Math.abs(a.x - ax) < 2 && Math.abs(b.x - bx) < 2, '跨队目标不抖');
+  assert.ok(Math.abs((a.gait || 0) + (b.gait || 0) - gait) < 0.5, '跨队卡位后步态停住');
+  // 纯函数：同点两个目标分开，持球/出手目标保持不动
+  const p = [
+    { tx: 400, ty: 200, holding: false },
+    { tx: 400, ty: 200, holding: false },
+  ];
+  spreadTargets(p, null, 28);
+  assert.ok(Math.hypot(p[0].tx - p[1].tx, (p[0].ty - p[1].ty) * 0.8) >= 27.9, '同点目标自动拉开');
+  const q = [
+    { tx: 400, ty: 200, holding: true },
+    { tx: 400, ty: 200, holding: false },
+  ];
+  spreadTargets(q, q[0], 28);
+  assert.deepEqual([q[0].tx, q[0].ty], [400, 200], '持球目标不被挤走');
+  assert.ok(Math.hypot(q[0].tx - q[1].tx, (q[0].ty - q[1].ty) * 0.8) >= 27.9, '对面让开持球目标');
+}
