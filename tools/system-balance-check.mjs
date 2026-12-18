@@ -133,11 +133,12 @@ const player = (over = {}) => ({
   }
   const z = { reb: 0, play: 0, chem: 0, phys: 0, clutch: 0, three: 0 };
   const base = play({ ...baseProf, bonus: { ...baseProf.bonus, ...z } });
-  const reb = play({ ...baseProf, bonus: { ...baseProf.bonus, ...z, reb: 10 } });
-  assert.ok(reb.usOrb > base.usOrb, `篮板 +10 应让我方前场篮板变多（${reb.usOrb} vs ${base.usOrb}）`);
-  assert.ok(reb.themOrb < base.themOrb, `篮板 +10 应让对手前场篮板变少（${reb.themOrb} vs ${base.themOrb}）`);
   // 失误是低频随机事件：单场波动远大于 +8 组织带来的 1.2 个百分点，用 40 场看方向。
   const base40 = play({ ...baseProf, bonus: { ...baseProf.bonus, ...z } }, 40);
+  // 前场篮板同样受投篮不进次数影响；样本太少时方向会被打铁数波动盖过。
+  const reb40 = play({ ...baseProf, bonus: { ...baseProf.bonus, ...z, reb: 10 } }, 40);
+  assert.ok(reb40.usOrb > base40.usOrb, `篮板 +10 应让我方前场篮板变多（${reb40.usOrb} vs ${base40.usOrb}）`);
+  assert.ok(reb40.themOrb < base40.themOrb, `篮板 +10 应让对手前场篮板变少（${reb40.themOrb} vs ${base40.themOrb}）`);
   const pl = play({ ...baseProf, bonus: { ...baseProf.bonus, ...z, play: 8 } }, 40);
   assert.ok(pl.usTo < base40.usTo, `组织 +8 应让我方失误变少（${pl.usTo} vs ${base40.usTo}）`);
   assert.ok(pl.usAst > base40.usAst, `组织 +8 应让我方助攻变多（${pl.usAst} vs ${base40.usAst}）`);

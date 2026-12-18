@@ -76,6 +76,18 @@ body[data-screen=team],body[data-screen=system],body[data-screen=lineup],body[da
 #screen-title .cover-more summary::-webkit-details-marker{display:none}
 #screen-title .cover-more summary:hover,#screen-title .cover-more[open] summary{color:var(--rb-gold-hi)}
 #screen-title .cover-more svg{color:var(--rb-gold)}
+#screen-title .cover-more>div{
+  top:calc(100% + 6px);min-width:176px;padding:6px 14px;
+  border:1px solid rgba(247,186,70,.32);border-top:2px solid var(--rb-gold);border-radius:2px;
+  background:linear-gradient(155deg,#0d2d37,#061920 76%);
+  box-shadow:0 24px 48px -20px #000,0 0 0 1px rgba(244,232,207,.04) inset,0 0 36px -20px rgba(247,186,70,.28);
+}
+#screen-title .cover-more button{
+  color:#d6e2df;font-size:13px;font-weight:500;letter-spacing:.05em;text-align:left;
+  transition:color .16s ease,padding-left .16s ease;
+}
+#screen-title .cover-more button:hover{color:var(--rb-gold-hi);padding-left:4px}
+#screen-title .cover-more button+button{border-top:1px solid rgba(244,232,207,.1)}
 
 #screen-title .cover-stage{
   background:
@@ -202,14 +214,26 @@ body[data-screen=team],body[data-screen=system],body[data-screen=lineup],body[da
   #screen-title .cover-stage::after{background:linear-gradient(0deg,var(--rb-night),transparent 22%),linear-gradient(90deg,rgba(4,22,29,.95),rgba(4,22,29,.45) 58%,transparent 86%)}
 }
 @media (max-width:760px){
-  #screen-title .cover-nav{padding-block:10px 6px;gap:8px 14px}
-  #screen-title .cover-logo{font-size:17px;gap:10px}
-  #screen-title .cover-logo svg{width:36px;height:36px;padding:5px}
+  #screen-title{--gutter:clamp(16px,5vw,24px)}
+  #screen-title .cover-nav{display:flex;flex-wrap:nowrap;align-items:center;justify-content:flex-start;gap:5px;padding:10px var(--gutter)}
+  #screen-title .cover-logo{flex:0 1 auto;min-width:0;gap:9px;font-size:clamp(16px,4.3vw,17px)}
+  #screen-title .cover-logo svg{flex:0 0 36px;width:36px;height:36px;min-width:36px;max-width:36px;aspect-ratio:1;padding:5px}
   #screen-title .cover-logo small{font-size:9px;letter-spacing:.2em}
-  #screen-title .cover-nav nav{order:3;width:100%;margin-left:0;gap:2px 4px;border-top:1px solid rgba(244,232,207,.1);padding-top:4px}
-  #screen-title .cover-nav button{min-width:0;padding:8px 2px;font-size:12.5px;text-align:center;white-space:normal;line-height:1.25}
-  #screen-title .cover-nav .profile-link{border:0;min-width:0;padding-left:0;gap:6px;font-size:12px}
-  #screen-title .cover-profile-name b,#screen-title .profile-link b{max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #screen-title .cover-nav nav{order:0;display:flex;flex:none;width:auto;margin:0 0 0 auto;gap:2px;border:0;padding:0}
+  #screen-title .cover-nav .cover-rank{
+    display:inline-flex;align-items:center;flex:0 0 auto;gap:4px;min-width:0;width:auto;min-height:44px;
+    padding:8px 5px;font-size:12.5px;font-weight:600;line-height:1;text-align:left;white-space:nowrap;
+  }
+  #screen-title .cover-nav .cover-rank svg{flex:none;width:18px;height:18px}
+  #screen-title .cover-nav .cover-more{flex:none}
+  #screen-title .cover-nav .cover-more summary{width:40px;height:44px;min-height:44px;padding:0}
+  #screen-title .cover-nav .profile-link{
+    display:inline-flex;align-items:center;justify-content:center;flex:0 0 40px;width:40px;height:44px;min-width:0;
+    margin:0;padding:0;border:1px solid rgba(247,186,70,.26);border-radius:22px;
+    background:linear-gradient(150deg,rgba(247,186,70,.12),rgba(5,25,32,.35));overflow:hidden;
+  }
+  #screen-title .cover-nav .profile-link svg:first-child{display:block;flex:none;width:19px;height:19px;color:var(--rb-gold-hi)}
+  #screen-title .cover-nav .profile-link span,#screen-title .cover-nav .profile-link svg:last-child{display:none}
   #screen-title .cover-art{object-position:95% 0;mask-image:linear-gradient(#000 48%,transparent 98%);height:max(67vw,58%)}
   #screen-title .cover-stage::after{background:linear-gradient(0deg,var(--rb-night) 10%,rgba(4,22,29,.7) 36%,transparent 66%)}
   #screen-title .cover-stage::before{background:radial-gradient(ellipse 80% 50% at 60% 0%,rgba(247,186,70,.16),transparent 70%)}
@@ -217,24 +241,29 @@ body[data-screen=team],body[data-screen=system],body[data-screen=lineup],body[da
   #screen-title .hero-title{font-size:clamp(46px,15vw,88px);letter-spacing:.005em;margin-top:6px}
   #screen-title .cover-lead{font-size:14px;margin:10px 0 16px;line-height:1.7}
   #screen-title .cover-actions.cover-modes{gap:8px;max-width:100%;margin-top:0}
-  #screen-title .mode-entry{min-height:68px;padding:9px 12px 8px;gap:2px;border-radius:2px}
-  #screen-title .mode-entry-kicker{font-size:9px;letter-spacing:.08em}
-  #screen-title .mode-entry-row b{font-size:clamp(13px,3.8vw,15px);letter-spacing:.02em}
+  #screen-title .mode-entry{min-height:68px;padding:9px 10px 8px;gap:2px;border-radius:2px}
+  #screen-title .mode-entry-kicker{font-size:clamp(8px,2.55vw,9px);letter-spacing:.04em;white-space:nowrap}
+  #screen-title .mode-entry-row{gap:4px}
+  #screen-title .mode-entry-row b{font-size:clamp(12.5px,3.65vw,15px);letter-spacing:.01em;white-space:nowrap}
   #screen-title .mode-entry-row svg{width:16px;height:16px}
   #screen-title .mode-entry-primary{clip-path:polygon(0 0,100% 0,100% 100%,16px 100%,0 calc(100% - 16px))}
   #screen-title .mode-entry-primary::before{left:9px;width:3px}
   #screen-title .cover-resume,#screen-title .cover-guide{margin-top:10px;font-size:12.5px;padding:8px 12px 8px 11px}
   #screen-title .cover-resume svg,#screen-title .cover-guide svg{width:15px;height:15px}
-  #screen-title .cover-links{gap:0 4px;padding:10px 0 8px;border-bottom:0}
+  #screen-title .cover-links{gap:0;padding:9px 0 8px;border-bottom:1px solid var(--rb-line)}
   #screen-title .cover-links::before{width:64px}
-  #screen-title .cover-links button{padding:7px 8px;gap:10px}
-  #screen-title .cover-links button:nth-child(odd){border:0;padding-left:0}
-  #screen-title .cover-links button+button{border-left:1px solid rgba(244,232,207,.1)}
-  #screen-title .cover-links b{font-size:15px}
-  #screen-title .cover-links span span{font-size:11px}
-  #screen-title .cover-links svg{width:22px;height:22px}
+  #screen-title .cover-links button,
+  #screen-title .cover-links button:nth-child(odd){min-width:0;align-items:center;justify-content:flex-start;padding:7px 2px;gap:7px;text-align:center;border:0}
+  #screen-title .cover-links button:nth-child(n+2){border-left:1px solid rgba(244,232,207,.16)}
+  #screen-title .cover-links b{font-size:clamp(13px,3.75vw,15px);line-height:1.35;letter-spacing:.03em;white-space:nowrap}
+  #screen-title .cover-links span span{font-size:clamp(10px,2.9vw,11px);letter-spacing:0;white-space:nowrap}
+  #screen-title .cover-links svg{flex:0 0 22px;width:22px;height:22px}
   #screen-title .cover-foot .ticker-track span{font-size:11px}
   #screen-title .cover-foot .ticker-track b{font-size:13px}
+}
+@media (max-width:340px){
+  #screen-title .cover-nav .cover-rank{width:36px;padding-inline:0;gap:0;font-size:0}
+  #screen-title .cover-nav .profile-link{flex-basis:38px;width:38px}
 }
 
 /* =========================================================

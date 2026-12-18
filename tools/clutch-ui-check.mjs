@@ -107,7 +107,10 @@ function fourthQuarter(clock) {
 {
   const game = start();
   const court = window.__COURT__.state;
-  await until(() => court.shot && court.lastFrame > court.shot.releaseAt, '等待球离手');
+  // 留出足够余下的飞行时间；扣篮从离手到结束只有 90ms，不能拿它验证「恢复后还在飞」。
+  await until(() => court.shot && court.shot.dur >= 250
+    && court.lastFrame > court.shot.releaseAt
+    && court.lastFrame < court.shot.releaseAt + court.shot.dur - 200, '等待球离手并留住空中余量');
   button('暂停').click();
   const ball = { ...court.ball };
   const count = game.posCount;

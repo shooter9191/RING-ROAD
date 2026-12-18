@@ -1,0 +1,481 @@
+/* 降薪谈判：同一份 DOM 在 A 夜场是深色双栏卡片，在 B 画报里是纸面 Ledger 行。
+   加载顺序固定在所有主题之后；改版后新增的 .soc-offer / .soc-cut-* 也必须走这里。 */
+
+/* ---------- A · 夜场金旗：休赛期降薪 ---------- */
+@media (min-width: 761px) {
+  #screen-offseason .off-steps { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+
+#screen-offseason .soc-sec > .market-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+  margin: 0;
+}
+
+#screen-offseason .soc-sec > .market-list > .market-player {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 16px 18px 17px 20px;
+  overflow: hidden;
+  text-align: left;
+  border: 1px solid rgba(244, 232, 207, .13);
+  border-left: 3px solid rgba(247, 186, 70, .68);
+  border-radius: 4px;
+  background: linear-gradient(112deg, rgba(11, 42, 49, .95) 0%, rgba(5, 26, 33, .97) 100%);
+  color: var(--rb-ivory);
+  box-shadow: inset 0 1px 0 rgba(255, 225, 154, .06);
+  transition: border-color .16s ease, background .16s ease;
+}
+
+#screen-offseason .soc-sec > .market-list > .market-player:hover {
+  border-color: rgba(247, 186, 70, .42);
+  border-left-color: var(--rb-gold);
+  background: linear-gradient(112deg, rgba(14, 48, 54, .97) 0%, rgba(5, 28, 35, .97) 100%);
+}
+
+@media (min-width: 1000px) {
+  #screen-offseason .soc-sec > .market-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #screen-offseason .soc-sec > .market-list > .market-player {
+    grid-template-columns: minmax(0, 1fr) 228px;
+    column-gap: 20px;
+    row-gap: 0;
+    min-height: 116px;
+    padding: 16px 18px 17px 20px;
+  }
+}
+
+#screen-offseason .soc-sec > .market-list .market-bio {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+}
+
+#screen-offseason .soc-sec > .market-list .market-bio b {
+  font: 800 17px/1.35 var(--rb-sans);
+  letter-spacing: .025em;
+  color: #fff3da;
+  overflow-wrap: anywhere;
+}
+
+#screen-offseason .soc-sec > .market-list .market-bio > span {
+  font: 500 12px/1.6 var(--rb-sans);
+  letter-spacing: .01em;
+  color: var(--rb-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+#screen-offseason .soc-sec > .market-list .market-bio small {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border: 1px solid rgba(247, 186, 70, .28);
+  border-radius: 2px;
+  background: rgba(247, 186, 70, .065);
+  font: 600 11px/1.55 var(--rb-sans);
+  letter-spacing: .02em;
+  color: var(--rb-gold-hi);
+  white-space: normal;
+}
+
+#screen-offseason .soc-cut-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px auto;
+  align-items: center;
+  column-gap: 9px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+
+#screen-offseason .soc-cut-range,
+#screen-social .soc-sec .soc-cut-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+#screen-offseason .soc-cut-range:focus-visible,
+#screen-social .soc-sec .soc-cut-range:focus-visible,
+#screen-offseason .soc-cut-controls .btn:focus-visible,
+#screen-social .soc-sec .soc-cut-controls .btn:focus-visible {
+  outline: 2px solid var(--rb-gold-hi);
+  outline-offset: 3px;
+}
+
+#screen-offseason .soc-cut-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(247, 186, 70, .25);
+}
+
+#screen-offseason .soc-cut-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border: 2px solid #071f27;
+  border-radius: 50%;
+  background: var(--rb-gold);
+  box-shadow: 0 0 0 1px rgba(247, 186, 70, .9), 0 0 14px rgba(247, 186, 70, .28);
+}
+
+#screen-offseason .soc-cut-range::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(247, 186, 70, .25);
+}
+
+#screen-offseason .soc-cut-range::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rb-gold);
+}
+
+#screen-offseason .soc-cut-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #071f27;
+  border-radius: 50%;
+  background: var(--rb-gold);
+  box-shadow: 0 0 0 1px rgba(247, 186, 70, .9), 0 0 14px rgba(247, 186, 70, .28);
+}
+
+#screen-offseason .soc-cut-val {
+  min-width: 38px;
+  padding: 0;
+  text-align: center;
+  font: 800 19px/1 var(--rb-num);
+  letter-spacing: .03em;
+  color: var(--rb-gold-hi);
+  font-variant-numeric: tabular-nums;
+}
+
+#screen-offseason .soc-cut-controls .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 15px;
+  border: 1px solid rgba(247, 186, 70, .52);
+  border-radius: 2px;
+  background: rgba(247, 186, 70, .055);
+  color: #ffe0a0;
+  font: 700 12px/1 var(--rb-sans);
+  letter-spacing: .06em;
+  white-space: nowrap;
+  box-shadow: none;
+  clip-path: none;
+  transform: none;
+  transition: background .16s ease, color .16s ease, border-color .16s ease;
+}
+
+#screen-offseason .soc-cut-controls .btn:hover:not(:disabled) {
+  border-color: var(--rb-gold);
+  background: var(--rb-gold);
+  color: #10262b;
+}
+
+#screen-offseason .soc-cut-controls .btn:disabled {
+  border-color: rgba(244, 232, 207, .14);
+  background: rgba(244, 232, 207, .035);
+  color: rgba(244, 232, 207, .35);
+  opacity: 1;
+}
+
+/* 主动降薪报价：沿用谈判桌的边线语汇，而不是基础样式里的半透明黄框。 */
+#screen-offseason .soc-sec > .soc-offer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px 10px;
+  margin: 0 0 12px;
+  padding: 16px 20px 16px 22px;
+  border: 1px solid rgba(247, 186, 70, .32);
+  border-left: 3px solid var(--rb-gold);
+  border-radius: 4px;
+  background: linear-gradient(112deg, rgba(247, 186, 70, .1), rgba(7, 31, 38, .94) 64%);
+}
+
+#screen-offseason .soc-sec > .soc-offer b {
+  grid-column: 1 / -1;
+  width: auto;
+  font: 800 17px/1.4 var(--rb-sans);
+  letter-spacing: .025em;
+  color: var(--rb-gold-hi);
+}
+
+#screen-offseason .soc-sec > .soc-offer p {
+  grid-column: 1 / -1;
+  width: auto;
+  margin: 0;
+  font: 500 12px/1.7 var(--rb-sans);
+  color: var(--rb-muted);
+}
+
+#screen-offseason .soc-sec > .soc-offer .btn {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 15px;
+  clip-path: none;
+  font-size: 12px;
+}
+
+/* ---------- B · 王朝画报：社媒「谈判」Ledger ---------- */
+#screen-social .soc-sec > .market-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 18px 0 0;
+  border-top: 1px solid rgba(16, 38, 43, .44);
+}
+
+#screen-social .soc-sec > .market-list > .market-player {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(270px, 330px);
+  align-items: center;
+  column-gap: 26px;
+  row-gap: 12px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 16px 6px 16px 4px;
+  border: 0;
+  border-bottom: 1px solid rgba(16, 38, 43, .22);
+  border-radius: 0;
+  background: transparent;
+  color: #10262b;
+  box-shadow: none;
+  text-align: left;
+}
+
+#screen-social .soc-sec > .market-list > .market-player:hover {
+  background: rgba(16, 38, 43, .035);
+}
+
+#screen-social .soc-sec > .market-list .market-bio {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+}
+
+#screen-social .soc-sec > .market-list .market-bio b {
+  font: 800 19px/1.35 var(--rb-serif);
+  letter-spacing: .025em;
+  color: #10262b;
+  overflow-wrap: anywhere;
+}
+
+#screen-social .soc-sec > .market-list .market-bio > span {
+  font: 600 12.5px/1.55 var(--rb-sans);
+  letter-spacing: .025em;
+  color: #5c5547;
+  font-variant-numeric: tabular-nums;
+}
+
+#screen-social .soc-sec > .market-list .market-bio small {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border: 1px solid rgba(178, 57, 38, .3);
+  border-radius: 0;
+  background: rgba(178, 57, 38, .055);
+  font: 600 11px/1.55 var(--rb-sans);
+  letter-spacing: .025em;
+  color: #922f21;
+  white-space: normal;
+}
+
+#screen-social .soc-sec .soc-cut-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px auto;
+  align-items: center;
+  column-gap: 9px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+
+#screen-social .soc-sec .soc-cut-range::-webkit-slider-runnable-track {
+  height: 3px;
+  background: rgba(16, 38, 43, .22);
+}
+
+#screen-social .soc-sec .soc-cut-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6.5px;
+  border: 2px solid #f6ead2;
+  border-radius: 50%;
+  background: #b23926;
+  box-shadow: 0 0 0 1px rgba(178, 57, 38, .7);
+}
+
+#screen-social .soc-sec .soc-cut-range::-moz-range-track {
+  height: 3px;
+  background: rgba(16, 38, 43, .22);
+}
+
+#screen-social .soc-sec .soc-cut-range::-moz-range-progress {
+  height: 3px;
+  background: #b23926;
+}
+
+#screen-social .soc-sec .soc-cut-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #f6ead2;
+  border-radius: 50%;
+  background: #b23926;
+  box-shadow: 0 0 0 1px rgba(178, 57, 38, .7);
+}
+
+#screen-social .soc-sec .soc-cut-val {
+  min-width: 42px;
+  padding: 0;
+  text-align: center;
+  font: 800 19px/1 var(--rb-num);
+  letter-spacing: .03em;
+  color: #9a2f22;
+  font-variant-numeric: tabular-nums;
+}
+
+#screen-social .soc-sec .soc-cut-controls .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 15px;
+  border: 1px solid #10262b;
+  border-radius: 0;
+  background: #10262b;
+  color: #fff5df;
+  font: 700 12.5px/1 var(--rb-sans);
+  letter-spacing: .06em;
+  white-space: nowrap;
+  box-shadow: none;
+  clip-path: none;
+  transform: none;
+  transition: background .16s ease, color .16s ease, border-color .16s ease;
+}
+
+#screen-social .soc-sec .soc-cut-controls .btn:hover:not(:disabled) {
+  border-color: #b23926;
+  background: #b23926;
+  color: #fffaf0;
+}
+
+#screen-social .soc-sec .soc-cut-controls .btn:disabled {
+  border-color: rgba(16, 38, 43, .22);
+  background: rgba(16, 38, 43, .06);
+  color: rgba(16, 38, 43, .48);
+  opacity: 1;
+}
+
+#screen-social .soc-sec > .soc-offer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 4px;
+  padding: 16px 18px 17px 20px;
+  border: 1px solid rgba(178, 57, 38, .34);
+  border-left: 4px solid #b23926;
+  background: rgba(178, 57, 38, .06);
+  color: #10262b;
+}
+
+#screen-social .soc-sec > .soc-offer b {
+  grid-column: 1 / -1;
+  width: auto;
+  font: 800 19px/1.35 var(--rb-serif);
+  letter-spacing: .02em;
+  color: #922f21;
+}
+
+#screen-social .soc-sec > .soc-offer p {
+  grid-column: 1 / -1;
+  width: auto;
+  margin: 0;
+  font: 500 12.5px/1.7 var(--rb-sans);
+  color: #3d4b4a;
+}
+
+#screen-social .soc-sec > .soc-offer .btn {
+  height: 38px;
+  min-height: 38px;
+  padding: 0 16px;
+  clip-path: none;
+  font-family: var(--rb-sans);
+  font-size: 12.5px;
+}
+
+/* ---------- 小屏：谈判行从价签式双栏落到「球员档案 / 滑动报价」两行 ---------- */
+@media (max-width: 760px) {
+  #screen-offseason .soc-sec > .market-list > .market-player {
+    padding: 16px 16px 18px 17px;
+    gap: 14px;
+  }
+  #screen-offseason .soc-sec > .market-list .market-bio b { font-size: 16.5px; }
+  #screen-offseason .soc-sec > .market-list .market-bio > span { font-size: 11.5px; }
+  #screen-offseason .soc-cut-controls .btn { height: 42px; min-height: 42px; padding: 0 14px; }
+  #screen-offseason .soc-cut-range { height: 38px; }
+
+  #screen-social .soc-sec > .market-list > .market-player {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 12px;
+    column-gap: 0;
+    padding: 15px 3px 16px;
+  }
+  #screen-social .soc-sec > .market-list .market-bio b { font-size: 17.5px; }
+  #screen-social .soc-sec .soc-cut-controls .btn { height: 42px; min-height: 42px; padding: 0 14px; }
+  #screen-social .soc-sec .soc-cut-range { height: 38px; }
+}
+
+@media (max-width: 370px) {
+  #screen-offseason .soc-cut-controls,
+  #screen-social .soc-sec .soc-cut-controls {
+    grid-template-columns: minmax(0, 1fr) 34px auto;
+    column-gap: 7px;
+  }
+  #screen-offseason .soc-cut-val,
+  #screen-social .soc-sec .soc-cut-val { min-width: 34px; font-size: 18px; }
+  #screen-offseason .soc-cut-controls .btn,
+  #screen-social .soc-sec .soc-cut-controls .btn { padding: 0 12px; }
+}

@@ -48,18 +48,19 @@ assert.ok(summary.seasons.length >= 1);
 
 // 合成一场压哨险胜，验证纪录与瞬间
 const me = run.roster[0];
+const testPts = Math.max(41, (summary.records.playerHigh?.pts || 0) + 1);
 const fake = {
   score: { us: 101, them: 100 },
   quarters: [{ us: 25, them: 25 }],
-  box: { [me.id]: { pts: 41, orb: 4, drb: 6, ast: 5, stl: 1, blk: 1 } },
+  box: { [me.id]: { pts: testPts, orb: 4, drb: 6, ast: 5, stl: 1, blk: 1 } },
   rosters: { us: run.roster.slice() },
   lastAttempt: { kind: 'make', clock: 0, side: 'us', pts: 2, by: me.id },
 };
 recordAlmanacGame(run, fake, run.season.games[1], { won: true, oppName: '测试队' });
 summary = almanacSummary(run);
-assert.equal(summary.records.playerHigh.pts, 41);
+assert.equal(summary.records.playerHigh.pts, testPts);
 assert.ok(summary.moments.some((m) => m.text.includes('压哨')), '压哨绝杀应进年鉴瞬间');
-assert.ok(summary.moments.some((m) => m.text.includes('41')), '40+ 应进年鉴瞬间');
+assert.ok(summary.moments.some((m) => m.text.includes(String(testPts))), '40+ 应进年鉴瞬间');
 
 const rivalShot = { ...fake, rosters: { ...fake.rosters, them: [{ id: 'rival', cn: '对手前锋' }] },
   lastAttempt: { ...fake.lastAttempt, side: 'them', by: 'rival' } };
