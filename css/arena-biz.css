@@ -1,0 +1,1282 @@
+/* =========================================================
+   夜场金旗 · Arena After Dark — 经营业务屏 A 皮肤
+   作用域：#screen-trade(.trade) / #screen-offseason(.offseason + .hc)
+   只做页面级排版、状态与覆盖；不碰纸面阅读组件(.paper-panel/.off-tips/.report-info/.dc-report-detail/.report-label 版面)
+   令牌来自 atlas.css；球队色只做身份条。
+   ========================================================= */
+
+/* ---------- 共用：节标题 / 空状态 / 链接 ---------- */
+#screen-trade a,#screen-offseason a{color:var(--rb-gold-hi)}
+#screen-trade .sec-title,#screen-offseason .sec-title{
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:0 12px;position:relative;
+  margin:26px 0 12px;padding:0 0 11px;border-bottom:1px solid rgba(247,186,70,.2);
+  font-style:normal;
+}
+#screen-trade .sec-title::before,#screen-offseason .sec-title::before{
+  content:"";align-self:center;flex:none;display:inline-block;width:4px;height:17px;margin:0 2px 0 0;
+  background:linear-gradient(180deg,var(--rb-gold-hi),var(--rb-gold) 55%,var(--rb-gold-deep));
+  transform:skewX(-16deg);box-shadow:8px 0 0 rgba(247,186,70,.3);vertical-align:0;
+}
+#screen-trade .sec-title::after,#screen-offseason .sec-title::after{
+  content:"";position:absolute;left:0;bottom:-1px;width:56px;height:2px;background:var(--rb-gold);
+}
+#screen-trade .sec-title h2,#screen-offseason .sec-title h2{
+  margin:0;font:800 clamp(17px,1.5vw,20px)/1.3 var(--rb-sans);letter-spacing:.07em;color:var(--rb-ivory);
+}
+#screen-trade .sec-title p,#screen-offseason .sec-title p{
+  margin:0;font:500 11.5px/1.7 var(--rb-sans);letter-spacing:.01em;color:var(--rb-muted);
+}
+#screen-trade .off-empty,#screen-offseason .off-empty{
+  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 10px;
+  margin:10px 0 0;padding:22px 18px;border:1px dashed rgba(247,186,70,.26);border-radius:3px;
+  background:linear-gradient(120deg,rgba(7,31,37,.72),rgba(3,19,25,.55));
+  font:500 12px/1.7 var(--rb-sans);letter-spacing:.02em;color:var(--rb-muted);text-align:center;
+}
+#screen-trade .off-empty::before,#screen-offseason .off-empty::before{
+  content:"";flex:none;width:6px;height:6px;background:var(--rb-gold);transform:rotate(45deg);opacity:.8;
+}
+#screen-trade .off-empty::after,#screen-offseason .off-empty::after{content:"";flex:none;width:6px;height:6px;background:var(--rb-gold);transform:rotate(45deg);opacity:.8}
+#screen-offseason .off-note{
+  grid-column:1/-1;margin:2px 0 0;padding:10px 14px;border-left:2px solid rgba(247,186,70,.55);border-radius:0 2px 2px 0;
+  background:rgba(247,186,70,.045);font:500 11.5px/1.7 var(--rb-sans);color:var(--rb-muted);
+}
+
+/* =========================================================
+   一、交易市场 #screen-trade
+   ========================================================= */
+#screen-trade .trade{
+  max-width:1180px;margin:0 auto;
+  padding:clamp(18px,2.6vh,30px) clamp(14px,3vw,34px) 84px;
+}
+
+/* ---------- HERO：夜场球馆主视觉头 ---------- */
+#screen-trade .tr-head,#screen-offseason .off-head{
+  position:relative;isolation:isolate;overflow:hidden;text-align:left;
+  border:1px solid rgba(247,186,70,.3);border-radius:3px;
+  background:
+    radial-gradient(ellipse 420px 260px at 100% 0%,rgba(247,186,70,.2),transparent 70%),
+    radial-gradient(ellipse 560px 300px at 82% 112%,rgba(28,112,118,.4),transparent 72%),
+    linear-gradient(108deg,#07242c 0%,#051b23 52%,#04161d 100%);
+  box-shadow:inset 0 1px 0 rgba(255,225,154,.09),0 30px 60px -40px #000;
+}
+#screen-trade .tr-head{
+  margin:0 0 16px;
+  padding:clamp(22px,2.8vw,34px) clamp(20px,3vw,38px) clamp(20px,2.6vw,30px) clamp(24px,3.2vw,44px);
+}
+#screen-offseason .off-head{
+  margin:0 0 14px;padding:clamp(18px,2.4vw,28px) clamp(18px,3vw,36px) clamp(16px,2.2vw,24px) clamp(22px,3.2vw,42px);
+}
+#screen-trade .tr-head::before,#screen-offseason .off-head::before{
+  content:"";position:absolute;left:0;top:0;bottom:0;width:5px;z-index:1;
+  background:linear-gradient(180deg,#ffe9b8 0%,var(--rb-gold) 38%,#d08f28 72%,#8f5a16 100%);
+  box-shadow:2px 0 18px rgba(247,186,70,.35);
+}
+#screen-trade .tr-head::after,#screen-offseason .off-head::after{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:repeating-linear-gradient(112deg,transparent 0 46px,rgba(247,186,70,.06) 46px 47px);
+  -webkit-mask-image:linear-gradient(90deg,transparent 38%,#000 100%);mask-image:linear-gradient(90deg,transparent 38%,#000 100%);
+}
+#screen-trade .tr-head .eyebrow{
+  display:inline-flex;align-items:center;gap:9px;margin:0 0 10px;
+  font:700 10.5px/1.6 var(--rb-sans);letter-spacing:.24em;color:var(--rb-gold);text-transform:uppercase;
+}
+#screen-trade .tr-head .eyebrow i{display:inline-block;width:18px;height:2px;background:var(--rb-gold)!important;border-radius:0}
+#screen-trade .tr-head h1{
+  margin:0 0 10px;font:900 clamp(30px,3.8vw,48px)/1.08 var(--rb-sans);letter-spacing:.05em;color:#fff3da;
+  text-shadow:0 2px 0 rgba(0,0,0,.35),0 0 34px rgba(247,186,70,.14);
+}
+#screen-trade .tr-head .sub,#screen-offseason .off-head .sub{
+  margin:0;max-width:62ch;font:400 12.5px/1.8 var(--rb-sans);letter-spacing:.01em;color:var(--rb-muted);
+}
+#screen-trade .tr-head .sub{padding-right:6px}
+/* 休赛期头：金色眉题 + 象牙大比分 */
+#screen-offseason .off-head .report-label{
+  display:inline-flex;align-items:center;gap:9px;margin:0 0 8px;
+  font:700 10.5px/1.6 var(--rb-sans);letter-spacing:.22em;color:var(--rb-gold);text-transform:uppercase;
+}
+#screen-offseason .off-head .report-label::before{content:"";flex:none;width:6px;height:6px;background:var(--rb-gold);transform:rotate(45deg);box-shadow:0 0 10px rgba(247,186,70,.7)}
+#screen-offseason .off-head h1{
+  margin:0 0 8px;font:italic 900 clamp(36px,4.6vw,56px)/1.02 var(--rb-num),var(--rb-sans);letter-spacing:.015em;color:#fff3da;
+  text-shadow:0 2px 0 rgba(0,0,0,.35),0 0 36px rgba(247,186,70,.16);
+}
+#screen-offseason .off-head .sub{margin-top:4px;max-width:70ch}
+#screen-offseason .off-head .sub + .sub{margin-top:2px;color:#f0d49a}
+
+/* 交易额度计数 */
+#screen-trade .tr-count{
+  display:inline-flex;align-items:center;gap:10px;margin-top:16px;padding:7px 14px 7px 13px;
+  border:1px solid rgba(247,186,70,.4);border-left:2px solid var(--rb-gold);border-radius:2px;
+  background:linear-gradient(110deg,rgba(247,186,70,.14),rgba(247,186,70,.04));
+  font:500 10.5px/1.5 var(--rb-sans);letter-spacing:.1em;color:var(--rb-muted);text-transform:none;
+}
+#screen-trade .tr-count b{
+  font:700 16px/1 var(--rb-num);letter-spacing:.06em;color:var(--rb-gold-hi);font-style:normal;
+}
+#screen-trade .tr-count em{
+  padding-left:10px;border-left:1px solid rgba(244,232,207,.16);
+  font:700 10.5px/1.5 var(--rb-sans);font-style:normal;letter-spacing:.06em;color:var(--rb-good);
+}
+#screen-trade .tr-count.is-used{border-color:rgba(255,141,115,.4);border-left-color:var(--rb-bad);background:linear-gradient(110deg,rgba(255,141,115,.1),rgba(255,141,115,.03))}
+#screen-trade .tr-count.is-used b{color:#ffc2b2}
+#screen-trade .tr-count.is-used em{color:var(--rb-bad)}
+
+/* ---------- 阵容需求条 ---------- */
+#screen-trade .tr-needs{
+  display:grid;grid-template-columns:minmax(200px,.78fr) minmax(0,1.7fr);gap:14px 24px;align-items:center;
+  margin:0 0 4px;padding:13px 18px 13px 16px;border:1px solid rgba(247,186,70,.2);border-left:2px solid var(--rb-gold);border-radius:2px;
+  background:linear-gradient(110deg,rgba(9,38,45,.88),rgba(4,23,29,.82));
+  box-shadow:inset 0 1px 0 rgba(255,225,154,.05);
+}
+#screen-trade .tr-needs.is-ok{border-left-color:var(--rb-good)}
+#screen-trade .tr-needs.is-warn{border-left-color:var(--rb-bad);border-color:rgba(255,141,115,.34)}
+#screen-trade .trn-copy b{display:block;font:800 13.5px/1.45 var(--rb-sans);letter-spacing:.03em;color:#fff3da}
+#screen-trade .trn-copy p{margin:3px 0 0;font:400 11px/1.7 var(--rb-sans);color:var(--rb-muted)}
+#screen-trade .trn-slots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+#screen-trade .trn-slot{
+  display:flex;flex-direction:column;gap:2px;min-width:0;padding:7px 10px 6px;
+  border:1px solid rgba(244,232,207,.09);border-top:2px solid rgba(247,186,70,.5);border-radius:2px;background:rgba(2,15,20,.5);
+}
+#screen-trade .trn-slot span{font:700 9px/1.5 var(--rb-sans);letter-spacing:.14em;color:var(--rb-gold);text-transform:uppercase}
+#screen-trade .trn-slot b{font:700 12px/1.45 var(--rb-sans);color:#fff3da;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.01em}
+#screen-trade .trn-slot em{font:600 11px/1.5 var(--rb-num),var(--rb-sans);font-style:normal;letter-spacing:.03em;color:var(--rb-good)}
+#screen-trade .trn-slot.is-bad{border-top-color:var(--rb-bad);border-color:rgba(255,141,115,.3);background:rgba(255,141,115,.05)}
+#screen-trade .trn-slot.is-bad span{color:#ffb9a6}
+#screen-trade .trn-slot.is-bad em{color:var(--rb-bad)}
+
+/* 额度用完 */
+#screen-trade .tr-done{
+  position:relative;margin:18px 0 0;padding:clamp(28px,4.4vh,46px) 22px;text-align:center;overflow:hidden;
+  border:1px dashed rgba(247,186,70,.34);border-radius:3px;
+  background:radial-gradient(ellipse 460px 220px at 50% 0%,rgba(247,186,70,.12),transparent 70%),linear-gradient(160deg,rgba(8,34,41,.86),rgba(3,19,25,.9));
+}
+#screen-trade .tr-done::before{
+  content:"";display:block;width:8px;height:8px;margin:0 auto 16px;background:var(--rb-gold);transform:rotate(45deg);
+  box-shadow:0 0 0 6px rgba(247,186,70,.12),0 0 22px rgba(247,186,70,.6);
+}
+#screen-trade .tr-done h3{margin:0 0 8px;font:900 clamp(19px,2vw,24px)/1.35 var(--rb-sans);letter-spacing:.08em;color:var(--rb-gold-hi)}
+#screen-trade .tr-done p{max-width:56ch;margin:0 auto 8px;font:400 12px/1.8 var(--rb-sans);color:var(--rb-muted)}
+#screen-trade .tr-done .btn{margin-top:14px;min-height:44px;padding:0 30px 0 22px;font-size:12.5px;letter-spacing:.1em}
+
+/* ---------- 联盟问价 .offers / .offer ---------- */
+#screen-trade .offers,#screen-offseason .offers{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px;margin-top:12px;
+}
+#screen-trade .offer,#screen-offseason .offer{
+  position:relative;display:flex;flex-direction:column;gap:10px;min-width:0;margin:0;
+  padding:14px 14px 12px 16px;border:1px solid rgba(247,186,70,.18);border-left:0;border-radius:3px;
+  background:linear-gradient(160deg,rgba(11,42,49,.96) 0%,rgba(6,28,35,.98) 48%,rgba(4,22,28,.98) 100%);
+  box-shadow:inset 4px 0 0 var(--from,var(--rb-gold)),inset 0 1px 0 rgba(255,225,154,.06),0 22px 42px -34px #000;
+  transition:border-color .18s ease,transform .18s ease,box-shadow .18s ease;
+}
+#screen-trade .offer:hover,#screen-offseason .offer:hover{
+  border-color:rgba(247,186,70,.48);transform:translateY(-2px);
+  box-shadow:inset 4px 0 0 var(--from,var(--rb-gold)),inset 0 1px 0 rgba(255,225,154,.1),0 28px 48px -32px #000;
+}
+#screen-trade .of-top,#screen-offseason .of-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+#screen-trade .of-team,#screen-offseason .of-team{
+  display:inline-flex;align-items:center;gap:8px;min-width:0;padding:0;border:0;border-radius:0;background:none;
+  font:800 13px/1.35 var(--rb-sans);letter-spacing:.07em;color:#fff3da;
+}
+#screen-trade .of-team::before,#screen-offseason .of-team::before{
+  content:"";flex:none;width:5px;height:5px;background:var(--rb-gold);transform:rotate(45deg);box-shadow:0 0 10px rgba(247,186,70,.7);
+}
+#screen-trade .of-delta,#screen-offseason .of-delta{
+  flex:none;padding:2px 9px;border:1px solid rgba(244,232,207,.2);border-radius:2px;background:rgba(244,232,207,.05);
+  font:700 10px/1.6 var(--rb-sans);letter-spacing:.04em;color:#dbe6df;white-space:nowrap;font-style:normal;
+}
+#screen-trade .of-delta.pos,#screen-offseason .of-delta.pos{border-color:rgba(108,210,170,.38);background:rgba(108,210,170,.09);color:#a4ead3}
+#screen-trade .of-delta.neg,#screen-offseason .of-delta.neg{border-color:rgba(255,141,115,.42);background:rgba(255,141,115,.09);color:#ffb9a6}
+
+#screen-trade .of-swap,#screen-offseason .of-swap{
+  display:grid;grid-template-columns:minmax(0,1fr) 22px minmax(0,1fr);gap:5px;align-items:stretch;margin:0;
+}
+#screen-trade .of-arrow,#screen-offseason .of-arrow{
+  display:flex;align-items:center;justify-content:center;align-self:center;width:22px;height:22px;
+  color:var(--rb-gold);font-size:15px;line-height:1;transform:none;
+}
+#screen-trade .of-bundle,#screen-offseason .of-bundle{
+  display:flex;flex-direction:column;gap:5px;min-width:0;padding:9px 7px 9px;border-radius:2px;
+  border:1px solid rgba(244,232,207,.08);background:rgba(2,14,19,.42);
+}
+#screen-trade .of-bundle.in,#screen-offseason .of-bundle.in{
+  border-color:rgba(247,186,70,.26);
+  background:linear-gradient(180deg,rgba(247,186,70,.09),rgba(247,186,70,.02));
+}
+#screen-trade .pmini,#screen-offseason .pmini{
+  position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;
+  padding:2px 2px;border:0;border-radius:0;background:none;text-align:center;
+}
+#screen-trade .pm-label,#screen-offseason .pm-label{
+  font:700 9px/1.5 var(--rb-sans);letter-spacing:.12em;color:var(--rb-faint);white-space:nowrap;
+}
+#screen-trade .in .pm-label,#screen-offseason .in .pm-label{color:var(--rb-gold)}
+#screen-trade .pmini .swap-face,#screen-offseason .pmini .swap-face{
+  flex:none;width:62px;height:74px;margin:3px 0 4px;border-radius:2px;overflow:hidden;
+  border:1px solid rgba(247,186,70,.22);
+  background:radial-gradient(ellipse 82% 62% at 50% 100%,rgba(247,186,70,.2),transparent 72%),rgba(2,15,20,.6);
+}
+#screen-trade .in .swap-face,#screen-offseason .in .swap-face{
+  border-color:rgba(247,186,70,.55);
+  box-shadow:0 0 0 1px rgba(247,186,70,.12),0 10px 22px -14px rgba(247,186,70,.55);
+  background:radial-gradient(ellipse 82% 62% at 50% 100%,rgba(247,186,70,.32),transparent 72%),rgba(8,28,33,.7);
+}
+#screen-trade .pmini .swap-face > img,#screen-offseason .pmini .swap-face > img{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 18%;
+}
+#screen-trade .pmini b,#screen-offseason .pmini b{
+  font:800 12.5px/1.4 var(--rb-sans);letter-spacing:.01em;color:#fff3da;white-space:normal;overflow-wrap:anywhere;text-wrap:balance;
+}
+#screen-trade .pm-meta,#screen-offseason .pm-meta{
+  font:500 9.5px/1.55 var(--rb-sans);letter-spacing:.01em;color:var(--rb-muted);font-variant-numeric:tabular-nums;
+}
+#screen-trade .pm-growth,#screen-offseason .pm-growth{
+  display:inline-block;font:600 9px/1.6 var(--rb-sans);letter-spacing:.03em;color:var(--rb-good);white-space:nowrap;
+}
+#screen-trade .pm-growth.old,#screen-offseason .pm-growth.old{color:#e4bf85}
+#screen-trade .offer .pmini.pickmini,#screen-offseason .offer .pmini.pickmini{
+  justify-content:center;gap:4px;min-height:74px;padding:12px 6px;border:1px dashed rgba(247,186,70,.32);border-radius:2px;
+  background:rgba(247,186,70,.05);
+}
+#screen-trade .offer .pickmini b,#screen-offseason .offer .pickmini b{font:700 12px/1.45 var(--rb-sans);color:var(--rb-gold-hi);letter-spacing:.02em}
+#screen-trade .offer .pickmini .pm-label,#screen-offseason .offer .pickmini .pm-label{color:var(--rb-gold);opacity:.85}
+#screen-trade .of-note,#screen-offseason .of-note{
+  margin:0;padding:6px 10px;border-left:2px solid rgba(247,186,70,.45);border-radius:0 2px 2px 0;
+  background:rgba(247,186,70,.045);font:500 10px/1.65 var(--rb-sans);color:#ecd3a1;letter-spacing:.01em;
+}
+#screen-trade .of-decision,#screen-offseason .of-decision{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 10px;margin-top:auto;
+  padding-top:10px;border-top:1px dashed rgba(244,232,207,.12);
+}
+#screen-trade .of-decision > span,#screen-offseason .of-decision > span{font:500 10.5px/1.5 var(--rb-sans);color:var(--rb-muted);letter-spacing:.02em}
+#screen-trade .of-decision .btn,#screen-offseason .of-decision .btn{
+  min-height:38px;padding:0 26px 0 18px;font-size:11.5px;letter-spacing:.1em;white-space:nowrap;
+  clip-path:polygon(0 0,100% 0,calc(100% - 9px) 100%,0 100%);
+}
+/* 禁用的金主按钮：安静的金线，不装可点 */
+#screen-trade .of-decision .btn:disabled,#screen-offseason .of-decision .btn:disabled,
+#screen-trade .tr-eval > .btn:disabled,#screen-offseason .tr-eval > .btn:disabled{
+  opacity:1!important;filter:none!important;
+  background:rgba(247,186,70,.05)!important;color:rgba(255,225,154,.58)!important;
+  border:1px solid rgba(247,186,70,.28)!important;box-shadow:none!important;text-shadow:none!important;transform:none;
+}
+
+/* ---------- 自建报价：交易助手 ---------- */
+#screen-trade .tr-desk,#screen-offseason .tr-desk{margin-top:8px;padding-top:0;border-top:0}
+#screen-trade .tr-ai,#screen-offseason .tr-ai{
+  position:relative;overflow:hidden;margin:14px 0 18px;padding:clamp(16px,2.2vw,26px) clamp(14px,2.4vw,26px) clamp(14px,2vw,22px);
+  border:1px solid rgba(247,186,70,.34);border-radius:3px;
+  background:
+    radial-gradient(ellipse 480px 240px at 100% 0%,rgba(247,186,70,.14),transparent 70%),
+    linear-gradient(140deg,#0b3038 0%,#062128 48%,#04191f 100%);
+  box-shadow:inset 0 1px 0 rgba(255,225,154,.08),0 30px 56px -38px #000;
+  scroll-margin-top:96px;
+}
+#screen-trade .tr-ai::before,#screen-offseason .tr-ai::before{
+  content:"";position:absolute;left:0;right:0;top:0;height:2px;pointer-events:none;
+  background:linear-gradient(90deg,var(--rb-gold-hi),var(--rb-gold) 24%,rgba(247,186,70,.16) 62%,transparent);
+}
+#screen-trade .tr-ai::after,#screen-offseason .tr-ai::after{
+  content:"";position:absolute;right:-84px;top:-84px;width:220px;height:220px;pointer-events:none;
+  border:1px solid rgba(247,186,70,.18);transform:rotate(45deg);box-shadow:inset 0 0 0 14px rgba(247,186,70,.03);
+}
+#screen-trade .tr-ai-head,#screen-offseason .tr-ai-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px 20px}
+#screen-trade .tr-ai-intro,#screen-offseason .tr-ai-intro{min-width:0}
+#screen-trade .tr-ai-kicker,#screen-offseason .tr-ai-kicker{
+  display:inline-flex;align-items:center;gap:8px;font:700 10px/1.6 var(--rb-sans);letter-spacing:.24em;color:var(--rb-gold);
+}
+#screen-trade .tr-ai-kicker::before,#screen-offseason .tr-ai-kicker::before{
+  content:"";width:6px;height:6px;border-radius:0;background:var(--rb-gold);transform:rotate(45deg);box-shadow:0 0 10px rgba(247,186,70,.7);
+}
+#screen-trade .tr-ai-intro h3,#screen-offseason .tr-ai-intro h3{
+  margin:9px 0 0;font:900 clamp(21px,2.3vw,29px)/1.22 var(--rb-sans);letter-spacing:.04em;color:#fff3da;font-style:normal;
+  text-shadow:0 0 30px rgba(247,186,70,.16);
+}
+#screen-trade .tr-ai-anchor,#screen-offseason .tr-ai-anchor{
+  flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px;max-width:46%;
+  padding:9px 13px;border:1px solid rgba(247,186,70,.26);border-right:2px solid var(--rb-gold);border-radius:2px 0 0 2px;
+  background:rgba(3,18,24,.6);text-align:right;
+}
+#screen-trade .tr-ai-anchor small,#screen-offseason .tr-ai-anchor small{font:500 9px/1.5 var(--rb-sans);letter-spacing:.14em;color:var(--rb-faint)}
+#screen-trade .tr-ai-anchor b,#screen-offseason .tr-ai-anchor b{font:600 11.5px/1.55 var(--rb-sans);color:var(--rb-gold-hi);overflow-wrap:anywhere}
+#screen-trade .tr-ai-lead,#screen-offseason .tr-ai-lead{margin:10px 0 0;max-width:60em;font:400 12px/1.8 var(--rb-sans);color:var(--rb-muted)}
+#screen-trade .tr-ai-form,#screen-offseason .tr-ai-form{
+  display:grid;grid-template-columns:minmax(0,1fr) 132px auto;align-items:end;gap:12px 16px;
+  margin-top:16px;padding-top:16px;border-top:1px solid rgba(244,232,207,.1);
+}
+#screen-trade .tr-ai-field,#screen-offseason .tr-ai-field{display:flex;flex-direction:column;gap:8px;min-width:0}
+#screen-trade .tr-ai-label,#screen-offseason .tr-ai-label{font:700 10.5px/1.5 var(--rb-sans);letter-spacing:.12em;color:#d9e6df}
+#screen-trade .tr-ai-field > small,#screen-offseason .tr-ai-field > small{font:400 10px/1.6 var(--rb-sans);color:var(--rb-faint)}
+#screen-trade .tr-ai-pos-row,#screen-offseason .tr-ai-pos-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+#screen-trade .tr-ai-pos,#screen-offseason .tr-ai-pos{
+  display:flex;align-items:center;justify-content:center;gap:5px;min-height:40px;padding:6px 8px;
+  border:1px solid rgba(244,232,207,.14);border-radius:2px;background:rgba(3,18,24,.55);color:var(--rb-ivory);
+  font:inherit;line-height:1.2;cursor:pointer;transition:border-color .15s ease,background .15s ease,color .15s ease,box-shadow .15s ease;
+}
+#screen-trade .tr-ai-pos b,#screen-offseason .tr-ai-pos b{font:700 12px/1 var(--rb-num);letter-spacing:.06em;color:var(--rb-gold-hi);font-style:normal}
+#screen-trade .tr-ai-pos small,#screen-offseason .tr-ai-pos small{font:500 10px/1.2 var(--rb-sans);color:var(--rb-muted)}
+#screen-trade .tr-ai-pos:hover,#screen-offseason .tr-ai-pos:hover{border-color:rgba(247,186,70,.5);background:rgba(247,186,70,.07)}
+#screen-trade .tr-ai-pos.is-on,#screen-offseason .tr-ai-pos.is-on{
+  border-color:var(--rb-gold);background:linear-gradient(180deg,rgba(247,186,70,.24),rgba(247,186,70,.07));color:#fff3da;
+  box-shadow:inset 0 -2px 0 var(--rb-gold),0 10px 22px -18px rgba(247,186,70,.7);
+}
+#screen-trade .tr-ai-pos.is-on small,#screen-offseason .tr-ai-pos.is-on small{color:var(--rb-gold-hi)}
+#screen-trade .tr-ai-min input,#screen-offseason .tr-ai-min input{
+  box-sizing:border-box;width:100%;height:40px;padding:0 12px;border:1px solid rgba(244,232,207,.18);border-radius:2px;
+  background:rgba(2,14,19,.72);color:var(--rb-gold-hi);font:700 17px/1 var(--rb-num);letter-spacing:.04em;outline:none;
+  transition:border-color .16s ease,box-shadow .16s ease,background .16s ease;
+}
+#screen-trade .tr-ai-min input::placeholder,#screen-offseason .tr-ai-min input::placeholder{font:500 11px/1 var(--rb-sans);color:var(--rb-faint);letter-spacing:0}
+#screen-trade .tr-ai-min input:hover,#screen-offseason .tr-ai-min input:hover{border-color:rgba(247,186,70,.45)}
+#screen-trade .tr-ai-min input:focus,#screen-offseason .tr-ai-min input:focus{
+  border-color:var(--rb-gold);background:rgba(2,14,19,.92);box-shadow:0 0 0 3px rgba(247,186,70,.16);
+}
+#screen-trade .tr-ai-go,#screen-offseason .tr-ai-go{
+  height:40px;min-height:40px;align-self:end;padding:0 28px 0 18px;font-size:12px;letter-spacing:.12em;white-space:nowrap;
+  clip-path:polygon(0 0,100% 0,calc(100% - 9px) 100%,0 100%);
+}
+#screen-trade .tr-ai-note,#screen-offseason .tr-ai-note{
+  margin:14px 0 0;padding:9px 12px;border:1px solid rgba(247,186,70,.3);border-left:2px solid var(--rb-gold);border-radius:0 2px 2px 0;
+  background:rgba(247,186,70,.06);font:500 11.5px/1.7 var(--rb-sans);color:#f3d49b;overflow-wrap:anywhere;
+}
+#screen-trade .tr-ai-results,#screen-offseason .tr-ai-results{display:flex;flex-direction:column;gap:9px;margin-top:16px}
+#screen-trade .tr-ai-summary,#screen-offseason .tr-ai-summary{margin:0 0 2px;font:500 11px/1.7 var(--rb-sans);color:var(--rb-muted)}
+#screen-trade .tr-ai-plan,#screen-offseason .tr-ai-plan{
+  position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 14px;min-width:0;margin:0;
+  padding:13px 15px 12px 17px;border:1px solid rgba(244,232,207,.11);border-left:2px solid rgba(247,186,70,.55);border-radius:2px;
+  background:linear-gradient(120deg,rgba(8,34,41,.94),rgba(3,19,25,.95));
+  transition:border-color .16s ease,background .16s ease;
+}
+#screen-trade .tr-ai-plan:hover,#screen-offseason .tr-ai-plan:hover{border-color:rgba(247,186,70,.42);border-left-color:var(--rb-gold)}
+#screen-trade .tr-ai-plan.is-applied,#screen-offseason .tr-ai-plan.is-applied{
+  border-color:rgba(108,210,170,.4);border-left-color:var(--rb-good);
+  background:radial-gradient(ellipse 320px 160px at 0% 0%,rgba(108,210,170,.1),transparent 70%),linear-gradient(120deg,rgba(8,38,40,.94),rgba(3,22,26,.95));
+}
+#screen-trade .tr-ai-plan-head,#screen-offseason .tr-ai-plan-head{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+#screen-trade .tr-ai-tag,#screen-offseason .tr-ai-tag{
+  display:inline-flex;align-items:center;padding:3px 10px;border:1px solid transparent;border-radius:2px;
+  font:800 9.5px/1.55 var(--rb-sans);letter-spacing:.14em;white-space:nowrap;
+}
+#screen-trade .tr-ai-tag.is-deal,#screen-offseason .tr-ai-tag.is-deal{background:linear-gradient(180deg,#ffe19a,var(--rb-gold));color:var(--rb-on-gold)}
+#screen-trade .tr-ai-tag.is-star,#screen-offseason .tr-ai-tag.is-star{background:var(--rb-ivory);color:var(--rb-ink)}
+#screen-trade .tr-ai-tag.is-young,#screen-offseason .tr-ai-tag.is-young{border-color:rgba(108,210,170,.42);background:rgba(108,210,170,.13);color:#a9ecd5}
+#screen-trade .tr-ai-tag.is-alt,#screen-offseason .tr-ai-tag.is-alt{border-color:rgba(244,232,207,.2);background:rgba(244,232,207,.05);color:var(--rb-muted)}
+#screen-trade .tr-ai-team,#screen-offseason .tr-ai-team{
+  display:inline-flex;align-items:center;gap:6px;margin-left:auto;font:600 11px/1.5 var(--rb-sans);letter-spacing:.04em;color:var(--rb-muted);
+}
+#screen-trade .tr-ai-team i,#screen-offseason .tr-ai-team i{display:block;flex:none;width:4px;height:13px;border-radius:1px;background:var(--tc,var(--rb-gold))}
+#screen-trade .tr-ai-who,#screen-offseason .tr-ai-who{display:flex;flex-direction:column;gap:2px;min-width:0}
+#screen-trade .tr-ai-who b,#screen-offseason .tr-ai-who b{font:800 15px/1.4 var(--rb-sans);letter-spacing:.02em;color:#fff3da;overflow-wrap:anywhere}
+#screen-trade .tr-ai-who small,#screen-offseason .tr-ai-who small{font:500 10.5px/1.55 var(--rb-sans);color:var(--rb-muted)}
+#screen-trade .tr-ai-ovr,#screen-offseason .tr-ai-ovr{display:flex;flex-direction:column;align-items:flex-end;gap:2px;line-height:1}
+#screen-trade .tr-ai-ovr strong,#screen-offseason .tr-ai-ovr strong{
+  font:italic 900 30px/1 var(--rb-num);letter-spacing:.01em;color:var(--rb-gold-hi);text-shadow:0 0 22px rgba(247,186,70,.28);
+}
+#screen-trade .tr-ai-ovr small,#screen-offseason .tr-ai-ovr small{font:600 9px/1.5 var(--rb-sans);letter-spacing:.12em;color:var(--rb-faint)}
+#screen-trade .tr-ai-assets,#screen-offseason .tr-ai-assets{
+  grid-column:1/-1;display:flex;flex-direction:column;gap:5px;min-width:0;padding:9px 11px;border:1px solid rgba(244,232,207,.08);border-radius:2px;background:rgba(2,15,20,.55);
+}
+#screen-trade .tr-ai-line,#screen-offseason .tr-ai-line{display:flex;align-items:flex-start;gap:9px;min-width:0;font-size:10.5px;line-height:1.55}
+#screen-trade .tr-ai-line > span,#screen-offseason .tr-ai-line > span{flex:none;width:42px;padding-top:1px;font:700 9.5px/1.7 var(--rb-sans);letter-spacing:.06em;color:var(--rb-faint);white-space:nowrap}
+#screen-trade .tr-ai-line p,#screen-offseason .tr-ai-line p{display:flex;flex-wrap:wrap;gap:4px;min-width:0;margin:0}
+#screen-trade .tr-ai-asset,#screen-offseason .tr-ai-asset{
+  display:inline-flex;align-items:center;padding:1px 8px;border:1px solid rgba(244,232,207,.16);border-radius:2px;
+  background:rgba(244,232,207,.04);color:#dbe6df;font:500 10.5px/1.7 var(--rb-sans);overflow-wrap:anywhere;
+}
+#screen-trade .tr-ai-asset.is-target,#screen-offseason .tr-ai-asset.is-target{border-color:rgba(247,186,70,.55);background:rgba(247,186,70,.14);color:#fff0cf;font-weight:700}
+#screen-trade .tr-ai-asset.is-extra,#screen-offseason .tr-ai-asset.is-extra{border-style:dashed;background:transparent;color:var(--rb-muted)}
+#screen-trade .tr-ai-asset.is-pick,#screen-offseason .tr-ai-asset.is-pick{border-color:rgba(108,210,170,.35);background:rgba(108,210,170,.07);color:#a9ecd5}
+#screen-trade .tr-ai-foot,#screen-offseason .tr-ai-foot{
+  grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:9px 12px;
+  padding-top:9px;border-top:1px dashed rgba(244,232,207,.1);
+}
+#screen-trade .tr-ai-metrics,#screen-offseason .tr-ai-metrics{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;min-width:0}
+#screen-trade .tr-ai-metrics span,#screen-offseason .tr-ai-metrics span{font:500 10px/1.6 var(--rb-sans);color:var(--rb-muted);white-space:nowrap}
+#screen-trade .tr-ai-metrics b,#screen-offseason .tr-ai-metrics b{font:700 13px/1.2 var(--rb-num);letter-spacing:.03em;color:var(--rb-gold-hi);margin-left:1px}
+#screen-trade .tr-ai-metrics em,#screen-offseason .tr-ai-metrics em{
+  font-style:normal;font:600 10px/1.6 var(--rb-sans);color:var(--rb-good);padding-left:11px;border-left:1px solid rgba(244,232,207,.14);
+}
+#screen-trade .tr-ai-apply,#screen-offseason .tr-ai-apply{
+  flex:none;min-height:36px;padding:0 22px 0 14px;border:1px solid rgba(247,186,70,.5);border-radius:0;
+  background:rgba(247,186,70,.1);color:var(--rb-gold-hi);font:700 11.5px/1.2 var(--rb-sans);letter-spacing:.06em;white-space:nowrap;cursor:pointer;
+  clip-path:polygon(0 0,100% 0,calc(100% - 8px) 100%,0 100%);transition:background .16s ease,color .16s ease,border-color .16s ease;
+}
+#screen-trade .tr-ai-apply:hover:not(:disabled),#screen-offseason .tr-ai-apply:hover:not(:disabled){background:linear-gradient(180deg,#ffe19a,var(--rb-gold));color:var(--rb-on-gold);border-color:var(--rb-gold-hi)}
+#screen-trade .tr-ai-apply:disabled,#screen-offseason .tr-ai-apply:disabled{
+  opacity:1;min-height:36px;border:1px solid rgba(108,210,170,.4);border-radius:2px;background:rgba(108,210,170,.08);color:#a4ead3;cursor:default;clip-path:none;
+}
+
+/* 球队选择器 */
+#screen-trade .tr-teams,#screen-offseason .tr-teams{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 14px}
+#screen-trade .tr-team,#screen-offseason .tr-team{
+  display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:6px 12px 6px 10px;border:1px solid rgba(244,232,207,.13);border-radius:2px;
+  background:rgba(5,27,34,.62);color:var(--rb-muted);font:600 11.5px/1.2 var(--rb-sans);letter-spacing:.03em;cursor:pointer;
+  transition:border-color .15s ease,background .15s ease,color .15s ease,box-shadow .15s ease;
+}
+#screen-trade .tr-team i,#screen-offseason .tr-team i{display:block;flex:none;width:4px;height:13px;border-radius:1px;background:var(--tc,var(--rb-gold))}
+#screen-trade .tr-team:hover,#screen-offseason .tr-team:hover{border-color:rgba(247,186,70,.45);background:rgba(247,186,70,.06);color:var(--rb-ivory)}
+#screen-trade .tr-team.is-on,#screen-offseason .tr-team.is-on{
+  border-color:var(--rb-gold);background:linear-gradient(180deg,rgba(247,186,70,.22),rgba(247,186,70,.07));color:#fff3da;
+  box-shadow:inset 0 -2px 0 var(--rb-gold),0 10px 22px -18px rgba(247,186,70,.7);
+}
+
+/* 两边资产 */
+#screen-trade .tr-sides,#screen-offseason .tr-sides{display:grid;grid-template-columns:minmax(0,1fr) 36px minmax(0,1fr);gap:12px;align-items:start}
+#screen-trade .tr-swap-mark,#screen-offseason .tr-swap-mark{
+  align-self:center;display:flex;align-items:center;justify-content:center;width:34px;height:34px;margin:0 auto;flex:none;
+  color:var(--rb-gold);font:700 17px/1 var(--rb-sans);border:1px solid rgba(247,186,70,.4);border-radius:50%;background:#041a21;
+  box-shadow:0 0 0 4px rgba(4,22,29,.9),0 0 26px -6px rgba(247,186,70,.55);text-align:center;
+}
+#screen-trade .tr-side,#screen-offseason .tr-side{
+  min-width:0;margin:0;padding:13px 12px 12px;border:1px solid rgba(247,186,70,.2);border-radius:3px;
+  background:linear-gradient(155deg,rgba(10,40,47,.94),rgba(4,24,30,.97));box-shadow:inset 0 1px 0 rgba(255,225,154,.05);
+}
+#screen-trade .tr-side.out,#screen-offseason .tr-side.out{border-top:2px solid rgba(244,232,207,.38)}
+#screen-trade .tr-side.in,#screen-offseason .tr-side.in{border-color:rgba(247,186,70,.3);border-top:2px solid var(--rb-gold);background:linear-gradient(155deg,rgba(13,46,52,.95),rgba(5,27,33,.97))}
+#screen-trade .tr-side-head,#screen-offseason .tr-side-head{display:flex;flex-direction:column;gap:3px;margin-bottom:9px;padding:0 2px 9px;border-bottom:1px dashed rgba(244,232,207,.1)}
+#screen-trade .tr-side-head b,#screen-offseason .tr-side-head b{font:800 13.5px/1.4 var(--rb-sans);letter-spacing:.03em;color:#fff3da}
+#screen-trade .tr-side-head span,#screen-offseason .tr-side-head span{font:500 10.5px/1.55 var(--rb-sans);color:var(--rb-muted)}
+#screen-trade .tr-assets,#screen-offseason .tr-assets{display:flex;flex-direction:column;gap:4px}
+#screen-trade .tr-asset,#screen-offseason .tr-asset{
+  display:grid;grid-template-columns:32px 38px minmax(0,1fr) auto;align-items:center;gap:7px;width:100%;min-width:0;min-height:0;margin:0;
+  padding:5px 9px 5px 6px;text-align:left;border:1px solid rgba(244,232,207,.07);border-left:2px solid transparent;border-radius:2px;
+  background:rgba(3,17,23,.4);color:var(--rb-ivory);font:inherit;line-height:1.35;cursor:pointer;
+  transition:background .14s ease,border-color .14s ease,box-shadow .14s ease;
+}
+#screen-trade .tr-asset:hover:not(:disabled),#screen-offseason .tr-asset:hover:not(:disabled){border-color:rgba(247,186,70,.42);background:rgba(247,186,70,.06)}
+#screen-trade .tr-asset.is-on,#screen-offseason .tr-asset.is-on{
+  border-color:rgba(247,186,70,.66);border-left-color:var(--rb-gold);
+  background:linear-gradient(90deg,rgba(247,186,70,.22),rgba(247,186,70,.06) 55%,rgba(247,186,70,.02));
+  box-shadow:inset 0 0 0 1px rgba(247,186,70,.08),0 10px 24px -20px rgba(247,186,70,.65);
+}
+#screen-trade .tr-asset.is-need:not(.is-on),#screen-offseason .tr-asset.is-need:not(.is-on){
+  border-color:rgba(108,210,170,.22);border-left-color:rgba(108,210,170,.65);background:rgba(108,210,170,.04);
+}
+#screen-trade .tr-asset:disabled,#screen-offseason .tr-asset:disabled,#screen-trade .tr-asset.is-locked,#screen-offseason .tr-asset.is-locked{
+  cursor:not-allowed;opacity:.52;filter:saturate(.55);
+}
+#screen-trade .tr-pos,#screen-offseason .tr-pos{font:700 9.5px/1.4 var(--rb-num);letter-spacing:.04em;color:#b9cbc4;text-align:center;white-space:nowrap}
+#screen-trade .tr-face,#screen-offseason .tr-face{
+  display:block;width:38px;height:42px;border-radius:2px;overflow:hidden;border:1px solid rgba(247,186,70,.16);
+  background:radial-gradient(ellipse 80% 60% at 50% 100%,rgba(247,186,70,.16),transparent 72%),rgba(2,15,20,.55);
+}
+#screen-trade .tr-asset.is-on .tr-face,#screen-offseason .tr-asset.is-on .tr-face{border-color:rgba(247,186,70,.55)}
+#screen-trade .tr-asset-main,#screen-offseason .tr-asset-main{display:flex;flex-direction:column;min-width:0;gap:1px}
+#screen-trade .tr-asset-main b,#screen-offseason .tr-asset-main b{font:700 12px/1.4 var(--rb-sans);letter-spacing:.01em;color:var(--rb-ivory);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#screen-trade .tr-asset.is-on .tr-asset-main b,#screen-offseason .tr-asset.is-on .tr-asset-main b{color:#fff7e6}
+#screen-trade .tr-asset-main small,#screen-offseason .tr-asset-main small{font:500 9.5px/1.5 var(--rb-sans);color:var(--rb-muted);font-variant-numeric:tabular-nums}
+#screen-trade .tr-asset-tags,#screen-offseason .tr-asset-tags{display:flex;flex-wrap:wrap;gap:0 7px}
+#screen-trade .tr-asset-tags em,#screen-offseason .tr-asset-tags em{font:600 9px/1.5 var(--rb-sans);font-style:normal;color:var(--rb-good);letter-spacing:.02em}
+#screen-trade .tr-asset-tags i,#screen-offseason .tr-asset-tags i{font:600 9px/1.5 var(--rb-sans);font-style:normal;color:var(--rb-gold-hi);letter-spacing:.02em}
+#screen-trade .tr-asset.is-need:not(.is-on) .tr-asset-tags i:not(.is-lock),#screen-offseason .tr-asset.is-need:not(.is-on) .tr-asset-tags i:not(.is-lock){color:#a4ead3}
+#screen-trade .tr-asset-tags i.is-lock,#screen-offseason .tr-asset-tags i.is-lock{color:#ffb9a6}
+#screen-trade .tr-asset-val,#screen-offseason .tr-asset-val{font:700 12px/1.4 var(--rb-num);letter-spacing:.03em;color:var(--rb-faint);font-variant-numeric:tabular-nums;white-space:nowrap}
+#screen-trade .tr-asset.is-on .tr-asset-val,#screen-offseason .tr-asset.is-on .tr-asset-val{color:var(--rb-gold-hi)}
+#screen-trade .tr-picks,#screen-offseason .tr-picks{display:flex;flex-direction:column;gap:4px;margin-top:6px;padding-top:6px;border-top:1px dashed rgba(244,232,207,.1)}
+#screen-trade .tr-pick,#screen-offseason .tr-pick{
+  display:flex;align-items:center;gap:8px;width:100%;min-width:0;margin:0;padding:6px 9px;border:1px dashed rgba(244,232,207,.16);border-radius:2px;
+  background:rgba(2,15,20,.35);color:#cfdcd6;font:inherit;text-align:left;cursor:pointer;
+  transition:border-color .14s ease,background .14s ease,color .14s ease,box-shadow .14s ease;
+}
+#screen-trade .tr-pick i,#screen-offseason .tr-pick i{flex:none;display:block;width:4px;height:12px;border-radius:1px;background:var(--rb-gold-deep)}
+#screen-trade .tr-pick b,#screen-offseason .tr-pick b{flex:1;min-width:0;font:500 11px/1.5 var(--rb-sans);overflow-wrap:anywhere;letter-spacing:.01em}
+#screen-trade .tr-pick em,#screen-offseason .tr-pick em{flex:none;font:700 11px/1.4 var(--rb-num);font-style:normal;letter-spacing:.03em;color:var(--rb-faint);font-variant-numeric:tabular-nums}
+#screen-trade .tr-pick:hover,#screen-offseason .tr-pick:hover{border-color:rgba(247,186,70,.5);background:rgba(247,186,70,.05);color:var(--rb-ivory)}
+#screen-trade .tr-pick.is-on,#screen-offseason .tr-pick.is-on{
+  border-style:solid;border-color:var(--rb-gold);background:linear-gradient(90deg,rgba(247,186,70,.22),rgba(247,186,70,.04));color:#fff3da;
+  box-shadow:inset 2px 0 0 var(--rb-gold);
+}
+#screen-trade .tr-pick.is-on i,#screen-offseason .tr-pick.is-on i{background:var(--rb-gold)}
+#screen-trade .tr-pick.is-on em,#screen-offseason .tr-pick.is-on em{color:var(--rb-gold-hi)}
+#screen-trade .tr-side .off-empty,#screen-offseason .tr-side .off-empty{
+  margin:4px 0 0;padding:12px 10px;border:1px dashed rgba(244,232,207,.12);border-radius:2px;background:rgba(2,15,20,.3);
+  font-size:11px;line-height:1.6;color:var(--rb-faint);text-align:center;
+}
+#screen-trade .tr-side .off-empty::before,#screen-trade .tr-side .off-empty::after,
+#screen-offseason .tr-side .off-empty::before,#screen-offseason .tr-side .off-empty::after{display:none}
+
+/* 估值 / 可成交 / 不可成交 */
+#screen-trade .tr-eval,#screen-offseason .tr-eval{
+  position:relative;display:flex;flex-direction:column;gap:10px;margin-top:12px;padding:16px 18px 16px 20px;
+  border:1px solid rgba(247,186,70,.24);border-left:3px solid rgba(247,186,70,.6);border-radius:3px;
+  background:linear-gradient(115deg,rgba(10,40,47,.94),rgba(4,23,29,.97));box-shadow:inset 0 1px 0 rgba(255,225,154,.05);
+}
+#screen-trade .tr-eval.is-ok,#screen-offseason .tr-eval.is-ok{
+  border-color:rgba(108,210,170,.42);border-left-color:var(--rb-good);
+  background:radial-gradient(ellipse 420px 180px at 0% 50%,rgba(108,210,170,.1),transparent 72%),linear-gradient(115deg,rgba(8,40,41,.94),rgba(4,25,29,.97));
+}
+#screen-trade .tr-eval.is-bad,#screen-offseason .tr-eval.is-bad{
+  border-color:rgba(255,141,115,.32);border-left-color:rgba(255,141,115,.85);
+  background:radial-gradient(ellipse 420px 180px at 0% 50%,rgba(255,141,115,.07),transparent 72%),linear-gradient(115deg,rgba(24,32,33,.9),rgba(4,23,29,.97));
+}
+#screen-trade .tr-eval-hint,#screen-offseason .tr-eval-hint{margin:0;max-width:80ch;font:400 12px/1.8 var(--rb-sans);color:var(--rb-muted)}
+#screen-trade .tr-eval-bar,#screen-offseason .tr-eval-bar{display:grid;grid-template-columns:minmax(180px,auto) minmax(120px,1fr) auto;gap:10px 18px;align-items:center}
+#screen-trade .tr-eval-copy,#screen-offseason .tr-eval-copy{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px}
+#screen-trade .tr-eval-copy span,#screen-offseason .tr-eval-copy span{font:500 10.5px/1.6 var(--rb-sans);letter-spacing:.04em;color:var(--rb-muted)}
+#screen-trade .tr-eval-copy b,#screen-offseason .tr-eval-copy b{font:italic 900 30px/1 var(--rb-num);letter-spacing:.02em;color:#fff3da}
+#screen-trade .tr-eval-copy small,#screen-offseason .tr-eval-copy small{font:500 10.5px/1.6 var(--rb-sans);color:var(--rb-faint)}
+#screen-trade .tr-meter,#screen-offseason .tr-meter{position:relative;height:6px;border-radius:0;background:rgba(2,14,19,.82);overflow:hidden;border:1px solid rgba(244,232,207,.1)}
+#screen-trade .tr-meter i,#screen-offseason .tr-meter i{
+  display:block;height:100%;border-radius:0;background:linear-gradient(90deg,#d7942f,var(--rb-gold) 55%,var(--rb-gold-hi));box-shadow:0 0 12px rgba(247,186,70,.55);
+}
+#screen-trade .tr-eval.is-ok .tr-meter i,#screen-offseason .tr-eval.is-ok .tr-meter i{background:linear-gradient(90deg,#2e9e78,var(--rb-good) 60%,#b4f0dc);box-shadow:0 0 12px rgba(108,210,170,.5)}
+#screen-trade .tr-eval.is-bad .tr-meter i,#screen-offseason .tr-eval.is-bad .tr-meter i{background:linear-gradient(90deg,#c25f4a,var(--rb-bad))}
+#screen-trade .tr-eval-bar > strong,#screen-offseason .tr-eval-bar > strong{font:800 12.5px/1.4 var(--rb-sans);letter-spacing:.04em;color:var(--rb-gold-hi);white-space:nowrap}
+#screen-trade .tr-eval.is-ok .tr-eval-bar > strong,#screen-offseason .tr-eval.is-ok .tr-eval-bar > strong{color:#a4ead3}
+#screen-trade .tr-eval.is-bad .tr-eval-bar > strong,#screen-offseason .tr-eval.is-bad .tr-eval-bar > strong{color:#ffb9a6}
+#screen-trade .tr-eval-money,#screen-offseason .tr-eval-money{margin:0;font:500 11.5px/1.7 var(--rb-sans);color:var(--rb-muted)}
+#screen-trade .tr-eval-money b,#screen-offseason .tr-eval-money b{font:700 13px/1.4 var(--rb-num);letter-spacing:.03em;color:var(--rb-gold-hi);margin:0 2px;font-variant-numeric:tabular-nums}
+#screen-trade .tr-eval-money b.neg,#screen-offseason .tr-eval-money b.neg{color:var(--rb-bad)}
+#screen-trade .tr-reasons,#screen-offseason .tr-reasons{display:flex;flex-wrap:wrap;gap:5px}
+#screen-trade .tr-reasons span,#screen-offseason .tr-reasons span{
+  padding:3px 9px;border:1px solid rgba(255,141,115,.32);border-radius:2px;background:rgba(255,141,115,.08);
+  font:600 10.5px/1.5 var(--rb-sans);letter-spacing:.02em;color:#ffc0b0;
+}
+#screen-trade .tr-eval > .btn,#screen-offseason .tr-eval > .btn{
+  align-self:flex-start;min-height:44px;padding:0 32px 0 22px;font-size:12.5px;letter-spacing:.1em;
+  clip-path:polygon(0 0,100% 0,calc(100% - 10px) 100%,0 100%);
+}
+#screen-trade .tr-eval.is-ok > .btn:not(:disabled),#screen-offseason .tr-eval.is-ok > .btn:not(:disabled){box-shadow:0 10px 28px -12px rgba(247,186,70,.8),inset 0 1px 0 rgba(255,255,255,.45)!important}
+
+/* ---------- 买断市场 ---------- */
+#screen-trade .tr-buyout,#screen-offseason .tr-buyout{margin-top:6px}
+#screen-trade .buyout-row,#screen-offseason .buyout-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:10px;align-items:stretch}
+#screen-trade .buyout-card,#screen-offseason .buyout-card{
+  display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:center;column-gap:12px;row-gap:2px;min-width:0;margin:0;
+  padding:12px 14px 12px 12px;border:1px solid rgba(247,186,70,.2);border-radius:3px;
+  background:linear-gradient(150deg,rgba(10,40,47,.94),rgba(4,23,29,.97));box-shadow:inset 0 1px 0 rgba(255,225,154,.05);
+  transition:border-color .16s ease;
+}
+#screen-trade .buyout-card:hover,#screen-offseason .buyout-card:hover{border-color:rgba(247,186,70,.42)}
+#screen-trade .buyout-card .buyout-face,#screen-offseason .buyout-card .buyout-face{
+  grid-row:1/span 3;grid-column:1;align-self:center;width:52px;height:58px;border-radius:2px;overflow:hidden;
+  border:1px solid rgba(247,186,70,.22);background:radial-gradient(ellipse 80% 60% at 50% 100%,rgba(247,186,70,.16),transparent 72%),rgba(2,15,20,.55);
+}
+#screen-trade .buyout-card > b,#screen-offseason .buyout-card > b{grid-column:2;align-self:end;font:800 13px/1.45 var(--rb-sans);letter-spacing:.02em;color:#fff3da;overflow-wrap:anywhere}
+#screen-trade .bo-meta,#screen-offseason .bo-meta{grid-column:2;margin:0;font:500 10px/1.6 var(--rb-sans);color:var(--rb-muted);letter-spacing:.01em;overflow-wrap:anywhere}
+#screen-trade .bo-cut,#screen-offseason .bo-cut{grid-column:2;margin:0;font:600 10px/1.6 var(--rb-sans);color:#e6c68b;letter-spacing:.02em;overflow-wrap:anywhere}
+#screen-trade .buyout-card > .btn,#screen-offseason .buyout-card > .btn{
+  grid-row:1/span 3;grid-column:3;align-self:center;min-height:38px;padding:0 22px 0 15px;font-size:11.5px;letter-spacing:.08em;white-space:nowrap;
+  clip-path:polygon(0 0,100% 0,calc(100% - 8px) 100%,0 100%);
+  border-color:rgba(247,186,70,.5)!important;background:rgba(247,186,70,.08)!important;color:var(--rb-gold-hi)!important;backdrop-filter:none!important;
+}
+#screen-trade .buyout-card > .btn:hover:not(:disabled),#screen-offseason .buyout-card > .btn:hover:not(:disabled){
+  background:linear-gradient(180deg,#ffe19a,var(--rb-gold))!important;color:var(--rb-on-gold)!important;border-color:var(--rb-gold-hi)!important;
+}
+#screen-trade .buyout-card > .btn:disabled,#screen-offseason .buyout-card > .btn:disabled{
+  opacity:1!important;filter:none!important;background:transparent!important;border-color:rgba(244,232,207,.16)!important;color:var(--rb-faint)!important;box-shadow:none!important;
+}
+#screen-trade .bu-note,#screen-offseason .bu-note{grid-column:1/-1;display:block;margin:0;padding:12px 14px;border:1px dashed rgba(247,186,70,.24);border-radius:2px;background:rgba(5,25,32,.45);font:500 11px/1.7 var(--rb-sans);color:var(--rb-muted)}
+#screen-trade .buyout-row > .off-empty,#screen-offseason .buyout-row > .off-empty{grid-column:1/-1;margin:0}
+
+/* ---------- 流言 / 社媒回应（交易页内的 A 版本） ---------- */
+#screen-trade .tr-rumors,#screen-offseason .tr-rumors{margin-top:6px}
+#screen-trade .soc-rumors,#screen-offseason .soc-rumors{display:flex;flex-direction:column;gap:8px;margin:0;padding:0}
+#screen-trade .soc-quota,#screen-offseason .soc-quota{
+  display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:10px 14px;border:1px solid rgba(247,186,70,.22);border-left:2px solid var(--rb-gold);border-radius:2px;
+  background:linear-gradient(110deg,rgba(247,186,70,.08),rgba(247,186,70,.02));
+}
+#screen-trade .soc-quota b,#screen-offseason .soc-quota b{font:700 12px/1.5 var(--rb-sans);letter-spacing:.03em;color:var(--rb-gold-hi);font-style:normal}
+#screen-trade .soc-quota span,#screen-offseason .soc-quota span{font:500 10.5px/1.65 var(--rb-sans);color:var(--rb-muted)}
+#screen-trade .soc-rumor-note,#screen-offseason .soc-rumor-note{margin:0;padding:0 2px;font:500 10.5px/1.7 var(--rb-sans);color:var(--rb-faint);letter-spacing:.01em}
+#screen-trade .soc-rumor,#screen-offseason .soc-rumor{
+  position:relative;min-width:0;margin:0;padding:13px 16px 12px 17px;border:1px solid rgba(244,232,207,.1);border-left:2px solid rgba(244,232,207,.22);border-radius:3px;
+  background:linear-gradient(120deg,rgba(8,34,41,.9),rgba(3,19,25,.95));
+  transition:border-color .16s ease,background .16s ease,box-shadow .16s ease;
+}
+#screen-trade .soc-rumor:hover,#screen-offseason .soc-rumor:hover{border-color:rgba(247,186,70,.32);border-left-color:rgba(247,186,70,.75)}
+#screen-trade .soc-rumor.is-hot,#screen-offseason .soc-rumor.is-hot{
+  border-color:rgba(247,186,70,.3);border-left-color:var(--rb-gold);
+  background:radial-gradient(ellipse 440px 170px at 0% 50%,rgba(247,186,70,.11),transparent 72%),linear-gradient(120deg,rgba(9,36,42,.95),rgba(3,19,25,.96));
+  box-shadow:inset 0 1px 0 rgba(255,225,154,.06);
+}
+#screen-trade .soc-rumor-top,#screen-offseason .soc-rumor-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-bottom:7px}
+#screen-trade .soc-source,#screen-offseason .soc-source{display:inline-flex;align-items:center;gap:7px;font:700 10px/1.5 var(--rb-sans);letter-spacing:.16em;color:var(--rb-gold)}
+#screen-trade .soc-source::before,#screen-offseason .soc-source::before{content:"";flex:none;width:5px;height:5px;background:var(--rb-gold);transform:rotate(45deg)}
+#screen-trade .soc-trust,#screen-offseason .soc-trust{
+  padding:1px 7px;border:1px solid rgba(244,232,207,.16);border-radius:2px;background:transparent;
+  font:600 9px/1.6 var(--rb-sans);letter-spacing:.06em;color:var(--rb-faint);font-style:normal;
+}
+#screen-trade .soc-trust.is-high,#screen-offseason .soc-trust.is-high{border-color:rgba(108,210,170,.36);background:rgba(108,210,170,.07);color:#a4ead3}
+#screen-trade .soc-trust.is-low,#screen-offseason .soc-trust.is-low{border-color:rgba(255,141,115,.32);background:rgba(255,141,115,.06);color:#ffb9a6}
+#screen-trade .soc-kind,#screen-offseason .soc-kind{margin-left:auto;font:600 9.5px/1.5 var(--rb-sans);letter-spacing:.12em;color:var(--rb-faint);font-style:normal}
+#screen-trade .soc-rumor h3,#screen-offseason .soc-rumor h3{margin:0 0 5px;font:800 14.5px/1.5 var(--rb-sans);letter-spacing:.02em;color:#fff3da}
+#screen-trade .soc-rumor p,#screen-offseason .soc-rumor p{margin:0;font:400 11.5px/1.8 var(--rb-sans);color:var(--rb-muted);overflow-wrap:anywhere}
+#screen-trade .soc-rumor-meta,#screen-offseason .soc-rumor-meta{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-top:10px;padding-top:9px;border-top:1px dashed rgba(244,232,207,.1);
+}
+#screen-trade .soc-rumor-meta > span,#screen-offseason .soc-rumor-meta > span{font:500 10px/1.6 var(--rb-sans);letter-spacing:.02em;color:var(--rb-faint)}
+#screen-trade .soc-rumor-meta .soc-replied,#screen-offseason .soc-rumor-meta .soc-replied{
+  font:600 10.5px/1.6 var(--rb-sans);font-style:normal;letter-spacing:.04em;color:#a4ead3;padding:4px 10px;border:1px solid rgba(108,210,170,.32);border-radius:2px;background:rgba(108,210,170,.06);
+}
+#screen-trade .soc-actions,#screen-offseason .soc-actions{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+#screen-trade .soc-rumor .soc-action,#screen-offseason .soc-rumor .soc-action{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;flex:none;min-height:44px;padding:7px 20px 7px 15px;
+  border:1px solid rgba(247,186,70,.5)!important;border-radius:0!important;background:linear-gradient(180deg,rgba(247,186,70,.18),rgba(247,186,70,.06))!important;
+  color:var(--rb-gold-hi)!important;backdrop-filter:none!important;font:700 11.5px/1.3 var(--rb-sans);letter-spacing:.08em;
+  clip-path:polygon(0 0,100% 0,calc(100% - 8px) 100%,0 100%);transition:background .16s ease,color .16s ease,filter .16s ease;
+}
+#screen-trade .soc-rumor .soc-action small,#screen-offseason .soc-rumor .soc-action small{font:500 10px/1.3 var(--rb-sans);letter-spacing:.02em;color:var(--rb-muted);opacity:.95}
+#screen-trade .soc-rumor .soc-action:hover:not(:disabled),#screen-offseason .soc-rumor .soc-action:hover:not(:disabled){
+  background:linear-gradient(180deg,#ffe19a,var(--rb-gold))!important;color:var(--rb-on-gold)!important;border-color:var(--rb-gold-hi)!important;filter:none;
+}
+#screen-trade .soc-rumor .soc-action:hover:not(:disabled) small,#screen-offseason .soc-rumor .soc-action:hover:not(:disabled) small{color:#3a2a0c}
+#screen-trade .soc-rumor .soc-action:disabled,#screen-offseason .soc-rumor .soc-action:disabled{
+  opacity:1!important;filter:none!important;background:transparent!important;border-color:rgba(244,232,207,.15)!important;color:var(--rb-faint)!important;box-shadow:none!important;
+}
+#screen-trade .soc-rumors > .off-empty,#screen-offseason .soc-rumors > .off-empty{margin:0}
+
+/* ---------- 交易未开启（.locked） ---------- */
+#screen-trade .trade.locked{
+  position:relative;isolation:isolate;overflow:hidden;max-width:560px;margin:clamp(44px,12vh,120px) auto 40px;
+  padding:clamp(30px,4.4vw,48px) clamp(22px,4vw,44px) clamp(26px,3.6vw,38px);text-align:center;
+  border:1px solid rgba(247,186,70,.32);border-radius:3px;
+  background:
+    radial-gradient(ellipse 360px 220px at 50% 0%,rgba(247,186,70,.16),transparent 70%),
+    linear-gradient(160deg,rgba(9,38,45,.97),rgba(3,19,25,.98));
+  box-shadow:inset 0 1px 0 rgba(255,225,154,.08),0 44px 84px -44px #000;
+}
+#screen-trade .trade.locked::before{
+  content:"";position:absolute;left:0;right:0;top:0;height:3px;
+  background:linear-gradient(90deg,transparent,var(--rb-gold) 26%,var(--rb-gold-hi) 50%,var(--rb-gold) 74%,transparent);
+}
+#screen-trade .trade.locked h2{
+  margin:0 0 12px;font:900 clamp(20px,2.7vw,27px)/1.35 var(--rb-sans);letter-spacing:.08em;color:#fff3da;text-transform:none;
+}
+#screen-trade .trade.locked h2::before{
+  content:"";display:block;width:9px;height:9px;margin:0 auto 18px;background:var(--rb-gold);transform:rotate(45deg);
+  box-shadow:0 0 0 6px rgba(247,186,70,.12),0 0 24px rgba(247,186,70,.65);
+}
+#screen-trade .trade.locked p{max-width:36ch;margin:0 auto 24px;font:400 12.5px/1.85 var(--rb-sans);color:var(--rb-muted);letter-spacing:.01em}
+#screen-trade .trade.locked > .btn{min-height:46px;padding:0 34px 0 24px;font-size:13px;letter-spacing:.12em}
+
+/* =========================================================
+   二、休赛期向导 #screen-offseason
+   ========================================================= */
+#screen-offseason{--abz-gutter:max(calc((100vw - 1112px) / 2),clamp(14px,3vw,34px))}
+#screen-offseason .offseason{
+  max-width:1180px;margin:0 auto;
+  padding:clamp(16px,2.4vh,28px) clamp(14px,3vw,34px) 124px;
+}
+
+/* ---------- 步骤导轨 ---------- */
+#screen-offseason .off-steps{
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;counter-reset:abzstep;
+  margin:0 0 18px;padding:0;border:1px solid rgba(247,186,70,.22);border-radius:3px;overflow:hidden;
+  background:linear-gradient(110deg,rgba(7,31,38,.92),rgba(3,19,25,.92));box-shadow:inset 0 1px 0 rgba(255,225,154,.05);
+}
+#screen-offseason .off-step{
+  position:relative;counter-increment:abzstep;display:flex;align-items:center;justify-content:center;min-height:50px;
+  margin:0;padding:0 8px;border:0;border-right:1px solid rgba(244,232,207,.07);border-radius:0;background:transparent;
+  color:var(--rb-faint);font:700 12.5px/1.2 var(--rb-sans);letter-spacing:.08em;white-space:nowrap;cursor:pointer;
+  transition:color .16s ease,background .16s ease;
+}
+#screen-offseason .off-step:last-child{border-right:0}
+#screen-offseason .off-step > span{display:inline-flex;align-items:center;gap:9px}
+#screen-offseason .off-step > span::before{
+  counter-increment:none;content:"0" counter(abzstep);font:700 11px/1 var(--rb-num);letter-spacing:.08em;color:rgba(247,186,70,.5);
+  transition:color .16s ease;
+}
+#screen-offseason .off-step em{display:none}
+#screen-offseason .off-step:hover{color:var(--rb-ivory);background:rgba(247,186,70,.055)}
+#screen-offseason .off-step.is-done{color:var(--rb-muted)}
+#screen-offseason .off-step.is-done > span::before{color:var(--rb-gold)}
+#screen-offseason .off-step.is-done > span::after{content:"✓";margin-left:-3px;font:700 9px/1 var(--rb-sans);color:var(--rb-good)}
+#screen-offseason .off-step.is-now{
+  color:#fff3da;background:linear-gradient(180deg,rgba(247,186,70,.2),rgba(247,186,70,.04));box-shadow:inset 0 -3px 0 var(--rb-gold);
+}
+#screen-offseason .off-step.is-now > span::before{color:var(--rb-gold-hi)}
+#screen-offseason .off-step.is-now:hover{color:#fff3da;background:linear-gradient(180deg,rgba(247,186,70,.24),rgba(247,186,70,.05))}
+
+/* ---------- 固定底栏：命令条（与内容左右对齐） ---------- */
+#screen-offseason .off-bar{
+  position:fixed;left:0;right:0;bottom:0;z-index:45;display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;
+  margin:0;padding:12px var(--abz-gutter) calc(12px + env(safe-area-inset-bottom));
+  border-top:1px solid rgba(247,186,70,.3);
+  background:linear-gradient(180deg,rgba(4,22,29,.9),rgba(2,14,19,.985));
+  box-shadow:0 -24px 44px -26px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,225,154,.07);
+  -webkit-backdrop-filter:blur(16px) saturate(1.15);backdrop-filter:blur(16px) saturate(1.15);color:var(--rb-ivory);
+}
+#screen-offseason .off-bar .off-bar-info{
+  display:flex;align-items:center;flex-wrap:wrap;gap:3px 12px;flex:1 1 220px;min-width:0;
+  font:500 12px/1.65 var(--rb-sans);letter-spacing:.02em;color:var(--rb-muted);
+}
+#screen-offseason .off-bar .off-bar-info:empty{display:none}
+#screen-offseason .off-bar:has(.market-alert) .off-bar-info{display:none}
+#screen-offseason .off-bar .off-warn{
+  flex:none;display:inline-flex;align-items:center;gap:6px;margin-left:0;
+  font:600 10.5px/1.6 var(--rb-sans);letter-spacing:.03em;color:#ffb9a6;
+}
+#screen-offseason .off-bar .off-warn::before{
+  content:"!";flex:none;display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border:1px solid rgba(255,141,115,.6);border-radius:50%;
+  font:800 9px/1 var(--rb-sans);color:var(--rb-bad);
+}
+#screen-offseason .off-bar .btn-primary{
+  flex:none;min-height:46px;min-width:128px;margin-left:auto;padding:0 38px 0 24px;
+  font:800 13px/1.2 var(--rb-sans);letter-spacing:.12em;white-space:nowrap;
+  box-shadow:0 12px 30px -14px rgba(247,186,70,.75),inset 0 1px 0 rgba(255,255,255,.5)!important;
+}
+#screen-offseason .off-bar .btn-primary:hover:not(:disabled){box-shadow:0 14px 34px -12px rgba(247,186,70,.9),inset 0 1px 0 rgba(255,255,255,.55)!important}
+#screen-offseason .off-bar .btn-primary:disabled{opacity:.5!important;filter:grayscale(.4) brightness(.86)!important;box-shadow:none!important}
+#screen-offseason .off-bar .btn-ghost{
+  flex:none;min-height:40px;padding:0 15px;border:1px solid rgba(255,141,115,.34);border-radius:2px;background:rgba(255,141,115,.04);color:#ffb9a6!important;
+  font:700 11.5px/1.4 var(--rb-sans);letter-spacing:.06em;white-space:nowrap;
+  transition:background .16s ease,border-color .16s ease,color .16s ease;
+}
+#screen-offseason .off-bar .btn-ghost:hover{color:#ffd3c8!important;background:rgba(255,141,115,.13);border-color:rgba(255,141,115,.72)}
+#screen-offseason .off-bar .market-alert{
+  flex:1 1 280px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;min-width:0;
+  padding:7px 8px 7px 14px;border:1px solid rgba(247,186,70,.4);border-left:3px solid var(--rb-gold);border-radius:2px;
+  background:rgba(247,186,70,.08);font:600 12px/1.55 var(--rb-sans);color:#ffd992;
+}
+#screen-offseason .off-bar .market-alert > span{min-width:0;flex:1 1 160px;overflow-wrap:anywhere}
+#screen-offseason .off-bar .market-alert button{
+  flex:none;min-height:38px;margin-left:auto;padding:0 14px;border:1px solid rgba(247,186,70,.5);border-radius:2px;
+  background:rgba(247,186,70,.12);color:var(--rb-gold-hi);font:700 11.5px/1.2 var(--rb-sans);letter-spacing:.06em;white-space:nowrap;cursor:pointer;
+  transition:background .16s ease,color .16s ease,border-color .16s ease;
+}
+#screen-offseason .off-bar .market-alert button:hover{background:linear-gradient(180deg,#ffe19a,var(--rb-gold));color:var(--rb-on-gold);border-color:var(--rb-gold-hi)}
+
+/* ---------- 内容壳：透明，让各块自己成卡 ---------- */
+#screen-offseason .off-body{display:block;margin:0;padding:0}
+#screen-offseason .off-sec{
+  display:block;margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;
+}
+
+/* ---------- 小标题 / 空状态 ---------- */
+#screen-offseason .market-title{
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin:4px 0 12px;padding:0;border:0;
+  font:800 clamp(19px,2vw,24px)/1.3 var(--rb-sans);font-style:normal;letter-spacing:.05em;color:#fff3da;
+}
+#screen-offseason .market-title::before{
+  content:"";align-self:center;flex:none;width:4px;height:21px;margin:0 2px 0 0;
+  background:linear-gradient(180deg,var(--rb-gold-hi),var(--rb-gold) 55%,var(--rb-gold-deep));
+  transform:skewX(-14deg);box-shadow:7px 0 0 rgba(247,186,70,.24);
+}
+#screen-offseason .market-title small{font:500 11.5px/1.6 var(--rb-sans);letter-spacing:.02em;color:var(--rb-muted);font-style:normal}
+#screen-offseason .off-sec > .market-title:first-child{margin-top:8px}
+#screen-offseason .off-sec > .off-empty{margin-top:8px}
+/* “提前结束王朝”幽灵按钮：珊瑚描边，不抢主操作 */
+#screen-offseason .off-body > .btn.btn-ghost{
+  display:inline-flex;min-height:40px;margin:16px auto 0;padding:0 18px;border:1px solid rgba(255,141,115,.34);border-radius:2px;
+  background:rgba(255,141,115,.04);color:#ffb9a6!important;font:700 11.5px/1.4 var(--rb-sans);letter-spacing:.06em;white-space:normal;
+  transition:background .16s ease,border-color .16s ease,color .16s ease;
+}
+#screen-offseason .off-body > .btn.btn-ghost:hover{background:rgba(255,141,115,.12);border-color:rgba(255,141,115,.7);color:#ffd3c8!important}
+
+/* ---------- 续约开关 / 市场档位 ---------- */
+#screen-offseason .market-switch{
+  display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px;margin:0 0 10px;padding:10px 14px;
+  border:1px solid rgba(247,186,70,.24);border-left:2px solid var(--rb-gold);border-radius:2px;
+  background:linear-gradient(110deg,rgba(247,186,70,.08),rgba(5,26,33,.62));
+}
+#screen-offseason .market-switch button{
+  display:inline-flex;align-items:center;gap:10px;min-height:40px;padding:0;margin:0;border:0;border-radius:0;background:none;
+  color:var(--rb-ivory);font:700 12.5px/1.4 var(--rb-sans);letter-spacing:.03em;cursor:pointer;
+}
+#screen-offseason .market-switch button::after{
+  content:"";flex:none;width:38px;height:20px;border-radius:999px;
+  background:radial-gradient(circle at 10px center,#d8cdb4 6px,transparent 6.6px) rgba(244,232,207,.14);
+  border:1px solid rgba(244,232,207,.2);box-shadow:none;
+  transition:background .18s ease,border-color .18s ease,box-shadow .18s ease;
+}
+#screen-offseason .market-switch button[aria-checked="true"]::after{
+  background:radial-gradient(circle at 28px center,var(--rb-on-gold) 6px,transparent 6.6px),linear-gradient(180deg,#ffe19a,var(--rb-gold));
+  border-color:var(--rb-gold-hi);box-shadow:0 0 16px -2px rgba(247,186,70,.6);
+}
+#screen-offseason .market-switch span{flex:1 1 auto;font:500 11.5px/1.6 var(--rb-sans);letter-spacing:.02em;color:var(--rb-muted)}
+#screen-offseason .market-switch span + button{margin-left:auto}
+#screen-offseason .market-switch button:only-child{width:100%;justify-content:space-between}
+#screen-offseason .market-switch small{flex:1 1 180px;padding:0;text-align:right;font:500 10.5px/1.6 var(--rb-sans);letter-spacing:.02em;color:var(--rb-muted)}
+#screen-offseason .renew-all{
+  display:flex;align-items:center;gap:8px;margin:2px 0 10px;padding:9px 13px;border:1px solid rgba(247,186,70,.26);border-left:2px solid var(--rb-gold);border-radius:2px;
+  background:rgba(247,186,70,.05);font:600 11.5px/1.6 var(--rb-sans);letter-spacing:.02em;color:#f2d59d;
+}
+#screen-offseason .renew-all::before{content:"";flex:none;width:5px;height:5px;background:var(--rb-gold);transform:rotate(45deg)}
+
+/* ---------- 球员卡：续约 / 自由市场 / 赛季回顾 ---------- */
+#screen-offseason .market-list,#screen-offseason .review-list{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:9px;align-items:stretch;margin:0;
+}
+#screen-offseason .market-player{
+  position:relative;display:grid;grid-template-columns:78px minmax(0,1fr) auto;align-items:center;column-gap:14px;row-gap:0;
+  width:100%;min-width:0;margin:0;padding:0 14px 0 0;overflow:hidden;text-align:left;
+  border:1px solid rgba(244,232,207,.11);border-radius:3px;
+  background:linear-gradient(112deg,rgba(9,37,44,.94) 0%,rgba(5,26,33,.96) 60%,rgba(4,21,27,.97) 100%);
+  color:var(--rb-ivory);font:inherit;box-shadow:inset 0 1px 0 rgba(255,225,154,.05);
+  transition:border-color .16s ease,background .16s ease,box-shadow .16s ease;
+}
+#screen-offseason button.market-player{cursor:pointer}
+#screen-offseason div.market-player{cursor:default}
+#screen-offseason button.market-player:hover{
+  border-color:rgba(247,186,70,.55);background:linear-gradient(112deg,rgba(12,45,52,.97),rgba(5,28,35,.97));
+}
+#screen-offseason button.market-player:hover .market-face{border-right-color:rgba(247,186,70,.4)}
+#screen-offseason button.market-player.is-selected{
+  border-color:var(--rb-gold);background:linear-gradient(112deg,rgba(247,186,70,.17),rgba(5,28,35,.96) 62%);
+  box-shadow:inset 3px 0 0 var(--rb-gold),0 16px 32px -24px rgba(247,186,70,.6);
+}
+#screen-offseason button.market-player.is-selected .market-face{border-right-color:rgba(247,186,70,.5)}
+#screen-offseason .market-player.is-legend{
+  border-color:rgba(247,186,70,.62);
+  background:radial-gradient(ellipse 300px 150px at 100% 0%,rgba(247,186,70,.22),transparent 70%),linear-gradient(112deg,rgba(14,42,44,.96),rgba(5,26,33,.97));
+  box-shadow:inset 3px 0 0 var(--rb-gold),inset 0 1px 0 rgba(255,225,154,.12),0 18px 36px -28px rgba(247,186,70,.55);
+}
+#screen-offseason .market-player.is-legend .market-rating b{color:var(--rb-gold-hi)}
+#screen-offseason .market-player.is-pending{border-color:rgba(255,141,115,.3);box-shadow:inset 3px 0 0 rgba(255,141,115,.75)}
+#screen-offseason .market-player.is-pending .market-bio small{color:#ffb9a6;border-color:rgba(255,141,115,.35);background:rgba(255,141,115,.08)}
+
+#screen-offseason .market-face{
+  grid-column:1;grid-row:1;align-self:stretch;width:100%;height:100%;min-height:86px;max-height:none;margin:0;
+  border-right:1px solid rgba(247,186,70,.16);border-radius:0;
+  background:radial-gradient(ellipse 88% 62% at 50% 100%,rgba(247,186,70,.22),transparent 72%),linear-gradient(160deg,rgba(10,36,42,.9),rgba(2,15,20,.9));
+  overflow:hidden;
+}
+#screen-offseason .market-face > img{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 12%;filter:saturate(.92) contrast(1.04);
+}
+#screen-offseason .market-bio{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;padding:12px 0 11px}
+#screen-offseason .market-bio b{font:800 15px/1.35 var(--rb-sans);letter-spacing:.02em;color:#fff3da;overflow-wrap:anywhere}
+#screen-offseason .market-bio > span{font:500 11px/1.6 var(--rb-sans);letter-spacing:.01em;color:var(--rb-muted);overflow-wrap:anywhere}
+#screen-offseason .market-bio small{
+  display:inline-flex;align-items:center;margin-top:3px;padding:1px 7px;border:1px solid rgba(247,186,70,.3);border-radius:2px;
+  background:rgba(247,186,70,.07);font:600 9.5px/1.6 var(--rb-sans);letter-spacing:.06em;color:var(--rb-gold-hi);
+}
+#screen-offseason .market-rating{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:2px;flex:none;min-width:42px;padding:10px 0;text-align:right}
+#screen-offseason .market-rating b{
+  font:italic 900 30px/1 var(--rb-num);letter-spacing:.01em;color:#fff3da;font-variant-numeric:tabular-nums;
+  text-shadow:0 0 24px rgba(247,186,70,.22);
+}
+#screen-offseason .market-rating span{font:500 10px/1.5 var(--rb-sans);letter-spacing:.01em;color:var(--rb-faint);font-variant-numeric:tabular-nums}
+#screen-offseason .market-rating span.rating-change.up{color:var(--rb-good);font-weight:600}
+#screen-offseason .market-rating span.rating-change.down{color:var(--rb-bad);font-weight:600}
+#screen-offseason .market-rating .up{color:var(--rb-good)}
+#screen-offseason .market-rating .down{color:var(--rb-bad)}
+
+/* 续约操作行（卡片内第三行：原薪 → 续约 + 放走 / 续约） */
+#screen-offseason .renew-actions{
+  grid-column:2/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:0;margin:0;padding:8px 0 10px;
+  border-top:1px solid rgba(244,232,207,.09);font:inherit;
+}
+#screen-offseason .renew-actions > span{font:500 10.5px/1.6 var(--rb-sans);letter-spacing:.01em;color:var(--rb-faint);white-space:nowrap;font-variant-numeric:tabular-nums}
+#screen-offseason .renew-actions > span::after{content:"→";margin-left:6px;color:var(--rb-gold);opacity:.75}
+#screen-offseason .renew-actions > strong{
+  margin-right:auto;font:700 12px/1.6 var(--rb-num),var(--rb-sans);letter-spacing:.03em;color:var(--rb-gold-hi);white-space:nowrap;font-variant-numeric:tabular-nums;
+}
+#screen-offseason .renew-actions .renew-no{
+  display:inline-flex;align-items:center;justify-content:center;min-height:40px;min-width:56px;margin-left:auto;padding:0 14px;
+  border:1px solid rgba(255,141,115,.34);border-radius:2px;background:rgba(255,141,115,.04);color:#ffb9a6;
+  font:700 11.5px/1.2 var(--rb-sans);letter-spacing:.06em;white-space:nowrap;cursor:pointer;
+  transition:background .16s ease,border-color .16s ease,color .16s ease;
+}
+#screen-offseason .renew-actions .renew-no:hover{background:rgba(255,141,115,.12);border-color:rgba(255,141,115,.75);color:#ffd3c8}
+#screen-offseason .renew-actions .renew-yes{
+  display:inline-flex;align-items:center;justify-content:center;min-height:40px;min-width:86px;margin:0;padding:0 24px 0 16px;
+  border:0;background:linear-gradient(180deg,#ffd98a 0%,var(--rb-gold) 56%,#e6a33a 100%);color:var(--rb-on-gold);
+  font:800 11.5px/1.2 var(--rb-sans);letter-spacing:.09em;white-space:nowrap;cursor:pointer;
+  clip-path:polygon(0 0,100% 0,calc(100% - 9px) 100%,0 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.45);
+  transition:filter .16s ease,transform .16s ease;
+}
+#screen-offseason .renew-actions .renew-yes:hover:not(:disabled){filter:brightness(1.07);transform:translateY(-1px)}
+#screen-offseason .renew-actions .renew-yes:disabled{
+  min-width:90px;padding:0 16px;border:1px solid rgba(247,186,70,.3);background:rgba(247,186,70,.05);
+  color:rgba(255,225,154,.6);opacity:1;filter:none;cursor:not-allowed;transform:none;
+  clip-path:polygon(0 0,100% 0,calc(100% - 9px) 100%,0 100%);
+}
+
+/* 赛季回顾（summary）里的球员变化卡 */
+#screen-offseason .review-list .market-player{grid-template-columns:66px minmax(0,1fr) auto;column-gap:12px;padding-right:13px}
+#screen-offseason .review-list .market-face{grid-row:1;min-height:74px}
+#screen-offseason .review-list .market-bio{padding:10px 0 9px}
+#screen-offseason .review-list .market-bio b{font-size:14px}
+#screen-offseason .review-list .market-bio > span{font-size:10.5px}
+#screen-offseason .review-list .market-rating{padding:9px 0}
+#screen-offseason .review-list .market-rating b{font-size:30px}
+#screen-offseason .review-list .market-rating span{font-size:9.5px;white-space:nowrap}
+#screen-offseason .review-list .off-note{grid-column:1/-1}
+
+/* ---------- 自由球员：落选秀补位盒 ---------- */
+#screen-offseason .walkon-box{
+  position:relative;margin-top:14px;padding:14px 16px 15px;border:1px dashed rgba(247,186,70,.36);border-radius:3px;
+  background:linear-gradient(115deg,rgba(247,186,70,.07),rgba(4,20,26,.5));
+}
+#screen-offseason .walkon-box b{display:flex;align-items:center;gap:8px;font:800 12.5px/1.5 var(--rb-sans);letter-spacing:.04em;color:var(--rb-gold-hi)}
+#screen-offseason .walkon-box b::before{content:"";flex:none;width:6px;height:6px;background:var(--rb-gold);transform:rotate(45deg)}
+#screen-offseason .walkon-box p{max-width:78ch;margin:6px 0 11px;font:400 11px/1.7 var(--rb-sans);color:var(--rb-muted)}
+#screen-offseason .wo-row{display:flex;flex-wrap:wrap;gap:6px}
+#screen-offseason .wo-row .btn{
+  min-height:36px;padding:0 15px;border-radius:2px!important;font-size:11.5px;font-weight:700;letter-spacing:.06em;white-space:nowrap;
+  border-color:rgba(247,186,70,.4)!important;background:rgba(247,186,70,.05)!important;color:var(--rb-gold-hi)!important;backdrop-filter:none!important;
+}
+#screen-offseason .wo-row .btn:hover{border-color:var(--rb-gold-hi)!important;background:rgba(247,186,70,.16)!important;color:#fff3da!important}
+#screen-offseason .wo-row .btn:disabled{opacity:.45!important}
+
+/* ---------- 选秀：抽签板 / 倒计时 / 新秀卡 ---------- */
+#screen-offseason .dra-board{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+#screen-offseason .dra-chip{
+  display:inline-flex;align-items:center;gap:7px;padding:5px 12px 5px 10px;border:1px solid rgba(247,186,70,.34);border-left:2px solid var(--rb-gold);border-radius:2px;
+  background:rgba(247,186,70,.07);color:var(--rb-gold-hi);font:600 11.5px/1.6 var(--rb-sans);letter-spacing:.02em;
+}
+#screen-offseason .dra-chip::before{content:"";flex:none;width:5px;height:5px;background:currentColor;transform:rotate(45deg)}
+#screen-offseason .dra-chip.done{border-color:rgba(108,210,170,.4);border-left-color:var(--rb-good);background:rgba(108,210,170,.07);color:#b4eedb}
+#screen-offseason .draf-ai-log{
+  margin:0 0 12px;padding:8px 12px 8px 14px;border-left:2px solid rgba(244,232,207,.2);border-radius:0 2px 2px 0;
+  background:rgba(3,16,22,.45);font:400 11px/1.75 var(--rb-sans);color:var(--rb-muted);overflow-wrap:anywhere;
+}
+#screen-offseason .dra-clock{
+  position:relative;display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 12px;margin:10px 0 9px;padding:13px 16px 13px 18px;
+  border:1px solid rgba(247,186,70,.46);border-left:3px solid var(--rb-gold);border-radius:2px;overflow:hidden;
+  background:
+    radial-gradient(ellipse 340px 160px at 100% 50%,rgba(247,186,70,.18),transparent 70%),
+    linear-gradient(110deg,rgba(42,31,12,.6),rgba(5,26,32,.96));
+  box-shadow:inset 0 1px 0 rgba(255,225,154,.08);
+}
+#screen-offseason .dra-clock span{display:inline-flex;align-items:center;gap:7px;font:700 10.5px/1.5 var(--rb-sans);letter-spacing:.18em;color:var(--rb-gold)}
+#screen-offseason .dra-clock span::before{
+  content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--rb-gold);box-shadow:0 0 0 3px rgba(247,186,70,.2),0 0 12px rgba(247,186,70,.9);
+  animation:abzPulse 1.9s ease-in-out infinite;
+}
+#screen-offseason .dra-clock b{font:900 clamp(18px,2vw,22px)/1.25 var(--rb-sans);letter-spacing:.03em;color:#fff3da;font-style:normal}
+#screen-offseason .dra-clock em{margin-left:auto;font:500 11px/1.6 var(--rb-sans);font-style:normal;letter-spacing:.03em;color:var(--rb-muted)}
+@keyframes abzPulse{0%,100%{opacity:1}50%{opacity:.35}}
+#screen-offseason .draft-terms{
+  margin:0 0 12px;padding:2px 0 2px 12px;border-left:2px solid rgba(244,232,207,.16);
+  font:400 11.5px/1.75 var(--rb-sans);color:var(--rb-muted);letter-spacing:.01em;
+}
+#screen-offseason .draft-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:stretch;margin:0}
+#screen-offseason .draft-card{
+  position:relative;display:flex;flex-direction:column;align-items:stretch;gap:6px;width:100%;min-width:0;margin:0;padding:12px 14px 12px 14px;
+  border:1px solid rgba(244,232,207,.11);border-left:2px solid rgba(247,186,70,.45);border-radius:2px;text-align:left;
+  background:linear-gradient(112deg,rgba(8,34,41,.94),rgba(4,22,28,.96));color:var(--rb-ivory);
+  box-shadow:inset 0 1px 0 rgba(255,225,154,.04);transition:border-color .16s ease,background .16s ease,transform .16s ease,box-shadow .16s ease;
+}
+#screen-offseason button.draft-card{cursor:pointer}
+#screen-offseason div.draft-card{cursor:default}
+#screen-offseason button.draft-card:hover,#screen-offseason button.draft-card:focus-visible{
+  border-color:rgba(247,186,70,.62);border-left-color:var(--rb-gold);
+  background:linear-gradient(112deg,rgba(11,43,51,.98),rgba(5,28,35,.97));transform:translateY(-1px);
+  box-shadow:0 20px 36px -26px #000,inset 0 1px 0 rgba(255,225,154,.08);
+}
+#screen-offseason .draft-card.is-phenom{
+  border-color:rgba(247,186,70,.68);border-left-color:var(--rb-gold);
+  background:
+    radial-gradient(ellipse 320px 170px at 100% 0%,rgba(247,186,70,.2),transparent 70%),
+    linear-gradient(112deg,rgba(34,27,12,.74),rgba(6,28,34,.96));
+  box-shadow:inset 0 0 0 1px rgba(247,186,70,.1),0 20px 44px -32px rgba(247,186,70,.4);
+}
+#screen-offseason .dc-top{display:flex;align-items:center;gap:9px;min-width:0;width:100%}
+#screen-offseason .rookie-face{
+  flex:none;width:56px;height:62px;border-radius:2px;overflow:hidden;border:1px solid rgba(247,186,70,.24);
+  background:radial-gradient(ellipse 80% 62% at 50% 100%,rgba(247,186,70,.18),transparent 72%),rgba(2,15,20,.55);
+}
+#screen-offseason .rookie-face > img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 14%}
+#screen-offseason .dc-top .of-pos{
+  flex:none;display:inline-flex;align-items:center;padding:1px 6px;border:1px solid rgba(247,186,70,.3);border-radius:2px;background:rgba(247,186,70,.06);
+  color:var(--rb-gold);font:700 9.5px/1.7 var(--rb-num),var(--rb-sans);letter-spacing:.06em;
+}
+#screen-offseason .dc-top b{flex:1;min-width:0;font:800 15px/1.4 var(--rb-sans);letter-spacing:.02em;color:#fff3da;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#screen-offseason .dc-ovr{flex:none;margin-left:auto;font:italic 900 30px/1 var(--rb-num);letter-spacing:.01em;color:var(--rb-gold-hi);text-shadow:0 0 22px rgba(247,186,70,.26)}
+#screen-offseason .draft-card.is-phenom .dc-ovr{color:#fff3da;text-shadow:0 0 24px rgba(247,186,70,.6)}
+#screen-offseason .dc-meta{font:500 11px/1.65 var(--rb-sans);letter-spacing:.01em;color:var(--rb-muted);overflow-wrap:anywhere;padding-left:2px}
+#screen-offseason .draft-card.is-phenom .dc-meta{color:#f0d49a}
+#screen-offseason .draft-card .dc-report{
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:2px;padding-top:8px;border-top:1px dashed rgba(244,232,207,.12);
+}
+#screen-offseason .draft-card .dc-report .btn{
+  min-height:32px;padding:3px 11px;border:1px solid rgba(247,186,70,.34)!important;border-radius:2px!important;
+  background:rgba(247,186,70,.06)!important;color:var(--rb-gold-hi)!important;font:600 10.5px/1.4 var(--rb-sans);letter-spacing:.03em;
+}
+#screen-offseason .draft-card .dc-report .btn:hover:not(:disabled){background:rgba(247,186,70,.16)!important;border-color:rgba(247,186,70,.62)!important;color:#fff3da!important}
+#screen-offseason .draft-card .dc-report .btn:disabled{opacity:.45!important}
+#screen-offseason .draft-card .dc-report em{font:500 10px/1.6 var(--rb-sans);font-style:normal;letter-spacing:.02em;color:#ffb9a6}
+#screen-offseason .dc-fee-note{display:block;margin-top:2px;font:500 10px/1.6 var(--rb-sans);letter-spacing:.01em;color:var(--rb-faint)}
+
+/* ---------- 赛季回顾：穹顶横幅 / 个人荣誉 ---------- */
+#screen-offseason .rafters-banner{display:flex;flex-direction:column;gap:8px;margin:0 0 16px}
+#screen-offseason .rafters-card{
+  position:relative;display:flex;align-items:center;gap:14px;min-width:0;padding:12px 16px 12px 12px;overflow:hidden;
+  border:1px solid rgba(247,186,70,.5);border-left:3px solid var(--rb-gold);border-radius:3px;
+  background:
+    radial-gradient(ellipse 380px 170px at 0% 50%,rgba(247,186,70,.22),transparent 70%),
+    linear-gradient(110deg,rgba(46,34,12,.74),rgba(6,27,33,.95) 60%);
+  box-shadow:inset 0 1px 0 rgba(255,225,154,.1),0 22px 42px -32px rgba(247,186,70,.4);animation:none;
+}
+#screen-offseason .rafters-card .review-face{
+  flex:none;width:52px;height:60px;border-radius:2px;overflow:hidden;border:1px solid rgba(247,186,70,.34);
+  background:rgba(2,15,20,.55);
+}
+#screen-offseason .rafters-card .review-face > img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 14%}
+#screen-offseason .rafters-card .rb-num{
+  flex:none;min-width:58px;padding:0 2px;text-align:center;font:italic 900 36px/1 var(--rb-num);letter-spacing:.02em;color:var(--rb-gold-hi);
+  text-shadow:0 0 26px rgba(247,186,70,.4);
+}
+#screen-offseason .rafters-card .rb-text{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0}
+#screen-offseason .rafters-card .rb-text b{font:800 15px/1.4 var(--rb-sans);letter-spacing:.03em;color:#fff3da;overflow-wrap:anywhere}
+#screen-offseason .rafters-card .rb-text span{font:500 10.5px/1.65 var(--rb-sans);letter-spacing:.01em;color:var(--rb-muted);overflow-wrap:anywhere}
+#screen-offseason .rafters-card .rb-tag{
+  flex:none;margin-left:auto;padding:4px 12px 4px 10px;border:0;border-radius:0;background:linear-gradient(180deg,#ffe19a,var(--rb-gold));
+  font:800 10px/1.5 var(--rb-sans);font-style:normal;letter-spacing:.16em;color:var(--rb-on-gold);white-space:nowrap;
+  clip-path:polygon(0 0,100% 0,calc(100% - 7px) 100%,0 100%);
+}
+
+#screen-offseason .off-awards{
+  margin:0 0 16px;padding:14px 16px 13px;border:1px solid rgba(244,232,207,.1);border-left:2px solid rgba(247,186,70,.62);border-radius:3px;
+  background:linear-gradient(115deg,rgba(8,33,40,.88),rgba(3,20,26,.92));
+}
+#screen-offseason .off-awards > b{display:flex;align-items:center;gap:8px;margin-bottom:10px;font:700 10.5px/1.6 var(--rb-sans);letter-spacing:.22em;color:var(--rb-gold)}
+#screen-offseason .off-awards > b::before{content:"";flex:none;width:5px;height:5px;background:var(--rb-gold);transform:rotate(45deg);box-shadow:0 0 10px rgba(247,186,70,.7)}
+#screen-offseason .award-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:7px 9px;align-items:stretch;margin:0}
+#screen-offseason .award-winner{
+  display:flex;align-items:center;gap:10px;min-width:0;padding:8px 11px 8px 9px;border:1px solid rgba(247,186,70,.2);border-radius:2px;
+  background:linear-gradient(110deg,rgba(247,186,70,.08),rgba(247,186,70,.02));
+}
+#screen-offseason .award-winner .award-face{flex:none;width:32px;height:36px;border-radius:2px;overflow:hidden;background:rgba(2,15,20,.5);border:1px solid rgba(247,186,70,.2)}
+#screen-offseason .award-winner .award-face > img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 12%}
+#screen-offseason .award-winner b{flex:none;font:800 12.5px/1.4 var(--rb-sans);letter-spacing:.02em;color:#fff3da;white-space:nowrap}
+#screen-offseason .award-winner > span{min-width:0;font:600 10.5px/1.6 var(--rb-sans);letter-spacing:.02em;color:var(--rb-gold-hi);overflow-wrap:anywhere}
+
+/* ---------- 穹顶典礼 .hc：金环仪式覆盖层（fixed inset 0，自身滚动） ---------- */
+#screen-offseason .hc{
+  position:fixed;inset:0;z-index:86;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
+  margin:0;padding:clamp(18px,4.4vh,46px) 14px;overflow-y:auto;overflow-x:hidden;
+  background:
+    radial-gradient(ellipse 74% 56% at 50% 0%,rgba(247,186,70,.26),transparent 66%),
+    radial-gradient(ellipse 100% 60% at 50% 112%,rgba(20,92,102,.5),transparent 72%),
+    linear-gradient(165deg,#03141b 0%,#041b22 46%,#020c11 100%);
+  backdrop-filter:none;-webkit-overflow-scrolling:touch;text-align:center;
+}
+#screen-offseason .hc::before{
+  content:"";position:fixed;left:50%;top:0;width:min(980px,130vw);height:66vh;transform:translateX(-50%);pointer-events:none;
+  background:radial-gradient(ellipse 46% 100% at 50% 0%,rgba(255,225,154,.2),rgba(247,186,70,.06) 46%,transparent 72%);
+}
+#screen-offseason .hc::after{
+  content:"";position:fixed;left:50%;bottom:-260px;width:min(900px,150vw);height:420px;transform:translateX(-50%);pointer-events:none;
+  border-radius:50%;border:1px solid rgba(247,186,70,.16);box-shadow:0 0 0 34px rgba(247,186,70,.03),0 0 0 68px rgba(247,186,70,.02);
+}
+#screen-offseason .hc .hc-inner{position:relative;z-index:1;display:block;width:min(1000px,100%);margin:auto;text-align:center}
+#screen-offseason .hc .eyebrow{
+  display:inline-flex;align-items:center;justify-content:center;gap:10px;margin:0 0 14px;
+  font:700 10.5px/1.6 var(--rb-sans);letter-spacing:.34em;color:var(--rb-gold);text-transform:uppercase;
+}
+#screen-offseason .hc .eyebrow i{display:inline-block;width:22px;height:1px;background:linear-gradient(90deg,transparent,var(--rb-gold))!important;border-radius:0}
+#screen-offseason .hc h2{
+  margin:0 0 10px;font:900 clamp(26px,3.8vw,44px)/1.16 var(--rb-sans);letter-spacing:.09em;color:#fff3da;
+  text-shadow:0 2px 0 rgba(0,0,0,.3),0 0 38px rgba(247,186,70,.28);text-wrap:balance;
+}
+#screen-offseason .hc-sub{max-width:48ch;margin:0 auto 24px;font:400 12.5px/1.85 var(--rb-sans);letter-spacing:.03em;color:var(--rb-muted)}
+
+#screen-offseason .hc-cards{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),300px));justify-content:center;align-items:stretch;gap:14px;
+  width:100%;margin:0 auto 26px;text-align:left;
+}
+#screen-offseason .hc-cards:has(> .hc-card:only-child){grid-template-columns:minmax(0,360px)}
+#screen-offseason .hc-card{
+  position:relative;display:flex;flex-direction:column;min-width:0;padding:16px 16px 14px;overflow:hidden;
+  border:1px solid rgba(247,186,70,.44);border-radius:3px;color:var(--rb-ivory);text-align:left;animation:none;
+  background:
+    radial-gradient(ellipse 300px 200px at 50% 0%,rgba(247,186,70,.24),transparent 70%),
+    linear-gradient(180deg,#0c2c34 0%,#061c23 58%,#04151b 100%);
+  box-shadow:inset 0 1px 0 rgba(255,225,154,.14),0 34px 60px -34px #000,0 0 0 1px rgba(0,0,0,.4),0 0 40px -18px rgba(247,186,70,.35);
+}
+#screen-offseason .hc-card::before{
+  content:"";position:absolute;left:0;right:0;top:0;height:2px;
+  background:linear-gradient(90deg,var(--rb-gold-hi),var(--rb-gold) 36%,rgba(247,186,70,.14) 82%,transparent);
+}
+#screen-offseason .hc-card::after{
+  content:"";position:absolute;right:-48px;top:-48px;width:120px;height:120px;pointer-events:none;transform:rotate(45deg);
+  border:1px solid rgba(247,186,70,.2);box-shadow:inset 0 0 0 10px rgba(247,186,70,.035);
+}
+
+/* 仪式画框：金色光环 = 冠军戒指 */
+#screen-offseason .hc-art{
+  position:relative;display:flex;align-items:flex-end;justify-content:center;height:174px;margin:0 0 8px;overflow:hidden;border-radius:2px;
+  border:1px solid rgba(247,186,70,.18);
+  background:
+    radial-gradient(ellipse 62% 58% at 50% 46%,rgba(247,186,70,.26),rgba(247,186,70,.05) 52%,transparent 72%),
+    repeating-linear-gradient(90deg,transparent 0 26px,rgba(247,186,70,.055) 26px 27px),
+    linear-gradient(180deg,rgba(3,18,24,.82),rgba(10,40,46,.72));
+}
+#screen-offseason .hc-art::before{
+  content:"";position:absolute;left:50%;top:46%;width:122px;height:122px;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;
+  border:2px solid rgba(247,186,70,.78);
+  box-shadow:0 0 0 5px rgba(247,186,70,.16),inset 0 0 0 1px rgba(255,225,154,.35),0 0 34px rgba(247,186,70,.42),inset 0 0 24px rgba(247,186,70,.28);
+}
+#screen-offseason .hc-art::after{
+  content:"";position:absolute;left:0;right:0;bottom:0;height:44%;pointer-events:none;
+  background:linear-gradient(180deg,transparent,rgba(3,17,23,.92));
+}
+#screen-offseason .hc-art .honor-face{
+  position:relative;z-index:1;width:100%;height:100%;max-width:none;margin:0;border-radius:0;overflow:hidden;background:transparent;
+}
+#screen-offseason .hc-art .honor-face > img,
+#screen-offseason .hc-art .honor-face > svg,
+#screen-offseason .hc-art .hc-photo{
+  position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:cover;object-position:center 12%;
+  filter:saturate(.94) contrast(1.05) drop-shadow(0 12px 18px rgba(0,0,0,.45));
+}
+/* 号码徽章：金环戒指样式 */
+#screen-offseason .hc-card .hc-num{
+  position:relative;z-index:2;align-self:center;display:inline-flex;align-items:center;justify-content:center;
+  min-width:62px;height:44px;margin:-34px auto 8px;padding:0 12px;border-radius:999px;
+  border:2px solid var(--rb-gold);background:linear-gradient(180deg,#0e3138,#051a21);color:var(--rb-gold-hi);
+  font:italic 900 21px/1 var(--rb-num);letter-spacing:.04em;white-space:nowrap;
+  box-shadow:0 0 0 4px rgba(4,22,28,.95),0 0 0 5px rgba(247,186,70,.5),0 0 26px rgba(247,186,70,.55),inset 0 1px 0 rgba(255,225,154,.25);
+}
+#screen-offseason .hc-card .hc-name{display:block;margin:0 0 4px;text-align:center;font:800 18px/1.4 var(--rb-sans);letter-spacing:.05em;color:#fff3da;overflow-wrap:anywhere}
+#screen-offseason .hc-card .hc-meta{display:block;margin:0 0 12px;text-align:center;font:600 10px/1.6 var(--rb-sans);letter-spacing:.14em;color:var(--rb-gold);text-transform:uppercase}
+#screen-offseason .hc-card .hc-stats{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:0 0 11px;background:rgba(247,186,70,.2);
+  border:1px solid rgba(247,186,70,.2);border-radius:2px;overflow:hidden;
+}
+#screen-offseason .hc-card .hc-stats > div{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;padding:9px 8px 8px;background:#04202a;text-align:center}
+#screen-offseason .hc-card .hc-stats b{font:italic 900 25px/1 var(--rb-num);letter-spacing:.02em;color:var(--rb-gold-hi);font-variant-numeric:tabular-nums}
+#screen-offseason .hc-card .hc-stats span{font:600 9.5px/1.5 var(--rb-sans);letter-spacing:.12em;color:var(--rb-muted)}
+#screen-offseason .hc-card .hc-honors{
+  display:block;margin:2px 0 0;padding-top:10px;border-top:1px dashed rgba(247,186,70,.24);text-align:center;
+  font:600 10.5px/1.7 var(--rb-sans);letter-spacing:.06em;color:#f3d49b;
+}
+#screen-offseason .hc .btn{
+  display:inline-flex;margin:0 auto;min-height:50px;padding:0 50px 0 30px;align-self:center;
+  font-size:13.5px;letter-spacing:.18em;box-shadow:0 14px 34px -14px rgba(247,186,70,.75),inset 0 1px 0 rgba(255,255,255,.5)!important;
+}
+
+/* =========================================================
+   三、响应式：390 手机 / 窄桌面
+   ========================================================= */
+@media (max-width:1120px){
+  #screen-trade .offers,#screen-offseason .offers{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+  #screen-offseason .offseason:has(.offers){max-width:1180px}
+}
+
+/* 平板及以下：交易三步变单列，助手表单竖排 */
+@media (max-width:860px){
+  #screen-trade .tr-needs{grid-template-columns:minmax(0,1fr);gap:10px}
+  #screen-trade .tr-ai-head{flex-wrap:wrap}
+  #screen-trade .tr-ai-anchor{flex:0 1 auto;max-width:100%;align-items:flex-start;text-align:left;border-right:0;border-left:2px solid var(--rb-gold);border-radius:0 2px 2px 0}
+  #screen-trade .tr-ai-form{grid-template-columns:minmax(0,1fr) 120px;align-items:end}
+  #screen-trade .tr-ai-go{grid-column:1/-1;width:100%;justify-self:stretch}
+  #screen-trade .tr-ai-plan{grid-template-columns:minmax(0,1fr) auto}
+  #screen-offseason .off-step{font-size:11.5px;letter-spacing:.04em;padding:0 4px}
+  #screen-offseason .off-step > span{gap:5px}
+}
+
+@media (max-width:760px){
+  /* 交易 */
+  #screen-trade .trade{padding:14px 12px 64px}
+  #screen-trade .tr-head{padding:22px 18px 20px 24px;margin-bottom:12px}
+  #screen-trade .tr-head h1{font-size:clamp(28px,8vw,40px);letter-spacing:.04em}
+  #screen-trade .tr-head .sub{font-size:12px;line-height:1.75}
+  #screen-offseason .off-head{padding:20px 16px 18px 22px}
+  #screen-offseason .off-head h1{font-size:clamp(32px,10vw,46px)}
+  #screen-trade .trn-slots{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #screen-trade .trn-slot:last-child:nth-child(odd){grid-column:1/-1}
+  #screen-trade .tr-ai{padding:16px 13px 14px}
+  #screen-trade .tr-ai-intro h3{font-size:clamp(20px,5.8vw,26px)}
+  #screen-trade .tr-ai-pos-row{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+  #screen-trade .tr-ai-pos{flex-direction:column;gap:3px;min-height:46px;padding:6px 2px}
+  #screen-trade .tr-ai-pos small{font-size:9.5px}
+  #screen-trade .tr-ai-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 10px}
+  #screen-trade .tr-ai-min{grid-column:1/-1}
+  #screen-trade .tr-ai-go{grid-column:1/-1}
+  #screen-trade .tr-ai-plan{grid-template-columns:minmax(0,1fr) auto;padding:12px 12px 11px 13px;gap:8px 10px}
+  #screen-trade .tr-ai-team{margin-left:0}
+  #screen-trade .tr-ai-ovr strong{font-size:27px}
+  #screen-trade .tr-ai-foot{flex-direction:column;align-items:stretch}
+  #screen-trade .tr-ai-metrics{gap:3px 12px}
+  #screen-trade .tr-ai-apply{width:100%}
+  /* 我的 CSS 覆盖旧 @media(max-width:760px) 的交易单列规则：保持单列但换 A 皮肤 */
+  #screen-trade .tr-teams,#screen-offseason .tr-teams{flex-wrap:wrap;overflow-x:visible;margin:10px 0 12px}
+  #screen-trade .tr-sides,#screen-offseason .tr-sides{grid-template-columns:minmax(0,1fr);gap:8px}
+  #screen-trade .tr-swap-mark,#screen-offseason .tr-swap-mark{
+    display:flex;width:30px;height:30px;margin:-4px auto;transform:rotate(90deg);font-size:15px;z-index:1;
+    box-shadow:0 0 0 4px rgba(4,22,29,.95),0 0 22px -6px rgba(247,186,70,.55);
+  }
+  #screen-trade .tr-side,#screen-offseason .tr-side{padding:12px 10px 11px}
+  #screen-trade .tr-asset,#screen-offseason .tr-asset{grid-template-columns:30px 36px minmax(0,1fr) auto;gap:6px;padding:5px 8px 5px 5px}
+  #screen-trade .tr-face,#screen-offseason .tr-face{width:36px;height:40px}
+  #screen-trade .tr-pick,#screen-offseason .tr-pick{min-height:38px}
+  #screen-trade .tr-eval,#screen-offseason .tr-eval{padding:14px 13px}
+  #screen-trade .tr-eval-bar,#screen-offseason .tr-eval-bar{grid-template-columns:minmax(0,1fr);gap:8px}
+  #screen-trade .tr-eval-bar > strong,#screen-offseason .tr-eval-bar > strong{justify-self:start}
+  #screen-trade .tr-eval > .btn,#screen-offseason .tr-eval > .btn{width:100%;align-self:stretch}
+  #screen-trade .buyout-card,#screen-offseason .buyout-card{padding:11px 12px 11px 11px;column-gap:10px}
+  #screen-trade .soc-rumor,#screen-offseason .soc-rumor{padding:12px 12px 11px 13px}
+  #screen-trade .soc-rumor-meta,#screen-offseason .soc-rumor-meta{align-items:stretch}
+  #screen-trade .soc-actions,#screen-offseason .soc-actions{margin-left:0;width:100%}
+  #screen-trade .soc-rumor .soc-action,#screen-offseason .soc-rumor .soc-action{flex:1 1 0;min-width:0;padding:8px 14px 8px 11px}
+
+  /* 休赛期 */
+  #screen-offseason .offseason{padding:12px 12px 132px}
+  #screen-offseason .off-steps{display:flex;flex-wrap:nowrap;overflow-x:auto;margin-bottom:12px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  #screen-offseason .off-steps::-webkit-scrollbar{display:none}
+  #screen-offseason .off-step{flex:1 1 0;min-width:0;min-height:46px;padding:0 4px;font-size:11px;letter-spacing:0}
+  #screen-offseason .off-step > span{gap:3px}
+  #screen-offseason .off-step > span::before{font-size:10px}
+  #screen-offseason .off-step.is-done > span::after{margin-left:-2px;font-size:8px}
+  #screen-offseason .off-step em{display:none}
+  #screen-offseason .sec-title{margin:20px 0 10px;padding-bottom:9px;gap:0 9px}
+  #screen-offseason .sec-title p{flex-basis:100%;padding-left:2px}
+  #screen-offseason .market-title{font-size:20px}
+  #screen-offseason .market-list,#screen-offseason .review-list{grid-template-columns:minmax(0,1fr)}
+  #screen-offseason .market-player{grid-template-columns:72px minmax(0,1fr) auto;column-gap:12px;padding-right:12px}
+  #screen-offseason .market-bio b{font-size:14.5px}
+  #screen-offseason .market-rating b{font-size:29px}
+  /* 续约操作行：价码占第一行，放走/续约靠在下一行右侧，避免单按钮被挤到首行 */
+  #screen-offseason .renew-actions{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;align-items:center;column-gap:8px;row-gap:8px}
+  #screen-offseason .renew-actions > span{grid-column:1;grid-row:1}
+  #screen-offseason .renew-actions > strong{grid-column:2 / -1;grid-row:1;justify-self:start}
+  #screen-offseason .renew-actions .renew-no{grid-column:4;grid-row:2;justify-self:end;margin-left:0}
+  #screen-offseason .renew-actions .renew-yes{grid-column:5;grid-row:2;justify-self:end}
+  #screen-offseason .market-switch{padding:9px 12px;gap:4px 10px}
+  #screen-offseason .market-switch small{flex-basis:100%;text-align:left}
+  #screen-offseason .draft-list{grid-template-columns:minmax(0,1fr)}
+  #screen-offseason .dra-clock{padding:11px 13px 11px 14px}
+  #screen-offseason .dra-clock em{margin-left:0;flex-basis:100%}
+  #screen-offseason .rafters-card{gap:10px;padding:10px 12px 10px 10px}
+  #screen-offseason .rafters-card .review-face{width:46px;height:54px}
+  #screen-offseason .rafters-card .rb-num{min-width:46px;font-size:30px}
+  #screen-offseason .rafters-card .rb-text b{font-size:14px}
+  #screen-offseason .rafters-card .rb-tag{padding:3px 9px 3px 8px;letter-spacing:.1em;font-size:9.5px}
+  #screen-offseason .off-awards{padding:12px 12px 11px}
+  #screen-offseason .walkon-box{padding:12px 12px 13px}
+  #screen-offseason .review-list .market-player{grid-template-columns:62px minmax(0,1fr) auto;column-gap:10px;padding-right:11px}
+  #screen-offseason .review-list .market-rating b{font-size:28px}
+
+  /* 固定底栏：内容换行，信息行占满，主按钮靠右 */
+  #screen-offseason .off-bar{flex-wrap:wrap;gap:8px 10px;padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+  #screen-offseason .off-bar .off-bar-info{flex:1 1 100%;font-size:11.5px;line-height:1.6}
+  #screen-offseason .off-bar .btn-primary{min-height:46px;min-width:118px;padding-left:20px;font-size:12.5px}
+  #screen-offseason .off-bar .btn-ghost{min-height:40px;padding:0 10px;font-size:11px}
+  #screen-offseason .off-bar .market-alert{flex:1 1 100%;padding:8px 8px 8px 12px}
+
+  /* 穹顶典礼：单列 */
+  #screen-offseason .hc{padding:20px 12px 26px}
+  #screen-offseason .hc h2{font-size:clamp(25px,7.6vw,34px)}
+  #screen-offseason .hc-sub{margin-bottom:18px;font-size:12px}
+  #screen-offseason .hc-cards,#screen-offseason .hc-cards:has(> .hc-card:only-child){grid-template-columns:minmax(0,1fr);max-width:360px;margin:0 auto 20px;gap:12px}
+  #screen-offseason .hc-art{height:150px}
+  #screen-offseason .hc-art::before{width:108px;height:108px}
+  #screen-offseason .hc .btn{width:100%;max-width:300px}
+}
+
+@media (max-width:420px){
+  #screen-trade .trade{padding-left:10px;padding-right:10px}
+  #screen-offseason .offseason{padding-left:10px;padding-right:10px}
+  #screen-trade .offer,#screen-offseason .offer{padding:12px 11px 11px 13px}
+  #screen-trade .of-swap,#screen-offseason .of-swap{grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr);gap:3px}
+  #screen-trade .of-arrow,#screen-offseason .of-arrow{width:18px}
+  #screen-trade .of-bundle,#screen-offseason .of-bundle{padding:8px 4px}
+  #screen-trade .pmini b,#screen-offseason .pmini b{font-size:12px}
+  #screen-trade .pm-meta,#screen-offseason .pm-meta{font-size:9px}
+  #screen-trade .pm-growth,#screen-offseason .pm-growth{font-size:8.5px}
+  #screen-offseason .off-step{padding:0 3px}
+  #screen-offseason .draft-card{padding:11px 12px}
+  #screen-offseason .rafters-card{flex-wrap:wrap;row-gap:6px}
+  #screen-offseason .rafters-card .rb-tag{margin-left:auto}
+  #screen-offseason .award-winner b{white-space:normal}
+}
+
+@media (prefers-reduced-motion:reduce){
+  #screen-offseason .dra-clock span::before{animation:none}
+  #screen-trade .offer:hover,#screen-offseason .offer:hover,#screen-offseason button.market-player:hover,
+  #screen-offseason button.draft-card:hover,#screen-offseason .renew-actions .renew-yes:hover:not(:disabled){transform:none}
+}

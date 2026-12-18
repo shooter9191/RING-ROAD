@@ -64,10 +64,22 @@ function setVars(main, light, dim) {
 export function applyTeamTheme(run) {
   try {
     const primary = paletteOf(run).primary;
-    if (!primary) { applyGoldTheme(); return; }
+    const root = document.documentElement;
+    if (!primary) {
+      root.style.removeProperty('--rb-team');
+      root.style.removeProperty('--rb-team-soft');
+      applyGoldTheme();
+      return;
+    }
     const main = normalize(primary);
-    setVars(main, mix(main, 255, 0.42), rgba(main, 0.16));
+    root.style.setProperty('--rb-team', main);
+    root.style.setProperty('--rb-team-soft', rgba(main, 0.16));
+    // 夜场主题：球队色只做身份点缀，主操作与联赛强调色始终用金。
+    applyGoldTheme();
+    root.dataset.teamAccent = main === GOLD.main ? 'gold' : 'team';
   } catch (e) {
+    document.documentElement.style.removeProperty('--rb-team');
+    document.documentElement.style.removeProperty('--rb-team-soft');
     applyGoldTheme();
   }
 }

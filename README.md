@@ -6,6 +6,13 @@
 
 **线上地址：https://ring-road-13k.pages.dev/**（手机也能玩）
 
+## 视觉系统
+
+全局视觉已升级为 **夜场金旗（深青球馆 / 金动作 / 象牙白） × 王朝画报（暖纸 / 墨青 / 朱红）**：
+比赛与经营操作在夜场里完成，球探报告、终场数据、结算、记录与荣誉落在纸面上。
+所有后续新功能必须按 [docs/ART_DIRECTION.md](docs/ART_DIRECTION.md) 执行；它不是灵感参考，而是与 `AGENTS.md` 同级的交付门槛。
+设计定稿与实际界面样张见 [docs/theme-redesign/README.md](docs/theme-redesign/README.md)。
+
 ## 怎么玩
 
 线上直接开。本地则双击 `开始游戏.cmd`，或者：

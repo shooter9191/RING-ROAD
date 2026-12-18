@@ -1,0 +1,94 @@
+/* =========================================================
+   夜场金旗 · Arena After Dark — 视觉系统 A
+   球场与经营界面的唯一语义：深青球馆、金色主操作、米白正文。
+   球队色只做身份点缀；不再覆盖联赛金。
+   ========================================================= */
+@font-face{font-family:"RT Noto Sans SC";font-style:normal;font-weight:100 900;font-display:swap;src:url(../assets/fonts/noto-sans-sc.woff2) format("woff2")}
+@font-face{font-family:"RT Noto Serif SC";font-style:normal;font-weight:200 900;font-display:swap;src:url(../assets/fonts/noto-serif-sc.woff2) format("woff2")}
+
+:root{
+  --rb-night:#04161d;--rb-night2:#061e26;--rb-panel:#0a252d;--rb-panel2:#0d3038;--rb-panel3:#123b43;
+  --rb-gold:#f7ba46;--rb-gold-hi:#ffe19a;--rb-gold-deep:#bf7a20;--rb-on-gold:#211605;
+  --rb-ivory:#f4e8cf;--rb-on-dark:#eef1e8;--rb-muted:#a8bbb6;--rb-faint:#78928f;
+  --rb-line:rgba(247,186,70,.23);--rb-line2:rgba(244,232,207,.16);
+  --rb-good:#6cd2aa;--rb-bad:#ff8d73;--rb-danger:#ff8d73;
+  --rb-paper:#f4e8cf;--rb-paper2:#ead8b8;--rb-paper3:#e6d2ae;--rb-ink:#10262b;--rb-ink2:#31444a;
+  --rb-ink-muted:#6e6754;--rb-vermilion:#b23926;--rb-rule:rgba(16,38,43,.27);
+  --rb-team:var(--amber);--rb-team-soft:rgba(247,186,70,.16);
+  --rb-sans:"RT Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --rb-serif:"RT Noto Serif SC","Songti SC","SimSun",serif;
+  --rb-num:"Barlow Condensed","Arial Narrow",sans-serif;
+  --rb-shadow:0 26px 70px -24px rgba(0,0,0,.68);
+  --rb-texture:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='190' height='190'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.72' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='190' height='190' filter='url(%23n)' opacity='.48'/%3E%3C/svg%3E");
+  --amber:#f7ba46;--amber2:#ffe19a;--amber-dim:rgba(247,186,70,.16);
+  --bg:#04161d;--bg2:#061e26;--panel:#0a252d;--panel2:#0d3038;--panel3:#123b43;
+  --text:#eef1e8;--dim:#a8bbb6;--dim2:#78928f;--line:rgba(244,232,207,.13);--line2:rgba(244,232,207,.23);
+  --green:#6cd2aa;--red:#ff8d73;--blue:#7ec7d4;
+  --f-body:var(--rb-sans);--f-disp:var(--rb-num);
+}
+
+body{font-family:var(--rb-sans);background-color:var(--rb-night);color:var(--rb-on-dark)}
+body[data-screen=title],body[data-screen=team],body[data-screen=system],body[data-screen=lineup],body[data-screen=season],body[data-screen=game],body[data-screen=bracket],body[data-screen=trade],body[data-screen=offseason],body[data-screen=legacy],body[data-screen=challenge],body[data-screen=chain]{
+  background:
+    radial-gradient(ellipse 760px 500px at 78% -7%,rgba(247,186,70,.23),transparent 65%),
+    radial-gradient(ellipse 850px 620px at 22% 18%,rgba(25,92,102,.35),transparent 72%),
+    linear-gradient(155deg,#04131a 0%,#061e26 48%,#03151b 100%) fixed;
+}
+body::after{content:"";position:fixed;inset:0;z-index:9997;pointer-events:none;opacity:.042;background-image:var(--rb-texture);background-size:190px 190px;mix-blend-mode:overlay}
+
+button,input,select,textarea{font-family:var(--rb-sans)}
+button{border-radius:0}
+button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--rb-gold-hi)!important;outline-offset:3px!important}
+::selection{background:var(--rb-gold);color:var(--rb-on-gold)}
+::-webkit-scrollbar{width:11px;height:11px}
+::-webkit-scrollbar-track{background:#031218}
+::-webkit-scrollbar-thumb{background:#caa057;border:3px solid #031218;border-radius:8px}
+
+/* 通用夜场顶栏 */
+.appbar{background:rgba(4,22,29,.9)!important;border-bottom:1px solid var(--rb-line)!important;backdrop-filter:blur(16px) saturate(1.1)!important;color:var(--rb-on-dark);box-shadow:0 10px 32px -22px #000}
+.appbar .team-badge{border-radius:3px!important;border:1px solid rgba(255,225,154,.45)!important;box-shadow:0 4px 14px -6px #000!important}
+.appbar .appbar-brand b{font-weight:800;color:var(--rb-ivory)}
+.appbar .appbar-brand span{font-family:var(--rb-num);letter-spacing:.16em;color:var(--rb-faint)}
+.appbar .capbar-top b{font-family:var(--rb-num);color:var(--rb-gold-hi);font-size:20px;line-height:1;letter-spacing:.02em}
+.appbar .capbar-top{font-size:10px;letter-spacing:.08em;color:var(--rb-muted);font-family:var(--rb-sans)}
+.appbar .capbar-track{height:4px!important;border-radius:0;background:rgba(244,232,207,.12)}
+.appbar .capbar-track i{background:linear-gradient(90deg,#d7942f,var(--rb-gold-hi))!important;border-radius:0}
+.appbar .capbar-sub{font-family:var(--rb-num);font-size:11px;letter-spacing:.07em;color:var(--rb-muted)}
+.appbar .capbar-top.is-over b,.appbar .capbar-top.is-over em{color:var(--rb-bad)!important}
+.appbar .btn-ghost{font-weight:600;border-radius:2px}
+
+/* 按钮：金是动作，不是散景 */
+.btn{border-radius:2px;font-family:var(--rb-sans);font-weight:700;letter-spacing:.03em;transition:background .16s ease,border-color .16s ease,color .16s ease,transform .16s ease}
+.btn-primary{background:linear-gradient(180deg,#ffd98a 0%,var(--rb-gold) 56%,#e6a33a 100%)!important;color:var(--rb-on-gold)!important;border-color:var(--rb-gold-hi)!important;box-shadow:0 8px 24px -12px rgba(247,186,70,.72),inset 0 1px 0 rgba(255,255,255,.45)!important;font-weight:800!important;text-shadow:0 1px 0 rgba(255,255,255,.25)}
+.btn-primary:hover{filter:brightness(1.06);transform:translateY(-1px)}
+.btn-primary svg,.btn-primary i{color:var(--rb-on-gold)}
+.btn-outline{background:rgba(4,22,29,.32)!important;border-color:rgba(244,232,207,.32)!important;color:var(--rb-ivory)!important;backdrop-filter:blur(4px)}
+.btn-outline:hover{border-color:var(--rb-gold)!important;color:var(--rb-gold-hi)!important;background:rgba(247,186,70,.08)!important}
+.btn-ghost{color:var(--rb-muted)!important}
+.btn-ghost:hover{color:var(--rb-gold-hi)!important;background:rgba(247,186,70,.08)!important}
+.btn-danger{border-color:rgba(255,141,115,.55)!important;color:#ffb5a4!important;background:rgba(255,141,115,.06)!important}
+.btn-xl{clip-path:polygon(0 0,100% 0,calc(100% - 11px) 100%,0 100%);padding-right:38px!important}
+.btn:disabled,.btn[aria-disabled=true]{opacity:.36!important;filter:saturate(.4)!important}
+select,input,textarea{color-scheme:dark}
+
+/* 通用金线节标题；旧版紫色斜杠全部退役 */
+.sec-title,.eyebrow,.trade .tr-head .eyebrow,.legacy .eyebrow{font-style:normal}
+.sec-title h2,.blue-head h3,.sec-head h3{font-family:var(--rb-sans);font-weight:900;letter-spacing:.01em;color:var(--rb-ivory)}
+.sec-title p,.sec-sub{color:var(--rb-muted)}
+.sec-title::before,.sec-head::before,.blue-head::before{content:"";display:inline-block;width:7px;height:16px;background:var(--rb-gold);transform:skewX(-18deg);margin-right:10px;vertical-align:-2px;box-shadow:14px 0 0 rgba(247,186,70,.35)}
+.eyebrow i{background:var(--rb-gold)!important}
+.eyebrow{color:var(--rb-gold-hi)!important;font-style:normal;letter-spacing:.16em;font-family:var(--rb-sans);font-weight:700}
+
+/* 通用面板语法：夜场玻璃、细金线、克制圆角 */
+.panel,.card,.panel-card,.box{border-radius:3px}
+body:not([data-screen=draft]):not([data-screen=result]):not([data-screen=stats]):not([data-screen=codex]):not([data-screen=almanac]):not([data-screen=social]):not([data-screen=changelog]) .modal:not(.paper-modal):not(:has(.pd-panel)):not(:has(.cr-lore)):not(:has(.cr-compile)):not(:has(.cr-paper)){
+  background:linear-gradient(160deg,#0f343d,#09242c);border:1px solid var(--rb-line);color:var(--rb-on-dark);border-radius:3px;box-shadow:var(--rb-shadow)
+}
+body:not([data-screen=draft]):not([data-screen=result]):not([data-screen=stats]):not([data-screen=codex]):not([data-screen=almanac]):not([data-screen=social]):not([data-screen=changelog]) .modal h3{font-weight:800;color:var(--rb-gold-hi)}
+.modal-backdrop{background:rgba(1,10,14,.8)!important;backdrop-filter:blur(5px)}
+.toast-root .toast{background:#102f36!important;border:1px solid rgba(247,186,70,.5)!important;color:var(--rb-ivory)!important;border-radius:2px!important;box-shadow:0 16px 40px -16px #000;font-family:var(--rb-sans);font-weight:600}
+.toast-root .toast.good{border-left:4px solid var(--rb-good)!important}
+.toast-root .toast.bad,.toast-root .toast.warn{border-left:4px solid var(--rb-bad)!important}
+
+/* 自定义滚动条与减少动态 */
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
