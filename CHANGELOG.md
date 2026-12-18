@@ -1,5 +1,12 @@
 # 改动记录
 
+## 2026-12-18 快速模拟也跑 5v5：集锦按整回合演，最后一球接花式运球
+
+- **整场回合数据**（`js/sim/engine.js`）：快进时 `simulateFull` 累积 `game.highlightEvents`，每条事件带发生时的 `onCourt` 五人快照和 5v5 回合脚本 `seq`；`courtEvents` 也补齐 `onCourt`，包含投篮不中、罚球和失误。
+- **集锦按 5v5 回合演**（`js/ui/highlight.js`）：`pickHighlights` 优先取 `highlightEvents`；每条回合先切到当时的场上五人，再调用 `court.directSeq(e.seq, shot)` 跑传球/掩护/空切/跑位/出手，等球场真正空闲再切下一条，不再固定 1.3 秒硬切；没有 `seq` 的旧数据退回单球演出。关闭/跳到最后语义保持不变。
+- **最后一球接新动作**（`js/ui/court-pixel.js`）：新增 `CLUTCH_LIVE_MOVES` / `clutchLiveMove()`，把最后一球的 8 种关键动作映射到 5v5 运球库（变向、拜佛、后撤步、转身、试探步、欧洲步、山姆高德、犹豫步）；`playClutchShot` 给投篮者设置 move/bounce，转身类动作复用 3/4 侧脸、残影、旋转弧线和速度线。
+- **验证**：`tools/check-fixes.mjs` 新增集锦 5v5 演出、300 场快进均带 `seq`/当时五人、最后一球八个动作都接上运球库；`npm test` 全套 13 项通过，`npm run build` 通过（13024 KB）；CDP 实机确认集锦按 5v5 回合跑位、「跳到最后」接最后一球且回放出现，控制台报错 0。
+
 ## 2026-12-18 临场默认中速 + 每场都有最后一球
 
 - **默认中速**（`js/screens/game.js`）：临场每局从「中」档开始，不再从 `localStorage` 读取上一局的速度；慢/中/快仍可当场切换。

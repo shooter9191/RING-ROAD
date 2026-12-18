@@ -940,6 +940,22 @@ export const CLUTCH_MOVE_LABELS = {
   deep: '超远压哨',
 };
 
+// 最后一球直接复用 5v5 的运球动作库，让花式运球、侧身和残影在回放里同样出现。
+export const CLUTCH_LIVE_MOVES = {
+  crossover: 'crossover',
+  hesitate: 'fake_shot',
+  stepback: 'pull_back',
+  spin: 'spin',
+  jab: 'in_out',
+  euro: 'between_legs',
+  dream: 'shamgod',
+  deep: 'hesitation',
+};
+
+export function clutchLiveMove(move) {
+  return CLUTCH_LIVE_MOVES[move] || null;
+}
+
 export function pickClutchMove(player = {}, { points = 2, label = '', clock = 99 } = {}) {
   const look = lookOf(player);
   const sig = look.signature || 'normal';
@@ -1066,6 +1082,7 @@ export function clutchDefenseAnchor(move, reaction, baseX, fadeDrift) {
 function poseClutchDance(rec, now, ph, sw) {
   const { id, k } = rec.clutchDance;
   if (id === 'gather') return poseShoot(0.08, rec.look && rec.look.signature, true);
+  if (rec.clutchLiveMove) return poseDribble(rec, now, ph, sw);
   const t = clamp01(k);
   const p = poseDribble(rec, now, ph, sw);
   const wave = Math.sin(Math.PI * t);
@@ -4314,6 +4331,20 @@ export function playClutchShot({
       shooter.heroShot = true;
       def.heroShot = true;
       shooter.hasBall = T < T_SHOOT;
+      const liveId = clutchLiveMove(move);
+      const liveMove = liveId ? DRIBBLE_MOVES[liveId] : null;
+      if (T < T_APPROACH) {
+        shooter.move = null;
+        shooter.clutchLiveMove = false;
+        shooter.bounce = T / T_APPROACH;
+      } else if (T < T_MOVE_END && liveMove) {
+        shooter.move = { id: liveId, from: 0, bounces: liveMove.bounces, hand0: 1, slow: liveMove.slow || 1 };
+        shooter.bounce = moveK * liveMove.bounces;
+        shooter.clutchLiveMove = true;
+      } else {
+        shooter.move = null;
+        shooter.clutchLiveMove = false;
+      }
       if (T >= T_APPROACH && T < T_MOVE_END) shooter.clutchDance = { id: move, k: moveK };
       else if (T >= T_MOVE_END && T < T_SHOOT) shooter.clutchDance = { id: 'gather', k: gatherK };
       else shooter.clutchDance = null;
@@ -4415,8 +4446,15 @@ export function playClutchShot({
         }
         g.restore();
       }
-      drawSprite(g, def, T, v, { scale: HERO_SCALE, blend: 0.35 });
-      drawSprite(g, shooter, T, v, { scale: HERO_SCALE, blend: 0.35 });
+      for (const rec of [def, shooter]) {
+        drawSprite(g, rec, T, v, { scale: HERO_SCALE, blend: 0.35, resolveOnly: true });
+      }
+      if (shooter.pose?.sideTurn > 0.05) {
+        drawTurnArc(g, shooter, v);
+        drawTurnGhosts(g, shooter, T, v);
+      }
+      drawSprite(g, def, T, v, { scale: HERO_SCALE, freeze: true });
+      drawSprite(g, shooter, T, v, { scale: HERO_SCALE, freeze: true });
       if (T >= releaseAt && !releasedFx) {
         releasedFx = true;
         const rp = shooter.lastBall || [shooter.x + 16, shooter.y - 170];

@@ -5,7 +5,9 @@ import { createPixelCourt } from './court-pixel.js';
 import { Sfx } from './audio.js';
 
 function pickHighlights(g) {
-  const all = (g.events || [])
+  // 快速模拟现在会留下整场完整回合（含投篮不中、罚球、失误和 seq），
+  // 优先用完整回合，老数据退回 g.events。
+  const all = (g.highlightEvents || g.events || [])
     .map((e, i) => ({ e, i }))
     .filter(({ e }) => e && e.side && ['make', 'miss', 'ft', 'to'].includes(e.kind));
   if (!all.length) return [];
@@ -100,6 +102,12 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
     if (ids && ids.length) return ids.map((id) => roster.find((p) => p.id === id)).filter(Boolean);
     return roster.slice(0, 5);
   };
+  const fiveAtEvent = (side, e) => {
+    const roster = (g.rosters && g.rosters[side]) || [];
+    const ids = (e.onCourt && e.onCourt[side]) || [];
+    const five = ids.map((id) => roster.find((p) => p.id === id)).filter(Boolean);
+    return five.length ? five : onCourt(side);
+  };
   if (g.rosters && g.rosters.us && g.rosters.them) {
     // 只放场上 5 人；g.rosters 里还有替补，全塞进去会重叠
     court.update({ us: onCourt('us'), them: onCourt('them'), stamina: {} });
@@ -150,16 +158,39 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
     ticker.querySelector('.hl-play').textContent = PLAY_LABEL[e.kind] || '回合';
     ticker.querySelector('.hl-text').textContent = e.text || '';
 
-    if (e.kind === 'to') {
-      court.setPossession(e.side);
-      Sfx.whistle?.(0.15);
-    } else if (e.by) {
-      // 球权跟着出手走；上一球还没演完就排队，不会把飞行中的球掐掉
-      court.shoot({ side: e.side, by: e.by, made: e.kind === 'make' || (e.kind === 'ft' && e.pts > 0), pts: e.pts || 2 });
-      // 进球 / 打铁声由球场在球到筐那一刻出（court-pixel 的 tick），这里只留提示音
-      if (e.kind !== 'make' && e.kind !== 'miss') Sfx.tick?.(0.2);
+    const shot = e.kind === 'to' ? null : {
+      side: e.side,
+      by: e.by,
+      made: e.kind === 'make' || (e.kind === 'ft' && e.pts > 0),
+      pts: e.pts || (e.kind === 'ft' ? 1 : 2),
+      blocked: /盖掉/.test(e.text || ''),
+      ft: e.kind === 'ft',
+    };
+    if (g.rosters && g.rosters.us && g.rosters.them) {
+      // 用这一球当时的场上五人，别拿比赛结束时的阵容去演前面的回合。
+      court.update({ us: fiveAtEvent('us', e), them: fiveAtEvent('them', e), stamina: {} });
     }
-    timers.push(setTimeout(() => runPlay(i + 1), 1300));
+    let running = false;
+    if (e.seq) running = court.directSeq(e.seq, shot);
+    if (!running) {
+      if (e.kind === 'to') {
+        court.setPossession(e.side);
+        Sfx.whistle?.(0.15);
+      } else if (shot && shot.by) {
+        // 老数据没有 seq 时退回单球演出
+        court.shoot(shot);
+        if (e.kind !== 'make' && e.kind !== 'miss') Sfx.tick?.(0.2);
+      }
+    }
+    // 演完这一回合再切下一球，不按固定 1.3 秒硬切。
+    const waitDone = () => {
+      if (stopped || finished) return;
+      const s = court.state || {};
+      const busy = !!(s.transition || s.director || s.shot || s.pass || s.loose || (s.queue && s.queue.length));
+      if (busy) { timers.push(setTimeout(waitDone, 80)); return; }
+      runPlay(i + 1);
+    };
+    timers.push(setTimeout(waitDone, 60));
   };
 
   skip.onclick = () => { finish(true); skip.disabled = true; };

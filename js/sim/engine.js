@@ -610,8 +610,9 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
   const events = [];
   const courtEvents = [];
   game.courtEvents = courtEvents;
+  const onCourtNow = () => ({ us: [...game.onCourt.us], them: [...game.onCourt.them] });
   const emit = (ev) => {
-    if (ev) { ev.clock = game.clock; ev.q = game.q; events.push(ev); }
+    if (ev) { ev.clock = game.clock; ev.q = game.q; ev.onCourt = onCourtNow(); events.push(ev); }
   };
   const pace = (game.teamRating.us.pace + game.teamRating.them.pace) / 2;
   const secPer = 2880 / (pace * 2);
@@ -645,9 +646,9 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
     if (ev.kind === 'orb') {
       // 连续两次抢到前板时，模拟器在第二次篮板处收尾，仍要演出这一攻。
       const attempt = { ...ev, kind: 'miss', by: ev.shotBy, offensiveBoard: ev.by };
-      courtEvents.push({ ...attempt, seq: possessionSequence(game, side, attempt), clock: Math.max(0, game.clock), q: game.q });
+      courtEvents.push({ ...attempt, seq: possessionSequence(game, side, attempt), onCourt: onCourtNow(), clock: Math.max(0, game.clock), q: game.q });
     } else if (['make', 'miss', 'ft', 'to'].includes(ev.kind)) {
-      courtEvents.push({ ...ev, clock: Math.max(0, game.clock), q: game.q });
+      courtEvents.push({ ...ev, onCourt: onCourtNow(), clock: Math.max(0, game.clock), q: game.q });
     }
     // 每 18 个回合让电脑自己调整一次轮换；按本节累计，保证逐回合临场与整节快进一致
     game.posCount = (game.posCount || 0) + 1;
@@ -776,11 +777,13 @@ export function setTactic(game, side, kind, id) {
 export function simulateFull(game) {
   game.autoManageUs = true;
   game.events = [];
+  game.highlightEvents = [];
   let guard = 0;
   while (game.stage !== 'final' && guard++ < 10) {
     if (game.stage === 'break') nextQuarter(game);
     const evs = simulate(game, { stopAtClutch: false });
     if (Array.isArray(evs)) game.events.push(...evs);
+    if (Array.isArray(game.courtEvents)) game.highlightEvents.push(...game.courtEvents);
     if (game.stage === 'break') nextQuarter(game);
   }
   return game;
