@@ -62,15 +62,15 @@ const MOVES = {
     label: '转身', bounces: 2, switches: [0.5], big: true,
     sample(u, hand) {
       const w = wave(u);
-      const ny = 2.5 * w;
+      const step = Math.sin(Math.PI * u * 2);
       return {
         ball: [hand * 21 * Math.cos(Math.PI * u), arcY(u, 42, 2)],
-        hipX: hand * 3 * Math.sin(Math.PI * u), hipY: 2.5 * w, lean: 0.08 * w,
-        headDx: -hand * 3 * w, headDy: 0,
-        footL: [5 * w, 0], footR: [-5 * w, 0],
-        turnScale: 1 - 0.68 * Math.pow(w, 1.25),
-        ballBehind: u > 0.3 && u < 0.7,
-        ny,
+        hipX: hand * 3.2 * Math.sin(Math.PI * u), hipY: 3.4 * w, lean: 0.1 * w,
+        headDx: hand * 3.4 * step, headDy: -0.8 * w,
+        footL: [7 * w - 8 * step, 0], footR: [-7 * w + 8 * step, 0],
+        faceAway: u > 0.28 && u < 0.72,
+        ballBehind: u > 0.28 && u < 0.72,
+        turn: 1,
       };
     },
   },
@@ -131,8 +131,9 @@ const MOVES = {
         hipX: hand * 2.6 * Math.sin(Math.PI * u), hipY: 2.8 * w, lean: 0.07 * w,
         headDx: -hand * 3 * w, headDy: 0,
         footL: [-4 * w, 0], footR: [4 * w, 0],
-        turnScale: 1 - 0.28 * w,
+        faceAway: u > 0.36 && u < 0.64,
         ballBehind: u > 0.25 && u < 0.75,
+        turn: 1,
       };
     },
   },

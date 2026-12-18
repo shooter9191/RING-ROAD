@@ -1,5 +1,12 @@
 # 改动记录
 
+## 2026-12-18 转身不再纸片翻面：2.5D 背身、镜头位和脚步
+
+- **去掉整图压缩**（`js/ui/court-pixel.js` / `js/ui/dribble-moves.js`）：spin 和 shamgod 不再用 `turnScale` 把整张小人横向压扁；`drawSprite()` 里 turnScale 也限制在 0.88 以上，避免以后再加出纸片人。
+- **背身姿态**（`js/ui/court-pixel.js`）：`spec` 新增 `faceAway`，`poseDribble` 把动作的 `faceAway` 带入姿态；`drawUniform()` 在背身时隐藏真人头像/五官和正面号码，画后脑勺、双耳、盖到后颈的头发和后领缝，头带保留、护目镜不出现。
+- **转身过程**（`js/ui/dribble-moves.js`）：spin 加入轴心脚、交叉步、头先转、肩胯跟进、重心起落和球绕身；shamgod 在球藏到身后时短暂进入背身；两者中段 `ballBehind` 与 `faceAway` 同步。
+- **验证**：`court-motion-check.mjs` 新增花式动作 `turnScale >= 0.88`、spin/shamgod 中段 `faceAway` + `ballBehind`、起终点回到正面等断言；`npm test` 全套 13 项通过，`npm run build` 通过（13012 KB）；CDP 实机捕获 spin/shamgod 中段背身和转回正面。
+
 ## 2026-12-18 运球花式动作：变向、胯下、背后、转身、拜佛和后撤步
 
 - **十种花式运球**（`js/ui/dribble-moves.js` / `js/ui/court-pixel.js`）：新增 `DRIBBLE_MOVES` 动作库——crossover（变向）、double_cross（连续变向）、between_legs（胯下）、behind_back（背后）、spin（转身）、hesitation（犹豫步）、in_out（内外运）、fake_shot（拜佛）、pull_back（后撤步）、shamgod（山姆高德）。`pickDribbleMove()` 用持球人 id、拍数、控球、速度等稳定挑选，同一输入可复现；连续不重复上一套，大动作之间至少隔几拍；`bounceStep()` 按拍点开始/结束动作并自动换手。

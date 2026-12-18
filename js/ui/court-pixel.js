@@ -388,7 +388,7 @@ function spec(o) {
   const hr = o.handR || [13, 27];
   return {
     hipX: 0, hipY, lean, jump: 0, rot: 0, headDx: 0, headDy: 0,
-    runPose: 0, turnScale: 1, ballBehind: false,
+    runPose: 0, turnScale: 1, ballBehind: false, faceAway: false,
     footL: [-11, -U.ankle], footR: [11, -U.ankle],
     toeL: 0, toeR: 0,
     kneeL: 1, kneeR: 1, elbowL: -0.2, elbowR: 0.2,
@@ -497,6 +497,7 @@ function poseDribble(rec, now, ph, sw) {
     if (mp.footR) { pose.footR[0] += mp.footR[0]; pose.footR[1] += mp.footR[1]; }
     pose.turnScale = mp.turnScale == null ? 1 : mp.turnScale;
     pose.ballBehind = !!mp.ballBehind;
+    pose.faceAway = !!mp.faceAway;
     pose.ball = [x, y];
   }
   // 手腕下压、松开、迎球。另一只手护球，变向时两臂交换职责。
@@ -1484,6 +1485,7 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
   const shoe = tones(sty.shoe);
   const tight = tones('#252537');
   const foot = rec.pose;
+  const away = !!foot.faceAway;
   const poly = (points, color, border = 0) => fillPoly(g, points, color, border ? ink : null, border);
   const line = (points, color, width) => strokePoly(g, points, width, color);
   const disc = (p, r, color, border = 0) => oval(g, p[0], p[1], r, r, color, border ? ink : null, border);
@@ -1616,16 +1618,40 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
     line([[sign*(w-1),-17],[sign*(w-2),-10],[sign*(w-1),-5]],kit[0],1.75);
   }
   line([[-w+1,-4],[0,-3],[w-1,-4]],kit[0],1.5);
-  g.scale(dir,1);
-  g.fillStyle = edge;
-  g.fillRect(-7,-24,3,1.5);
-  g.fillRect(5,-24,2,2);
-  drawDigits(g,rec.num,0,-14,kit[0],2);
-  drawDigits(g,rec.num,0,-15,edge,2);
+  if (!away) {
+    g.scale(dir,1);
+    g.fillStyle = edge;
+    g.fillRect(-7,-24,3,1.5);
+    g.fillRect(5,-24,2,2);
+    drawDigits(g,rec.num,0,-14,kit[0],2);
+    drawDigits(g,rec.num,0,-15,edge,2);
+  } else {
+    // 背身时球衣只留一条后领缝，不把正面号码带到背面。
+    g.strokeStyle = kit[0]; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(0,-29); g.lineTo(0,-8); g.stroke();
+  }
   g.restore();
 
   const [x,y] = j.head;
-  if (face?.img?.naturalWidth) {
+  if (away) {
+    // 2.5D 背身：用后脑勺、双耳和盖到后颈的头发代替正面五官照片。
+    const r = U.headR * 1.06;
+    hairBack(g,x,y,r,sty,1,1);
+    drawHead(g,x,y,r,sty.jaw,flesh[2],1);
+    oval(g,x-r*.86,y+r*.08,r*.16,r*.24,flesh[1]);
+    oval(g,x+r*.86,y+r*.08,r*.16,r*.24,flesh[1]);
+    if (sty.hair !== 'bald') {
+      g.beginPath();
+      g.ellipse(x,y-r*.05,r*.88,r*.9,0,Math.PI,Math.PI*2);
+      g.lineTo(x+r*.78,y+r*.28);
+      g.quadraticCurveTo(x,y+r*.42,x-r*.78,y+r*.28);
+      g.closePath();
+      g.fillStyle = sty.hairColor; g.fill();
+      g.lineWidth = 1; g.strokeStyle = OUTLINE; g.stroke();
+    }
+    hairFront(g,x,y,r,sty,1,1);
+    if (look.accessory === 'headband') drawHeadAcc(g,x,y,r,look,kit[2],kit[1],1,1);
+  } else if (face?.img?.naturalWidth) {
     const [,sx,sy,sw,sh,,top = 10] = face;
     const width = id === 'p075' ? 20 : 18;
     g.imageSmoothingEnabled = false;
@@ -1676,7 +1702,7 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   g.save();
   g.translate(cx, cy);
   if (sp.rot) g.rotate(sp.rot);
-  g.scale(dir * s * b.ws * (sp.turnScale || 1), s * b.hs);
+  g.scale(dir * s * b.ws * Math.max(0.88, Math.min(1, Number(sp.turnScale) || 1)), s * b.hs);
   g.lineCap = 'round';
   g.lineJoin = 'round';
   drawUniform(g, rec, j, b, sty, look, dir);

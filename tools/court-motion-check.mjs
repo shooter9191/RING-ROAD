@@ -800,6 +800,7 @@ console.log('✓ 速率档案、卡位防抽搐与空位快出手');
       assert.ok(s && s.ball.every(Number.isFinite), `${id} 球路有效`);
       assert.ok(s.ball[0] >= -36 && s.ball[0] <= 30, `${id} 球不飞出场外`);
       assert.ok(s.ball[1] <= -3 && s.ball[1] >= -72, `${id} 球不穿过地板`);
+      assert.ok((s.turnScale ?? 1) >= 0.88, `${id} 转身不压扁整张图`);
     }
     for (const hand of [-1, 1]) {
       const s0 = sampleDribbleMove(id, 0, hand);
@@ -825,5 +826,11 @@ console.log('✓ 速率档案、卡位防抽搐与空位快出手');
   }
   assert.ok(picked > 30 && skipped > 20, '花式不是每拍都出');
   assert.ok(seen.size >= 5, '花式动作有变化');
+  for (const id of ['spin', 'shamgod']) {
+    const s = sampleDribbleMove(id, 0.5, 1);
+    assert.ok(s.faceAway && s.turn === 1, `${id} 中段进入背身`);
+    assert.ok(s.ballBehind, `${id} 背身时球在身后`);
+    assert.ok(!sampleDribbleMove(id, 0, 1).faceAway && !sampleDribbleMove(id, 1, 1).faceAway, `${id} 起终点回到正面`);
+  }
   console.log('✓ 运球花式动作库与选动作');
 }
