@@ -4,8 +4,9 @@
 
 - **侧脸替换背身**（`js/ui/court-pixel.js` / `js/ui/dribble-moves.js`）：spin 和 shamgod 中段去掉整块后脑勺和整图 `turnScale` 压扁，改用 `sideTurn` 驱动 3/4 侧脸：头部横向收窄、正面头像淡出，叠画单眼、鼻梁、耳朵、嘴和胡须；头带保留，护目镜不在背面出现。
 - **残影与速度线**（`js/ui/court-pixel.js`）：侧身时在身后叠两层半透明残影（朝反方向错开并横向拉伸 5%/10%）、脚底画旋转弧线、球旁拉速度线；侧身窗口约 0.1–0.15 秒，只覆盖转身中段。
+- **放慢转身**（`js/ui/dribble-moves.js` / `js/ui/court-pixel.js`）：spin 放慢 1.5 倍、shamgod 放慢 1.35 倍；侧身改成有保持段的平台，而不是正弦一帧闪过，中段停住让人看清单眼侧脸和残影。
 - **号码与手臂**：侧身时正面号码朝转身方向偏移并收窄；手臂前后分层，避免转身时挡脸或压成纸片。
-- **验证**：`court-motion-check.mjs` 更新为断言 spin/shamgod 中段 `sideTurn` 接近 1、球在身后且起终点回正，所有花式动作 `turnScale >= 0.88`；`npm test` 全套 13 项通过，`npm run build` 通过（13018 KB）；CDP 实机捕获 spin/shamgod 中段 3/4 侧脸、残影和转回正面。
+- **验证**：`court-motion-check.mjs` 更新为断言 spin/shamgod 中段 `sideTurn` 接近 1 且有理持段、球在身后且起终点回正，所有花式动作 `turnScale >= 0.88`，spin/shamgod 速度放慢；`npm test` 全套 13 项通过，`npm run build` 通过（13019 KB）；CDP 实机捕获 spin/shamgod 中段 3/4 侧脸、残影和转回正面。
 
 ## 2026-12-18 运球花式动作：变向、胯下、背后、转身、拜佛和后撤步
 

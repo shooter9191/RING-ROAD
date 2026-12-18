@@ -8,8 +8,9 @@ export const UPDATES = [
     "details": [
       "侧脸替换背身：spin 和 shamgod 中段不再整块画后脑勺，也不再用 turnScale 把整图压扁；改为将头部横向收窄，正面头像淡出，叠画 3/4 侧脸（单眼、鼻梁、耳朵、嘴和胡须），头带保留、护目镜不在背面出现。",
       "残影和速度线：持球人转到侧身时在身后留下两层半透明残影（朝反方向错开并横向拉伸 5%/10%），脚底画一段旋转弧线，球旁拉三条速度线；侧身窗口约 0.1–0.15 秒，只盖住转身中段，不起终点。",
+      "放慢转身：spin 放慢 1.5 倍、shamgod 放慢 1.35 倍，侧身改成有保持段的平台，而不是正弦一帧闪过；中段能停住看清单眼侧脸和残影，再转回正面。",
       "号码跟着转：正面球衣号码在侧身时朝转身方向偏移并收窄，不再正对镜头贴上去；手臂改为前后分层，转身时不会挡脸或压成纸片。",
-      "验证：court-motion-check 更新为断言 spin/shamgod 中段 sideTurn 接近 1、球在身后且起终点回正，所有花式动作 turnScale 不低于 0.88；npm test 全套 13 项通过，npm run build 通过（13018 KB）；CDP 实机捕获 spin/shamgod 中段 3/4 侧脸、残影和转回正面画面。"
+      "验证：court-motion-check 更新为断言 spin/shamgod 中段 sideTurn 接近 1 且有理持段、球在身后且起终点回正，所有花式动作 turnScale 不低于 0.88，spin/shamgod 速度放慢；npm test 全套 13 项通过，npm run build 通过（13019 KB）；CDP 实机捕获 spin/shamgod 中段 3/4 侧脸、残影和转回正面画面。"
     ]
   },
   {

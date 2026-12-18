@@ -521,7 +521,8 @@ function bounceStep(rec, dt, audible, canMove = true) {
   const speed = Math.hypot(rec.vx, rec.vy);
   const prev = rec.bounce || 0;
   const prof = rec.speedProfile || athleteProfile(rec.p);
-  rec.bounce = prev + dt * dribbleCadence(speed, prof.handle, !!(rec.burst || rec.gather));
+  const slow = rec.move ? (rec.move.slow || 1) : 1;
+  rec.bounce = prev + dt * dribbleCadence(speed, prof.handle, !!(rec.burst || rec.gather)) / slow;
   const curFloor = Math.floor(rec.bounce);
   const crossed = curFloor !== Math.floor(prev);
   if (rec.move) {
@@ -551,7 +552,7 @@ function bounceStep(rec, dt, audible, canMove = true) {
     });
     if (id && DRIBBLE_MOVES[id]) {
       const m = DRIBBLE_MOVES[id];
-      rec.move = { id, from: rec.bounce, bounces: m.bounces, hand0: rec.hand || 1 };
+      rec.move = { id, from: rec.bounce, bounces: m.bounces, hand0: rec.hand || 1, slow: m.slow || 1 };
       rec.moveCount = (rec.moveCount || 0) + 1;
       rec.nextMoveBounce = rec.bounce + (m.big ? 3 : 2);
       rec.cross = false;
