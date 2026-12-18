@@ -11,9 +11,9 @@ import { el } from './dom.js';
 import { appearanceId, lookOf } from '../data/player-looks.js';
 import { VIRTUAL_ATLAS } from '../data/virtual-face.js';
 import { FACE_ATLAS } from '../data/face-atlas.js';
-import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { Sfx } from './audio.js';
 import { createPlay, spacing, spreadTargets, separatePlayers, startBreak } from './court-play.js';
+import { DRIBBLE_MOVES, moveFinalHand, moveHandAt, sampleDribbleMove, pickDribbleMove, signatureMoveFor } from './dribble-moves.js';
 
 const W = 640;
 const H = 360;
@@ -387,7 +387,7 @@ function spec(o) {
   const hr = o.handR || [13, 27];
   return {
     hipX: 0, hipY, lean, jump: 0, rot: 0, headDx: 0, headDy: 0,
-    runPose: 0,
+    runPose: 0, turnScale: 1, ballBehind: false, motionBlur: 0,
     footL: [-11, -U.ankle], footR: [11, -U.ankle],
     toeL: 0, toeR: 0,
     kneeL: 1, kneeR: 1, elbowL: -0.2, elbowR: 0.2,
@@ -442,30 +442,47 @@ function poseRun(gait, ph, amt = 1, sw = 12.5, strideScale = 1) {
   });
 }
 
+export function turnBlurAt(u) {
+  const t = Math.max(0, Math.min(1, Number(u) || 0));
+  if (t <= 0 || t >= 1) return 0;
+  return Math.pow(Math.sin(Math.PI * t), 0.35);
+}
+
 // 一拍从掌心出发，半拍落地，再弹回掌心。手只在接触时跟球，不能伸到地板。
 function poseDribble(rec, now, ph, sw) {
   const speed = Math.hypot(rec.vx || 0, rec.vy || 0);
   const drive = rec.burst || rec.gather;
   const run = rec.moving ? poseRun(rec.gait, ph, 0.96, sw, rec.runStride || 1) : null;
+  const mv = rec.move && DRIBBLE_MOVES[rec.move.id] ? rec.move : null;
+  const mu = mv ? Math.max(0, Math.min(1, (rec.bounce - mv.from) / mv.bounces)) : 0;
   const cycle = rec.bounce ?? (now / 505 + ph);
   const t = cycle % 1;
-  const side = rec.hand || 1;
-  const change = rec.cross ? smooth(0.12, 0.88, t) : 0;
+  const side = mv ? moveHandAt(mv.id, mu, mv.hand0) : (rec.hand || 1);
+  const change = !mv && rec.cross ? smooth(0.12, 0.88, t) : 0;
   const shift = side * (1 - 2 * change);
   const u = Math.abs(2 * t - 1);
   const height = u * (2 - u);
   const low = drive || rec.cross;
   const floor = 4 / (SPRITE * (rec.body?.hs || 1));
-  const y = -floor - ((low ? 39 : 46) - floor) * height;
+  let y = -floor - ((low ? 39 : 46) - floor) * height;
   const lead = Math.min(1, speed / 43);
-  const x = shift * (21 + 4 * (1 - height)) + 4 * lead;
+  let x = shift * (21 + 4 * (1 - height)) + 4 * lead;
+  let mp = null;
+  if (mv) {
+    mp = sampleDribbleMove(mv.id, mu, mv.hand0);
+    if (mp) {
+      x = mp.ball[0] + 4 * lead;
+      const hy = (mp.ball[1] + 46) / 42;
+      y = -(low ? 39 : 46) + hy * ((low ? 39 : 46) - floor);
+    }
+  }
   const pose = spec({
     hipY: (run ? run.hipY : -45) + (low ? 5 : 1) + 2.6 * (1 - height),
     hipX: (run ? run.hipX : 0) + 3.4 * shift,
     lean: 0.09 + 0.1 * lead + (low ? 0.07 : 0) + 0.05 * shift,
     headDx: -2 * shift, headDy: 0.8 * (1 - height),
-    footL: run ? run.footL : [-15, -U.ankle],
-    footR: run ? run.footR : [13, -U.ankle],
+    footL: run ? run.footL.slice() : [-15, -U.ankle],
+    footR: run ? run.footR.slice() : [13, -U.ankle],
     handL: [-sw-4, 16], handR: [sw+8, 12], elbowL: -1, elbowR: 1,
     kneeL: 1, kneeR: 1, ball: [x, y],
   });
@@ -478,12 +495,22 @@ function poseDribble(rec, now, ph, sw) {
     pose.armUpR = run.armUpR; pose.armForeR = run.armForeR;
     pose.runPose = 1;
   }
+  if (mp) {
+    pose.hipX += mp.hipX || 0; pose.hipY += mp.hipY || 0; pose.lean += mp.lean || 0;
+    pose.headDx += mp.headDx || 0; pose.headDy += mp.headDy || 0;
+    if (mp.footL) { pose.footL[0] += mp.footL[0]; pose.footL[1] += mp.footL[1]; }
+    if (mp.footR) { pose.footR[0] += mp.footR[0]; pose.footR[1] += mp.footR[1]; }
+    pose.ballBehind = !!mp.ballBehind;
+    pose.motionBlur = mp.turn ? turnBlurAt(mu) : 0;
+    pose.ball = [x, y];
+  }
   // 手腕下压、松开、迎球。另一只手护球，变向时两臂交换职责。
   for (const sign of [-1, 1]) {
     const hand = sign > 0 ? pose.handR : pose.handL;
     const active = (1 + sign * shift) / 2;
     hand[0] += (x - hand[0]) * active;
-    const wrist = -(low ? 45 : 52) + 7 * (1 - height) + 2 * Math.sin(2 * Math.PI * t);
+    const wrist = mp ? Math.max(-60, Math.min(-38, y - 6))
+      : -(low ? 45 : 52) + 7 * (1 - height) + 2 * Math.sin(2 * Math.PI * t);
     hand[1] += (wrist - hand[1]) * active;
     // 持球手保留 IK 跟球；另一只手用 FK 跟着步频摆，不跟着胸口附近的手位翻肘。
     if (run) {
@@ -494,37 +521,87 @@ function poseDribble(rec, now, ph, sw) {
   return pose;
 }
 
-function bounceStep(rec, dt, audible) {
+function bounceStep(rec, dt, audible, canMove = true) {
   const speed = Math.hypot(rec.vx, rec.vy);
   const prev = rec.bounce || 0;
   const prof = rec.speedProfile || athleteProfile(rec.p);
-  rec.bounce = prev + dt * dribbleCadence(speed, prof.handle, !!(rec.burst || rec.gather));
-  if (Math.floor(rec.bounce) === Math.floor(prev)) return;
+  const slow = rec.move ? (rec.move.slow || 1) : 1;
+  rec.bounce = prev + dt * dribbleCadence(speed, prof.handle, !!(rec.burst || rec.gather)) / slow;
+  const curFloor = Math.floor(rec.bounce);
+  const crossed = curFloor !== Math.floor(prev);
+  if (rec.move) {
+    if (rec.gather || rec.shooting || rec.exchange) {
+      rec.move = null;
+      rec.cross = false;
+    } else if (rec.bounce - rec.move.from >= rec.move.bounces) {
+      rec.hand = moveFinalHand(rec.move.id, rec.move.hand0);
+      rec.lastMove = rec.move.id;
+      rec.move = null;
+      if (crossed && audible) Sfx.dribble?.(rec.burst || rec.gather ? 0.55 : 0.42);
+      return null;
+    } else {
+      if (crossed && audible) Sfx.dribble?.(rec.burst || rec.gather ? 0.55 : 0.42);
+      return null;
+    }
+  }
+  if (!crossed) return null;
   if (audible) Sfx.dribble?.(rec.burst || rec.gather ? 0.55 : 0.42);
   if (rec.cross) rec.hand = -(rec.hand || 1);
+  let started = null;
+  if (canMove && !rec.gather && !rec.shooting && !rec.exchange
+      && curFloor >= (rec.nextMoveBounce || 0)) {
+    const pos = rec.p?.pos || rec.pos || 'SF';
+    const id = pickDribbleMove(`${rec.id}:${curFloor}:${rec.moveCount || 0}:${rec.hand || 1}`, {
+      handle: prof.handle, pos, moving: !!rec.moving, speed, last: rec.lastMove,
+      signature: signatureMoveFor(rec.id, pos),
+    });
+    if (id && DRIBBLE_MOVES[id]) {
+      const m = DRIBBLE_MOVES[id];
+      rec.move = { id, from: rec.bounce, bounces: m.bounces, hand0: rec.hand || 1, slow: m.slow || 1 };
+      rec.moveCount = (rec.moveCount || 0) + 1;
+      rec.nextMoveBounce = rec.bounce + (m.big ? 3 : 2);
+      rec.cross = false;
+      started = id;
+    }
+  }
   // 急变向优先换手，普通推进隔几拍调整一次，静止时只做护球。
-  const lane = Math.sign(rec.vy) * rec.dir;
-  rec.cross = !rec.cross && speed > 9 && ((Math.abs(rec.vy) > 14 && lane !== (rec.hand || 1))
-    || Math.floor(rec.bounce) % (rec.burst ? 2 : 3) === 2);
+  if (!started) {
+    const lane = Math.sign(rec.vy) * rec.dir;
+    rec.cross = !rec.cross && speed > 9 && ((Math.abs(rec.vy) > 14 && lane !== (rec.hand || 1))
+      || Math.floor(rec.bounce) % (rec.burst ? 2 : 3) === 2);
+  }
+  return started;
 }
 
-function poseDefendMove(rec, now, ph) {
+export function poseDefendMove(rec, now, ph) {
   const pose = poseDefend(now, ph, rec);
   const cyc = defenseStepCycle(rec.gait || 0);
-  pose.hipY = -42 + cyc.bob;
-  pose.hipX = Math.sin(cyc.phase) * 1.7;
-  pose.lean = 0.14;
-  pose.headDx = -1.5;
+  const close = !!rec.defCloseout;
+  pose.hipY = (close ? -40.5 : -42) + cyc.bob * (close ? 0.7 : 1);
+  pose.hipX = Math.sin(cyc.phase) * (close ? 1.1 : 1.7);
+  pose.lean = (close ? 0.2 : 0.14) + (rec.defLean || 0) * 0.6;
+  pose.headDx = close ? -2.5 : -1.5;
   pose.footL = cyc.footL;
   pose.footR = cyc.footR;
   pose.toeL = cyc.toeL;
   pose.toeR = cyc.toeR;
+  if (close) {
+    // Closeout：脚步小碎步压上去，一只手举起封投、另一只手张开封路。
+    const shX = Math.sin(pose.lean) * (U.torso - 2);
+    const shY = pose.hipY - U.torso + 2;
+    pose.handL = [shX - 18, shY + 5];
+    pose.handR = [shX + 16, shY - 18];
+    pose.elbowL = -0.45;
+    pose.elbowR = 0.35;
+  }
   return pose;
 }
 
 function poseDefend(now, ph, rec = {}) {
-  const sh = Math.sin(now / 270 + ph * 6.283);
-  const up = Math.sin(now / 490 + ph * 4);
+  // 站定防守只做轻微重心呼吸；不断大幅摇摆会像原地抽搐。
+  const calm = rec.moving ? 1 : 0.42;
+  const sh = Math.sin(now / 300 + ph * 6.283) * calm;
+  const up = Math.sin(now / 520 + ph * 4) * calm;
   const dl = rec.defLean || 0;
   const dx = rec.defHipX || 0;
   const sw = (rec.body && rec.body.shoulderW) || 12.5;
@@ -606,6 +683,19 @@ function poseContest(k, block = false, hero = false) {
     handL: [-20 - (hero ? 6 : 0), 16 - (hero ? 8 : 0)],
     handR: [14, 18 - up * (block ? 58 : (hero ? 52 : 46))],
     kneeL: 1, kneeR: 1,
+  });
+}
+
+export function poseSteal(k) {
+  const kc = clamp01(k);
+  const lunge = Math.sin(Math.PI * kc);
+  return spec({
+    hipY: -43 - lunge * 3, hipX: lunge * 6,
+    lean: 0.18 + lunge * 0.16, headDx: lunge * 3,
+    footL: [-16 - lunge * 6, -U.ankle], footR: [15 + lunge * 8, -U.ankle],
+    handL: [-22 - lunge * 10, 14 - lunge * 4],
+    handR: [18 + lunge * 28, -4 - lunge * 8],
+    kneeL: 1, kneeR: 1, elbowL: -0.55, elbowR: 0.35,
   });
 }
 
@@ -751,6 +841,11 @@ function targetPose(rec, now) {
       if (p) return p;
     } else rec.drama = null;
   }
+  if (rec.steal) {
+    const k = (now - rec.steal.t0) / (rec.steal.dur || 520);
+    if (k < 1) return poseSteal(k);
+    rec.steal = null;
+  }
   if (rec.contesting) {
     const k = rec.forceContestK != null
       ? rec.forceContestK
@@ -880,6 +975,22 @@ export const CLUTCH_MOVE_LABELS = {
   deep: '超远压哨',
 };
 
+// 最后一球直接复用 5v5 的运球动作库，让花式运球、侧身和残影在回放里同样出现。
+export const CLUTCH_LIVE_MOVES = {
+  crossover: 'crossover',
+  hesitate: 'fake_shot',
+  stepback: 'pull_back',
+  spin: 'spin',
+  jab: 'in_out',
+  euro: 'between_legs',
+  dream: 'shamgod',
+  deep: 'hesitation',
+};
+
+export function clutchLiveMove(move) {
+  return CLUTCH_LIVE_MOVES[move] || null;
+}
+
 export function pickClutchMove(player = {}, { points = 2, label = '', clock = 99 } = {}) {
   const look = lookOf(player);
   const sig = look.signature || 'normal';
@@ -1006,6 +1117,7 @@ export function clutchDefenseAnchor(move, reaction, baseX, fadeDrift) {
 function poseClutchDance(rec, now, ph, sw) {
   const { id, k } = rec.clutchDance;
   if (id === 'gather') return poseShoot(0.08, rec.look && rec.look.signature, true);
+  if (rec.clutchLiveMove) return poseDribble(rec, now, ph, sw);
   const t = clamp01(k);
   const p = poseDribble(rec, now, ph, sw);
   const wave = Math.sin(Math.PI * t);
@@ -1382,6 +1494,7 @@ function drawHeadAcc(g, hx, hy, r, look, jersey, trim, dir, ow) {
   }
 }
 
+
 /**
  * 画一个小人。view = { z, ox, oy }：设备像素 = 世界坐标 × z + (ox, oy)。
  * 圆头线条 + 实心色块 + 一圈深色描边，镜头怎么推近都是干净的。
@@ -1559,28 +1672,34 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
   }
   line([[-w+1,-4],[0,-3],[w-1,-4]],kit[0],1.5);
   g.scale(dir,1);
-  g.fillStyle = edge;
-  g.fillRect(-7,-24,3,1.5);
-  g.fillRect(5,-24,2,2);
-  drawDigits(g,rec.num,0,-14,kit[0],2);
-  drawDigits(g,rec.num,0,-15,edge,2);
+  const paintChest = () => {
+    g.fillStyle = edge;
+    g.fillRect(-7,-24,3,1.5);
+    g.fillRect(5,-24,2,2);
+    drawDigits(g,rec.num,0,-14,kit[0],2);
+    drawDigits(g,rec.num,0,-15,edge,2);
+  };
+  paintChest();
   g.restore();
 
   const [x,y] = j.head;
-  if (face?.img?.naturalWidth) {
-    const [,sx,sy,sw,sh,,top = 10] = face;
-    const width = id === 'p075' ? 20 : 18;
-    g.imageSmoothingEnabled = false;
-    g.drawImage(face.img,sx,sy,sw,sh,x-width/2,y-top,width,width*sh/sw);
-  } else {
-    const r = U.headR * 1.06;
-    hairBack(g,x,y,r,sty,1,1);
-    drawHead(g,x,y,r,sty.jaw,flesh[2],1);
-    oval(g,x-r*.86,y+r*.08,r*.16,r*.24,flesh[1]);
-    drawFace(g,x,y,r,sty,flesh[2],1,!!(rec.shooting || rec.contesting));
-    hairFront(g,x,y,r,sty,1,1);
-    drawHeadAcc(g,x,y,r,look,kit[2],kit[1],1,1);
-  }
+  const r = U.headR * 1.06;
+  const drawFrontHead = () => {
+    if (face?.img?.naturalWidth) {
+      const [,sx,sy,sw,sh,,top = 10] = face;
+      const width = id === 'p075' ? 20 : 18;
+      g.imageSmoothingEnabled = false;
+      g.drawImage(face.img,sx,sy,sw,sh,x-width/2,y-top,width,width*sh/sw);
+    } else {
+      hairBack(g,x,y,r,sty,1,1);
+      drawHead(g,x,y,r,sty.jaw,flesh[2],1);
+      oval(g,x-r*.86,y+r*.08,r*.16,r*.24,flesh[1]);
+      drawFace(g,x,y,r,sty,flesh[2],1,!!(rec.shooting || rec.contesting));
+      hairFront(g,x,y,r,sty,1,1);
+      drawHeadAcc(g,x,y,r,look,kit[2],kit[1],1,1);
+    }
+  };
+  drawFrontHead();
   if (runningLayers) arm(layers.outer);
   else {
     arm('R');
@@ -1608,6 +1727,7 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
     // 身体有惯性，篮球触地的反弹不能被低通滤掉。
     if (rec.hasBall && Array.isArray(target.ball)) rec.pose.ball = target.ball;
   }
+  if (opt.resolveOnly) return;
   const sp = rec.pose;
   const j = jointsOf(sp, b);
   const shrink = Math.max(0.28, 1 - sp.jump * s0 * b.hs / 76);
@@ -1615,14 +1735,18 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
     oval(g, cx, cy + s, 17 * b.ws * s * shrink, 3.8 * s * shrink, 'rgba(22,10,8,.21)');
     oval(g, cx, cy + s, 11 * b.ws * s * shrink, 2.4 * s * shrink, 'rgba(20,9,7,.26)');
   }
+  const baseAlpha = g.globalAlpha;
+  if (opt.alpha != null) g.globalAlpha = baseAlpha * opt.alpha;
   g.save();
   g.translate(cx, cy);
   if (sp.rot) g.rotate(sp.rot);
-  g.scale(dir * s * b.ws, s * b.hs);
+  const stretch = Math.max(0.88, Math.min(1.16, Number(opt.stretchX) || 1));
+  g.scale(dir * s * b.ws * Math.max(0.88, Math.min(1, Number(sp.turnScale) || 1)) * stretch, s * b.hs);
   g.lineCap = 'round';
   g.lineJoin = 'round';
   drawUniform(g, rec, j, b, sty, look, dir);
   g.restore();
+  if (opt.alpha != null) g.globalAlpha = baseAlpha;
 
   // 球的位置（运球 / 出手前）和头顶位置（名字标签用）都交给外面
   if (sp.ball) {
@@ -1648,6 +1772,76 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
     rec.x + j.head[0] * s0 * b.ws * dir,
     rec.y + (j.head[1] - U.headR - lift) * s0 * b.hs,
   ];
+}
+
+/** 转身时脚底扫出的一段弧线，给观众一个“人在转”的地面参照。 */
+function drawTurnArc(g, rec, view) {
+  const blur = Number(rec.pose?.motionBlur) || 0;
+  if (!(blur > 0.05)) return;
+  const z = view.z || 1;
+  const dir = rec.dir || 1;
+  const px = rec.x * z + view.ox;
+  const py = rec.y * z + view.oy;
+  const rx = 22 * z, ry = 7.5 * z;
+  const spin = (rec.bounce || 0) * Math.PI * 1.4;
+  const start = spin;
+  const span = Math.PI * 1.4;
+  const end = start + dir * span;
+  const color = rec.side === 'us' ? '#ffe0a8' : '#ffc9a8';
+  g.save();
+  g.globalAlpha = 0.5 * blur;
+  g.strokeStyle = color;
+  g.lineWidth = Math.max(1, 1.6 * z);
+  g.lineCap = 'round';
+  g.beginPath();
+  if (dir >= 0) g.ellipse(px, py, rx, ry, 0, start, end, false);
+  else g.ellipse(px, py, rx, ry, 0, start, start - span, true);
+  g.stroke();
+  const th = end;
+  const ax = px + Math.cos(th) * rx;
+  const ay = py + Math.sin(th) * ry;
+  g.fillStyle = color;
+  g.globalAlpha = 0.7 * blur;
+  g.beginPath();
+  g.moveTo(ax, ay);
+  g.lineTo(ax - dir * 4.5 * z, ay - 2.4 * z);
+  g.lineTo(ax - dir * 4.5 * z, ay + 2.4 * z);
+  g.closePath();
+  g.fill();
+  g.restore();
+}
+
+/** 全身运动模糊：多层整身残影 + 水平速度线，转身全程都有，不做侧脸翻面。 */
+function drawTurnGhosts(g, rec, now, view) {
+  const blur = Number(rec.pose?.motionBlur) || 0;
+  if (!(blur > 0.05)) return;
+  const dir = rec.dir || 1;
+  const z = view.z || 1;
+  const cx = rec.x * z + view.ox;
+  const cy = rec.y * z + view.oy;
+  const layers = [
+    { alpha: 0.09 * blur, dx: -dir * 17 * blur, dy: 0.9, stretch: 1.13 },
+    { alpha: 0.16 * blur, dx: -dir * 10.5 * blur, dy: 0.5, stretch: 1.09 },
+    { alpha: 0.27 * blur, dx: -dir * 5 * blur, dy: 0.2, stretch: 1.05 },
+  ];
+  for (const layer of layers) {
+    drawSprite(g, { ...rec, x: rec.x + layer.dx, y: rec.y + layer.dy }, now, view, {
+      freeze: true, noShadow: true, alpha: layer.alpha, stretchX: layer.stretch,
+    });
+  }
+  const color = rec.side === 'us' ? '#ffe0a8' : '#ffc9a8';
+  g.save();
+  g.lineCap = 'round';
+  g.strokeStyle = color;
+  for (const [dy, len, alpha] of [[-24, 26, 0.16], [-40, 34, 0.12], [-56, 24, 0.09]]) {
+    g.globalAlpha = alpha * blur;
+    g.lineWidth = Math.max(1, 2.2 * z);
+    g.beginPath();
+    g.moveTo(cx - dir * 7 * z, cy + dy * z);
+    g.lineTo(cx - dir * (7 + len) * z, cy + dy * z + (dir * 1.5 * z));
+    g.stroke();
+  }
+  g.restore();
 }
 
 /* ---------- 球 ---------- */
@@ -2030,6 +2224,7 @@ export function createPixelCourt(host, opts = {}) {
           pose: null, moving: false, defending: false, onBall: false,
           shooting: false, contesting: false, hasBall: false,
           ball: null, lastBall: null, headTop: null,
+          move: null, lastMove: '', moveCount: 0, nextMoveBounce: 0,
         };
         state.players.set(key, rec);
       }
@@ -2162,7 +2357,7 @@ export function createPixelCourt(host, opts = {}) {
 
   const DIRECTOR_MS = { pass: 650, to: 700 };
   const BEAT_MAX_MS = 2600;   // 无球跑位到位就结束这一拍，跑不到位最多等这么久
-  const beatTempo = () => Math.max(0.85, Math.min(1.6, state.pace || 1));
+  const beatTempo = () => Math.max(0.85, Math.min(opts.highlight ? 2.4 : 1.6, state.pace || 1));
 
   // 每拍只等这一拍真正要做动作的人（掩护、空切、接球点），其他人可以边走边接下一拍。
   // 时间按当前距离和球员自己的速度估算，快后卫早到、慢内线晚到，不再统一卡 1.3 秒。
@@ -2176,7 +2371,7 @@ export function createPixelCourt(host, opts = {}) {
   function beatEtaMs(d, rec, burst = false) {
     if (!rec) return 0;
     const prof = athleteProfile(rec.p);
-    let speed = playerRunSpeed(state.pace || 1) * prof.top;
+    let speed = playerRunSpeed(state.pace || 1) * prof.top * (opts.highlight ? 1.7 : 1);
     if (rec.id === d.seq.handler && rec === state.ballHolder) speed *= prof.handle;
     if (burst) speed *= 1.28;
     const dist = Math.hypot(rec.tx - rec.x, rec.ty - rec.y);
@@ -2199,6 +2394,19 @@ export function createPixelCourt(host, opts = {}) {
     const b = state.ball;
     const x = rec ? rec.x : (b ? b.x : W / 2);
     const y = rec ? rec.y - 82 : (b ? b.y - 16 : 170);
+    // 断球方离失误人最近的防守人做一次扑抢动作，别让球静悄悄易手。
+    const defSide = side === 'us' ? 'them' : 'us';
+    let thief = null;
+    let bestD = 48;
+    for (const r of state.players.values()) {
+      if (r.side !== defSide || r.shooting || r.contesting) continue;
+      const d = Math.hypot(r.x - (rec ? rec.x : x), r.y - (rec ? rec.y : y));
+      if (d < bestD) { bestD = d; thief = r; }
+    }
+    if (thief) {
+      thief.steal = { t0: now, dur: 520 };
+      Sfx.squeak?.(0.35);
+    }
     state.popups.push({
       text: side === 'us' ? '失误！' : '抢断！',
       x, y, t0: now, color: side === 'us' ? '#ffb4a1' : '#ffe3a0', big: true,
@@ -2217,6 +2425,7 @@ export function createPixelCourt(host, opts = {}) {
       text: side === 'them' ? '盖帽！' : '被盖！',
       x, y, t0: now, color: side === 'them' ? '#ffe3a0' : '#ffb4a1', big: true,
     });
+    Sfx.crowd?.(side === 'them' ? 0.38 : 0.24, 0.8);
   }
 
   // 这一拍的人到位就提前结束；传球/失误按球的飞行时间走
@@ -2270,6 +2479,7 @@ export function createPixelCourt(host, opts = {}) {
     d.passPending = null;
     d.play.target(beat);
     d.beatMax = beatEstimateMs(d, beat);
+    if (d.quick) d.beatMax = Math.min(d.beatMax, 1050);
     const tagText = beat.tag || {
       screen: d.seq.def === 'switch' ? '换防' : '挡拆',
       use: d.seq.def === 'switch' ? '换防' : '借掩护',
@@ -2278,7 +2488,7 @@ export function createPixelCourt(host, opts = {}) {
       fake: '假动作',
     }[beat.type];
     const tagRec = state.players.get(`${side}:${beat.by || d.seq.handler || d.seq.shooter}`);
-    if (tagText && tagRec && (d.tags || 0) < 2) {
+    if (tagText && tagRec && (d.tags || 0) < 2 && !opts.highlight) {
       d.tags = (d.tags || 0) + 1;
       state.popups.push({
         text: tagText, x: tagRec.x, y: tagRec.y - 78, t0: now,
@@ -2317,14 +2527,15 @@ export function createPixelCourt(host, opts = {}) {
     }
     const tempo = beatTempo();
     d.beatStart = now;
-    const beatMax = beat.type === 'to' ? DIRECTOR_MS.to : (beat.frame ? d.beatMax : BEAT_MAX_MS);
+    const rawBeatMax = beat.type === 'to' ? DIRECTOR_MS.to : (beat.frame ? d.beatMax : BEAT_MAX_MS);
+    const beatMax = d.quick ? Math.min(rawBeatMax, 1200) : rawBeatMax;
     d.until = now + (state.pass?.dur ?? (beat.type === 'to' ? DIRECTOR_MS.to : beatMax) / tempo);
     if (beat.type === 'screen') {
       const big = state.players.get(`${side}:${beat.by}`);
       const gap = Math.hypot(big.tx - big.x, big.ty - big.y);
       d.until = now + (beat.frame
         ? d.beatMax / tempo
-        : 820 + gap * 1000 / playerRunSpeed(state.pace));
+        : Math.min(820 + gap * 1000 / playerRunSpeed(state.pace), d.quick ? 1200 : 1e9) / tempo);
     }
   }
 
@@ -2347,10 +2558,15 @@ export function createPixelCourt(host, opts = {}) {
   }
 
   /** 5v5 回合导演：先演传球/挡拆/空切，演完再执行真正的出手 */
-  function directSeq(seq, shot = null) {
+  function directSeq(seq, shot = null, seqOpts = {}) {
     if (!seq || !seq.side) return false;
     // 前一球 / 上一段走位还没演完：这一球按普通方式排队，别把画面掐断
-    if (busy()) return false;
+    if (busy()) {
+      // 集锦两球之间不等退防过渡和落地散球，上一球出手结果出来就切下一球。
+      if (!opts.highlight || state.director || state.shot || state.pass || state.queue.length) return false;
+      state.transition = null;
+      state.loose = null;
+    }
     if (!state.players.has(`${seq.side}:${seq.handler}`)) return false;
     state.attackRight = seq.side === 'us';
     state.queue.length = 0;
@@ -2359,12 +2575,13 @@ export function createPixelCourt(host, opts = {}) {
     state.pass = null;
     const hoop = HOOPS[state.attackRight ? 'right' : 'left'];
     const play = createPlay(seq, shot, [...state.players.values()], hoop, state.shotNo % 2 ? -1 : 1);
-    if (play.label) state.playBanner = { text: play.label, t0: courtTime };
     // 连续反击时，推进者和战术发起人不一致就先传球。
     const lead = seq.linked && state.players.get(`${seq.side}:${state.ballHolder}`);
     if (lead && lead.id !== seq.handler) {
       play.steps.unshift({ type: 'pass', from: lead.id, to: seq.handler, entry: true });
     }
+    if (seqOpts.quick && play.steps.length > 2) play.steps = play.steps.slice(-2);
+    if (play.label && !seqOpts.quick) state.playBanner = { text: play.label, t0: courtTime };
     state.director = {
       seq: { ...seq, handler: seq.handler },
       shot: shot || null,
@@ -2377,6 +2594,7 @@ export function createPixelCourt(host, opts = {}) {
       passPending: null,
       beatMax: null,
       tags: 0,
+      quick: !!seqOpts.quick,
 
       nextHolder: seq.handler,
     };
@@ -2386,12 +2604,12 @@ export function createPixelCourt(host, opts = {}) {
     // 先让两队跑向站位；持球人到弧顶就立刻开战术，队友边跑边进入自己的动作。
     play.target({ type: 'setup' });
     const now = courtTime;
-    const speed = playerRunSpeed(state.pace || 1);
+    const speed = playerRunSpeed(state.pace || 1) * (opts.highlight ? 1.7 : 1);
     const holder = state.players.get(`${seq.side}:${seq.handler}`);
     const waitDist = holder ? Math.hypot(holder.tx - holder.x, holder.ty - holder.y) : 0;
-    state.director.until = now + Math.max(800, (waitDist / speed) * 1000 + 800);
-    const readTag = { double: '夹击', zone: '联防', press: '紧逼' }[seq.def];
-    if (readTag && holder) {
+    state.director.until = now + (seqOpts.quick ? 260 : Math.max(800, (waitDist / speed) * 1000 + 800));
+    const readTag = { double: '夹击', zone: '联防', press: '紧逼', switch: '换防' }[seq.def];
+    if (readTag && holder && !seqOpts.quick) {
       state.popups.push({ text: readTag, x: holder.x, y: holder.y - 78, t0: now, color: '#ffd18a', big: false });
     }
     if (lead && lead.id !== seq.handler) startDirectorBeat(now);
@@ -2927,7 +3145,7 @@ export function createPixelCourt(host, opts = {}) {
           : (rec.defending ? 118 : 128) * prof.top;
         if (rec.shooting || rec.contesting) speed = 0;
       } else {
-        speed = playerRunSpeed(pace) * prof.top;
+        speed = playerRunSpeed(pace) * prof.top * (opts.highlight ? 1.7 : 1);
         const holding = !rec.defending && state.ballHolder != null && rec.id === state.ballHolder;
         if (holding) {
           const guard = state.onBallKey ? state.players.get(state.onBallKey) : null;
@@ -2983,6 +3201,15 @@ export function createPixelCourt(host, opts = {}) {
       rec._selfWanted = dist;
       rec.exchange = null;
       rec.dt = dt;
+      rec.defCloseout = !!(rec.defending && rec.onBall && !state.transition
+        && Math.hypot(rec.tx - rec.x, rec.ty - rec.y) > 44);
+      if (rec.defending && !state.transition && !rec.drama) {
+        rec.defLean = Math.max(-0.16, Math.min(0.18, (rec.vx || 0) / 150));
+        rec.defHipX = Math.max(-6, Math.min(6, (rec.vx || 0) / 16));
+      } else if (!rec.defending) {
+        rec.defLean = 0;
+        rec.defHipX = 0;
+      }
       if (state.transition && (rec.contesting || rec.shooting)) rec.dir = rec.contesting ? att : -att;
       else if (rec.contesting) rec.dir = -att;
       else if (rec.onBall && ballHolderRec) {
@@ -3045,8 +3272,21 @@ export function createPixelCourt(host, opts = {}) {
       ? state.players.get(`${state.attackRight ? 'us' : 'them'}:${state.ballHolder}`)
       : null;
     for (const rec of state.players.values()) {
-      if (rec === holder && state.transition?.phase !== 'outlet') bounceStep(rec, dt, busy());
+      if (rec === holder && state.transition?.phase !== 'outlet') {
+        const canMove = !state.shot && !state.loose && !state.pass
+          && !rec.gather && !rec.shooting && !rec.exchange;
+        const startedMove = bounceStep(rec, dt, busy(), canMove);
+        if (startedMove) {
+          const m = DRIBBLE_MOVES[startedMove];
+          if (m?.big) {
+            state.popups.push({
+              text: m.label, x: rec.x, y: rec.y - 82, t0: now, color: '#eaf1ff', big: false,
+            });
+          }
+        }
+      }
       rec.hasBall = rec === holder;
+      if (rec !== holder) { rec.move = null; rec.cross = false; }
     }
 
     if (state.pass) passFrame(state.pass, now);
@@ -3104,7 +3344,15 @@ export function createPixelCourt(host, opts = {}) {
 
     // 球员按 y 排序，靠前的后画；正在扣篮的人最后画，别被篮下的人挡住
     const list = [...state.players.values()].sort((a, b) => (a.shooting && a.dunk ? 1e6 : 0) + a.y - ((b.shooting && b.dunk ? 1e6 : 0) + b.y));
-    for (const rec of list) drawSprite(g, rec, now, dv);
+    // 先把所有人的姿势按同一帧解出来，再画弧线/残影/正式小人；否则残影会差一帧。
+    for (const rec of list) drawSprite(g, rec, now, dv, { resolveOnly: true });
+    if (holder && holder.pose?.motionBlur > 0.05) drawTurnArc(g, holder, dv);
+    for (const rec of list) {
+      if (rec.pose?.motionBlur > 0.05) {
+        drawTurnGhosts(g, rec, now, dv);
+      }
+      drawSprite(g, rec, now, dv, { freeze: true });
+    }
 
     g.save();
     g.translate(dv.ox, dv.oy);
@@ -3196,8 +3444,10 @@ export function createPixelCourt(host, opts = {}) {
               state.netFlash = 1;
               state.hype = Math.max(state.hype, dunk ? 1 : shot.pts >= 3 ? 0.8 : 0.5);
               const gain = shot.side === 'us' ? 0.8 : 0.62;
-              if (dunk) Sfx.dunk(gain);
-              else Sfx.swish(gain);
+              if (dunk) {
+                Sfx.dunk(gain);
+                opts.onDunk?.(shot.side);
+              } else Sfx.swish(gain);
               if (dunk || shot.pts >= 3) Sfx.crowd?.(shot.side === 'us' ? 0.6 : 0.42, 1.3);
               if (dunk) { state.shake = 1; state.rimKick = 1; state.flash = 0.55; }
               if (shooter) shooter.hotUntil = now + 1500;      // 刚进球的人，名字牌多留一会儿
@@ -3289,7 +3539,8 @@ export function createPixelCourt(host, opts = {}) {
         g.restore();
       }
       for (const rec of list) {
-        if (ballBehind(rec, ball)) drawSprite(g, rec, now, dv, { freeze: true });
+        const heldBehind = rec === holder && rec.pose?.ballBehind && holder.ball;
+        if (ballBehind(rec, ball) || heldBehind) drawSprite(g, rec, now, dv, { freeze: true });
       }
     }
     if (state.playBanner) {
@@ -3827,9 +4078,9 @@ function drawCinematicCourt(g, v, now, flash, kick, hype) {
 }
 
 export function playClutchShot({
-  player, defender, side, made, blocked = false, points = 2, label = '绝杀',
+  player, portrait, defender, side, made, blocked = false, points = 2, label = '绝杀',
   usAbbr = 'MAM', themAbbr = 'OPP', usScore = 0, themScore = 0,
-  color = '#f2b23c', dark = '#8c5a1f', oppColor = '#3d6fb5', oppDark = '#1f3d69',
+  color = '#f2b23c', dark, oppColor = '#3d6fb5', oppDark,
   clock = 99, duration = 6300,
 } = {}) {
   return new Promise((resolve) => {
@@ -3864,19 +4115,7 @@ export function playClutchShot({
 
     const foot = el('div.pc-foot');
     const idBox = el('div.pc-id');
-    if (player) {
-      // 有真人照片用照片；没有就用场上那个小人，和画面里对上号
-      const face = el('div.face.pc-portrait');
-      const src = PLAYER_PHOTOS[appearanceId(player)];
-      if (src) {
-        face.classList.add('has-photo');
-        face.append(el('img', { src, alt: `${player.cn} 头像` }));
-      } else {
-        face.classList.add('is-sprite');
-        face.append(playerSprite(player, { color: side === 'us' ? color : oppColor, box: 48, mode: 'head' }));
-      }
-      idBox.append(face);
-    }
+    if (portrait) idBox.append(portrait);
     const meta = el('div.pc-meta');
     meta.append(el('b', { text: player ? player.cn : '关键一投' }));
     meta.append(el('span', {
@@ -4059,6 +4298,20 @@ export function playClutchShot({
       shooter.heroShot = true;
       def.heroShot = true;
       shooter.hasBall = T < T_SHOOT;
+      const liveId = clutchLiveMove(move);
+      const liveMove = liveId ? DRIBBLE_MOVES[liveId] : null;
+      if (T < T_APPROACH) {
+        shooter.move = null;
+        shooter.clutchLiveMove = false;
+        shooter.bounce = T / T_APPROACH;
+      } else if (T < T_MOVE_END && liveMove) {
+        shooter.move = { id: liveId, from: 0, bounces: liveMove.bounces, hand0: 1, slow: liveMove.slow || 1 };
+        shooter.bounce = moveK * liveMove.bounces;
+        shooter.clutchLiveMove = true;
+      } else {
+        shooter.move = null;
+        shooter.clutchLiveMove = false;
+      }
       if (T >= T_APPROACH && T < T_MOVE_END) shooter.clutchDance = { id: move, k: moveK };
       else if (T >= T_MOVE_END && T < T_SHOOT) shooter.clutchDance = { id: 'gather', k: gatherK };
       else shooter.clutchDance = null;
@@ -4160,8 +4413,15 @@ export function playClutchShot({
         }
         g.restore();
       }
-      drawSprite(g, def, T, v, { scale: HERO_SCALE, blend: 0.35 });
-      drawSprite(g, shooter, T, v, { scale: HERO_SCALE, blend: 0.35 });
+      for (const rec of [def, shooter]) {
+        drawSprite(g, rec, T, v, { scale: HERO_SCALE, blend: 0.35, resolveOnly: true });
+      }
+      if (shooter.pose?.motionBlur > 0.05) {
+        drawTurnArc(g, shooter, v);
+        drawTurnGhosts(g, shooter, T, v);
+      }
+      drawSprite(g, def, T, v, { scale: HERO_SCALE, freeze: true });
+      drawSprite(g, shooter, T, v, { scale: HERO_SCALE, freeze: true });
       if (T >= releaseAt && !releasedFx) {
         releasedFx = true;
         const rp = shooter.lastBall || [shooter.x + 16, shooter.y - 170];

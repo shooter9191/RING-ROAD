@@ -40,6 +40,7 @@ function play(run, us, them) {
 const shot = { kind: 'make', side: 'them', clock: 0, pts: 2 };
 assert.equal(shotLabel(shot, { us: 115, them: 98 }), '追分命中');
 assert.equal(shotLabel(shot, { us: 98, them: 99 }), '被绝杀');
+assert.equal(shotLabel({ ...shot, score: { us: 98, them: 98 } }, { us: 98, them: 99 }), '追平比分', '后续罚球决定胜负时不把上一投当成绝杀');
 assert.equal(shotLabel({ ...shot, clock: 20 }, { us: 98, them: 99 }), '对手制胜球');
 assert.equal(shotLabel({ ...shot, side: 'us', pts: 3 }, { us: 101, them: 98 }), '绝杀');
 assert.equal(shotLabel({ ...shot, kind: 'miss', attempt: 3 }, { us: 101, them: 98 }), '追平未果');

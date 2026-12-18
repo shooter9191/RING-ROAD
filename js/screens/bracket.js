@@ -410,18 +410,16 @@ function actionCard(run, info, host, app) {
       render(host, app);
     };
     // 和常规赛一样：先放集锦，放完自动接最后一球，全部看完才结算
-    let auto = false;
     const afterHighlight = async () => {
       await replayFinalShot(g, run, oppTeam);
       done();
     };
     const hl = showHighlights(g, run, oppTeam, {
       onFinish: () => {
-        auto = true;
         if (hl) hl.close();
         afterHighlight();
       },
-      onClose: () => { if (!auto) afterHighlight(); },
+      onClose: () => { done(); },
     });
     if (!hl) afterHighlight();
   };

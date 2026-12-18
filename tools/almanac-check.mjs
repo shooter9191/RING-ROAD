@@ -61,6 +61,14 @@ assert.equal(summary.records.playerHigh.pts, 41);
 assert.ok(summary.moments.some((m) => m.text.includes('压哨')), '压哨绝杀应进年鉴瞬间');
 assert.ok(summary.moments.some((m) => m.text.includes('41')), '40+ 应进年鉴瞬间');
 
+const rivalShot = { ...fake, rosters: { ...fake.rosters, them: [{ id: 'rival', cn: '对手前锋' }] },
+  lastAttempt: { ...fake.lastAttempt, side: 'them', by: 'rival' } };
+recordAlmanacGame(run, rivalShot, null, { won: true, playoff: true, oppName: '测试队' });
+const buzzer = almanacSummary(run).moments.find(m => m.kind === 'buzzer');
+assert.ok(buzzer.text.includes('对手前锋') && !buzzer.text.includes('绝杀'), '压哨追分要记给真正的出手人');
+rivalShot.lastAttempt.score = { us: 100, them: 100 };
+assert.equal(recordAlmanacGame(run, rivalShot, null, { won: true, playoff: true }).buzzer, false, '随后有罚球得分');
+
 // 没玩过的新档、缺字段的旧档也不能把年鉴页打崩
 const old = { seed: 1, seasonNo: 1, season: {}, roster: [], history: [], phase: 'season' };
 const oldSummary = almanacSummary(old);

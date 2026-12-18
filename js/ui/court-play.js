@@ -81,6 +81,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
   const slip = paint && big && choice >= 4;
   const playName = seq.play || '';
   const pb = playName && PLAY_BOOK[playName];
+  const readPhases = pb && pb.reads ? (pb.reads[seq.def] || pb.reads.man || pb.phases) : null;
   // 新战术库只换走位脚本，不改出手人/命中率/随机数。原始 steps 仍保留给测试看战术类型。
   const pass = (from, to, tag) => (from && to && from.id !== to.id
     ? { type: 'pass', from: from.id, to: to.id, ...(tag ? { tag } : {}) } : null);
@@ -117,7 +118,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
     setupFrame = frameOf({ pts: pb.setup, bursts: [] });
     custom = [];
     let cur = pg;
-    for (const phase of pb.phases || []) {
+    for (const phase of (readPhases || pb.phases || [])) {
       if (!phase.pts) continue;
       const frame = frameOf(phase);
       const tag = phase.tag;
@@ -374,7 +375,14 @@ export function createPlay(seq, shot, players, hoop, flank) {
     const ball = find(holder) || pg;
     const pressure = seq.def === 'press';
     const help = seq.def === 'double' && def.find(r => r !== guard(fin) && pairs.get(r) !== big);
-    const zone = [[150, -46], [150, 46], [70, -73], [70, 73], [44, 0]];
+    // 联防不是五个点站死：按战术名稳定挑 2-3 / 3-2 / 1-3-1 三种站位。
+    const zoneShapes = {
+      '2-3': [[150, -48], [150, 0], [150, 48], [78, -68], [78, 68]],
+      '3-2': [[150, -52], [150, 52], [108, 0], [62, -66], [62, 66]],
+      '1-3-1': [[150, 0], [106, -54], [106, 54], [58, 0], [84, -74]],
+    };
+    const zoneSeed = [...(playName || 'spain')].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+    const zone = zoneShapes[['2-3', '3-2', '1-3-1'][zoneSeed % 3]];
     const screening = off.filter(r => r.screening);
     const minX = att > 0 ? 326 : 34;
     const maxX = att > 0 ? 606 : 314;

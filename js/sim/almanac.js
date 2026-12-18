@@ -76,7 +76,8 @@ export function recordAlmanacGame(run, game, fixture, { won, playoff = false, op
     close: margin <= 3,
     top,
     tripleDouble: td,
-    buzzer: !!(game.lastAttempt && game.lastAttempt.kind === 'make' && game.lastAttempt.clock <= 3 && margin <= 3),
+    buzzer: !!(game.lastAttempt && game.lastAttempt.kind === 'make' && game.lastAttempt.clock <= 3 && margin <= 3
+      && (!game.lastAttempt.score || (game.lastAttempt.score.us === us && game.lastAttempt.score.them === them))),
     deficit: biggestDeficit(game.quarters),
     quarters: Array.isArray(game.quarters) ? game.quarters.map((q) => ({ us: q.us, them: q.them })) : [],
   };
@@ -110,7 +111,12 @@ export function recordAlmanacGame(run, game, fixture, { won, playoff = false, op
   };
   if (margin <= 3) addMoment(won ? 'clutch' : 'heartbreak', `${won ? '险胜' : '惜败'} ${opp} ${us}-${them}${entry.close ? '，打到最后一球' : ''}`);
   if (entry.buzzer) {
-    addMoment('buzzer', `${top?.cn || '我们'} 压哨命中，${won ? '绝杀' : '仍差一口气'} ${opp}`);
+    const shot = game.lastAttempt;
+    const ours = shot.side === 'us';
+    const shooter = game.rosters?.[shot.side]?.find(p => p.id === shot.by);
+    const decisive = ours === won && margin <= shot.pts && !shot.andOne;
+    const team = ours ? '我方' : opp;
+    addMoment('buzzer', `${team} · ${shooter?.cn || '球员'} 压哨命中，${decisive ? '绝杀' : '终场'} ${us}–${them}`);
   }
   if (top && top.pts >= 40) addMoment('show', `${top.cn} 砍下 ${top.pts} 分，对手是 ${opp}`);
   if (td) addMoment('triple', `${td.cn} 打出 ${td.pts} 分 ${td.reb} 篮板 ${td.ast} 助攻三双`);

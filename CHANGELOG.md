@@ -1,5 +1,55 @@
 # 改动记录
 
+## 2026-12-18 集锦与挑战链外观同步
+
+- 临场、快速集锦和最后一球使用同一套球队配色。回放头像复用名单中的人像。
+- 集锦显示进攻方和播放进度，双方各有两球时交替播放。看最后一球和直接结算分别处理。
+- 暴扣横幅与实际扣进同步。终场回放保留该次投篮后的比分，排除随后罚球，年鉴核对出手人。
+
+## 2026-12-18 5v5 演出升级：25 种运球、30 套战术读防，防守和转播更完整
+
+- **运球扩库**（`js/ui/dribble-moves.js` / `js/ui/court-pixel.js`）：花式运球从 10 种扩到 25 种，新增 snatch、step_back、hesi_cross、inout_cross、double_behind、underhand、high_dribble、jab_step、euro_dribble、spin_back、behind_cross、fake_cross、wrap、salsa、snake；`signatureMoveFor()` 给每名球员固定招牌动作（出现权重 ×3.4），`COMBO_NEXT` 负责连招（后续动作 ×2.2），同一动作不会连续刷出。动作起终点仍对齐持球手，球路不越界。
+- **30 套战术与读防分支**（`js/ui/playbook.js` / `js/ui/court-play.js` / `js/sim/engine.js`）：战术从 18 套扩到 30 套，新增 blob（边线发球）、slob（底线发球）、ato_quick（暂停后快发）、early（早攻抢投）、overload（强侧过载）、floppy（弗洛皮双掩护）、zoom（变焦挡拆）、ram（冲撞掩护）、short_roll（短顺下）、weave（编织传导）、double_screen（双高挡拆）、counter_curl（反卷曲）；每套都生成 `man/zone/press/switch/double` 五个读防分支，分别追加「·破联防/·破紧逼/·换防/·破夹击」标签并调整跑位；联防站位加入 2-3、3-2、1-3-1 三种形状；`playPool` 五个战术池全部接入 30 套。
+- **防守表演**（`js/ui/court-pixel.js`）：`poseDefendMove()` 增加 closeout 封投（压低重心、举双臂、碎步接近）、`poseSteal()` 增加前倾扑抢；`showTurnover()` 让最近防守人扑抢并响球鞋摩擦声；站定防守的左右晃动幅度减小（0.42）；按实际横移速度算 `defLean/defHipX`，防守起跳不再双手一直举着。
+- **转播补全**（`js/screens/game.js` / `js/ui/court-pixel.js`）：`bigPlay()` 新增扣篮横幅「暴扣！/对手暴扣」；快进兜底的盖帽补播 `Sfx.backboard?.(0.7)` 和观众声；`readTag()` 加换防标签；失误/抢断、盖帽、三分、压哨等原有提示保留。
+- **验证**：`tools/court-motion-check.mjs` 改为从 `PLAY_BOOK` 读取全部 30 套并轮流跑 5 种读防；新增 closeout/扑抢姿态断言；`npm test` 全套 13 项通过；`npm run build` 通过（13050 KB）；CDP `live-check` 13 次出手、0 holder/front 违规、0 报错，`defense-capture` 正常。
+
+## 2026-12-18 转身改成全身运动模糊，快速模拟集锦更短、双方轮流出场
+
+- **转身全身模糊**（`js/ui/dribble-moves.js` / `js/ui/court-pixel.js`）：删除 `sideTurn` 和 `drawSideHead`；spin / shamgod 中段不再切 3/4 侧脸，也不压扁整张小人；`turnBlurAt()` 驱动整身运动模糊，头部、球衣、号码、四肢保持正面，身后叠 3 层半透明残影和 3 条水平速度线，球短暂移到身后再回手。spin 放慢 1.5 倍、shamgod 放慢 1.35 倍，中段用平台式窗口保持残影。
+- **集锦双方轮流**（`js/ui/highlight.js`）：`pickHighlights()` 改为每队各取 2 条最亮回合、尽量各带一个进球，不足时从另一边补满 4 条；按时间排序，不会一方刷屏。
+- **快速集锦提速**（`js/ui/court-pixel.js` / `js/ui/highlight.js`）：快速模式只演每回合最后 2 拍，隐藏战术名横幅和战术飘字；高亮模式跑位/导演速度 ×1.7，单拍上限 1050/1200 ms，setup 260 ms，集锦 pace 3.0；出手结果出来就切下一球，不再等待退防过渡和落地散球；「跳到最后」仍接最后一球，「关闭」仍直接结算。
+- **验证**：`tools/court-motion-check.mjs` 改为断言转身中段 `motionBlur`、无 `sideTurn`、动作结束回正、全花式动作不压扁；`tools/check-fixes.mjs` 新增集锦 4 条平衡、快速模式 pace 3.0 与减少等待断言；`npm test` 全套 13 项通过，`npm run build` 通过（13021 KB）；CDP 实机集锦 4 条双方各 2 条、用时约 11.1 秒（改前约 24.5 秒）、报错 0；慢放帧确认 spin / shamgod 整身残影清晰、无侧脸。
+
+## 2026-12-18 快速模拟也跑 5v5：集锦按整回合演，最后一球接花式运球
+
+- **整场回合数据**（`js/sim/engine.js`）：快进时 `simulateFull` 累积 `game.highlightEvents`，每条事件带发生时的 `onCourt` 五人快照和 5v5 回合脚本 `seq`；`courtEvents` 也补齐 `onCourt`，包含投篮不中、罚球和失误。
+- **集锦按 5v5 回合演**（`js/ui/highlight.js`）：`pickHighlights` 优先取 `highlightEvents`；每条回合先切到当时的场上五人，再调用 `court.directSeq(e.seq, shot)` 跑传球/掩护/空切/跑位/出手，等球场真正空闲再切下一条，不再固定 1.3 秒硬切；没有 `seq` 的旧数据退回单球演出。关闭/跳到最后语义保持不变。
+- **最后一球接新动作**（`js/ui/court-pixel.js`）：新增 `CLUTCH_LIVE_MOVES` / `clutchLiveMove()`，把最后一球的 8 种关键动作映射到 5v5 运球库（变向、拜佛、后撤步、转身、试探步、欧洲步、山姆高德、犹豫步）；`playClutchShot` 给投篮者设置 move/bounce，转身类动作复用 3/4 侧脸、残影、旋转弧线和速度线。
+- **验证**：`tools/check-fixes.mjs` 新增集锦 5v5 演出、300 场快进均带 `seq`/当时五人、最后一球八个动作都接上运球库；`npm test` 全套 13 项通过，`npm run build` 通过（13024 KB）；CDP 实机确认集锦按 5v5 回合跑位、「跳到最后」接最后一球且回放出现，控制台报错 0。
+
+## 2026-12-18 临场默认中速 + 每场都有最后一球
+
+- **默认中速**（`js/screens/game.js`）：临场每局从「中」档开始，不再从 `localStorage` 读取上一局的速度；慢/中/快仍可当场切换。
+- **每场最后一球**（`js/sim/engine.js` / `js/ui/final-shot.js` / `js/screens/game.js`）：`lastAttempt` 改为记录全场最后一次运动战出手（投失/被封盖/前场篮板也纳入，并转为最后一投）；移除了「必须第四节、最后两分钟、非罚球」的限制；临场跳过本节、快速模拟、季后赛都在终场前自动回放最后一球。
+- **集锦关闭语义**（`js/ui/highlight.js` / `js/screens/season.js` / `js/screens/bracket.js`）：集锦自然放完或点「跳到最后」仍会接最后一球；点「关闭」直接关闭并进入结算，不再补播最后一球。`closeAll()` 不再调用 `finish()`，`onClose` 直接走 `done()`。
+- **验证**：`check-fixes.mjs` 新增默认中档、集锦关闭直接结算、300 场每场都有最后一球可回放；`npm test` 全套 13 项通过，`npm run build` 通过（13020 KB）。
+
+## 2026-12-18 转身改 3/4 侧脸 + 残影：不再用整块背面骗人
+
+- **侧脸替换背身**（`js/ui/court-pixel.js` / `js/ui/dribble-moves.js`）：spin 和 shamgod 中段去掉整块后脑勺和整图 `turnScale` 压扁，改用 `sideTurn` 驱动 3/4 侧脸：头部横向收窄、正面头像淡出，叠画单眼、鼻梁、耳朵、嘴和胡须；头带保留，护目镜不在背面出现。
+- **残影与速度线**（`js/ui/court-pixel.js`）：侧身时在身后叠两层半透明残影（朝反方向错开并横向拉伸 5%/10%）、脚底画旋转弧线、球旁拉速度线；侧身窗口约 0.1–0.15 秒，只覆盖转身中段。
+- **放慢转身**（`js/ui/dribble-moves.js` / `js/ui/court-pixel.js`）：spin 放慢 1.5 倍、shamgod 放慢 1.35 倍；侧身改成有保持段的平台，而不是正弦一帧闪过，中段停住让人看清单眼侧脸和残影。
+- **号码与手臂**：侧身时正面号码朝转身方向偏移并收窄；手臂前后分层，避免转身时挡脸或压成纸片。
+- **验证**：`court-motion-check.mjs` 更新为断言 spin/shamgod 中段 `sideTurn` 接近 1 且有理持段、球在身后且起终点回正，所有花式动作 `turnScale >= 0.88`，spin/shamgod 速度放慢；`npm test` 全套 13 项通过，`npm run build` 通过（13019 KB）；CDP 实机捕获 spin/shamgod 中段 3/4 侧脸、残影和转回正面。
+
+## 2026-12-18 运球花式动作：变向、胯下、背后、转身、拜佛和后撤步
+
+- **十种花式运球**（`js/ui/dribble-moves.js` / `js/ui/court-pixel.js`）：新增 `DRIBBLE_MOVES` 动作库——crossover（变向）、double_cross（连续变向）、between_legs（胯下）、behind_back（背后）、spin（转身）、hesitation（犹豫步）、in_out（内外运）、fake_shot（拜佛）、pull_back（后撤步）、shamgod（山姆高德）。`pickDribbleMove()` 用持球人 id、拍数、控球、速度等稳定挑选，同一输入可复现；连续不重复上一套，大动作之间至少隔几拍；`bounceStep()` 按拍点开始/结束动作并自动换手。
+- **拍点对齐与球路**：整数拍是球在手上的高点，半拍落地；动作起点/终点都对齐持球手（x=hand×21，y=-46 高点），不瞬移。`poseDribble()` 用 `sampleDribbleMove()` 覆盖球路、脚步、身体偏移、转身压缩和持球高度，动作结束球交到 `moveFinalHand()` 那一侧。
+- **背后遮挡**：`ballBehind` / `ballBehind()` 接入篮球前后景遮挡，背后和山姆高德时球在持球人身后，身体重画在球前；`turnScale` 接入 `drawSprite()` 做转身压缩。
+- **验证**：`court-motion-check.mjs` 新增「运球花式动作库与选动作」块（十个动作、球路范围、起终点贴手、换手、可复现触发、非每拍触发）；`npm test` 全套 13 项通过，`npm run build` 通过（13009 KB）；CDP 实机捕获变向/胯下/背后/转身画面，实际比赛触发 behind_back。
+
 ## 2026-12-18 挑战链与赛季界面焕新
 
 - 首页顶栏收起次要工具，球队社媒保留在局内。赛季战报突出系列赛比分和队内最高评分球员。

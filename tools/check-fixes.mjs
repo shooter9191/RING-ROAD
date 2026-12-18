@@ -10,11 +10,14 @@ import { makeOpponent, createGame, simulate, simulateFull, nextQuarter, winner }
 import { teamProfile } from '../js/sim/ratings.js';
 import { ensureBracket, currentSeries, simOthers } from '../js/screens/bracket.js';
 import { buildOffers } from '../js/screens/trade.js';
+import { DRIBBLE_MOVES } from '../js/ui/dribble-moves.js';
 import {
   clutchFollowPose, clutchContestPose, playerRunSpeed, gaitForDistance, runCycle, beatGate,
   pickClutchMove, clutchMovePath, CLUTCH_MOVE_LABELS, pickDefenseReaction,
-  clutchDefenseAnchor,
+  clutchDefenseAnchor, clutchLiveMove,
+  turnBlurAt,
 } from '../js/ui/court-pixel.js';
+import { pickHighlights } from '../js/ui/highlight.js';
 
 let failed = 0;
 function ok(name, cond, extra = '') {
@@ -26,6 +29,32 @@ function ok(name, cond, extra = '') {
     .map((name) => readFileSync(new URL(`../js/screens/${name}.js`, import.meta.url), 'utf8'))
     .join('\n');
   ok('集锦跳到最后仍会接着播最后一球', !/if\s*\(\s*skipped\s*\)\s*done\s*\(/.test(source));
+  ok('集锦关闭直接结算，不再接最后一球', /onClose:\s*\(\)\s*=>\s*\{\s*done\(\);\s*\}/.test(source));
+  const highlightSource = readFileSync(new URL('../js/ui/highlight.js', import.meta.url), 'utf8');
+  ok('集锦关闭不触发 onFinish', !/if \(!finished\) finish\(true\)/.test(highlightSource));
+  ok('快速模拟集锦按 5v5 回合演出', /court\.directSeq\(e\.seq/.test(highlightSource) && /g\.highlightEvents/.test(highlightSource));
+  ok('快速集锦用短回合快速演出', /court\.directSeq\(e\.seq, shot, \{ quick: true \}\)/.test(highlightSource)
+    && /setPace\(3\.0\)/.test(highlightSource));
+  const sampleMakes = (side, kind, pts = 2) => ({ side, kind, pts, text: '', seq: { side } });
+  const pickedHl = pickHighlights({
+    highlightEvents: [
+      sampleMakes('us', 'make', 3), sampleMakes('us', 'make'), sampleMakes('us', 'miss'),
+      sampleMakes('them', 'make'), sampleMakes('them', 'miss'), sampleMakes('them', 'to'),
+    ],
+  });
+  ok('快速集锦两队轮流且最多 4 条', pickedHl.length === 4
+    && pickedHl.filter((e) => e.side === 'us').length === 2
+    && pickedHl.filter((e) => e.side === 'them').length === 2);
+  ok('双方都有两球时按队交替播放', pickedHl.map(e => e.side).join(',') === 'us,them,us,them');
+  ok('快速集锦双方都留进球', pickedHl.some((e) => e.side === 'us' && e.kind === 'make')
+    && pickedHl.some((e) => e.side === 'them' && e.kind === 'make'));
+  const gameSource = readFileSync(new URL('../js/screens/game.js', import.meta.url), 'utf8');
+  ok('临场倍速默认中档且不记忆上次选择', /speed:\s*1\b/.test(gameSource) && !/rr\.speed/.test(gameSource));
+  const finalShotSource = readFileSync(new URL('../js/ui/final-shot.js', import.meta.url), 'utf8');
+  ok('每场最后一球不再限定最后两分钟或罚球', !/shot\.clock\s*>\s*120/.test(finalShotSource) && !/shot\.kind\s*===\s*'ft'/.test(finalShotSource));
+  const engineSource = readFileSync(new URL('../js/sim/engine.js', import.meta.url), 'utf8');
+  ok('最后一球记录覆盖全场运动战出手', /else if \(ev\.kind === 'make' \|\| ev\.kind === 'miss'\)/.test(engineSource)
+    && !/game\.q >= 4 && game\.clock <= 120/.test(engineSource));
 }
 
 console.log('选秀按位置走');
@@ -158,7 +187,7 @@ console.log('其他系列赛走种子 rng');
 console.log('引擎冒烟：300 场无 NaN / 无平局');
 {
   const rnd = (() => { let s = 12345; return () => { s = (s * 1103515245 + 12345) >>> 0; return s / 4294967296; }; })();
-  let bad = 0, ties = 0, totalUs = 0, totalThem = 0;
+  let bad = 0, ties = 0, noShot = 0, badHl = 0, totalUs = 0, totalThem = 0;
   for (let i = 0; i < 300; i++) {
     const players = POOL.slice().sort(() => rnd() - 0.5).slice(0, 8);
     const run = newRun({ seed: i * 31 + 7 });
@@ -171,10 +200,15 @@ console.log('引擎冒烟：300 场无 NaN / 无平局');
     simulateFull(g);
     if (!Number.isFinite(g.score.us) || !Number.isFinite(g.score.them)) bad++;
     if (winner(g) === 'tie') ties++;
+    if (!g.lastAttempt || !['make', 'miss'].includes(g.lastAttempt.kind)) noShot++;
+    const hl = g.highlightEvents || [];
+    if (!hl.length || !hl.every((e) => e.side && e.seq && e.onCourt && Array.isArray(e.onCourt.us))) badHl++;
     totalUs += g.score.us; totalThem += g.score.them;
   }
   ok('没有 NaN', bad === 0, `bad=${bad}`);
   ok('没有平局收场', ties === 0, `ties=${ties}`);
+  ok('每场都有最后一球可回放', noShot === 0, `noShot=${noShot}`);
+  ok('每场快进都留下带 seq / 当时阵容的集锦回合', badHl === 0, `badHl=${badHl}`);
   const avgUs = totalUs / 300, avgThem = totalThem / 300;
   ok('比分在合理区间', avgUs > 90 && avgUs < 135 && avgThem > 90 && avgThem < 135, `${avgUs.toFixed(1)} - ${avgThem.toFixed(1)}`);
   console.log(`    场均 ${avgUs.toFixed(1)} - ${avgThem.toFixed(1)}`);
@@ -182,6 +216,10 @@ console.log('引擎冒烟：300 场无 NaN / 无平局');
 
 console.log('最后一球动作保持');
 {
+  ok('转身全身运动模糊覆盖整个动作', turnBlurAt(0) === 0 && turnBlurAt(1) === 0
+    && turnBlurAt(0.25) > 0.8 && turnBlurAt(0.5) > 0.99 && turnBlurAt(0.75) > 0.8);
+  const courtSource = readFileSync(new URL('../js/ui/court-pixel.js', import.meta.url), 'utf8');
+  ok('转身不再切侧脸画片', !/drawSideHead|sideTurn/.test(courtSource) && /motionBlur/.test(courtSource));
   const tShoot = 620, releaseAt = 1170, arrive = 2270, tContest = 880;
   ok('出手前不出手', clutchFollowPose(tShoot - 1, tShoot, releaseAt, arrive) === null);
   ok('出手瞬间跟上', clutchFollowPose(releaseAt, tShoot, releaseAt, arrive) === 0.5);
@@ -213,6 +251,7 @@ console.log('最后一球多段动作');
     }
   }
   ok('八套动作都能出现', Object.keys(CLUTCH_MOVE_LABELS).every((id) => seen.has(id)), [...seen].join(','));
+  ok('最后一球每个动作都接上 5v5 运球库', Object.keys(CLUTCH_MOVE_LABELS).every((id) => DRIBBLE_MOVES[clutchLiveMove(id)]));
   ok('后撤步真的往回走', clutchMovePath('stepback', 1).dx < -15);
   ok('拜佛会在中间停住', clutchMovePath('hesitate', 0.5).moving === false);
   ok('试探步先迈再收', clutchMovePath('jab', 1).dx > 5 && clutchMovePath('jab', 1).moving === false);

@@ -90,7 +90,7 @@ export function render(host, app, payload = {}) {
   const fatigue = payload.playoff ? 0 : (sched.b2b ? 0.12 : 0);
   const game = createGame({ run, profile, opponent: opp, home, seed: (run.seed + gIdx * 8191) >>> 0, plan, fatigue });
   if (ctx) ctx.dead = true; // 上一局还没打完就又开了一局：让它的推进循环停手
-  ctx = { host, app, run, profile, sched, gIdx, team, game, busy: false, done: false, logs: [], poInfo, speed: loadSpeed() };
+  ctx = { host, app, run, profile, sched, gIdx, team, game, busy: false, done: false, logs: [], poInfo, speed: 1 };
   window.__GAME__ = game;
 
   host.innerHTML = '';
@@ -302,7 +302,10 @@ function paintShell(c) {
   c.bannerEl = el('div.cp-banner');
   courtPanel.append(cpHead, courtHost, c.bannerEl, benchRow);
   // 手机竖屏用 4:3 取景（镜头更近、小人更大），宽屏还是 16:9
-  c.court = createPixelCourt(courtHost, { tall: window.matchMedia('(max-width: 680px)').matches });
+  c.court = createPixelCourt(courtHost, {
+    tall: window.matchMedia('(max-width: 680px)').matches,
+    onDunk: side => showBanner(c, { text: side === 'us' ? '暴扣！' : '对手暴扣', cls: side }),
+  });
   c.court.setColors(paletteOf(run).primary, team.color || '#888', run.team.abbr, team.color2);
   legend.style.setProperty('--them', c.court.state.colors.them);
   // 中圈队标：主场放我方，客场放对手
@@ -533,13 +536,6 @@ function pausePlayback(c, paused) {
   Sfx.setAmbience(paused ? 0.05 : 0.35);
 }
 
-function loadSpeed() {
-  try {
-    const v = Number(localStorage.getItem('rr.speed') ?? 1);
-    return Number.isInteger(v) && v >= 0 && v < SPEEDS.length ? v : 1;
-  } catch { return 1; }
-}
-
 function speedOf(c) { return SPEEDS[c.speed] || SPEEDS[0]; }
 
 function setSpeed(c, i) {
@@ -547,7 +543,6 @@ function setSpeed(c, i) {
   const sp = speedOf(c);
   c.court.setPlaybackRate(sp.rate);
   if (c.speedBtns) c.speedBtns.forEach((b, k) => b.classList.toggle('is-on', k === i));
-  try { localStorage.setItem('rr.speed', String(i)); } catch { /* 无痕模式：记不住就算了 */ }
 }
 
 /** 等 ms 毫秒；暂停期间不走表，玩家退出这局就返回 false */
@@ -818,6 +813,11 @@ function playSounds(c, evs, before, animated = false) {
   const makes = evs.filter((e) => e.kind === 'make' && e.by);
   const threes = makes.filter((e) => e.side === 'us' && e.pts >= 3);
   if (evs.some((e) => e.kind === 'to')) Sfx.whistle(0.32);
+  const blocks = evs.filter((e) => e && e.kind === 'miss' && (e.blocked || /盖掉/.test(e.text || '')));
+  if (!animated && blocks.length) {
+    Sfx.backboard?.(0.7);
+    Sfx.crowd?.(blocks.some((e) => e.side === 'them') ? 0.46 : 0.26, 0.9);
+  }
   if (!animated && makes.length) {
     Sfx.swish(makes.some((e) => e.side === 'us') ? 0.5 + Math.min(0.3, makes.length * 0.12) : 0.42);
   }
@@ -1309,7 +1309,7 @@ async function showFinal(c) {
   if (!alive(c)) return;
   const g = c.game;
   const won = winner(g) === 'us';
-  if (!c.clutchShotShown && !c.skipped) {
+  if (!c.clutchShotShown) {
     c.clutchShotShown = true;
     c.skipped = await replayFinalShot(g, c.run, c.team);
     if (!alive(c)) return; // 回放期间玩家退出了：这场作废，不结算

@@ -613,11 +613,11 @@ function possessionSequence(game, side, ev) {
   const variant = Math.floor(rr() * 6);
   const flank = rr() < 0.5 ? -1 : 1;
   const playPool = {
-    balanced: ['spain', 'elevator', 'ucla', 'fake_dho', 'stagger', 'flex', 'handoff', 'highlow', 'zip', 'flare', 'give', 'twist'],
-    three: ['elevator', 'hammer', 'stagger', 'ucla', 'handoff', 'highlow', 'flare', 'zip', 'fake_dho', 'give'],
-    paint: ['spain', 'highlow', 'hammer', 'backdoor', 'drag', 'slip', 'handoff', 'ucla', 'twist'],
-    fast: ['drag', 'alley', 'hammer', 'flex', 'backdoor', 'handoff', 'zip', 'give', 'slip'],
-    iso: ['iso', 'fake_dho', 'backdoor', 'handoff', 'flare', 'slip', 'give'],
+    balanced: ['spain', 'elevator', 'ucla', 'fake_dho', 'stagger', 'flex', 'handoff', 'highlow', 'zip', 'flare', 'give', 'twist', 'blob', 'slob', 'ato_quick', 'overload', 'floppy', 'zoom', 'weave', 'double_screen', 'counter_curl', 'ram', 'short_roll', 'early'],
+    three: ['elevator', 'hammer', 'stagger', 'ucla', 'handoff', 'highlow', 'flare', 'zip', 'fake_dho', 'give', 'floppy', 'weave', 'zoom', 'overload', 'double_screen', 'counter_curl', 'slob', 'early'],
+    paint: ['spain', 'highlow', 'hammer', 'backdoor', 'drag', 'slip', 'handoff', 'ucla', 'twist', 'slob', 'short_roll', 'ram', 'double_screen', 'overload', 'ato_quick', 'weave', 'counter_curl'],
+    fast: ['drag', 'alley', 'hammer', 'flex', 'backdoor', 'handoff', 'zip', 'give', 'slip', 'early', 'ato_quick', 'ram', 'short_roll', 'weave', 'overload', 'blob'],
+    iso: ['iso', 'fake_dho', 'backdoor', 'handoff', 'flare', 'slip', 'give', 'zoom', 'counter_curl', 'early', 'short_roll', 'ato_quick', 'weave', 'overload'],
   }[offTactic] || ['spain', 'ucla', 'fake_dho', 'handoff', 'give'];
   let play = playPool[Math.floor(rr() * playPool.length)];
   if (game.lastPlay === play && playPool.length > 1) {
@@ -633,8 +633,9 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
   const events = [];
   const courtEvents = [];
   game.courtEvents = courtEvents;
+  const onCourtNow = () => ({ us: [...game.onCourt.us], them: [...game.onCourt.them] });
   const emit = (ev) => {
-    if (ev) { ev.clock = game.clock; ev.q = game.q; events.push(ev); }
+    if (ev) { ev.clock = game.clock; ev.q = game.q; ev.onCourt = onCourtNow(); events.push(ev); }
   };
   const pace = (game.teamRating.us.pace + game.teamRating.them.pace) / 2;
   const secPer = 2880 / (pace * 2);
@@ -646,6 +647,7 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
     const r = rng((game.seed ^ (game.q * 7919) ^ (game.score.us * 31 + game.score.them * 17)
       ^ Math.round(game.clock * 7) ^ ((game.posCount || 0) * 104729)) >>> 0);
     const side = nextSide(game);
+    const beforeShot = game.score[side];
     const ev = simPossession(game, side, r);
     if (!ev) break;
     const other = side === 'us' ? 'them' : 'us';
@@ -654,17 +656,25 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
       * (OFF_TEMPO[game.tactics[side]?.off] || 1)
       * (DEF_TEMPO[game.tactics[other]?.def] || 1);
     game.clock -= secPer * (0.82 + r() * 0.36) * tempoMod;
-    // 文字播报会筛掉投失和罚球，终场镜头必须在筛选之前单独记下。
-    if (game.q >= 4 && game.clock <= 120 && ['make', 'miss', 'ft', 'orb'].includes(ev.kind)) {
-      game.lastAttempt = ev.kind === 'orb' ? null : { ...ev, q: game.q, clock: Math.max(0, game.clock) };
+    // 文字播报会筛掉投失和罚球，终场镜头必须在筛选之前单独记下；
+    // 不限定最后两分钟，保证每场都能回放最后一球。
+    if (ev.kind === 'orb') {
+      game.lastAttempt = {
+        kind: 'miss', side: ev.side, by: ev.shotBy, attempt: ev.attempt || 2,
+        text: ev.text, q: game.q, clock: Math.max(0, game.clock), score: { ...game.score },
+      };
+    } else if (ev.kind === 'make' || ev.kind === 'miss') {
+      // 只回放运动战出手，比分停在这一投之后，排除加罚和后续罚球。
+      const score = { ...game.score, [side]: beforeShot + (ev.pts || 0) };
+      game.lastAttempt = { ...ev, q: game.q, clock: Math.max(0, game.clock), score };
     }
     // 临场画面要看每个回合，不只是文字播报里留下的进球和失误。
     if (ev.kind === 'orb') {
       // 连续两次抢到前板时，模拟器在第二次篮板处收尾，仍要演出这一攻。
       const attempt = { ...ev, kind: 'miss', by: ev.shotBy, offensiveBoard: ev.by };
-      courtEvents.push({ ...attempt, seq: possessionSequence(game, side, attempt), clock: Math.max(0, game.clock), q: game.q });
+      courtEvents.push({ ...attempt, seq: possessionSequence(game, side, attempt), onCourt: onCourtNow(), clock: Math.max(0, game.clock), q: game.q });
     } else if (['make', 'miss', 'ft', 'to'].includes(ev.kind)) {
-      courtEvents.push({ ...ev, clock: Math.max(0, game.clock), q: game.q });
+      courtEvents.push({ ...ev, onCourt: onCourtNow(), clock: Math.max(0, game.clock), q: game.q });
     }
     // 每 18 个回合让电脑自己调整一次轮换；按本节累计，保证逐回合临场与整节快进一致
     game.posCount = (game.posCount || 0) + 1;
@@ -793,11 +803,13 @@ export function setTactic(game, side, kind, id) {
 export function simulateFull(game) {
   game.autoManageUs = true;
   game.events = [];
+  game.highlightEvents = [];
   let guard = 0;
   while (game.stage !== 'final' && guard++ < 10) {
     if (game.stage === 'break') nextQuarter(game);
     const evs = simulate(game, { stopAtClutch: false });
     if (Array.isArray(evs)) game.events.push(...evs);
+    if (Array.isArray(game.courtEvents)) game.highlightEvents.push(...game.courtEvents);
     if (game.stage === 'break') nextQuarter(game);
   }
   return game;
