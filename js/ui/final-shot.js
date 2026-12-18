@@ -17,7 +17,7 @@ export function shotLabel(shot, score) {
 
 export async function replayFinalShot(game, run, team) {
   const shot = game.lastAttempt;
-  if (!shot || shot.q < 4 || shot.q !== game.q || shot.clock > 120 || shot.kind === 'ft') return;
+  if (!shot) return;
   const { side, by, kind } = shot;
   const other = side === 'us' ? 'them' : 'us';
   const player = game.rosters[side].find(p => p.id === by);
@@ -28,7 +28,7 @@ export async function replayFinalShot(game, run, team) {
   try {
     return await playClutchShot({
       player, defender, side, made: kind === 'make', blocked: /盖掉/.test(shot.text || ''),
-      points: shot.pts || shot.attempt,
+      points: shot.pts || shot.attempt || 2,
       label: shotLabel(shot, game.score),
       usAbbr: run.team?.abbr || 'MAM', themAbbr: team?.abbr || (game.oppName || 'OPP').slice(0, 3),
       usScore: game.score.us, themScore: game.score.them,

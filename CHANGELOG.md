@@ -1,5 +1,12 @@
 # 改动记录
 
+## 2026-12-18 临场默认中速 + 每场都有最后一球
+
+- **默认中速**（`js/screens/game.js`）：临场每局从「中」档开始，不再从 `localStorage` 读取上一局的速度；慢/中/快仍可当场切换。
+- **每场最后一球**（`js/sim/engine.js` / `js/ui/final-shot.js` / `js/screens/game.js`）：`lastAttempt` 改为记录全场最后一次运动战出手（投失/被封盖/前场篮板也纳入，并转为最后一投）；移除了「必须第四节、最后两分钟、非罚球」的限制；临场跳过本节、快速模拟、季后赛都在终场前自动回放最后一球。
+- **集锦关闭语义**（`js/ui/highlight.js` / `js/screens/season.js` / `js/screens/bracket.js`）：集锦自然放完或点「跳到最后」仍会接最后一球；点「关闭」直接关闭并进入结算，不再补播最后一球。`closeAll()` 不再调用 `finish()`，`onClose` 直接走 `done()`。
+- **验证**：`check-fixes.mjs` 新增默认中档、集锦关闭直接结算、300 场每场都有最后一球可回放；`npm test` 全套 13 项通过，`npm run build` 通过（13020 KB）。
+
 ## 2026-12-18 转身改 3/4 侧脸 + 残影：不再用整块背面骗人
 
 - **侧脸替换背身**（`js/ui/court-pixel.js` / `js/ui/dribble-moves.js`）：spin 和 shamgod 中段去掉整块后脑勺和整图 `turnScale` 压扁，改用 `sideTurn` 驱动 3/4 侧脸：头部横向收窄、正面头像淡出，叠画单眼、鼻梁、耳朵、嘴和胡须；头带保留，护目镜不在背面出现。

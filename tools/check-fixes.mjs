@@ -26,6 +26,16 @@ function ok(name, cond, extra = '') {
     .map((name) => readFileSync(new URL(`../js/screens/${name}.js`, import.meta.url), 'utf8'))
     .join('\n');
   ok('集锦跳到最后仍会接着播最后一球', !/if\s*\(\s*skipped\s*\)\s*done\s*\(/.test(source));
+  ok('集锦关闭直接结算，不再接最后一球', /onClose:\s*\(\)\s*=>\s*\{\s*done\(\);\s*\}/.test(source));
+  const highlightSource = readFileSync(new URL('../js/ui/highlight.js', import.meta.url), 'utf8');
+  ok('集锦关闭不触发 onFinish', !/if \(!finished\) finish\(true\)/.test(highlightSource));
+  const gameSource = readFileSync(new URL('../js/screens/game.js', import.meta.url), 'utf8');
+  ok('临场倍速默认中档且不记忆上次选择', /speed:\s*1\b/.test(gameSource) && !/rr\.speed/.test(gameSource));
+  const finalShotSource = readFileSync(new URL('../js/ui/final-shot.js', import.meta.url), 'utf8');
+  ok('每场最后一球不再限定最后两分钟或罚球', !/shot\.clock\s*>\s*120/.test(finalShotSource) && !/shot\.kind\s*===\s*'ft'/.test(finalShotSource));
+  const engineSource = readFileSync(new URL('../js/sim/engine.js', import.meta.url), 'utf8');
+  ok('最后一球记录覆盖全场运动战出手', /else if \(ev\.kind === 'make' \|\| ev\.kind === 'miss'\)/.test(engineSource)
+    && !/game\.q >= 4 && game\.clock <= 120/.test(engineSource));
 }
 
 console.log('选秀按位置走');
@@ -158,7 +168,7 @@ console.log('其他系列赛走种子 rng');
 console.log('引擎冒烟：300 场无 NaN / 无平局');
 {
   const rnd = (() => { let s = 12345; return () => { s = (s * 1103515245 + 12345) >>> 0; return s / 4294967296; }; })();
-  let bad = 0, ties = 0, totalUs = 0, totalThem = 0;
+  let bad = 0, ties = 0, noShot = 0, totalUs = 0, totalThem = 0;
   for (let i = 0; i < 300; i++) {
     const players = POOL.slice().sort(() => rnd() - 0.5).slice(0, 8);
     const run = newRun({ seed: i * 31 + 7 });
@@ -171,10 +181,12 @@ console.log('引擎冒烟：300 场无 NaN / 无平局');
     simulateFull(g);
     if (!Number.isFinite(g.score.us) || !Number.isFinite(g.score.them)) bad++;
     if (winner(g) === 'tie') ties++;
+    if (!g.lastAttempt || !['make', 'miss'].includes(g.lastAttempt.kind)) noShot++;
     totalUs += g.score.us; totalThem += g.score.them;
   }
   ok('没有 NaN', bad === 0, `bad=${bad}`);
   ok('没有平局收场', ties === 0, `ties=${ties}`);
+  ok('每场都有最后一球可回放', noShot === 0, `noShot=${noShot}`);
   const avgUs = totalUs / 300, avgThem = totalThem / 300;
   ok('比分在合理区间', avgUs > 90 && avgUs < 135 && avgThem > 90 && avgThem < 135, `${avgUs.toFixed(1)} - ${avgThem.toFixed(1)}`);
   console.log(`    场均 ${avgUs.toFixed(1)} - ${avgThem.toFixed(1)}`);

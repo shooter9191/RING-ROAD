@@ -89,7 +89,7 @@ export function render(host, app, payload = {}) {
   const fatigue = payload.playoff ? 0 : (sched.b2b ? 0.12 : 0);
   const game = createGame({ run, profile, opponent: opp, home, seed: (run.seed + gIdx * 8191) >>> 0, plan, fatigue });
   if (ctx) ctx.dead = true; // 上一局还没打完就又开了一局：让它的推进循环停手
-  ctx = { host, app, run, profile, sched, gIdx, team, game, busy: false, done: false, logs: [], poInfo, speed: loadSpeed() };
+  ctx = { host, app, run, profile, sched, gIdx, team, game, busy: false, done: false, logs: [], poInfo, speed: 1 };
   window.__GAME__ = game;
 
   host.innerHTML = '';
@@ -532,13 +532,6 @@ function pausePlayback(c, paused) {
   Sfx.setAmbience(paused ? 0.05 : 0.35);
 }
 
-function loadSpeed() {
-  try {
-    const v = Number(localStorage.getItem('rr.speed') ?? 1);
-    return Number.isInteger(v) && v >= 0 && v < SPEEDS.length ? v : 1;
-  } catch { return 1; }
-}
-
 function speedOf(c) { return SPEEDS[c.speed] || SPEEDS[0]; }
 
 function setSpeed(c, i) {
@@ -546,7 +539,6 @@ function setSpeed(c, i) {
   const sp = speedOf(c);
   c.court.setPlaybackRate(sp.rate);
   if (c.speedBtns) c.speedBtns.forEach((b, k) => b.classList.toggle('is-on', k === i));
-  try { localStorage.setItem('rr.speed', String(i)); } catch { /* 无痕模式：记不住就算了 */ }
 }
 
 /** 等 ms 毫秒；暂停期间不走表，玩家退出这局就返回 false */
@@ -1308,7 +1300,7 @@ async function showFinal(c) {
   if (!alive(c)) return;
   const g = c.game;
   const won = winner(g) === 'us';
-  if (!c.clutchShotShown && !c.skipped) {
+  if (!c.clutchShotShown) {
     c.clutchShotShown = true;
     c.skipped = await replayFinalShot(g, c.run, c.team);
     if (!alive(c)) return; // 回放期间玩家退出了：这场作废，不结算

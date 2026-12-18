@@ -276,7 +276,6 @@ function nextCard(run, profile, game, host, app, idx) {
     };
     if (res.g) {
       // 先把最后两分钟的集锦放完，再自动放最后一球；顺序不能反
-      let auto = false;
       let hl = null;
       const afterHighlight = async () => {
         await replayFinalShot(res.g, run, team);
@@ -284,12 +283,11 @@ function nextCard(run, profile, game, host, app, idx) {
       };
       hl = showHighlights(res.g, run, team, {
         onFinish: () => {
-          auto = true;
           if (hl) hl.close();
           afterHighlight();
         },
         onClose: () => {
-          if (!auto) afterHighlight();
+          done();
         },
       });
       if (!hl) afterHighlight();

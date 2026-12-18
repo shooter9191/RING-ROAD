@@ -112,13 +112,17 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
   const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
 
   const closeAll = () => {
-    if (!finished) finish(true);
+    if (closed) return;
     stopped = true;
     clearTimers();
     ov.remove();
     document.body.classList.remove('hl-open');
-    if (!closed) {
-      closed = true;
+    closed = true;
+    if (!finished) {
+      finished = true;
+      court.cancelPlay();
+      court.setPaused(true);
+      Sfx.stopAll();
       if (onClose) onClose();
     }
   };

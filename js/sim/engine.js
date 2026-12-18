@@ -631,9 +631,15 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
       * (OFF_TEMPO[game.tactics[side]?.off] || 1)
       * (DEF_TEMPO[game.tactics[other]?.def] || 1);
     game.clock -= secPer * (0.82 + r() * 0.36) * tempoMod;
-    // 文字播报会筛掉投失和罚球，终场镜头必须在筛选之前单独记下。
-    if (game.q >= 4 && game.clock <= 120 && ['make', 'miss', 'ft', 'orb'].includes(ev.kind)) {
-      game.lastAttempt = ev.kind === 'orb' ? null : { ...ev, q: game.q, clock: Math.max(0, game.clock) };
+    // 文字播报会筛掉投失和罚球，终场镜头必须在筛选之前单独记下；
+    // 不限定最后两分钟，保证每场都能回放最后一球。
+    if (ev.kind === 'orb') {
+      game.lastAttempt = {
+        kind: 'miss', side: ev.side, by: ev.shotBy, attempt: ev.attempt || 2,
+        text: ev.text, q: game.q, clock: Math.max(0, game.clock),
+      };
+    } else if (ev.kind === 'make' || ev.kind === 'miss') {
+      game.lastAttempt = { ...ev, q: game.q, clock: Math.max(0, game.clock) };
     }
     // 临场画面要看每个回合，不只是文字播报里留下的进球和失误。
     if (ev.kind === 'orb') {
