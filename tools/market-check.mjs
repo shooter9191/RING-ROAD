@@ -1,4 +1,4 @@
-﻿// 2026-12 市场改版回归：CSV 数值、年轻池年龄、位置惩罚、多球员交易、选秀资产。
+// 2026-12 市场改版回归：CSV 数值、年轻池年龄、位置惩罚、多球员交易、选秀资产。
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { POOL } from '../js/data/players.js';
@@ -8,7 +8,7 @@ import { makeFreeAgents, makeRookieClass } from '../js/data/rookies.js';
 import { fitFactor, lineupAssessment, overallOf } from '../js/sim/ratings.js';
 import {
   youngAgeOf, veteranAgeOf, marketAgeOf, growthYears, playerTradeValue, pickTradeValue,
-  ensureTrades, spendTrade, tradesLeft, tradeLimitReached, TRADE_LIMIT,
+  ensureTrades, spendTrade, tradesLeft, tradeLimitReached, TRADE_LIMIT, repairInitialContracts,
 } from '../js/sim/market.js';
 import {
   ensureLeagueRosters, buildOffers, evaluateTrade, executeTrade, ownedPicks, AI_MARKUP,
@@ -67,6 +67,32 @@ console.log('年龄与成长');
   const vet = listed.find((p) => p.overall >= 85);
   assert.equal(marketAgeOf(vet), veteranAgeOf(vet));
   console.log('  ✓ 盲选/新秀/自由市场 ≤24 岁；低能力更年轻；85+ 交易老将 30–33 岁');
+}
+
+console.log('盲选合同与第二季续约');
+{
+  // 盲选时已经写入了年龄；seedContracts 仍必须补发 2–4 年合同，不能因为年龄已存在就跳过。
+  const r = newRun({ seed: 31415 });
+  r.roster = POOL.slice(-8).map((p, i) => ({ ...p, r: { ...p.r }, price: p.salary, age: youngAgeOf(p), pickRound: i + 1 }));
+  autoLineup(r); buildSchedule(r); seedContracts(r);
+  assert.ok(r.roster.every((p) => Number.isInteger(p.contract) && p.contract >= 2 && p.contract <= 4), '盲选八人都拿到 2–4 年合同');
+  const before = r.roster.map((p) => p.contract);
+  r.phase = 'season'; r.season.idx = 10; r.season.record = { w: 7, l: 3 }; r.champion = false;
+  r.season.standings = simulateStandings(r);
+  const off = runOffseason(r);
+  assert.equal(off.expiring.length, 0, '打完第一季，没有盲选新人立刻到期');
+  assert.deepEqual(r.roster.map((p) => p.contract), before.map((n) => n - 1));
+  assert.ok(r.roster.every((p) => p.contract >= 1), '第二季至少还剩 1 年合同');
+
+  // 模拟线上短暂版本留下的存档：合同 0 且有到期报价；读档时自动补回，不用重新续约。
+  const saved = r.roster.slice();
+  for (const p of r.roster) { p.contract = 0; p.resignPrice = 25; off.expiring.push(p.id); }
+  assert.equal(repairInitialContracts(r), true);
+  assert.equal(off.expiring.length, 0, '坏档里的 8 份假到期被修复');
+  assert.ok(r.roster.every((p) => p.contract >= 1 && p.resignPrice == null));
+  assert.deepEqual(r.roster.map((p) => p.contract), saved.map((p, i) => before[i] - 1), '按原选秀顺序恢复应有剩余年限');
+  assert.equal(repairInitialContracts(r), false, '已修复的档不重复改合同');
+  console.log('  ✓ 盲选 8 人都有 2–4 年合同，第一季结束不强制续约；受影响旧档自动修复');
 }
 
 console.log('位置惩罚与提示');

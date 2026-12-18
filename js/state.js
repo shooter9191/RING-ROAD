@@ -9,7 +9,7 @@ import { corePositions } from './data/systems.js';
 import { filterPool } from './data/challenges.js';
 import { paletteOf } from './data/chain-rewards.js';
 import { simulateLeague, formSummary } from './sim/league-life.js';
-import { youngAgeOf } from './sim/market.js';
+import { youngAgeOf, repairInitialContracts } from './sim/market.js';
 
 export const CAP = 140;
 export const ROSTER_SIZE = 8;
@@ -395,6 +395,9 @@ export function loadState() {
     if (!Array.isArray(s.roster)) return null;
     if (typeof s.seed !== 'number' || !Number.isFinite(s.seed)) return null;
     if (!s.team || !s.season || !s.lineup) return null;
+    if (repairInitialContracts(s)) {
+      try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 下次正常存档再写入 */ }
+    }
     return s;
   } catch (e) {
     return null;

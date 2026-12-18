@@ -1,5 +1,6 @@
 // 市场估值：能力是即战力，年龄是未来。身价只决定工资，交易价还要看成长窗口。
 import { hashStr } from '../ui/hash.js';
+import { rng } from '../ui/dom.js';
 import { overallOf, POS_CN } from './ratings.js';
 
 export const GROWTH_END_AGE = 27;
@@ -33,6 +34,28 @@ export function spendTrade(run, incoming = [], record = null) {
   if (record) t.history.push(record);
   t.done = t.count >= TRADE_LIMIT;
   return t;
+}
+
+/**
+ * 修复 2026-12-18 线上短暂版本留下的存档：盲选时已写 age，导致 seedContracts 跳过合同。
+ * 只认「原始 8 签、已打 1 季、合同掉到 0 且有到期报价」的人；按选秀签位重算应有年限。
+ */
+export function repairInitialContracts(run) {
+  const off = run?.offseason;
+  if (!off || !Array.isArray(off.expiring) || !off.expiring.length) return false;
+  const bad = (run.roster || []).filter((p) => typeof p.contract === 'number' && p.contract <= 0
+    && p.pickRound >= 1 && p.pickRound <= 8 && p.teamSeasons === 1 && p.resignPrice != null);
+  if (!bad.length) return false;
+  const r = rng((run.seed ^ 0x27d4eb2f) >>> 0);
+  const left = {};
+  for (let round = 1; round <= 8; round++) left[round] = (2 + Math.floor(r() * 3)) - 1;
+  const fixed = new Set(bad.map((p) => p.id));
+  for (const p of bad) {
+    p.contract = left[p.pickRound];
+    delete p.resignPrice;
+  }
+  off.expiring = off.expiring.filter((id) => !fixed.has(id));
+  return true;
 }
 
 /** 选秀、盲选、补位与普通交易目标：能力越低越年轻，入队一律不超过 24 岁。 */

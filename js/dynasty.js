@@ -424,11 +424,13 @@ export function seedContracts(run) {
   initLeague(run);
   const r = rng((run.seed ^ 0x27d4eb2f) >>> 0);
   for (const p of run.roster || []) {
-    if (typeof p.age === 'number') continue;
-    p.r = { ...p.r }; // 别改到球员池里的原对象
-    p.age = youngAgeOf(p); // 盲选来的年轻人：24 岁封顶，能力越低起点越年轻
-    p.contract = 2 + Math.floor(r() * 3); // 2–4 年
-    p.overall = Math.round(overallOf(p.r) * 10) / 10;
+    const needAge = typeof p.age !== 'number';
+    const needContract = typeof p.contract !== 'number';
+    if (needAge || needContract) p.r = { ...p.r }; // 别改到球员池里的原对象
+    if (needAge) p.age = youngAgeOf(p); // 盲选来的年轻人：24 岁封顶，能力越低起点越年轻
+    // 年龄和合同必须各自补齐：盲选时已定年龄，合同仍要在这里发（先发 2–4 年）。
+    if (needContract) p.contract = 2 + Math.floor(r() * 3);
+    if (needAge || needContract) p.overall = Math.round(overallOf(p.r) * 10) / 10;
   }
   // 图鉴用：开局的八个人算「带过」
   run.seenIds = run.seenIds || [];
