@@ -1,5 +1,13 @@
 # 改动记录
 
+## 2026-12-18 5v5 演出升级：25 种运球、30 套战术读防，防守和转播更完整
+
+- **运球扩库**（`js/ui/dribble-moves.js` / `js/ui/court-pixel.js`）：花式运球从 10 种扩到 25 种，新增 snatch、step_back、hesi_cross、inout_cross、double_behind、underhand、high_dribble、jab_step、euro_dribble、spin_back、behind_cross、fake_cross、wrap、salsa、snake；`signatureMoveFor()` 给每名球员固定招牌动作（出现权重 ×3.4），`COMBO_NEXT` 负责连招（后续动作 ×2.2），同一动作不会连续刷出。动作起终点仍对齐持球手，球路不越界。
+- **30 套战术与读防分支**（`js/ui/playbook.js` / `js/ui/court-play.js` / `js/sim/engine.js`）：战术从 18 套扩到 30 套，新增 blob（边线发球）、slob（底线发球）、ato_quick（暂停后快发）、early（早攻抢投）、overload（强侧过载）、floppy（弗洛皮双掩护）、zoom（变焦挡拆）、ram（冲撞掩护）、short_roll（短顺下）、weave（编织传导）、double_screen（双高挡拆）、counter_curl（反卷曲）；每套都生成 `man/zone/press/switch/double` 五个读防分支，分别追加「·破联防/·破紧逼/·换防/·破夹击」标签并调整跑位；联防站位加入 2-3、3-2、1-3-1 三种形状；`playPool` 五个战术池全部接入 30 套。
+- **防守表演**（`js/ui/court-pixel.js`）：`poseDefendMove()` 增加 closeout 封投（压低重心、举双臂、碎步接近）、`poseSteal()` 增加前倾扑抢；`showTurnover()` 让最近防守人扑抢并响球鞋摩擦声；站定防守的左右晃动幅度减小（0.42）；按实际横移速度算 `defLean/defHipX`，防守起跳不再双手一直举着。
+- **转播补全**（`js/screens/game.js` / `js/ui/court-pixel.js`）：`bigPlay()` 新增扣篮横幅「暴扣！/对手暴扣」；快进兜底的盖帽补播 `Sfx.backboard?.(0.7)` 和观众声；`readTag()` 加换防标签；失误/抢断、盖帽、三分、压哨等原有提示保留。
+- **验证**：`tools/court-motion-check.mjs` 改为从 `PLAY_BOOK` 读取全部 30 套并轮流跑 5 种读防；新增 closeout/扑抢姿态断言；`npm test` 全套 13 项通过；`npm run build` 通过（13050 KB）；CDP `live-check` 13 次出手、0 holder/front 违规、0 报错，`defense-capture` 正常。
+
 ## 2026-12-18 转身改成全身运动模糊，快速模拟集锦更短、双方轮流出场
 
 - **转身全身模糊**（`js/ui/dribble-moves.js` / `js/ui/court-pixel.js`）：删除 `sideTurn` 和 `drawSideHead`；spin / shamgod 中段不再切 3/4 侧脸，也不压扁整张小人；`turnBlurAt()` 驱动整身运动模糊，头部、球衣、号码、四肢保持正面，身后叠 3 层半透明残影和 3 条水平速度线，球短暂移到身后再回手。spin 放慢 1.5 倍、shamgod 放慢 1.35 倍，中段用平台式窗口保持残影。

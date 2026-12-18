@@ -14,7 +14,7 @@ import { FACE_ATLAS } from '../data/face-atlas.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { Sfx } from './audio.js';
 import { createPlay, spacing, spreadTargets, separatePlayers, startBreak } from './court-play.js';
-import { DRIBBLE_MOVES, moveFinalHand, moveHandAt, sampleDribbleMove, pickDribbleMove } from './dribble-moves.js';
+import { DRIBBLE_MOVES, moveFinalHand, moveHandAt, sampleDribbleMove, pickDribbleMove, signatureMoveFor } from './dribble-moves.js';
 
 const W = 640;
 const H = 360;
@@ -554,6 +554,7 @@ function bounceStep(rec, dt, audible, canMove = true) {
     const pos = rec.p?.pos || rec.pos || 'SF';
     const id = pickDribbleMove(`${rec.id}:${curFloor}:${rec.moveCount || 0}:${rec.hand || 1}`, {
       handle: prof.handle, pos, moving: !!rec.moving, speed, last: rec.lastMove,
+      signature: signatureMoveFor(rec.id, pos),
     });
     if (id && DRIBBLE_MOVES[id]) {
       const m = DRIBBLE_MOVES[id];
@@ -573,23 +574,35 @@ function bounceStep(rec, dt, audible, canMove = true) {
   return started;
 }
 
-function poseDefendMove(rec, now, ph) {
+export function poseDefendMove(rec, now, ph) {
   const pose = poseDefend(now, ph, rec);
   const cyc = defenseStepCycle(rec.gait || 0);
-  pose.hipY = -42 + cyc.bob;
-  pose.hipX = Math.sin(cyc.phase) * 1.7;
-  pose.lean = 0.14;
-  pose.headDx = -1.5;
+  const close = !!rec.defCloseout;
+  pose.hipY = (close ? -40.5 : -42) + cyc.bob * (close ? 0.7 : 1);
+  pose.hipX = Math.sin(cyc.phase) * (close ? 1.1 : 1.7);
+  pose.lean = (close ? 0.2 : 0.14) + (rec.defLean || 0) * 0.6;
+  pose.headDx = close ? -2.5 : -1.5;
   pose.footL = cyc.footL;
   pose.footR = cyc.footR;
   pose.toeL = cyc.toeL;
   pose.toeR = cyc.toeR;
+  if (close) {
+    // Closeout：脚步小碎步压上去，一只手举起封投、另一只手张开封路。
+    const shX = Math.sin(pose.lean) * (U.torso - 2);
+    const shY = pose.hipY - U.torso + 2;
+    pose.handL = [shX - 18, shY + 5];
+    pose.handR = [shX + 16, shY - 18];
+    pose.elbowL = -0.45;
+    pose.elbowR = 0.35;
+  }
   return pose;
 }
 
 function poseDefend(now, ph, rec = {}) {
-  const sh = Math.sin(now / 270 + ph * 6.283);
-  const up = Math.sin(now / 490 + ph * 4);
+  // 站定防守只做轻微重心呼吸；不断大幅摇摆会像原地抽搐。
+  const calm = rec.moving ? 1 : 0.42;
+  const sh = Math.sin(now / 300 + ph * 6.283) * calm;
+  const up = Math.sin(now / 520 + ph * 4) * calm;
   const dl = rec.defLean || 0;
   const dx = rec.defHipX || 0;
   const sw = (rec.body && rec.body.shoulderW) || 12.5;
@@ -671,6 +684,19 @@ function poseContest(k, block = false, hero = false) {
     handL: [-20 - (hero ? 6 : 0), 16 - (hero ? 8 : 0)],
     handR: [14, 18 - up * (block ? 58 : (hero ? 52 : 46))],
     kneeL: 1, kneeR: 1,
+  });
+}
+
+export function poseSteal(k) {
+  const kc = clamp01(k);
+  const lunge = Math.sin(Math.PI * kc);
+  return spec({
+    hipY: -43 - lunge * 3, hipX: lunge * 6,
+    lean: 0.18 + lunge * 0.16, headDx: lunge * 3,
+    footL: [-16 - lunge * 6, -U.ankle], footR: [15 + lunge * 8, -U.ankle],
+    handL: [-22 - lunge * 10, 14 - lunge * 4],
+    handR: [18 + lunge * 28, -4 - lunge * 8],
+    kneeL: 1, kneeR: 1, elbowL: -0.55, elbowR: 0.35,
   });
 }
 
@@ -815,6 +841,11 @@ function targetPose(rec, now) {
       });
       if (p) return p;
     } else rec.drama = null;
+  }
+  if (rec.steal) {
+    const k = (now - rec.steal.t0) / (rec.steal.dur || 520);
+    if (k < 1) return poseSteal(k);
+    rec.steal = null;
   }
   if (rec.contesting) {
     const k = rec.forceContestK != null
@@ -2356,6 +2387,19 @@ export function createPixelCourt(host, opts = {}) {
     const b = state.ball;
     const x = rec ? rec.x : (b ? b.x : W / 2);
     const y = rec ? rec.y - 82 : (b ? b.y - 16 : 170);
+    // 断球方离失误人最近的防守人做一次扑抢动作，别让球静悄悄易手。
+    const defSide = side === 'us' ? 'them' : 'us';
+    let thief = null;
+    let bestD = 48;
+    for (const r of state.players.values()) {
+      if (r.side !== defSide || r.shooting || r.contesting) continue;
+      const d = Math.hypot(r.x - (rec ? rec.x : x), r.y - (rec ? rec.y : y));
+      if (d < bestD) { bestD = d; thief = r; }
+    }
+    if (thief) {
+      thief.steal = { t0: now, dur: 520 };
+      Sfx.squeak?.(0.35);
+    }
     state.popups.push({
       text: side === 'us' ? '失误！' : '抢断！',
       x, y, t0: now, color: side === 'us' ? '#ffb4a1' : '#ffe3a0', big: true,
@@ -2374,6 +2418,7 @@ export function createPixelCourt(host, opts = {}) {
       text: side === 'them' ? '盖帽！' : '被盖！',
       x, y, t0: now, color: side === 'them' ? '#ffe3a0' : '#ffb4a1', big: true,
     });
+    Sfx.crowd?.(side === 'them' ? 0.38 : 0.24, 0.8);
   }
 
   // 这一拍的人到位就提前结束；传球/失误按球的飞行时间走
@@ -2556,7 +2601,7 @@ export function createPixelCourt(host, opts = {}) {
     const holder = state.players.get(`${seq.side}:${seq.handler}`);
     const waitDist = holder ? Math.hypot(holder.tx - holder.x, holder.ty - holder.y) : 0;
     state.director.until = now + (seqOpts.quick ? 260 : Math.max(800, (waitDist / speed) * 1000 + 800));
-    const readTag = { double: '夹击', zone: '联防', press: '紧逼' }[seq.def];
+    const readTag = { double: '夹击', zone: '联防', press: '紧逼', switch: '换防' }[seq.def];
     if (readTag && holder && !seqOpts.quick) {
       state.popups.push({ text: readTag, x: holder.x, y: holder.y - 78, t0: now, color: '#ffd18a', big: false });
     }
@@ -3149,6 +3194,15 @@ export function createPixelCourt(host, opts = {}) {
       rec._selfWanted = dist;
       rec.exchange = null;
       rec.dt = dt;
+      rec.defCloseout = !!(rec.defending && rec.onBall && !state.transition
+        && Math.hypot(rec.tx - rec.x, rec.ty - rec.y) > 44);
+      if (rec.defending && !state.transition && !rec.drama) {
+        rec.defLean = Math.max(-0.16, Math.min(0.18, (rec.vx || 0) / 150));
+        rec.defHipX = Math.max(-6, Math.min(6, (rec.vx || 0) / 16));
+      } else if (!rec.defending) {
+        rec.defLean = 0;
+        rec.defHipX = 0;
+      }
       if (state.transition && (rec.contesting || rec.shooting)) rec.dir = rec.contesting ? att : -att;
       else if (rec.contesting) rec.dir = -att;
       else if (rec.onBall && ballHolderRec) {

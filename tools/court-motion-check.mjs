@@ -9,13 +9,13 @@ import { lookOf } from '../js/data/player-looks.js';
 import { hasPhoto } from '../js/ui/photo.js';
 import {
   DRIBBLE_MOVES, DRIBBLE_MOVE_IDS, moveFinalHand, moveHandAt,
-  sampleDribbleMove, pickDribbleMove,
+  sampleDribbleMove, pickDribbleMove, signatureMoveFor, COMBO_NEXT,
 } from '../js/ui/dribble-moves.js';
 import {
   createPixelCourt, threePointLine, ik2, runCycle, runArmFk, fkArmJoint, defenseStepCycle,
   runStrideScale, gaitForDistance, armLayers, runArmLayersActive,
   pickLiveDrama, athleteProfile, dribbleCadence, quickShotFor,
-  ballBehind, ballAtRimEntry,
+  ballBehind, ballAtRimEntry, poseDefendMove, poseSteal,
 } from '../js/ui/court-pixel.js';
 
 // 手腕经过肩膀前方时，肘不能突然从身体一侧跳到另一侧。
@@ -508,7 +508,7 @@ console.log('✓ 5v5 读防小剧场按脚本触发');
 
 // 新 5v5 战术库：每套都要能完整跑完、不重叠、不出界，球仍是原出手人投。
 {
-  const plays = ['spain', 'elevator', 'hammer', 'ucla', 'fake_dho', 'stagger', 'flex', 'drag', 'alley', 'handoff', 'highlow', 'backdoor', 'iso', 'slip', 'zip', 'flare', 'give', 'twist'];
+  const plays = Object.keys(PLAY_BOOK);
   const labels = new Set();
   for (const id of plays) {
     const pb = PLAY_BOOK[id];
@@ -516,13 +516,19 @@ console.log('✓ 5v5 读防小剧场按脚本触发');
     assert.ok(pb.phases.length >= 4, `${id} 五段式不足四拍`);
     assert.ok(!labels.has(pb.label), `${pb.label} 重名`);
     labels.add(pb.label);
+    for (const [readId, phases] of Object.entries(pb.reads || {})) {
+      assert.ok(Array.isArray(phases) && phases.length >= 4, `${id} 读防分支 ${readId} 不足四拍`);
+    }
+    for (const readId of ['man', 'zone', 'press', 'switch', 'double']) {
+      assert.ok(pb.reads && pb.reads[readId], `${id} 缺读防分支 ${readId}`);
+    }
   }
-  assert.ok(labels.size >= 18, '战术库至少 18 套');
+  assert.ok(labels.size >= 30, '战术库至少 30 套');
   for (const [pi, play] of plays.entries()) {
     const { state, tick, directSeq } = court(30);
     // 让回合各不相同，覆盖同队射手/持球人/大个子的角色分配。
     const shooter = pi % 2 ? 'a0' : 'a1';
-    assert.ok(directSeq({ side: 'us', off: pi % 3 ? 'three' : 'balanced', def: pi % 2 ? 'switch' : 'man',
+    assert.ok(directSeq({ side: 'us', off: pi % 3 ? 'three' : 'balanced', def: ['man', 'zone', 'press', 'switch', 'double'][pi % 5],
       handler: 'a0', shooter, play, steps: [] }, { side: 'us', by: shooter, pts: pi % 2 ? 3 : 2, made: true }),
     play + ' 能开场');
     let shot = false;
@@ -561,7 +567,7 @@ console.log('✓ 5v5 读防小剧场按脚本触发');
     assert.ok(shot, play + ' 能跑完并出手');
   }
 }
-console.log('✓ 十八套 5v5 战术脚本都能跑完且不重叠');
+console.log('✓ 三十套 5v5 战术脚本与读防分支都能跑完且不重叠');
 
 // 战术拍长跟人的速度走：同一套战术，全后卫阵容应该比全中锋阵容先跑完。
 {
@@ -791,10 +797,13 @@ console.log('✓ 速率档案、卡位防抽搐与空位快出手');
 
 // 运球花式：动作库全部有边界内球路、起点终点都在地面、换手和选动作可复现。
 {
-  assert.equal(DRIBBLE_MOVE_IDS.length, 10, '十种运球花式');
+  assert.ok(DRIBBLE_MOVE_IDS.length >= 24, '运球花式至少 24 套');
+  const moveLabels = new Set();
   for (const id of DRIBBLE_MOVE_IDS) {
     const m = DRIBBLE_MOVES[id];
     assert.ok(m.label && m.bounces >= 1 && m.bounces <= 2, `${id} 配置完整`);
+    assert.ok(!moveLabels.has(m.label), `${m.label} 运球动作重名`);
+    moveLabels.add(m.label);
     for (const u of [0, 0.25, 0.5, 0.75, 1]) {
       const s = sampleDribbleMove(id, u, 1);
       assert.ok(s && s.ball.every(Number.isFinite), `${id} 球路有效`);
@@ -833,5 +842,29 @@ console.log('✓ 速率档案、卡位防抽搐与空位快出手');
     assert.ok(s.ballBehind, `${id} 转身时球在身后`);
   }
   assert.ok(DRIBBLE_MOVES.spin.slow >= 1.4 && DRIBBLE_MOVES.shamgod.slow >= 1.3, '转身动作放慢，能看清');
+  for (const pos of ['PG', 'SG', 'SF', 'PF', 'C']) {
+    const a = signatureMoveFor('p074', pos);
+    assert.equal(a, signatureMoveFor('p074', pos), `${pos} 招牌动作可复现`);
+    assert.ok(DRIBBLE_MOVES[a], `${pos} 招牌动作存在`);
+  }
+  for (const [id, next] of Object.entries(COMBO_NEXT)) {
+    assert.ok(DRIBBLE_MOVES[id], `${id} 连招起手存在`);
+    assert.ok(Array.isArray(next) && next.length >= 2, `${id} 连招不少于 2 个后续`);
+    for (const nid of next) assert.ok(DRIBBLE_MOVES[nid], `${id} 连招后续存在: ${nid}`);
+  }
   console.log('✓ 运球花式动作库与选动作');
+}
+
+// 防守演出：closeout 压低重心高举一手；扑抢从收手到伸手、身体前倾。
+{
+  const base = poseDefendMove({ defending: true, onBall: true, moving: true, gait: 1, defLean: 0, defHipX: 0 }, 0, 0);
+  const close = poseDefendMove({ defending: true, onBall: true, moving: true, gait: 1, defCloseout: true, defLean: 0, defHipX: 0 }, 0, 0);
+  assert.ok(close.lean > base.lean, 'closeout 身体更前倾');
+  assert.ok(close.handL[1] < base.handL[1] - 5, 'closeout 双臂抬起封投');
+  assert.ok(close.handR[1] < -10, 'closeout 封投手举高');
+  const s0 = poseSteal(0);
+  const s1 = poseSteal(0.5);
+  assert.ok(s1.handR[0] > s0.handR[0] + 10, '扑抢手向前伸');
+  assert.ok(s1.lean > s0.lean, '扑抢身体前压');
+  console.log('✓ 防守 closeout 与扑抢动作');
 }

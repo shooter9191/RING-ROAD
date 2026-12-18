@@ -722,6 +722,8 @@ function bigPlay(c, evs, before, mile) {
   if (run.us >= 8 && before.runUs < 8) return { text: `我们打出一波 ${run.us}-0`, cls: 'us' };
   if (run.them >= 8 && before.runThem < 8) return { text: `对手打出一波 ${run.them}-0`, cls: 'them' };
   if (mile) return mile;
+  const dunk = [...evs].reverse().find((e) => e && e.kind === 'make' && /扣篮/.test(e.text || ''));
+  if (dunk) return { text: dunk.side === 'us' ? '暴扣！' : '对手暴扣', cls: dunk.side === 'us' ? 'us' : 'them' };
   if (evs.some((e) => e.kind === 'make' && e.side === 'us' && e.clock <= 3)) return { text: '压哨命中！', cls: 'us' };
   if (tight && evs.some((e) => e.kind === 'make' && e.side === 'us' && e.pts >= 3)) return { text: '关键三分！', cls: 'us' };
   if (tight && evs.some((e) => e.kind === 'make' && e.side === 'them' && e.pts >= 3)) return { text: '对手关键三分', cls: 'them' };
@@ -809,6 +811,11 @@ function playSounds(c, evs, before, animated = false) {
   const makes = evs.filter((e) => e.kind === 'make' && e.by);
   const threes = makes.filter((e) => e.side === 'us' && e.pts >= 3);
   if (evs.some((e) => e.kind === 'to')) Sfx.whistle(0.32);
+  const blocks = evs.filter((e) => e && e.kind === 'miss' && (e.blocked || /盖掉/.test(e.text || '')));
+  if (!animated && blocks.length) {
+    Sfx.backboard?.(0.7);
+    Sfx.crowd?.(blocks.some((e) => e.side === 'them') ? 0.46 : 0.26, 0.9);
+  }
   if (!animated && makes.length) {
     Sfx.swish(makes.some((e) => e.side === 'us') ? 0.5 + Math.min(0.3, makes.length * 0.12) : 0.42);
   }

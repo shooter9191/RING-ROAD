@@ -590,11 +590,11 @@ function possessionSequence(game, side, ev) {
   const variant = Math.floor(rr() * 6);
   const flank = rr() < 0.5 ? -1 : 1;
   const playPool = {
-    balanced: ['spain', 'elevator', 'ucla', 'fake_dho', 'stagger', 'flex', 'handoff', 'highlow', 'zip', 'flare', 'give', 'twist'],
-    three: ['elevator', 'hammer', 'stagger', 'ucla', 'handoff', 'highlow', 'flare', 'zip', 'fake_dho', 'give'],
-    paint: ['spain', 'highlow', 'hammer', 'backdoor', 'drag', 'slip', 'handoff', 'ucla', 'twist'],
-    fast: ['drag', 'alley', 'hammer', 'flex', 'backdoor', 'handoff', 'zip', 'give', 'slip'],
-    iso: ['iso', 'fake_dho', 'backdoor', 'handoff', 'flare', 'slip', 'give'],
+    balanced: ['spain', 'elevator', 'ucla', 'fake_dho', 'stagger', 'flex', 'handoff', 'highlow', 'zip', 'flare', 'give', 'twist', 'blob', 'slob', 'ato_quick', 'overload', 'floppy', 'zoom', 'weave', 'double_screen', 'counter_curl', 'ram', 'short_roll', 'early'],
+    three: ['elevator', 'hammer', 'stagger', 'ucla', 'handoff', 'highlow', 'flare', 'zip', 'fake_dho', 'give', 'floppy', 'weave', 'zoom', 'overload', 'double_screen', 'counter_curl', 'slob', 'early'],
+    paint: ['spain', 'highlow', 'hammer', 'backdoor', 'drag', 'slip', 'handoff', 'ucla', 'twist', 'slob', 'short_roll', 'ram', 'double_screen', 'overload', 'ato_quick', 'weave', 'counter_curl'],
+    fast: ['drag', 'alley', 'hammer', 'flex', 'backdoor', 'handoff', 'zip', 'give', 'slip', 'early', 'ato_quick', 'ram', 'short_roll', 'weave', 'overload', 'blob'],
+    iso: ['iso', 'fake_dho', 'backdoor', 'handoff', 'flare', 'slip', 'give', 'zoom', 'counter_curl', 'early', 'short_roll', 'ato_quick', 'weave', 'overload'],
   }[offTactic] || ['spain', 'ucla', 'fake_dho', 'handoff', 'give'];
   let play = playPool[Math.floor(rr() * playPool.length)];
   if (game.lastPlay === play && playPool.length > 1) {
