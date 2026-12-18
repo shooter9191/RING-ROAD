@@ -17,6 +17,7 @@ import {
   buildOffers, offerPlayers, offerPicks, applyRumorDiscount, evaluateTrade, executeTrade,
   ensureLeagueRosters, ownedPicks, marketTeam,
 } from '../sim/trade-market.js';
+import { recommendTrades } from '../sim/trade-assistant.js';
 import { pickLabel } from '../sim/draft-assets.js';
 
 export { buildOffers, applyRumorDiscount };
@@ -149,7 +150,9 @@ export function acceptOffer(run, o) {
 export function tradeWorkspace(run, onChange) {
   const teams = seasonTeams(run);
   const state = { teamId: teams[0]?.id || '', outIds: [], inIds: [], outPickIds: [], inPickIds: [] };
+  const ai = { position: '', minInput: '', plans: [], note: '', applied: null };
   const wrap = el('section.tr-desk');
+  const clearAi = () => { ai.plans = []; ai.note = ''; ai.applied = null; };
 
   const toggle = (arr, id, max, label) => {
     const i = arr.indexOf(id);
@@ -157,6 +160,160 @@ export function tradeWorkspace(run, onChange) {
     else if (arr.length >= max) toast(`${label}最多选 ${max} 项`, 'bad');
     else arr.push(id);
   };
+
+  function generatePlans() {
+    const minOverall = ai.minInput === '' ? 0 : Number(ai.minInput);
+    if (!ai.position && !(minOverall > 0)) {
+      ai.plans = []; ai.applied = null; ai.note = '先点一个位置，或填一个最低能力值（例如 80）。';
+      draw(); return;
+    }
+    ai.plans = recommendTrades(run, {
+      position: ai.position, minOverall: Number.isFinite(minOverall) ? minOverall : 0,
+      outIds: state.outIds, outPickIds: state.outPickIds,
+    });
+    ai.applied = null;
+    ai.note = ai.plans.length ? '' : tradesLeft(run) <= 0
+      ? '本季交易额度已用完，下季再来。'
+      : '没找到合适方案。放宽位置或能力门槛，或先点选一名想送走的球员再生成；已锚定也可以先取消一个。';
+    draw();
+  }
+
+  function assistantBox() {
+    const box = el('section.tr-ai');
+    const head = el('div.tr-ai-head');
+    const intro = el('div.tr-ai-intro');
+    intro.append(el('span.tr-ai-kicker', { text: '交易助手' }), el('h3', { text: '你出谁、想换谁，我来配平' }));
+    const anchorNames = [
+      ...state.outIds.map((id) => run.roster.find((p) => p.id === id)?.cn).filter(Boolean),
+      ...state.outPickIds.map((id) => {
+        const pick = ownedPicks(run, 'me').find((p) => p.id === id);
+        return pick ? pickLabel(run, pick) : null;
+      }).filter(Boolean),
+    ];
+    const anchor = el('div.tr-ai-anchor');
+    anchor.append(el('small', { text: '锚定我方筹码' }), el('b', { text: anchorNames.length ? anchorNames.join('、') : '暂未选人，AI 也会帮你选送谁' }));
+    head.append(intro, anchor);
+    box.append(head);
+    box.append(el('p.tr-ai-lead', {
+      text: anchorNames.length
+        ? '已选筹码固定留在方案里；AI 会从双方球员和选秀签里补足，只推荐能成交的报价。'
+        : '不先在下方选人也行，AI 会连送谁一起推荐。所有方案都过同一套估值、工资帽和名单规则。',
+    }));
+
+    const form = el('div.tr-ai-form');
+    const posField = el('div.tr-ai-field');
+    posField.append(el('span.tr-ai-label', { text: '想要的位置' }));
+    const posRow = el('div.tr-ai-pos-row');
+    for (const pos of ['PG', 'SG', 'SF', 'PF', 'C']) {
+      const b = el('button.tr-ai-pos' + (ai.position === pos ? '.is-on' : ''), {
+        type: 'button', 'aria-pressed': ai.position === pos ? 'true' : 'false', title: `${pos} ${POS_CN[pos]}`,
+      });
+      b.append(el('b', { text: pos }), el('small', { text: POS_CN[pos] }));
+      b.onclick = () => { ai.position = ai.position === pos ? '' : pos; clearAi(); draw(); };
+      posRow.append(b);
+    }
+    posField.append(posRow, el('small', { text: '主位置或第二位置都算；不选位置就只按能力值找。' }));
+    form.append(posField);
+
+    const minField = el('label.tr-ai-field.tr-ai-min', { for: 'trAiMin' });
+    minField.append(el('span.tr-ai-label', { text: '最低能力值（以上）' }));
+    const input = el('input', {
+      id: 'trAiMin', type: 'number', min: '60', max: '99', step: '1', inputmode: 'decimal',
+      placeholder: '不限，例如 80', autocomplete: 'off', value: ai.minInput,
+    });
+    input.oninput = () => {
+      ai.minInput = input.value; clearAi();
+      for (const old of box.querySelectorAll('.tr-ai-results,.tr-ai-note')) old.remove();
+    };
+    input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); generatePlans(); } };
+    minField.append(input);
+    form.append(minField);
+    const go = el('button.btn.btn-primary.tr-ai-go', { type: 'button', text: '生成方案' });
+    go.onclick = generatePlans;
+    form.append(go);
+    box.append(form);
+
+    if (ai.note) box.append(el('p.tr-ai-note', { text: ai.note }));
+    if (ai.plans.length) {
+      const results = el('div.tr-ai-results');
+      results.append(el('p.tr-ai-summary', { text: `找到 ${ai.plans.length} 个可成交方案。点「套用方案」填入下方报价，核对后再提交。` }));
+      for (const plan of ai.plans) {
+        const key = `${plan.teamId}|${plan.targetId}`;
+        const card = el('article.tr-ai-plan' + (ai.applied === key ? '.is-applied' : ''));
+        const planHead = el('div.tr-ai-plan-head');
+        const tone = plan.tag === '最省筹码' ? 'is-deal' : plan.tag === '能力最高' ? 'is-star' : plan.tag === '最年轻' ? 'is-young' : 'is-alt';
+        planHead.append(el(`span.tr-ai-tag.${tone}`, { text: plan.tag }));
+        const team = el('span.tr-ai-team');
+        team.style.setProperty('--tc', plan.teamColor || 'var(--amber)');
+        team.append(el('i'), plan.teamName);
+        planHead.append(team);
+        card.append(planHead);
+
+        const who = el('div.tr-ai-who');
+        who.append(el('b', { text: plan.targetName }),
+          el('small', { text: `${plan.targetPositions.join('/')} · ${plan.targetAge} 岁 · ${growthLabel(plan.targetAge)}` }));
+        const ovr = el('div.tr-ai-ovr');
+        ovr.append(el('strong', { text: plan.targetOvr.toFixed(1) }), el('small', { text: '目标综合' }));
+        card.append(who, ovr);
+
+        const assets = el('div.tr-ai-assets');
+        const outLine = el('div.tr-ai-line');
+        const outChips = el('p');
+        for (const id of plan.outIds) {
+          const player = run.roster.find((p) => p.id === id);
+          if (!player) continue;
+          const anchored = state.outIds.includes(id);
+          outChips.append(el('span.tr-ai-asset' + (anchored ? '' : '.is-extra'), { text: anchored ? player.cn : `＋${player.cn}` }));
+        }
+        for (const id of plan.outPickIds) {
+          const pick = ownedPicks(run, 'me').find((p) => p.id === id);
+          if (!pick) continue;
+          const anchored = state.outPickIds.includes(id);
+          outChips.append(el('span.tr-ai-asset.is-pick' + (anchored ? '' : '.is-extra'), { text: anchored ? pickLabel(run, pick) : `＋${pickLabel(run, pick)}` }));
+        }
+        outLine.append(el('span', { text: '你送出' }), outChips);
+        const inLine = el('div.tr-ai-line');
+        const inChips = el('p');
+        const incomingRoster = ensureLeagueRosters(run)[plan.teamId] || [];
+        for (const id of plan.inIds) {
+          const player = incomingRoster.find((p) => p.id === id);
+          if (!player) continue;
+          inChips.append(el('span.tr-ai-asset' + (id === plan.targetId ? '.is-target' : '.is-extra'), { text: id === plan.targetId ? player.cn : `＋${player.cn}` }));
+        }
+        for (const id of plan.inPickIds) {
+          const pick = ownedPicks(run, plan.teamId).find((p) => p.id === id);
+          if (!pick) continue;
+          inChips.append(el('span.tr-ai-asset.is-pick', { text: `对方贴 ${pickLabel(run, pick)}` }));
+        }
+        inLine.append(el('span', { text: '你换入' }), inChips);
+        assets.append(outLine, inLine);
+        card.append(assets);
+
+        const foot = el('div.tr-ai-foot');
+        const metrics = el('div.tr-ai-metrics');
+        metrics.append(el('span', {}, ['你出估值 ', el('b', { text: plan.outValue.toFixed(2) })]),
+          el('span', {}, ['对方要价 ', el('b', { text: plan.ask.toFixed(2) })]),
+          el('em', { text: `配平溢价 +${plan.premiumPct.toFixed(1)}%` }),
+          el('span', {}, ['成交后帽空间 ', el('b', { text: `$${money(plan.left)}M` })]));
+        const apply = el('button.tr-ai-apply', { type: 'button', text: ai.applied === key ? '已填入下方报价' : '套用方案' });
+        apply.disabled = ai.applied === key;
+        apply.onclick = () => {
+          state.teamId = plan.teamId;
+          state.outIds = [...plan.outIds]; state.outPickIds = [...plan.outPickIds];
+          state.inIds = [...plan.inIds]; state.inPickIds = [...plan.inPickIds];
+          ai.applied = key;
+          draw();
+          const evBox = wrap.querySelector('.tr-eval');
+          if (evBox) evBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+        foot.append(metrics, apply);
+        card.append(foot);
+        results.append(card);
+      }
+      box.append(results);
+    }
+    return box;
+  }
 
   const draw = () => {
     ensureTrades(run);
@@ -172,7 +329,7 @@ export function tradeWorkspace(run, onChange) {
     wrap.innerHTML = '';
 
     const title = sectionTitle('自建报价', `选 1–3 名球员，可再带最多 3 个选秀签；双方都要出资产。`);
-    wrap.append(title);
+    wrap.append(title, assistantBox());
     const teamBar = el('div.tr-teams');
     for (const team of teams) {
       const b = el('button.tr-team' + (team.id === state.teamId ? '.is-on' : ''));
@@ -183,6 +340,7 @@ export function tradeWorkspace(run, onChange) {
       b.onclick = () => {
         if (state.teamId === team.id) return;
         state.teamId = team.id; state.inIds = []; state.inPickIds = [];
+        clearAi();
         draw();
       };
       teamBar.append(b);
@@ -193,9 +351,9 @@ export function tradeWorkspace(run, onChange) {
     sides.append(sideBox('你的筹码', `送出球员 ${state.outIds.length} / 3 · 选秀签 ${state.outPickIds.length} / 3`, 'out',
       run.roster.slice().sort((a, b) => playerTradeValue(b) - playerTradeValue(a)).map((p) => assetRow(p, {
         kind: 'out', selected: state.outIds.includes(p.id), locked: !!p.locked,
-        onClick: () => { if (p.locked) { toast('锁定球员不能送出，先去阵容页解锁', 'bad'); return; } toggle(state.outIds, p.id, 3, '送出球员'); draw(); },
+        onClick: () => { if (p.locked) { toast('锁定球员不能送出，先去阵容页解锁', 'bad'); return; } toggle(state.outIds, p.id, 3, '送出球员'); clearAi(); draw(); },
       })), myPicks.map((pick) => pickRow(run, pick, 'out', state.outPickIds.includes(pick.id), () => {
-        toggle(state.outPickIds, pick.id, 3, '送出选秀签'); draw();
+        toggle(state.outPickIds, pick.id, 3, '送出选秀签'); clearAi(); draw();
       }))));
     sides.append(el('div.tr-swap-mark', { text: '⇄' }));
     const needs = lineupAssessment(run).needs;
@@ -207,9 +365,9 @@ export function tradeWorkspace(run, onChange) {
     sides.append(sideBox(`${target?.name || '对方'} 的筹码`, `换入球员 ${state.inIds.length} / 3 · 选秀签 ${state.inPickIds.length} / 3`, 'in',
       incoming.map((p) => assetRow(p, {
         kind: 'in', selected: state.inIds.includes(p.id), need: needs.some((x) => positionsOf(p).includes(x)), needs,
-        onClick: () => { toggle(state.inIds, p.id, 3, '换入球员'); draw(); },
+        onClick: () => { toggle(state.inIds, p.id, 3, '换入球员'); clearAi(); draw(); },
       })), theirPicks.map((pick) => pickRow(run, pick, 'in', state.inPickIds.includes(pick.id), () => {
-        toggle(state.inPickIds, pick.id, 3, '换入选秀签'); draw();
+        toggle(state.inPickIds, pick.id, 3, '换入选秀签'); clearAi(); draw();
       }))));
     wrap.append(sides);
 
