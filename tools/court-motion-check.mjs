@@ -8,6 +8,10 @@ import { POOL } from '../js/data/players.js';
 import { lookOf } from '../js/data/player-looks.js';
 import { hasPhoto } from '../js/ui/photo.js';
 import {
+  DRIBBLE_MOVES, DRIBBLE_MOVE_IDS, moveFinalHand, moveHandAt,
+  sampleDribbleMove, pickDribbleMove,
+} from '../js/ui/dribble-moves.js';
+import {
   createPixelCourt, threePointLine, ik2, runCycle, runArmFk, fkArmJoint, defenseStepCycle,
   runStrideScale, gaitForDistance, armLayers, runArmLayersActive,
   pickLiveDrama, athleteProfile, dribbleCadence, quickShotFor,
@@ -783,4 +787,43 @@ console.log('✓ 速率档案、卡位防抽搐与空位快出手');
   assert.equal(ballAtRimEntry({ x: 500, y: 74 }), null, '离筐远不遮挡');
   assert.equal(ballAtRimEntry(null), null, '没球不遮挡');
   console.log('✓ 篮球按前后景遮挡，进筐不穿网');
+}
+
+// 运球花式：动作库全部有边界内球路、起点终点都在地面、换手和选动作可复现。
+{
+  assert.equal(DRIBBLE_MOVE_IDS.length, 10, '十种运球花式');
+  for (const id of DRIBBLE_MOVE_IDS) {
+    const m = DRIBBLE_MOVES[id];
+    assert.ok(m.label && m.bounces >= 1 && m.bounces <= 2, `${id} 配置完整`);
+    for (const u of [0, 0.25, 0.5, 0.75, 1]) {
+      const s = sampleDribbleMove(id, u, 1);
+      assert.ok(s && s.ball.every(Number.isFinite), `${id} 球路有效`);
+      assert.ok(s.ball[0] >= -36 && s.ball[0] <= 30, `${id} 球不飞出场外`);
+      assert.ok(s.ball[1] <= -3 && s.ball[1] >= -72, `${id} 球不穿过地板`);
+    }
+    for (const hand of [-1, 1]) {
+      const s0 = sampleDribbleMove(id, 0, hand);
+      const s1 = sampleDribbleMove(id, 1, hand);
+      assert.ok(Math.abs(s0.ball[0] - hand * 21) < 1e-6, `${id} 起点贴手`);
+      assert.ok(Math.abs(s0.ball[1] + 46) < 1e-6, `${id} 起点贴手高度`);
+      assert.ok(Math.abs(s1.ball[1] + 46) < 1e-6, `${id} 终点贴手高度`);
+      assert.ok(Math.abs(s1.ball[0] - moveFinalHand(id, hand) * 21) < 1e-6, `${id} 终点球在换手后的手里`);
+      assert.equal(moveFinalHand(id, hand), moveHandAt(id, 1, hand), `${id} 完成换手一致`);
+    }
+  }
+  assert.equal(moveFinalHand('crossover', 1), -1, '变向换手');
+  assert.equal(moveFinalHand('double_cross', 1), 1, '双变向换两次手');
+  assert.equal(moveFinalHand('hesitation', 1), 1, '犹豫步不换手');
+  assert.equal(moveHandAt('crossover', 0.49, 1), 1, '换手前');
+  assert.equal(moveHandAt('crossover', 0.51, 1), -1, '换手后');
+  const ctx = { handle: 0.9, pos: 'PG', moving: true, speed: 20, last: '' };
+  assert.equal(pickDribbleMove('seed-x', ctx), pickDribbleMove('seed-x', ctx), '选动作可复现');
+  let picked = 0; let skipped = 0; const seen = new Set();
+  for (let i = 0; i < 240; i++) {
+    const id = pickDribbleMove(`seed-${i}`, { ...ctx, moving: i % 2 === 0, speed: i % 3 === 0 ? 4 : 20 });
+    if (id) { picked++; seen.add(id); assert.ok(DRIBBLE_MOVES[id], '选到存在的动作'); } else skipped++;
+  }
+  assert.ok(picked > 30 && skipped > 20, '花式不是每拍都出');
+  assert.ok(seen.size >= 5, '花式动作有变化');
+  console.log('✓ 运球花式动作库与选动作');
 }

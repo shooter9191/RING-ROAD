@@ -14,6 +14,7 @@ import { FACE_ATLAS } from '../data/face-atlas.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { Sfx } from './audio.js';
 import { createPlay, spacing, spreadTargets, separatePlayers, startBreak } from './court-play.js';
+import { DRIBBLE_MOVES, moveFinalHand, moveHandAt, sampleDribbleMove, pickDribbleMove } from './dribble-moves.js';
 
 const W = 640;
 const H = 360;
@@ -387,7 +388,7 @@ function spec(o) {
   const hr = o.handR || [13, 27];
   return {
     hipX: 0, hipY, lean, jump: 0, rot: 0, headDx: 0, headDy: 0,
-    runPose: 0,
+    runPose: 0, turnScale: 1, ballBehind: false,
     footL: [-11, -U.ankle], footR: [11, -U.ankle],
     toeL: 0, toeR: 0,
     kneeL: 1, kneeR: 1, elbowL: -0.2, elbowR: 0.2,
@@ -447,25 +448,36 @@ function poseDribble(rec, now, ph, sw) {
   const speed = Math.hypot(rec.vx || 0, rec.vy || 0);
   const drive = rec.burst || rec.gather;
   const run = rec.moving ? poseRun(rec.gait, ph, 0.96, sw, rec.runStride || 1) : null;
+  const mv = rec.move && DRIBBLE_MOVES[rec.move.id] ? rec.move : null;
+  const mu = mv ? Math.max(0, Math.min(1, (rec.bounce - mv.from) / mv.bounces)) : 0;
   const cycle = rec.bounce ?? (now / 505 + ph);
   const t = cycle % 1;
-  const side = rec.hand || 1;
-  const change = rec.cross ? smooth(0.12, 0.88, t) : 0;
+  const side = mv ? moveHandAt(mv.id, mu, mv.hand0) : (rec.hand || 1);
+  const change = !mv && rec.cross ? smooth(0.12, 0.88, t) : 0;
   const shift = side * (1 - 2 * change);
   const u = Math.abs(2 * t - 1);
   const height = u * (2 - u);
   const low = drive || rec.cross;
   const floor = 4 / (SPRITE * (rec.body?.hs || 1));
-  const y = -floor - ((low ? 39 : 46) - floor) * height;
+  let y = -floor - ((low ? 39 : 46) - floor) * height;
   const lead = Math.min(1, speed / 43);
-  const x = shift * (21 + 4 * (1 - height)) + 4 * lead;
+  let x = shift * (21 + 4 * (1 - height)) + 4 * lead;
+  let mp = null;
+  if (mv) {
+    mp = sampleDribbleMove(mv.id, mu, mv.hand0);
+    if (mp) {
+      x = mp.ball[0] + 4 * lead;
+      const hy = (mp.ball[1] + 46) / 42;
+      y = -(low ? 39 : 46) + hy * ((low ? 39 : 46) - floor);
+    }
+  }
   const pose = spec({
     hipY: (run ? run.hipY : -45) + (low ? 5 : 1) + 2.6 * (1 - height),
     hipX: (run ? run.hipX : 0) + 3.4 * shift,
     lean: 0.09 + 0.1 * lead + (low ? 0.07 : 0) + 0.05 * shift,
     headDx: -2 * shift, headDy: 0.8 * (1 - height),
-    footL: run ? run.footL : [-15, -U.ankle],
-    footR: run ? run.footR : [13, -U.ankle],
+    footL: run ? run.footL.slice() : [-15, -U.ankle],
+    footR: run ? run.footR.slice() : [13, -U.ankle],
     handL: [-sw-4, 16], handR: [sw+8, 12], elbowL: -1, elbowR: 1,
     kneeL: 1, kneeR: 1, ball: [x, y],
   });
@@ -478,12 +490,22 @@ function poseDribble(rec, now, ph, sw) {
     pose.armUpR = run.armUpR; pose.armForeR = run.armForeR;
     pose.runPose = 1;
   }
+  if (mp) {
+    pose.hipX += mp.hipX || 0; pose.hipY += mp.hipY || 0; pose.lean += mp.lean || 0;
+    pose.headDx += mp.headDx || 0; pose.headDy += mp.headDy || 0;
+    if (mp.footL) { pose.footL[0] += mp.footL[0]; pose.footL[1] += mp.footL[1]; }
+    if (mp.footR) { pose.footR[0] += mp.footR[0]; pose.footR[1] += mp.footR[1]; }
+    pose.turnScale = mp.turnScale == null ? 1 : mp.turnScale;
+    pose.ballBehind = !!mp.ballBehind;
+    pose.ball = [x, y];
+  }
   // 手腕下压、松开、迎球。另一只手护球，变向时两臂交换职责。
   for (const sign of [-1, 1]) {
     const hand = sign > 0 ? pose.handR : pose.handL;
     const active = (1 + sign * shift) / 2;
     hand[0] += (x - hand[0]) * active;
-    const wrist = -(low ? 45 : 52) + 7 * (1 - height) + 2 * Math.sin(2 * Math.PI * t);
+    const wrist = mp ? Math.max(-60, Math.min(-38, y - 6))
+      : -(low ? 45 : 52) + 7 * (1 - height) + 2 * Math.sin(2 * Math.PI * t);
     hand[1] += (wrist - hand[1]) * active;
     // 持球手保留 IK 跟球；另一只手用 FK 跟着步频摆，不跟着胸口附近的手位翻肘。
     if (run) {
@@ -494,18 +516,54 @@ function poseDribble(rec, now, ph, sw) {
   return pose;
 }
 
-function bounceStep(rec, dt, audible) {
+function bounceStep(rec, dt, audible, canMove = true) {
   const speed = Math.hypot(rec.vx, rec.vy);
   const prev = rec.bounce || 0;
   const prof = rec.speedProfile || athleteProfile(rec.p);
   rec.bounce = prev + dt * dribbleCadence(speed, prof.handle, !!(rec.burst || rec.gather));
-  if (Math.floor(rec.bounce) === Math.floor(prev)) return;
+  const curFloor = Math.floor(rec.bounce);
+  const crossed = curFloor !== Math.floor(prev);
+  if (rec.move) {
+    if (rec.gather || rec.shooting || rec.exchange) {
+      rec.move = null;
+      rec.cross = false;
+    } else if (rec.bounce - rec.move.from >= rec.move.bounces) {
+      rec.hand = moveFinalHand(rec.move.id, rec.move.hand0);
+      rec.lastMove = rec.move.id;
+      rec.move = null;
+      if (crossed && audible) Sfx.dribble?.(rec.burst || rec.gather ? 0.55 : 0.42);
+      return null;
+    } else {
+      if (crossed && audible) Sfx.dribble?.(rec.burst || rec.gather ? 0.55 : 0.42);
+      return null;
+    }
+  }
+  if (!crossed) return null;
   if (audible) Sfx.dribble?.(rec.burst || rec.gather ? 0.55 : 0.42);
   if (rec.cross) rec.hand = -(rec.hand || 1);
+  let started = null;
+  if (canMove && !rec.gather && !rec.shooting && !rec.exchange
+      && curFloor >= (rec.nextMoveBounce || 0)) {
+    const pos = rec.p?.pos || rec.pos || 'SF';
+    const id = pickDribbleMove(`${rec.id}:${curFloor}:${rec.moveCount || 0}:${rec.hand || 1}`, {
+      handle: prof.handle, pos, moving: !!rec.moving, speed, last: rec.lastMove,
+    });
+    if (id && DRIBBLE_MOVES[id]) {
+      const m = DRIBBLE_MOVES[id];
+      rec.move = { id, from: rec.bounce, bounces: m.bounces, hand0: rec.hand || 1 };
+      rec.moveCount = (rec.moveCount || 0) + 1;
+      rec.nextMoveBounce = rec.bounce + (m.big ? 3 : 2);
+      rec.cross = false;
+      started = id;
+    }
+  }
   // 急变向优先换手，普通推进隔几拍调整一次，静止时只做护球。
-  const lane = Math.sign(rec.vy) * rec.dir;
-  rec.cross = !rec.cross && speed > 9 && ((Math.abs(rec.vy) > 14 && lane !== (rec.hand || 1))
-    || Math.floor(rec.bounce) % (rec.burst ? 2 : 3) === 2);
+  if (!started) {
+    const lane = Math.sign(rec.vy) * rec.dir;
+    rec.cross = !rec.cross && speed > 9 && ((Math.abs(rec.vy) > 14 && lane !== (rec.hand || 1))
+      || Math.floor(rec.bounce) % (rec.burst ? 2 : 3) === 2);
+  }
+  return started;
 }
 
 function poseDefendMove(rec, now, ph) {
@@ -1618,7 +1676,7 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   g.save();
   g.translate(cx, cy);
   if (sp.rot) g.rotate(sp.rot);
-  g.scale(dir * s * b.ws, s * b.hs);
+  g.scale(dir * s * b.ws * (sp.turnScale || 1), s * b.hs);
   g.lineCap = 'round';
   g.lineJoin = 'round';
   drawUniform(g, rec, j, b, sty, look, dir);
@@ -2022,6 +2080,7 @@ export function createPixelCourt(host, opts = {}) {
           pose: null, moving: false, defending: false, onBall: false,
           shooting: false, contesting: false, hasBall: false,
           ball: null, lastBall: null, headTop: null,
+          move: null, lastMove: '', moveCount: 0, nextMoveBounce: 0,
         };
         state.players.set(key, rec);
       }
@@ -3037,8 +3096,21 @@ export function createPixelCourt(host, opts = {}) {
       ? state.players.get(`${state.attackRight ? 'us' : 'them'}:${state.ballHolder}`)
       : null;
     for (const rec of state.players.values()) {
-      if (rec === holder && state.transition?.phase !== 'outlet') bounceStep(rec, dt, busy());
+      if (rec === holder && state.transition?.phase !== 'outlet') {
+        const canMove = !state.shot && !state.loose && !state.pass
+          && !rec.gather && !rec.shooting && !rec.exchange;
+        const startedMove = bounceStep(rec, dt, busy(), canMove);
+        if (startedMove) {
+          const m = DRIBBLE_MOVES[startedMove];
+          if (m?.big) {
+            state.popups.push({
+              text: m.label, x: rec.x, y: rec.y - 82, t0: now, color: '#eaf1ff', big: false,
+            });
+          }
+        }
+      }
       rec.hasBall = rec === holder;
+      if (rec !== holder) { rec.move = null; rec.cross = false; }
     }
 
     if (state.pass) passFrame(state.pass, now);
@@ -3281,7 +3353,8 @@ export function createPixelCourt(host, opts = {}) {
         g.restore();
       }
       for (const rec of list) {
-        if (ballBehind(rec, ball)) drawSprite(g, rec, now, dv, { freeze: true });
+        const heldBehind = rec === holder && rec.pose?.ballBehind && holder.ball;
+        if (ballBehind(rec, ball) || heldBehind) drawSprite(g, rec, now, dv, { freeze: true });
       }
     }
     if (state.playBanner) {

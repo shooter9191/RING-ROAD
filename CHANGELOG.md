@@ -1,5 +1,12 @@
 # 改动记录
 
+## 2026-12-18 运球花式动作：变向、胯下、背后、转身、拜佛和后撤步
+
+- **十种花式运球**（`js/ui/dribble-moves.js` / `js/ui/court-pixel.js`）：新增 `DRIBBLE_MOVES` 动作库——crossover（变向）、double_cross（连续变向）、between_legs（胯下）、behind_back（背后）、spin（转身）、hesitation（犹豫步）、in_out（内外运）、fake_shot（拜佛）、pull_back（后撤步）、shamgod（山姆高德）。`pickDribbleMove()` 用持球人 id、拍数、控球、速度等稳定挑选，同一输入可复现；连续不重复上一套，大动作之间至少隔几拍；`bounceStep()` 按拍点开始/结束动作并自动换手。
+- **拍点对齐与球路**：整数拍是球在手上的高点，半拍落地；动作起点/终点都对齐持球手（x=hand×21，y=-46 高点），不瞬移。`poseDribble()` 用 `sampleDribbleMove()` 覆盖球路、脚步、身体偏移、转身压缩和持球高度，动作结束球交到 `moveFinalHand()` 那一侧。
+- **背后遮挡**：`ballBehind` / `ballBehind()` 接入篮球前后景遮挡，背后和山姆高德时球在持球人身后，身体重画在球前；`turnScale` 接入 `drawSprite()` 做转身压缩。
+- **验证**：`court-motion-check.mjs` 新增「运球花式动作库与选动作」块（十个动作、球路范围、起终点贴手、换手、可复现触发、非每拍触发）；`npm test` 全套 13 项通过，`npm run build` 通过（13009 KB）；CDP 实机捕获变向/胯下/背后/转身画面，实际比赛触发 behind_back。
+
 ## 2026-12-18 战术节奏跟着球员速度走：挡拆、空切、传球更自然
 
 - **自适应拍长**（`js/ui/court-pixel.js`）：新增 `beatKeyFrame()` / `beatEtaMs()` / `beatEstimateMs()`；战术拍只把这一拍的掩护人、空切人、接球点和 `bursts` 标出的重点跑位算作关键角色，按他们离目标的距离、位置速度、持球手感和爆发状态估算耗时，最长 3.4 秒，不再统一卡 1.3 秒。快后卫会更早到位，慢内线会自然晚到；非关键球员继续边跑边进入下一拍。
