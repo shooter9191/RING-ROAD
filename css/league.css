@@ -391,3 +391,23 @@
   .tr-teams{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}
   .tr-team{flex:none}
 }
+
+/* ---------- 更新日志：一天一张卡，展开看当天全部 ---------- */
+.cl .cl-day[open]{background:linear-gradient(115deg,#122139,#0b1525);border-color:#52617a}
+.cl .cl-day-title{font-size:15px}
+.cl-day-body{display:flex;flex-direction:column;border-top:1px solid #263850}
+.cl .cl-piece{padding:14px 16px 16px;min-width:0}
+.cl .cl-piece+.cl-piece{border-top:1px solid var(--line)}
+.cl-piece-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cl-piece-no{font:500 9px var(--f-mono);letter-spacing:.08em;color:var(--dim2)}
+.cl-piece-head h3{margin:0;font-size:14px;font-weight:600;line-height:1.5;color:var(--text);overflow-wrap:anywhere}
+.cl .cl-day-body .cl-piece-brief{margin:6px 0 10px;font-size:12.5px;line-height:1.75;color:#b8c7dc;max-width:82ch}
+.cl .cl-day-body .cl-details{padding:0}
+.cl .cl-day-body .cl-details li{color:#9fb1cc}
+.cl .cl-day-body .cl-details li::before{background:var(--amber2)}
+@media(max-width:680px){
+  .cl .cl-piece{padding:12px 13px 14px}
+  .cl .cl-day-title{font-size:13.5px}
+  .cl-piece-head h3{font-size:13px}
+  .cl .cl-day-body .cl-piece-brief{font-size:12px}
+}
