@@ -4,7 +4,7 @@ import { appBar, sectionTitle } from '../ui/chrome.js';
 import { POOL } from '../data/players.js';
 import { playerFace } from '../ui/photo.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
-import { overallOf } from '../sim/ratings.js';
+import { overallOf, posLabel, positionsOf } from '../sim/ratings.js';
 import { loadDex, frameOf, FRAME_LABEL } from '../ui/dex.js';
 import { personalityOf } from '../data/personalities.js';
 import { createPlayerStage } from '../ui/court-pixel.js';
@@ -57,7 +57,7 @@ export function render(host, app, { from, origin } = {}) {
 
   function draw() {
     const rows = POOL
-      .filter((p) => state.pos === 'ALL' || p.pos === state.pos)
+      .filter((p) => state.pos === 'ALL' || positionsOf(p).includes(state.pos))
       .filter((p) => state.era === 'ALL' || p.era === state.era)
       .slice()
       .sort((a, b) => overallOf(b.r) - overallOf(a.r));
@@ -77,7 +77,7 @@ export function render(host, app, { from, origin } = {}) {
       if (rosterIds.has(p.id)) card.classList.add('in-team');
       const top = el('div.cx-top');
       top.append(el('span.cx-num', { text: '#' + p.num }));
-      top.append(el('span.cx-pos', { text: p.pos }));
+      top.append(el('span.cx-pos', { text: posLabel(p) }));
       top.append(el('b.cx-ovr' + (ovr >= 90 ? '.elite' : ovr >= 84 ? '.star' : ''), { text: String(ovr) }));
       card.append(top, playerFace(p, { cls: 'collection-face', num: false }));
       card.append(el('b.cx-name', { text: p.cn }));
@@ -258,7 +258,7 @@ function openPlayer(rows, index, count, rosterIds) {
     copy.append(el('p.pd-en', { text: p.en }));
 
     const chips = el('div.pd-chips');
-    chips.append(el('span.pd-chip.is-pos', { text: p.pos }));
+    chips.append(el('span.pd-chip.is-pos', { text: posLabel(p) }));
     chips.append(el('span.pd-chip', { text: p.era_cn || ERA_LABEL[p.era] || p.era }));
     for (const t of (p.teams || []).slice(0, 4)) chips.append(el('span.pd-chip', { text: t }));
     if (rosterIds.has(p.id)) chips.append(el('span.pd-chip.is-team', { text: '在你队里' }));

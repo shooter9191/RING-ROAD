@@ -3,7 +3,7 @@ import { hashStr } from '../ui/hash.js';
 import { el, toast, modal, sleep, rng } from '../ui/dom.js';
 import { appBar } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
-import { teamProfile } from '../sim/ratings.js';
+import { teamProfile, posLabel } from '../sim/ratings.js';
 import { saveState, oppSeed } from '../state.js';
 import { activePool, refreshLineup, prepareGameLineup } from '../dynasty.js';
 import { settleGame } from '../sim/settle-game.js';
@@ -417,7 +417,7 @@ function updateLineups(c) {
     for (const p of reserves) {
       const st = g.state[p.id];
       const pill = el('div.bench-pill' + (st.stamina < 0.6 ? '.is-tired' : ''));
-      pill.append(el('span', { text: p.pos }));
+      pill.append(el('span', { text: posLabel(p) }));
       pill.append(el('b', { text: p.cn }));
       pill.append(el('em', { text: `${Math.round(st.stamina * 100)}%` }));
       bench.append(pill);
@@ -1214,7 +1214,7 @@ function openSubs(c, onClose = null) {
     for (const p of onCourt) {
       const st = g.state[p.id];
       const row = el('button.sub-row' + (outId === p.id ? '.is-pick' : ''));
-      row.append(el('span.sr-pos', { text: p.pos }));
+      row.append(el('span.sr-pos', { text: posLabel(p) }));
       row.append(el('b', { text: p.cn }));
       row.append(el('span.sr-st', { text: `${Math.round(st.stamina * 100)}%` }));
       row.onclick = () => {
@@ -1229,7 +1229,7 @@ function openSubs(c, onClose = null) {
     for (const p of bench) {
       const st = g.state[p.id];
       const row = el('button.sub-row');
-      row.append(el('span.sr-pos', { text: p.pos }));
+      row.append(el('span.sr-pos', { text: posLabel(p) }));
       row.append(el('b', { text: p.cn }));
       row.append(el('span.sr-st', { text: `${Math.round(st.stamina * 100)}%` }));
       row.onclick = () => {

@@ -2,7 +2,7 @@
 import { rng, shuffle } from '../ui/dom.js';
 import { POOL } from '../data/players.js';
 import { seasonTeams } from '../data/teams.js';
-import { overallOf, salaryOf, lineupAssessment } from './ratings.js';
+import { overallOf, salaryOf, lineupAssessment, positionsOf } from './ratings.js';
 import {
   ensureTrades, tradesLeft, tradeLimitReached, spendTrade, playerTradeValue, pickTradeValue,
   marketAgeOf, youngAgeOf, TRADE_LIMIT,
@@ -143,7 +143,7 @@ export function buildOffers(run) {
         const ratio = gainValue > 0 ? outValue / gainValue : 99;
         // 不拿你的当家球星换一个明显低一档的人；报价只能小幅溢价，不能把玩家当冤大头。
         if (ratio + 1e-9 < AI_MARKUP || ratio > 1.24) continue;
-        const score = gain.overall + (needs.includes(gain.pos) ? 2.5 : 0) - (ratio - AI_MARKUP) * 24;
+        const score = gain.overall + (needs.some((x) => positionsOf(gain).includes(x)) ? 2.5 : 0) - (ratio - AI_MARKUP) * 24;
         if (!best || score > best.score) best = { out, gain, score };
       }
     }

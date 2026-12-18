@@ -3,7 +3,7 @@ import { hashStr } from '../ui/hash.js';
 import { el, toast, rng, clamp, modal } from '../ui/dom.js';
 import { appBar, money, sectionTitle } from '../ui/chrome.js';
 import { playerFace } from '../ui/photo.js';
-import { overallOf, teamProfile } from '../sim/ratings.js';
+import { overallOf, teamProfile, posLabel } from '../sim/ratings.js';
 import { saveState, ROSTER_SIZE } from '../state.js';
 import { buildOffers, applyRumorDiscount, tradeCard, tradeWorkspace, acceptOffer } from './trade.js';
 import { makeWalkOn } from '../data/rookies.js';
@@ -269,7 +269,7 @@ function playerRow(p, tag, status = '') {
   const rating = Math.round(p.overall ?? overallOf(p.r));
   const row = el(tag + '.market-player');
   const info = el('div.market-bio', {}, [
-    el('b', { text: p.cn }), el('span', { text: `${p.pos} · ${p.age} 岁` }),
+    el('b', { text: p.cn }), el('span', { text: `${posLabel(p)} · ${p.age} 岁` }),
   ]);
   if (status) info.append(el('small', { text: status }));
   row.append(playerFace(p, { cls: 'market-face', num: false }), info,
@@ -345,7 +345,7 @@ function draftStep(run, off, host, app) {
     const card = flagged ? el('div.draft-card.is-phenom') : el('button.draft-card');
     const top = el('div.dc-top');
     top.append(playerFace(p, { cls: 'rookie-face', num: false }));
-    top.append(el('span.of-pos', { text: p.pos }));
+    top.append(el('span.of-pos', { text: posLabel(p) }));
     top.append(el('b', { text: p.cn }));
     top.append(el('span.dc-ovr', { text: String(Math.round(p.overall)) }));
     card.append(top);
@@ -435,7 +435,7 @@ function legacyDraftStep(run, off, host, app) {
     const card = flagged ? el('div.draft-card.is-phenom') : el('button.draft-card');
     const top = el('div.dc-top');
     top.append(playerFace(p, { cls: 'rookie-face', num: false }));
-    top.append(el('span.of-pos', { text: p.pos }));
+    top.append(el('span.of-pos', { text: posLabel(p) }));
     top.append(el('b', { text: p.cn }));
     top.append(el('span.dc-ovr', { text: String(Math.round(p.overall)) }));
     card.append(top);

@@ -107,7 +107,7 @@
 
 .off-list{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:9px;overflow:hidden}
 .off-row{
-  display:grid;grid-template-columns:38px minmax(110px,1.4fr) minmax(90px,1fr) auto auto auto;
+  display:grid;grid-template-columns:46px minmax(110px,1.4fr) minmax(90px,1fr) auto auto auto;
   align-items:center;gap:8px;padding:9px 12px;font-size:12.5px;
   border-bottom:1px solid rgba(255,255,255,.05);background:rgba(255,255,255,.012);
 }
@@ -115,7 +115,7 @@
 .off-row.is-retire{opacity:.55}
 .off-row .of-pos{
   font-family:var(--f-mono);font-size:9px;letter-spacing:.08em;color:var(--dim2);
-  border:1px solid var(--line2);border-radius:3px;padding:1px 5px;text-align:center;
+  border:1px solid var(--line2);border-radius:3px;padding:1px 4px;text-align:center;white-space:nowrap;
 }
 .off-row b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .of-age{font-size:11px;color:var(--dim2)}
@@ -228,7 +228,7 @@
 
 @media (max-width:820px){
   .draft-list{grid-template-columns:1fr}
-  .off-row{grid-template-columns:34px minmax(80px,1.2fr) auto auto auto;row-gap:4px}
+  .off-row{grid-template-columns:44px minmax(80px,1.2fr) auto auto auto;row-gap:4px}
   .off-trade{flex-wrap:wrap}
   .ot-meta{margin-left:0;width:100%}
 }

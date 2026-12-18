@@ -1,7 +1,7 @@
 // 挑战王朝：挑一支别人上传的「最强赛季阵容」，用你的阵容打一场表演赛。
 import { el, toast, modal } from '../ui/dom.js';
 import { appBar } from '../ui/chrome.js';
-import { teamProfile } from '../sim/ratings.js';
+import { teamProfile, posLabel } from '../sim/ratings.js';
 import { saveState } from '../state.js';
 import { fetchChallenges, submitChallenge, fetchRecords } from '../ui/online.js';
 import { flushHonors } from '../dynasty.js';
@@ -138,7 +138,7 @@ function load(list, note, run, app) {
 
       const five = (entry.players || []).slice(0, 5);
       const names = el('div.ch-five');
-      for (const p of five) names.append(el('span', { text: `${p.pos} ${p.cn}` }));
+      for (const p of five) names.append(el('span', { text: `${posLabel(p)} ${p.cn}` }));
       row.append(names);
 
       const line = lineupFor(run);

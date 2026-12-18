@@ -2,7 +2,7 @@
 import { el, toast, modal } from '../ui/dom.js';
 import { appBar, sectionTitle, money } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
-import { teamProfile, overallOf } from '../sim/ratings.js';
+import { teamProfile, overallOf, posLabel } from '../sim/ratings.js';
 import { simulateStandings, saveState, buildSchedule, oppSeed } from '../state.js';
 import { leagueHeadlines } from '../sim/league-life.js';
 import { makeOpponent, winner, createGame, simulateFull } from '../sim/engine.js';
@@ -235,7 +235,7 @@ function nextCard(run, profile, game, host, app, idx) {
     box.append(head);
     for (const p of hurt) {
       const row = el('div.sh-row');
-      row.append(el('span.sh-name', { text: `${p.pos} ${p.cn}` }));
+      row.append(el('span.sh-name', { text: `${posLabel(p)} ${p.cn}` }));
       row.append(el('span.sh-meta', { text: `伤停 ${p.injury} 场` }));
       const playBtn = el('button.btn.btn-sm' + (p.playHurt ? '.btn-primary' : '.btn-ghost'), { text: '带伤上' });
       const restBtn = el('button.btn.btn-sm' + (p.playHurt ? '.btn-ghost' : '.btn-primary'), { text: '休养' });
@@ -322,7 +322,7 @@ function scoutPanel(run, team, game, report, profile, host, app) {
   for (const p of report.five) {
     const star = report.stars.some((s) => s.p.id === p.id);
     const row = el('div.sf-row' + (star ? '.is-star' : ''));
-    row.append(el('span.sf-pos', { text: p.pos }));
+    row.append(el('span.sf-pos', { text: posLabel(p) }));
     row.append(el('b', { text: p.cn }));
     row.append(el('span.sf-ovr', { text: String(Math.round(overallOf(p.r))) }));
     five.append(row);

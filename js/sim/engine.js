@@ -8,7 +8,7 @@
 
 import { rng, clamp } from '../ui/dom.js';
 import { hashStr } from '../ui/hash.js';
-import { POS_ORDER } from './ratings.js';
+import { POS_ORDER, positionsOf } from './ratings.js';
 import { homeMarketBoost, teamBuff, playerFormBuff } from './social.js';
 
 export const OFF_TACTICS = [
@@ -76,7 +76,7 @@ export function teamFromSnapshot(entry) {
   const players = ps.map((p, i) => ({
     id: 'c' + i, faceId: p.faceId,
     cn: p.cn || `挑战球员 ${i + 1}`,
-    pos: p.pos || POS_ORDER[Math.min(4, i)],
+    pos: p.pos || POS_ORDER[Math.min(4, i)], altPos: p.altPos,
     r: { off: 70, def: 70, play: 70, reb: 70, phys: 70, clutch: 70, ...(p.r || {}) },
     num: p.num ?? i + 1,
     usage: i === 0 ? 1.5 : i < 5 ? 1 : 0.7,
@@ -126,7 +126,7 @@ export function makeOpponent(team, pool, seed) {
     const slotPos = POS_ORDER[Math.min(4, i)];
     // 名字对不上就按位置从池子里挑一个没用过的真人——别再叫「角色球员 N」
     if (!found) {
-      const cands = pool.filter((p) => p.pos === slotPos && !usedIds.has(p.id) && p.overall >= base - 12);
+      const cands = pool.filter((p) => positionsOf(p).includes(slotPos) && !usedIds.has(p.id) && p.overall >= base - 12);
       const alt = cands.length ? cands[Math.floor(r() * cands.length)] : null;
       if (alt) { found = alt; usedIds.add(alt.id); }
     }
@@ -149,7 +149,7 @@ export function makeOpponent(team, pool, seed) {
       en: found?.en,
       era: found?.era,
       cn: found ? found.cn : `角色球员 ${i + 1}`,
-      pos: found ? found.pos : slotPos,
+      pos: found ? found.pos : slotPos, altPos: found?.altPos,
       r: dims,
       num: found ? found.num : 5 + i * 3,
       usage: i === 0 ? 1.55 : i < 5 ? 1 : 0.7,
@@ -192,10 +192,10 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
     return out;
   };
   const ours = (profile.starters || []).map((p) => ({
-    id: p.id, faceId: p.faceId, cn: p.cn, pos: p.pos, r: dims(p), num: p.num, traits: p.traits, usage: 1, injured: !!p.injury,
+    id: p.id, faceId: p.faceId, cn: p.cn, pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, usage: 1, injured: !!p.injury,
   }));
   const bench = (profile.bench || []).map((p) => ({
-    id: p.id, faceId: p.faceId, cn: p.cn, pos: p.pos, r: dims(p), num: p.num, traits: p.traits, usage: 0.85, injured: !!p.injury,
+    id: p.id, faceId: p.faceId, cn: p.cn, pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, usage: 0.85, injured: !!p.injury,
   }));
 
   const game = {
@@ -553,9 +553,9 @@ function possessionSequence(game, side, ev) {
   const steps = [];
   const add = (type, extra = {}) => { if (steps.length < 5) steps.push({ type, ...extra }); };
   const others = off.filter((p) => p.id !== shooter.id && p.id !== handler.id);
-  const relay = others.find((p) => p.pos === 'SG' || p.pos === 'SF') || others[0] || null;
-  const big = off.find((p) => p.id !== shooter.id && (p.pos === 'C' || p.pos === 'PF'));
-  const wing = off.find((p) => p.id !== shooter.id && p.id !== handler.id && (p.pos === 'SG' || p.pos === 'SF'));
+  const relay = others.find((p) => positionsOf(p).some((x) => x === 'SG' || x === 'SF')) || others[0] || null;
+  const big = off.find((p) => p.id !== shooter.id && positionsOf(p).some((x) => x === 'C' || x === 'PF'));
+  const wing = off.find((p) => p.id !== shooter.id && p.id !== handler.id && positionsOf(p).some((x) => x === 'SG' || x === 'SF'));
   const meta = { side, handler: handler.id, shooter: shooter.id, off: offTactic, def: defTactic };
 
   if (ev.kind === 'to') {
@@ -775,7 +775,7 @@ export function autoSubs(game, side) {
   if (!weakest || weakest.st > 0.62) return [];
   const outP = game.rosters[side].find((p) => p.id === weakest.id);
   // 同位置优先
-  const samePos = bench.filter((p) => p.pos === outP.pos);
+  const samePos = bench.filter((p) => positionsOf(p).some((x) => positionsOf(outP).includes(x)));
   const cand = (samePos.length ? samePos : bench)
     .sort((a, b) => (b.r.def + b.r.off) - (a.r.def + a.r.off))[0];
   if (!cand) return [];

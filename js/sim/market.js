@@ -1,7 +1,7 @@
 // 市场估值：能力是即战力，年龄是未来。身价只决定工资，交易价还要看成长窗口。
 import { hashStr } from '../ui/hash.js';
 import { rng } from '../ui/dom.js';
-import { overallOf, POS_CN } from './ratings.js';
+import { overallOf, POS_CN, positionsOf } from './ratings.js';
 
 export const GROWTH_END_AGE = 27;
 export const TRADE_LIMIT = 3;
@@ -121,11 +121,14 @@ export function pickTradeValue(pick) {
 
 /** 换入目标打哪个位置最合适：先看首发缺口，再看现有位置契合。 */
 export function recommendedSlot(p, needs = []) {
-  const natural = p?.pos;
-  if (needs.includes(natural)) return natural;
+  const eligible = positionsOf(p);
+  const natural = eligible[0] || p?.pos;
+  if (!eligible.length) eligible.push(natural);
+  const direct = needs.find((x) => eligible.includes(x));
+  if (direct) return direct;
   const order = ['PG', 'SG', 'SF', 'PF', 'C'];
-  const naturalIdx = order.indexOf(natural);
-  return needs.slice().sort((a, b) => Math.abs(order.indexOf(a) - naturalIdx) - Math.abs(order.indexOf(b) - naturalIdx))[0] || natural;
+  const dist = (slot) => Math.min(...eligible.map((x) => Math.abs(order.indexOf(slot) - order.indexOf(x))));
+  return needs.slice().sort((a, b) => dist(a) - dist(b))[0] || natural;
 }
 
 export function needLabel(pos) {

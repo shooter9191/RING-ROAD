@@ -2,7 +2,7 @@
 import { el } from '../ui/dom.js';
 import { appBar, reportTabs } from '../ui/chrome.js';
 import { playerFace } from '../ui/photo.js';
-import { teamProfile, overallOf } from '../sim/ratings.js';
+import { teamProfile, overallOf, posLabel } from '../sim/ratings.js';
 import {
   playerAverages, leagueLeaders, championBoard, recordBoard, loadRecords, saveState,
 } from '../state.js';
@@ -77,7 +77,7 @@ function openingRoster(run) {
     list.append(el('div.market-player', {}, [
       playerFace(p, { cls: 'market-face', num: false }),
       el('div.market-bio', {}, [el('b', { text: p.cn }),
-        el('span', { text: (starter ? '首发' : '替补') + ' · ' + p.pos + '  #' + p.num })]),
+        el('span', { text: (starter ? '首发' : '替补') + ' · ' + posLabel(p) + '  #' + p.num })]),
       el('div.market-rating', {}, [el('b', { text: Math.round(overallOf(p.r)) })]),
     ]));
   }
@@ -300,7 +300,7 @@ function playerTable(run) {
 
   const data = rows.map((r) => {
     const name = el('span.st-name');
-    name.append(playerFace(r.p, { cls: 'stat-face', num: false }), el('i', { text: r.p.pos }));
+    name.append(playerFace(r.p, { cls: 'stat-face', num: false }), el('i', { text: posLabel(r.p) }));
     name.append(document.createTextNode(r.p.cn));
     const h = r.p.honors || {};
     const honors = [

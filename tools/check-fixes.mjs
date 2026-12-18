@@ -7,7 +7,7 @@ import {
   newRun, simulateStandings, autoLineup, dealHand, pickCard, slotRole, ROSTER_SIZE,
 } from '../js/state.js';
 import { makeOpponent, createGame, simulate, simulateFull, nextQuarter, winner } from '../js/sim/engine.js';
-import { teamProfile } from '../js/sim/ratings.js';
+import { teamProfile, positionsOf } from '../js/sim/ratings.js';
 import { ensureBracket, currentSeries, simOthers } from '../js/screens/bracket.js';
 import { buildOffers } from '../js/screens/trade.js';
 import { DRIBBLE_MOVES } from '../js/ui/dribble-moves.js';
@@ -76,12 +76,13 @@ console.log('选秀按位置走');
       if (!res.ok) break;
     }
     if (run.roster.length !== ROSTER_SIZE) { bad++; continue; }
-    const starters = run.roster.filter((p) => p.slotIndex < 5).map((p) => p.pos).sort().join(',');
-    if (starters !== 'C,PF,PG,SF,SG') bad++;
+    const starters = run.roster.filter((p) => p.slotIndex < 5);
+    if (starters.map((p) => p.slot).sort().join(',') !== 'C,PF,PG,SF,SG'
+      || !starters.every((p) => positionsOf(p).includes(p.slot))) bad++;
     for (const p of run.roster) positions.add(p.slot);
   }
   ok('40 局都能签满 8 人', bad === 0, `bad=${bad}`);
-  ok('首发永远是 PG/SG/SF/PF/C 各一', bad === 0);
+  ok('首发永远是 PG/SG/SF/PF/C 各一且都在能打的位置', bad === 0);
   ok('替补只可能是内线/锋线/后卫', [...positions].every((x) => ['PG', 'SG', 'SF', 'PF', 'C', 'F', 'G'].includes(x)), [...positions].join(','));
 }
 

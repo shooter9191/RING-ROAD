@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const RAW = join(ROOT, 'data', 'raw');
 const OUT = join(ROOT, 'js', 'data', 'players.js');
+const ALT_POS = JSON.parse(readFileSync(join(ROOT, 'data', 'alt-positions.json'), 'utf8'));
 
 // 常见球星的真实号码；不在表里的按名字哈希取一个稳定的号
 const NUMBERS = {
@@ -120,6 +121,10 @@ const n = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 
 const players = deduped.map((p, i) => {
   const pos = POS.includes(p.pos) ? p.pos : 'SF';
+  const altPos = ALT_POS[p.name_en];
+  if (!altPos || !POS.includes(altPos) || altPos === pos) {
+    throw new Error(`缺少或非法的第二位置：${p.name_en || p.name_cn}（${pos}）`);
+  }
   const peak = p.peak || '2000-01';
   const era = eraFromPeak(peak, p.era);
   const r = {
@@ -142,6 +147,7 @@ const players = deduped.map((p, i) => {
     cn: splitCnName(p.name_cn || p.name_en),
     en: p.name_en || p.name_cn,
     pos,
+    altPos,
     era,
     era_cn: ERA_CN[era],
     teams: Array.isArray(p.teams) ? p.teams.slice(0, 4) : [],
@@ -167,6 +173,11 @@ for (const p of players) {
 // 位置分布检查
 const byPos = {};
 for (const p of players) byPos[p.pos] = (byPos[p.pos] || 0) + 1;
+const byPair = {};
+for (const p of players) {
+  const pair = `${p.pos}/${p.altPos}`;
+  byPair[pair] = (byPair[pair] || 0) + 1;
+}
 const byEra = {};
 for (const p of players) byEra[p.era] = (byEra[p.era] || 0) + 1;
 
@@ -185,6 +196,7 @@ writeFileSync(OUT, source, 'utf8');
 
 console.log(`合并 ${files.length} 个批次，原始 ${all.length} 条，去重后 ${players.length} 位`);
 console.log('位置分布', byPos);
+console.log('双位置组合', byPair);
 console.log('年代分布', byEra);
 const sals = players.map((p) => p.salary).sort((a, b) => b - a);
 console.log('身价 Top10:', players.slice().sort((a, b) => b.salary - a.salary).slice(0, 10).map((p) => `${p.cn} ${p.salary}`).join(' / '));

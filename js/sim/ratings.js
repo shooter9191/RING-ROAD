@@ -5,15 +5,50 @@
 import { clamp } from '../ui/dom.js';
 import { SYSTEM_BY_ID, checkSystem, systemFactor } from '../data/systems.js';
 import { personalityOf, personalityPair } from '../data/personalities.js';
+import { POOL_BY_ID } from '../data/players.js';
 
 export const POS_ORDER = ['PG', 'SG', 'SF', 'PF', 'C'];
 export const POS_CN = { PG: '控卫', SG: '分卫', SF: '小前', PF: '大前', C: '中锋' };
 
-/** 位置契合度：相邻位置小幅让利，往后每错一档明显加重。五中锋挤首发会全面吃亏。 */
+// 自动生成的年轻人按主位置配相邻位置；SG、SF、PF 轮换两种摇摆方向。
+const ADJACENT_ALT = { PG: ['SG'], SG: ['PG', 'SF'], SF: ['SG', 'PF'], PF: ['SF', 'C'], C: ['PF'] };
+export function altPositionFor(pos, key = 0) {
+  const opts = ADJACENT_ALT[pos];
+  if (!opts) return '';
+  let n = typeof key === 'number' ? key : 0;
+  if (typeof key === 'string') for (let i = 0; i < key.length; i++) n = (n * 31 + key.charCodeAt(i)) >>> 0;
+  return opts[Math.abs(n) % opts.length];
+}
+
+/** 能打的位置：主位置 + 第二位置。旧档缺失时，历史球员补当前榜单的副位置，年轻人补相邻位置。 */
+export function positionsOf(p) {
+  if (Array.isArray(p)) return [...new Set(p.filter((x) => POS_ORDER.includes(x)))];
+  if (!p || typeof p !== 'object') return [];
+  const primary = p.pos;
+  const savedAlt = POS_ORDER.includes(p.altPos) && p.altPos !== primary ? p.altPos : '';
+  const alt = savedAlt || POOL_BY_ID[p.id]?.altPos || altPositionFor(primary, p.id ?? primary);
+  return [...new Set([primary, alt].filter((x) => POS_ORDER.includes(x)))];
+}
+
+export function posLabel(p) {
+  const list = positionsOf(p);
+  return list.length > 1 ? list.join('/') : (p?.pos || list[0] || '');
+}
+
+/**
+ * 位置契合度：主位置或第二位置都算全额。
+ * 不在双位置里的格子按主位置的距离递减；第二位置不额外扩散“相邻”加成，避免双能位变成全场都能打。
+ */
 export function fitFactor(natural, slot) {
+  if (!POS_ORDER.includes(slot)) return 0.9;
+  if (natural && typeof natural === 'object') {
+    const list = positionsOf(natural);
+    if (list.includes(slot)) return 1;
+    natural = list[0];
+  }
   const a = POS_ORDER.indexOf(natural);
   const b = POS_ORDER.indexOf(slot);
-  if (a < 0 || b < 0) return 0.9;
+  if (a < 0) return 0.9;
   const d = Math.abs(a - b);
   return [1, 0.93, 0.8, 0.64, 0.48][Math.min(d, 4)];
 }
@@ -88,7 +123,7 @@ export function gateStats(roster) {
     avg,
     shooters: list.filter(isShooter).length,
     stars: list.filter((p) => (p.r?.off ?? 0) >= 90).length,
-    bigs: list.filter((p) => (p.pos === 'PF' || p.pos === 'C') && (p.r?.reb ?? 0) >= 80).length,
+    bigs: list.filter((p) => positionsOf(p).some((x) => x === 'PF' || x === 'C') && (p.r?.reb ?? 0) >= 80).length,
     picked: list.length,
   };
 }
@@ -137,7 +172,7 @@ export function teamProfile(run) {
     let num = 0, den = 0;
     starters.forEach((p, i) => {
       const slot = POS_ORDER[i] || p.pos;
-      const f = fitFactor(p.pos, slot);
+      const f = fitFactor(p, slot);
       num += p.r[d] * f; den += 1;
     });
     for (const p of bench) { num += p.r[d] * 0.24; den += 0.24; }
@@ -212,7 +247,7 @@ export function teamProfile(run) {
 }
 
 export function missingPositions(starters) {
-  const have = new Set(starters.map((p) => p.pos));
+  const have = new Set(starters.flatMap(positionsOf));
   return POS_ORDER.filter((p) => !have.has(p));
 }
 
@@ -222,17 +257,14 @@ export function lineupAssessment(run) {
   const ids = run?.lineup?.starters || [];
   const slots = POS_ORDER.map((slot, i) => {
     const p = roster.find((x) => x.id === ids[i]) || null;
-    return { slot, player: p, fit: p ? fitFactor(p.pos, slot) : 0 };
+    return { slot, player: p, fit: p ? fitFactor(p, slot) : 0 };
   });
   const needs = slots.filter((x) => !x.player || x.fit < 0.9).map((x) => x.slot);
-  const duplicates = Object.entries(slots.reduce((m, x) => {
-    if (x.player) m[x.player.pos] = (m[x.player.pos] || 0) + 1;
-    return m;
-  }, {})).filter(([, n]) => n > 1).map(([pos, n]) => ({ pos, n }));
-  return { slots, needs, duplicates };
+  // 双能位可以合法地补另一个位置，不再按主位置重复扣默契。
+  return { slots, needs, duplicates: [] };
 }
 
-/** 默契明细：同队、同时代、球权冲突、位置重叠 */
+/** 默契明细：同队、同时代、球权冲突、双能位补缺 */
 export function chemistryDetail(roster, lineup) {
   const notes = [];
   let total = 0;
@@ -259,16 +291,8 @@ export function chemistryDetail(roster, lineup) {
       notes.push({ kind: 'bad', text: `${a.cn} 与 ${b.cn} 都是持球大核，球权要打架`, v: -1.5 });
     }
   }
-  // 首发位置重叠
+  // 首发覆盖：双能位可以补缺；被硬放到双位置之外仍会扣“缺位置”的默契。
   const starters = (lineup?.starters || []).map((id) => roster.find((p) => p.id === id)).filter(Boolean);
-  const seen = {};
-  for (const p of starters) {
-    seen[p.pos] = (seen[p.pos] || 0) + 1;
-    if (seen[p.pos] === 2) {
-      total -= 0.9;
-      notes.push({ kind: 'bad', text: `首发有两个 ${POS_CN[p.pos]}，位置重叠`, v: -0.9 });
-    }
-  }
   const missing = missingPositions(starters);
   if (missing.length) {
     total -= 1.1 * missing.length;

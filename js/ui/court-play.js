@@ -1,6 +1,7 @@
 // 临场五人配合。所有点用「离底线篮筐的纵深，离中路的横移」表示，左右半场共用。
 // 只读本次回合的出手、传球与战术，不参与模拟和抽签。
 import { PLAY_BOOK } from './playbook.js';
+import { positionsOf } from '../sim/ratings.js';
 
 const POS = ['PG', 'SG', 'SF', 'PF', 'C'];
 
@@ -87,9 +88,10 @@ export function createPlay(seq, shot, players, hoop, flank) {
     ? { type: 'pass', from: from.id, to: to.id, ...(tag ? { tag } : {}) } : null);
   const pickRole = (test, used) => free.find(r => !used.includes(r) && test(r))
     || free.find(r => !used.includes(r)) || null;
-  const rBig = pickRole(r => r.pos === 'C' || r.pos === 'PF', [pg, fin]);
-  const rBig2 = pickRole(r => (r.pos === 'C' || r.pos === 'PF') && r !== rBig, [pg, fin, rBig]);
-  const rWing = pickRole(r => r.pos === 'SG' || r.pos === 'SF', [pg, fin, rBig, rBig2]);
+  const at = (r, ...want) => positionsOf(r.p || r).some((x) => want.includes(x));
+  const rBig = pickRole(r => at(r, 'C', 'PF'), [pg, fin]);
+  const rBig2 = pickRole(r => at(r, 'C', 'PF') && r !== rBig, [pg, fin, rBig]);
+  const rWing = pickRole(r => at(r, 'SG', 'SF'), [pg, fin, rBig, rBig2]);
   const rOther = pickRole(() => true, [pg, fin, rBig, rBig2, rWing]);
   let custom = null;
   let setupFrame = null;
@@ -98,8 +100,8 @@ export function createPlay(seq, shot, players, hoop, flank) {
     const slots = [];
     const addSlot = (p) => { if (p && !slots.includes(p)) slots.push(p); };
     addSlot(pg); addSlot(fin);
-    addSlot(off.find(r => r.pos === 'C' || r.pos === 'PF'));
-    addSlot(off.find(r => r.pos === 'SG' || r.pos === 'SF'));
+    addSlot(off.find(r => at(r, 'C', 'PF')));
+    addSlot(off.find(r => at(r, 'SG', 'SF')));
     for (const r of off) addSlot(r);
     const S = slots.slice(0, 5);
     const frameOf = (phase) => phase.pts.map((pt, i) => {

@@ -3,7 +3,7 @@
 
 import { rng, clamp, toast } from './ui/dom.js';
 import { bumpDex } from './ui/dex.js';
-import { overallOf, salaryOf, teamProfile, POS_ORDER, fitFactor } from './sim/ratings.js';
+import { overallOf, salaryOf, teamProfile, POS_ORDER, fitFactor, posLabel } from './sim/ratings.js';
 import { POOL } from './data/players.js';
 import { CHAMPION_TEAMS } from './data/champions.js';
 import { seasonTeams } from './data/teams.js';
@@ -110,7 +110,7 @@ export function prepareGameLineup(run) {
       .filter((bp) => bp && !bp.injury);
     if (!cands.length) continue; // 没人替：只能带伤打
     const slot = POS_ORDER[i] || p.pos;
-    cands.sort((a, b) => fitFactor(b.pos, slot) - fitFactor(a.pos, slot));
+    cands.sort((a, b) => fitFactor(b, slot) - fitFactor(a, slot));
     const sub = cands[0];
     lineup.bench = lineup.bench.filter((bid) => bid !== sub.id);
     lineup.bench.push(p.id);
@@ -191,7 +191,7 @@ export function leagueStarBoard(run) {
     const s = run.stats?.players?.[p.id] || {};
     const ppg = (s.pts || 0) / games;
     rows.push({
-      id: p.id, cn: p.cn, team: '本队', mine: true, pos: p.pos,
+      id: p.id, cn: p.cn, team: '本队', mine: true, pos: posLabel(p),
       ovr: Math.round(p.overall || overallOf(p.r)), ppg: Math.round(ppg * 10) / 10,
       impact: Math.round(((p.overall || overallOf(p.r)) + ppg * 0.8) * 10) / 10,
     });
@@ -209,7 +209,7 @@ export function leagueStarBoard(run) {
     // 对手球员没有赛季数据：按能力估一个场均（94 的传奇约 24 分，别估成 34 把我们的球员挤下去）
     const estPpg = Math.max(8, Math.round(((ovr - 70) * 0.75 + 6) * 10) / 10);
     rows.push({
-      id: t.id, cn: best.cn, team: t.name, mine: false, pos: best.pos,
+      id: t.id, cn: best.cn, team: t.name, mine: false, pos: posLabel(best),
       ovr, ppg: estPpg, impact: Math.round((ovr + estPpg * 0.8) * 10) / 10,
     });
   }
@@ -490,7 +490,7 @@ export function runOffseason(run) {
       l: run.season.record.l,
       champion: !!run.champion,
       players: (run.roster || []).map((p) => ({
-        cn: p.cn, faceId: faceIndex(p) ?? undefined, pos: p.pos, num: p.num,
+        cn: p.cn, faceId: faceIndex(p) ?? undefined, pos: p.pos, altPos: p.altPos, num: p.num,
         r: { ...p.r },
         overall: Math.round((p.overall || overallOf(p.r)) * 10) / 10,
         age: p.age,
@@ -506,7 +506,7 @@ export function runOffseason(run) {
       w: run.season.record.w,
       l: run.season.record.l,
       players: (run.roster || []).map((p) => ({
-        id: p.id, faceId: faceIndex(p) ?? undefined, cn: p.cn, pos: p.pos, num: p.num, age: p.age,
+        id: p.id, faceId: faceIndex(p) ?? undefined, cn: p.cn, pos: p.pos, altPos: p.altPos, num: p.num, age: p.age,
         r: { ...p.r },
         overall: Math.round((p.overall || overallOf(p.r)) * 10) / 10,
       })),
@@ -552,7 +552,7 @@ export function runOffseason(run) {
     p.peakOvr = Math.max(p.peakOvr, p.overall);
     p.contract = (p.contract || 1) - 1;
     const retire = shouldRetire(p, r);
-    aged.push({ pid: p.id, faceId: p.faceId, cn: p.cn, pos: p.pos, age: p.age, before, after: p.overall, retire, contract: p.contract, seasons: p.teamSeasons });
+    aged.push({ pid: p.id, faceId: p.faceId, cn: p.cn, pos: posLabel(p), age: p.age, before, after: p.overall, retire, contract: p.contract, seasons: p.teamSeasons });
     if (retire) {
       const jersey = maybeRetireJersey(run, p);
       if (jersey) honored.push(jersey);
@@ -636,7 +636,7 @@ export function runOffseason(run) {
     expiring,
     honored,
     awards,
-    entrants: freshPicks.map((p) => ({ cn: p.cn, pos: p.pos, overall: Math.round(overallOf(p.r)) })),
+    entrants: freshPicks.map((p) => ({ cn: p.cn, pos: posLabel(p), overall: Math.round(overallOf(p.r)) })),
     rookies: makeRookieClass(run, 40, fa),
     fa,
     picksLeft: 0,
@@ -667,7 +667,7 @@ export function refreshLineup(run) {
     let best = null, bestScore = -1;
     for (const p of pool) {
       if (used.has(p.id)) continue;
-      const fit = fitFactor(p.pos, slot);
+      const fit = fitFactor(p, slot);
       const score = (p.r.off * 0.4 + p.r.def * 0.3 + p.r.play * 0.15 + p.r.reb * 0.15) * fit;
       if (score > bestScore) { bestScore = score; best = p; }
     }

@@ -2,7 +2,7 @@
 // 随机数一律走 seeded rng，读档后重开会得到一样的牌。
 
 import { rng, shuffle, clamp, randInt, pick } from './ui/dom.js';
-import { POS_ORDER, scoutLine, identityClue, teamProfile, overallOf } from './sim/ratings.js';
+import { POS_ORDER, scoutLine, identityClue, teamProfile, overallOf, fitFactor, positionsOf } from './sim/ratings.js';
 import { LEGEND_TEAMS, CITIES, NICKNAMES, PALETTES } from './data/league.js';
 import { seasonTeams } from './data/teams.js';
 import { corePositions } from './data/systems.js';
@@ -48,11 +48,14 @@ export function slotRole(run, i = (run.draft && run.draft.idx) || 0) {
   return core.includes(DRAFT_SLOTS[i].pos) ? 'core' : 'green';
 }
 
-/** 位置匹配：替补前锋可以是 PF/SF，替补后卫可以是 PG/SG */
+/** 位置匹配：替补前锋可以是 PF/SF，替补后卫可以是 PG/SG；双位置球员两个位置都算。 */
 export function posMatches(playerPos, slotPos) {
-  if (slotPos === 'F') return playerPos === 'PF' || playerPos === 'SF';
-  if (slotPos === 'G') return playerPos === 'PG' || playerPos === 'SG';
-  return playerPos === slotPos;
+  const list = playerPos && typeof playerPos === 'object'
+    ? positionsOf(playerPos)
+    : String(playerPos || '').split('/').filter(Boolean);
+  if (slotPos === 'F') return list.some((x) => x === 'PF' || x === 'SF');
+  if (slotPos === 'G') return list.some((x) => x === 'PG' || x === 'SG');
+  return list.includes(slotPos);
 }
 
 export function newRun({ mode = 'blind', seed = Date.now() } = {}) {
@@ -156,7 +159,7 @@ export function dealHand(run, pool) {
   const gone = new Set(run.retiredIds || []);
   const usable = filterPool(run, pool).filter((p) => !gone.has(p.id));
   const taken = new Set([...run.roster.map((p) => p.id), ...run.draft.hand.map((c) => c.pid)]);
-  const avail = usable.filter((p) => !taken.has(p.id) && posMatches(p.pos, slot.pos));
+  const avail = usable.filter((p) => !taken.has(p.id) && posMatches(p, slot.pos));
   if (!avail.length) { run.draft.hand = []; return []; }
 
   const slotsLeft = ROSTER_SIZE - run.roster.length;
@@ -282,8 +285,7 @@ export function autoLineup(run) {
       let best = null, bestScore = -1;
       for (const p of pool) {
         if (used.has(p.id)) continue;
-        const d = Math.abs(POS_ORDER.indexOf(p.pos) - POS_ORDER.indexOf(pos));
-        const fit = [1, 0.96, 0.92, 0.86, 0.8][Math.min(d, 4)];
+        const fit = fitFactor(p, pos);
         const score = (p.r.off * 0.4 + p.r.def * 0.3 + p.r.play * 0.15 + p.r.reb * 0.15) * fit;
         if (score > bestScore) { bestScore = score; best = p; }
       }

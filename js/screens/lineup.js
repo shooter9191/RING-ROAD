@@ -5,7 +5,7 @@ import { createPlayerStage } from '../ui/court-pixel.js';
 import { faceIndex } from '../data/virtual-face.js';
 import { playerFace, setSpriteColor } from '../ui/photo.js';
 import { appBar, money, statBar, sectionTitle } from '../ui/chrome.js';
-import { POS_ORDER, POS_CN, teamProfile, fitFactor } from '../sim/ratings.js';
+import { POS_ORDER, POS_CN, teamProfile, fitFactor, posLabel, positionsOf } from '../sim/ratings.js';
 import { autoLineup, saveState, buildSchedule } from '../state.js';
 import { seedContracts } from '../dynasty.js';
 import { Sfx } from '../ui/audio.js';
@@ -50,7 +50,7 @@ function mainColumn(run, profile, host, app) {
 
   // 首发
   const s1 = el('section.lu-sec');
-  s1.append(sectionTitle('首发五人', '点位置格换人。位置不熟会打折，别把中锋放在控卫上。'));
+  s1.append(sectionTitle('首发五人', '点位置格换人。每人能打两个位置，放到双位置之外会打折。'));
   const starters = el('div.starters');
   POS_ORDER.forEach((slot, i) => {
     const pid = run.lineup.starters[i];
@@ -62,25 +62,22 @@ function mainColumn(run, profile, host, app) {
   // 轮换定位反馈：谁错位了、错位会让哪些维度打折，一眼说清
   const fitRows = POS_ORDER.map((slot, i) => {
     const p = run.roster.find((x) => x.id === run.lineup.starters[i]);
-    return { slot, p, fit: p ? fitFactor(p.pos, slot) : 1 };
+    return { slot, p, fit: p ? fitFactor(p, slot) : 1 };
   }).filter((r) => r.p);
   const off = fitRows.filter((r) => r.fit < 1);
-  const posCount = {};
-  for (const r of fitRows) posCount[r.p.pos] = (posCount[r.p.pos] || 0) + 1;
-  const dupes = Object.entries(posCount).filter(([, n]) => n > 1);
   const fitBox = el('div.lu-fit');
-  if (!off.length && !dupes.length) {
+  if (!off.length) {
     fitBox.append(el('i', { text: '✓' }));
-    fitBox.append(el('b', { text: '五个人各就各位' }));
-    fitBox.append(el('span', { text: '每个位置都在本位，进攻防守都不打折。' }));
+    fitBox.append(el('b', { text: '五个位置都有人能打' }));
+    fitBox.append(el('span', { text: '都在主位置或第二位置上，进攻防守都不打折。' }));
   } else {
     fitBox.classList.add('is-warn');
     fitBox.append(el('i', { text: '!' }));
-    fitBox.append(el('b', { text: `${off.length} 个位置不是本位${dupes.length ? ` · ${dupes.map(([pos, n]) => `${n} 个 ${pos}`).join('、')} 挤在一起` : ''}` }));
+    fitBox.append(el('b', { text: `${off.length} 个位置不在双位置范围` }));
     const detail = el('span');
     detail.append(el('em', { text: '错位会明显压低全部能力，跨位置越多扣得越狠（' }));
     for (const r of off) {
-      detail.append(el('b', { text: `${r.slot}←${r.p.cn} ${Math.round(r.fit * 100)}% ` }));
+      detail.append(el('b', { text: `${r.slot}←${r.p.cn}(${posLabel(r.p)}) ${Math.round(r.fit * 100)}% ` }));
     }
     detail.append(el('em', { text: '）。点位置格可以换人。' }));
     fitBox.append(detail);
@@ -96,7 +93,7 @@ function mainColumn(run, profile, host, app) {
     const chip = el('button.bench-chip' + (p.locked ? '.is-locked' : '') + (p.injury ? '.is-injured' : ''));
     chip.style.setProperty('--team', posColor(p.pos));
     chip.append(playerFace(p, { cls: 'chip-face', num: false }));
-    chip.append(el('span', { text: p.pos }));
+    chip.append(el('span', { text: posLabel(p) }));
     chip.append(el('b', { text: p.cn }));
     chip.append(el('em', { text: p.injury ? `伤停 ${p.injury} 场` : `$${money(p.price)}M` }));
     chip.onclick = () => playerDetail(p, run);
@@ -195,7 +192,7 @@ function slotCard(run, slot, p, i, host, app) {
     card.onclick = () => openPicker(run, slot, i, host, app);
     return card;
   }
-  const fit = fitFactor(p.pos, slot);
+  const fit = fitFactor(p, slot);
   card.style.setProperty('--team', posColor(p.pos));
   card.style.setProperty('--team-lt', lighten(posColor(p.pos), 0.4));
   card.style.setProperty('--team-dk', darken(posColor(p.pos), 0.4));
@@ -205,8 +202,10 @@ function slotCard(run, slot, p, i, host, app) {
   card.append(jw);
   card.append(el('b', { text: p.cn }));
   const sub = el('span.sc-sub');
-  const fitTxt = fit === 1 ? '<em class="fit-ok">本位</em>' : fit >= 0.9 ? '<em class="fit-ok">相邻</em>' : `<em class="fit-bad">错位 ${Math.round(fit * 100)}%</em>`;
-  sub.innerHTML = p.injury ? `<em class="fit-bad">伤停 ${p.injury} 场</em>` : `${p.pos} · ${fitTxt}`;
+  const fitTxt = fit === 1
+    ? (p.pos === slot ? '<em class="fit-ok">本位</em>' : '<em class="fit-ok">双能位</em>')
+    : fit >= 0.9 ? '<em class="fit-ok">相邻</em>' : `<em class="fit-bad">错位 ${Math.round(fit * 100)}%</em>`;
+  sub.innerHTML = p.injury ? `<em class="fit-bad">伤停 ${p.injury} 场</em>` : `${posLabel(p)} · ${fitTxt}`;
   if (p.injury) card.classList.add('is-injured');
   card.append(sub);
   card.onclick = () => openPicker(run, slot, i, host, app);
@@ -218,9 +217,9 @@ function openPicker(run, slot, i, host, app) {
   box.append(el('h3', { html: `谁来打 <b>${slot}</b> · ${POS_CN[slot]}` }));
   const list = el('div.picker-list');
   for (const p of run.roster) {
-    const fit = fitFactor(p.pos, slot);
+    const fit = fitFactor(p, slot);
     const row = el('button.picker-row' + (run.lineup.starters[i] === p.id ? '.is-on' : ''));
-    row.append(el('span.pr-pos', { text: p.pos }));
+    row.append(el('span.pr-pos', { text: posLabel(p) }));
     row.append(el('b', { text: p.cn }));
     row.append(el('span.pr-num', { text: `火力 ${p.r.off} · 防守 ${p.r.def}` }));
     row.append(el('span.pr-fit' + (fit === 1 ? '.ok' : fit < 0.9 ? '.bad' : ''), { text: `${Math.round(fit * 100)}%` }));
@@ -345,7 +344,7 @@ function reveal(host, app) {
     card.append(el('div.rc-back', { html: '<b>?</b><span>点击揭晓</span>' }));
     card.append(playerFace(p, { cls: 'rc-face', num: false, lazy: false }));
     card.append(el('span.rc-slot', { text: `第 ${i + 1} 签` }));
-    card.append(el('span.rc-pos', { text: p.pos }));
+    card.append(el('span.rc-pos', { text: posLabel(p) }));
     card.append(el('b', { text: p.cn }));
     const d = p.discount || 0;
     const tag = d > 4.5 ? ['抄底', 'good'] : d < -4.5 ? ['溢价', 'bad'] : ['公道', ''];
@@ -443,7 +442,7 @@ function playerDetail(p, run) {
   let stage, canvas, shoot;
   const head = el('div.pd-head');
   head.append(playerFace(p, { cls: 'pd-face', num: false }));
-  head.append(el('span.pd-pos', { text: p.pos }));
+  head.append(el('span.pd-pos', { text: posLabel(p) }));
   const t = el('div');
   t.append(el('b', { text: p.cn }));
   t.append(el('span', { text: virtual ? `#${p.num} · ${p.age} 岁 · 效力第 ${(p.teamSeasons || 0) + 1} 季` : `${p.en} · 巅峰 ${p.peak}` }));

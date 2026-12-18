@@ -4,7 +4,7 @@ import { playerFace } from '../ui/photo.js';
 import { confirmNewRun } from '../ui/cover.js';
 import { goalPanel, trainingModal } from '../ui/season-goals.js';
 import { goalProgress } from '../sim/season-goals.js';
-import { teamProfile, overallOf } from '../sim/ratings.js';
+import { teamProfile, overallOf, posLabel } from '../sim/ratings.js';
 import { loadState, saveState, pushRecord, newRun, CAP } from '../state.js';
 import { runOffseason } from '../dynasty.js';
 import { buildShareCard, shareCard } from '../ui/share-card.js';
@@ -212,7 +212,7 @@ export function render(host, app) {
   for (const p of run.roster) {
     const c = el('div.res-card');
     c.append(playerFace(p, { cls: 'result-face', num: false }));
-    c.append(el('span', { text: p.pos + '  #' + p.num }));
+    c.append(el('span', { text: posLabel(p) + '  #' + p.num }));
     c.append(el('b', { text: p.cn }));
     c.append(el('em', { text: `$${p.price}M` }));
     row.append(c);

@@ -8,6 +8,7 @@ import { paletteOf, loadChain, activeTitle } from '../data/chain-rewards.js';
 import { checkAchievements } from '../data/achievements.js';
 import { personalityOf } from '../data/personalities.js';
 import { tradeLimitReached } from '../sim/market.js';
+import { posLabel } from '../sim/ratings.js';
 import {
   ensureSocial, marketSummary, postGains, fmtFans, SOCIAL_POSTS_PER_SEASON,
   postHype, supportPlayer, criticizePlayer, postSeasonWrap,
@@ -247,7 +248,7 @@ function paint(host, app, tab = '动态', selected) {
       el('h2', { text: news?.lead || line + '球队如何评价' + player.cn + '？' }));
     const art = el('div.media-photo');
     art.append(playerFace(player, { cls: 'media-player', num: false, lazy: false }),
-      el('strong', { text: '#' + player.num }), el('span', { text: player.pos + '  /  第 ' + seasonNo + ' 季' }));
+      el('strong', { text: '#' + player.num }), el('span', { text: posLabel(player) + '  /  第 ' + seasonNo + ' 季' }));
     story.append(art,
       el('h3', { text: player.cn + ' · ' + persona.name }),
       el('p.media-effect' + (fires ? '.is-fired' : ''), {

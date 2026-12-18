@@ -1,6 +1,7 @@
 import { el, modal, toast } from './dom.js';
 import { saveState } from '../state.js';
 import { GOALS, SKILLS, selectGoal, goalProgress, claimTraining } from '../sim/season-goals.js';
+import { posLabel } from '../sim/ratings.js';
 
 const value = (n) => String(Math.round(n * 10) / 10);
 
@@ -76,7 +77,7 @@ export function trainingModal(run, refresh) {
   const body = el('div.sg-training');
   body.append(el('p', { text: `指定一人，点击一项能力提升 ${goal.bonus} 点，上限 99。全队仅一次，进入休赛期后失效。` }));
   const select = el('select', { 'aria-label': '特训球员' });
-  for (const p of run.roster) select.append(el('option', { text: `${p.pos} · ${p.cn}` }));
+  for (const p of run.roster) select.append(el('option', { text: `${posLabel(p)} · ${p.cn}` }));
   const choices = el('div.sg-options');
   body.append(select, choices);
   const dialog = modal({ title: '个人特训', body, actions: [{ label: '稍后再选' }] });

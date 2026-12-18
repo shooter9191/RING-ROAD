@@ -5,7 +5,7 @@ import { blindCard } from '../ui/cards.js';
 import { appBar, money } from '../ui/chrome.js';
 import { POOL } from '../data/players.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
-import { overallOf, POS_CN, gateProgress } from '../sim/ratings.js';
+import { overallOf, POS_CN, gateProgress, posLabel } from '../sim/ratings.js';
 import { draftBudget } from '../sim/draft-budget.js';
 import { SYSTEM_BY_ID } from '../data/systems.js';
 import { runKind, runLabel } from '../data/challenges.js';
@@ -154,7 +154,7 @@ function handColumn(run, host, app) {
     if (!p) return;
     const node = blindCard({
       price: card.price,
-      pos: p.pos,
+      pos: posLabel(p),
       num: free ? p.num : null,
       name: free ? p.cn : undefined,
       photo: free ? PLAYER_PHOTOS[p.id] : undefined,

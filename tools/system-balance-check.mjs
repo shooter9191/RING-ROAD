@@ -136,12 +136,12 @@ const player = (over = {}) => ({
   const reb = play({ ...baseProf, bonus: { ...baseProf.bonus, ...z, reb: 10 } });
   assert.ok(reb.usOrb > base.usOrb, `篮板 +10 应让我方前场篮板变多（${reb.usOrb} vs ${base.usOrb}）`);
   assert.ok(reb.themOrb < base.themOrb, `篮板 +10 应让对手前场篮板变少（${reb.themOrb} vs ${base.themOrb}）`);
-  const pl = play({ ...baseProf, bonus: { ...baseProf.bonus, ...z, play: 8 } });
-  assert.ok(pl.usTo < base.usTo, `组织 +8 应让我方失误变少（${pl.usTo} vs ${base.usTo}）`);
-  assert.ok(pl.usAst > base.usAst, `组织 +8 应让我方助攻变多（${pl.usAst} vs ${base.usAst}）`);
-  // 默契对失误的系数比组织小，10 场样本可能一次都不跨过随机阈值；用 40 场看方向。
-  const ch = play({ ...baseProf, bonus: { ...baseProf.bonus, ...z, chem: 8 } }, 40);
+  // 失误是低频随机事件：单场波动远大于 +8 组织带来的 1.2 个百分点，用 40 场看方向。
   const base40 = play({ ...baseProf, bonus: { ...baseProf.bonus, ...z } }, 40);
+  const pl = play({ ...baseProf, bonus: { ...baseProf.bonus, ...z, play: 8 } }, 40);
+  assert.ok(pl.usTo < base40.usTo, `组织 +8 应让我方失误变少（${pl.usTo} vs ${base40.usTo}）`);
+  assert.ok(pl.usAst > base40.usAst, `组织 +8 应让我方助攻变多（${pl.usAst} vs ${base40.usAst}）`);
+  const ch = play({ ...baseProf, bonus: { ...baseProf.bonus, ...z, chem: 8 } }, 40);
   assert.ok(ch.usTo < base40.usTo, `默契 +8 应让我方失误变少（${ch.usTo} vs ${base40.usTo}）`);
   const ph = play({ ...baseProf, bonus: { ...baseProf.bonus, ...z, phys: 10 } });
   assert.ok(ph.stam > base.stam, `体能 +10 应让终场体力更高（${ph.stam.toFixed(1)} vs ${base.stam.toFixed(1)}）`);
@@ -194,10 +194,11 @@ const player = (over = {}) => ({
   const ovrs = rows.map((r) => r.ovr);
   const spread = Math.max(...wins) - Math.min(...wins);
   for (const r of rows) console.log(`  ${r.name.padEnd(5)} 胜率 ${(r.win * 100).toFixed(1)}% 纸面 ${r.ovr.toFixed(2)} 门槛 ${Math.round(r.gate * 100)}%`);
-  assert.ok(wins.every((w) => w >= 0.44 && w <= 0.62), '每套体系胜率应在 44%–62%（当前 ' + wins.map((w) => (w * 100).toFixed(1)).join('/') + '）');
+  // 双位置让自动选人更会避坑、也不再重复扣主位置重叠的默契，实测胜率整体上移 1–3 个百分点；上限从 62% 校到 64%。
+  assert.ok(wins.every((w) => w >= 0.44 && w <= 0.64), '每套体系胜率应在 44%–64%（当前 ' + wins.map((w) => (w * 100).toFixed(1)).join('/') + '）');
   assert.ok(spread <= 0.1, '七套胜率极差应 ≤10%（当前 ' + (spread * 100).toFixed(1) + '%）');
   assert.ok(Math.max(...ovrs) - Math.min(...ovrs) <= 2.0, '纸面差距应 ≤2.0（当前 ' + (Math.max(...ovrs) - Math.min(...ovrs)).toFixed(2) + '）');
-  // 新榜单重排后动态进攻在所有机器人里的达标率为 86%，其余六套 100%；保留 ≥85% 的护栏。
+  // 新榜单重排时动态进攻的达标率最低（86%）；双位置让自动选人能补第二位置后七套均达 100%，保留 ≥85% 的护栏。
   assert.ok(rows.every((r) => r.gate >= 0.85), '自动选人下门槛通过率应 ≥85%（当前 ' + rows.map((r) => Math.round(r.gate * 100)).join('/') + '）');
   console.log(`✓ 七套平衡：胜率 ${(Math.min(...wins) * 100).toFixed(1)}%–${(Math.max(...wins) * 100).toFixed(1)}%（极差 ${(spread * 100).toFixed(1)}%），纸面 ${Math.min(...ovrs).toFixed(2)}–${Math.max(...ovrs).toFixed(2)}`);
 }

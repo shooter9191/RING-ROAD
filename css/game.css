@@ -499,7 +499,7 @@ body.panel-open .court-panel{margin-top:0}
 }
 .sub-row:hover{border-color:rgba(255,255,255,.24);background:rgba(255,255,255,.05)}
 .sub-row.is-pick{border-color:var(--amber);background:color-mix(in srgb, var(--amber) 12%, transparent)}
-.sr-pos{font-family:var(--f-mono);font-size:8.5px;letter-spacing:.1em;color:var(--dim2);width:22px}
+.sr-pos{font-family:var(--f-mono);font-size:8.5px;letter-spacing:.03em;color:var(--dim2);width:36px;flex:none;white-space:nowrap}
 .sub-row b{flex:1;font-weight:500}
 .sr-st{font-family:var(--f-mono);font-size:10px;color:var(--dim)}
 

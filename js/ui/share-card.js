@@ -8,6 +8,7 @@ import { playerSprite } from './court-pixel.js';
 import { capLimit } from '../sim/social.js';
 import { paletteOf, loadChain, activeTitle } from '../data/chain-rewards.js';
 import { loadNick } from './player.js';
+import { posLabel } from '../sim/ratings.js';
 
 const W = 1080;
 const H = 1440;
@@ -152,7 +153,7 @@ export async function buildShareCard(run, champion) {
       g.fillStyle = '#ffd27a';
       g.font = `600 11px ${NUM}`;
       g.textAlign = 'center';
-      g.fillText(p.pos, x + 27, y + 49);
+      g.fillText(posLabel(p), x + 27, y + 49);
       g.textAlign = 'left';
     } else {
       g.fillStyle = 'rgba(242,178,60,.16)';
@@ -161,7 +162,9 @@ export async function buildShareCard(run, champion) {
       g.fillStyle = '#f2b23c';
       g.font = `600 20px ${NUM}`;
       g.textAlign = 'center';
-      g.fillText(p.pos, x + 27, y + 30);
+      const label = posLabel(p);
+      g.font = `600 ${label.length > 2 ? 15 : 20}px ${NUM}`;
+      g.fillText(label, x + 27, y + 30);
       g.textAlign = 'left';
     }
     // 名字

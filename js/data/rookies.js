@@ -3,7 +3,7 @@
 
 import { assignFaces } from './virtual-face.js';
 import { rng, clamp, pick } from '../ui/dom.js';
-import { overallOf, salaryOf } from '../sim/ratings.js';
+import { overallOf, salaryOf, altPositionFor } from '../sim/ratings.js';
 import { youngAgeOf } from '../sim/market.js';
 
 const FIRST = [
@@ -31,6 +31,13 @@ const POS_BIAS = {
   PF: { play: -6, off: 1, def: 5, reb: 9, phys: 4, clutch: -1 },
   C: { play: -10, off: -1, def: 8, reb: 15, phys: 5, clutch: -3 },
 };
+
+// 虚拟新人同样带一个相邻第二位置；按序号轮换，SG/SF、PF/C 这类摇摆人也会出现。
+function withAltPos(p, i) {
+  const alt = altPositionFor(p.pos, i);
+  if (alt) p.altPos = alt;
+  return p;
+}
 
 // 位置偏置加权到综合评分上会不一样（大个子的防守/篮板权重高），
 // 这里把每个位置的加权偏移减掉，保证各位置出天才的概率一样。
@@ -116,6 +123,7 @@ export function makeWalkOn(run, pos = 'SF') {
   };
   p.overall = Math.round(overallOf(p.r) * 10) / 10;
   p.salary = 0;
+  withAltPos(p, n);
   assignFaces(run, [p], run?.offseason?.fa);
   return p;
 }
@@ -180,6 +188,7 @@ export function makeRookieClass(run, n = 40, extra = []) {
         growth: Math.round(growthOf(r, true) * 100) / 100,
         scout: null,
       };
+      withAltPos(phenom, i);
       phenom.overall = Math.round(overallOf(phenom.r) * 10) / 10;
       phenom.salary = Math.round(salaryOf(phenom) * 10) / 10;
       list.push(phenom);
@@ -223,6 +232,7 @@ export function makeRookieClass(run, n = 40, extra = []) {
       growth: Math.round(growthOf(r, false) * 100) / 100,
       scout: null,
     };
+    withAltPos(p, i);
     p.overall = Math.round(overallOf(p.r) * 10) / 10;
     p.salary = Math.round(salaryOf(p) * 10) / 10;
     list.push(p);
@@ -284,6 +294,7 @@ export function makeFreeAgents(run, n = 6, extra = []) {
       blurb: '还没找到机会的年轻自由球员，给足球权还能涨。',
       fa: true,
     };
+    withAltPos(p, i);
     p.overall = Math.round(overallOf(p.r) * 10) / 10;
     p.salary = Math.round(salaryOf(p) * 10) / 10;
     p.age = youngAgeOf(p);
