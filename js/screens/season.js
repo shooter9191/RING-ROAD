@@ -22,6 +22,7 @@ import { replayFinalShot } from '../ui/final-shot.js';
 import { STORIES, STORY_BY_ID, applyStoryEffect } from '../data/stories.js';
 import { playerFace } from '../ui/photo.js';
 import { latestGameNews, gameNews } from '../sim/news.js';
+import { tradesLeft, tradeLimitReached } from '../sim/market.js';
 
 export function render(host, app) {
   const run = app.state;
@@ -50,7 +51,7 @@ function paint(host, app) {
       { label: '阵容', onClick: () => app.go('lineup') },
       { label: '数据', onClick: () => app.go('stats') },
       { label: '社媒', onClick: () => { saveState(run); app.go('social'); } },
-      tradeOpen ? { label: '交易 · 未使用', onClick: () => app.go('trade') } : null,
+      tradeOpen ? { label: `交易 · 剩 ${tradesLeft(run)} 次`, onClick: () => app.go('trade') } : null,
     ].filter(Boolean),
     onExit: () => { saveState(run); app.go('title'); },
   }));
@@ -70,7 +71,7 @@ function paint(host, app) {
   if (tradeOpen && !run.trades.announced) {
     run.trades.announced = true;
     saveState(run);
-    toast('交易窗口开启：赛季中段，只有一次机会', 'good');
+    toast(`交易窗口开启：本季常规赛和休赛期合计还有 ${tradesLeft(run)} 笔额度`, 'good');
   }
   if (tradeOpen) left.append(tradeBanner(run, app));
   // 近 5 场状态条：连胜/连败一眼看出来
@@ -299,7 +300,7 @@ function nextCard(run, profile, game, host, app, idx) {
   card.append(actions);
 
   // 交易窗口：还没开的时候先预告一句
-  if (run.season.idx === 4 && !run.trades.done) {
+  if (run.season.idx === 4 && !tradeLimitReached(run)) {
     card.append(el('p.ng-note.ng-trade-soon', { text: '打完这一场，赛季中交易窗口就会开启。' }));
   }
   return card;
@@ -362,9 +363,9 @@ function scoutPanel(run, team, game, report, profile, host, app) {
   return box;
 }
 
-/** 交易窗口：第 5 场之后打开，用过一次或常规赛结束就关闭 */
+/** 交易窗口：第 5 场之后打开，全季额度用完或常规赛结束就关闭 */
 export function canTrade(run) {  if (!run || !run.season) return false;
-  if (run.trades.done) return false;
+  if (tradeLimitReached(run)) return false;
   if (run.phase !== 'season') return false;
   return run.season.idx >= 5 && run.season.idx < (run.season.games || []).length;
 }
@@ -373,7 +374,7 @@ function tradeBanner(run, app) {
   const b = el('button.trade-banner');
   const left = el('div.tb-left');
   left.append(el('b', { text: '交易窗口开启中' }));
-  left.append(el('span', { text: '赛季中段只有一次机会。换进来的人要能补上你最缺的那一块。' }));
+  left.append(el('span', { text: `本季还剩 ${tradesLeft(run)} 笔额度，可自建多球员报价或接受联盟问价。先补首发最缺的位置。` }));
   b.append(left);
   b.append(el('span.tb-go', { text: '进入交易 →' }));
   b.onclick = () => app.go('trade');

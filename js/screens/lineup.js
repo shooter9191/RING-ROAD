@@ -64,7 +64,7 @@ function mainColumn(run, profile, host, app) {
     const p = run.roster.find((x) => x.id === run.lineup.starters[i]);
     return { slot, p, fit: p ? fitFactor(p.pos, slot) : 1 };
   }).filter((r) => r.p);
-  const off = fitRows.filter((r) => r.fit < 0.95);
+  const off = fitRows.filter((r) => r.fit < 1);
   const posCount = {};
   for (const r of fitRows) posCount[r.p.pos] = (posCount[r.p.pos] || 0) + 1;
   const dupes = Object.entries(posCount).filter(([, n]) => n > 1);
@@ -76,9 +76,9 @@ function mainColumn(run, profile, host, app) {
   } else {
     fitBox.classList.add('is-warn');
     fitBox.append(el('i', { text: '!' }));
-    fitBox.append(el('b', { text: `${off.length} 个位置错位${dupes.length ? ` · ${dupes.map(([pos, n]) => `${n} 个 ${pos}`).join('、')} 挤在一起` : ''}` }));
+    fitBox.append(el('b', { text: `${off.length} 个位置不是本位${dupes.length ? ` · ${dupes.map(([pos, n]) => `${n} 个 ${pos}`).join('、')} 挤在一起` : ''}` }));
     const detail = el('span');
-    detail.append(el('em', { text: '错位会让这名球员的全部能力按比例打折（' }));
+    detail.append(el('em', { text: '错位会明显压低全部能力，跨位置越多扣得越狠（' }));
     for (const r of off) {
       detail.append(el('b', { text: `${r.slot}←${r.p.cn} ${Math.round(r.fit * 100)}% ` }));
     }
@@ -205,7 +205,7 @@ function slotCard(run, slot, p, i, host, app) {
   card.append(jw);
   card.append(el('b', { text: p.cn }));
   const sub = el('span.sc-sub');
-  const fitTxt = fit === 1 ? '<em class="fit-ok">本位</em>' : fit >= 0.95 ? '相邻' : `<em class="fit-bad">错位 ${Math.round(fit * 100)}%</em>`;
+  const fitTxt = fit === 1 ? '<em class="fit-ok">本位</em>' : fit >= 0.9 ? '<em class="fit-ok">相邻</em>' : `<em class="fit-bad">错位 ${Math.round(fit * 100)}%</em>`;
   sub.innerHTML = p.injury ? `<em class="fit-bad">伤停 ${p.injury} 场</em>` : `${p.pos} · ${fitTxt}`;
   if (p.injury) card.classList.add('is-injured');
   card.append(sub);

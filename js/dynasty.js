@@ -11,6 +11,8 @@ import { faceIndex } from './data/virtual-face.js';
 import { makeRookieClass, makeFreeAgents } from './data/rookies.js';
 import { buildSchedule } from './state.js';
 import { advanceSocialSeason, marketStarFreeAgents, capLimit, marketDiscount } from './sim/social.js';
+import { youngAgeOf, ensureTrades } from './sim/market.js';
+import { ensurePickAssets, recordDraftPick, initDraftState } from './sim/draft-assets.js';
 
 const BASE_CAP = 140;
 const DIMS = ['off', 'def', 'play', 'reb', 'phys', 'clutch'];
@@ -365,7 +367,7 @@ export function claimJerseyNumber(run, p) {
  * 其余的人从第 2 季起陆续进场，打完自己的生涯就退出联盟——对手阵容因此会换代。
  */
 export function initLeague(run) {
-  if (run.league) return run.league;
+  if (run.league) { ensurePickAssets(run); return run.league; }
   const r = rng((run.seed ^ 0x6a09e667) >>> 0);
   const featured = new Set();
   for (const t of CHAMPION_TEAMS) {
@@ -391,6 +393,7 @@ export function initLeague(run) {
     until[p.id] = Math.min(DYNASTY_MAX_SEASONS, d + career - 1);
   }
   run.league = { debut, until };
+  ensurePickAssets(run);
   return run.league;
 }
 
@@ -423,7 +426,7 @@ export function seedContracts(run) {
   for (const p of run.roster || []) {
     if (typeof p.age === 'number') continue;
     p.r = { ...p.r }; // 别改到球员池里的原对象
-    p.age = 22 + Math.floor(r() * 7); // 22–28：进队时还有两三年成长期
+    p.age = youngAgeOf(p); // 盲选来的年轻人：24 岁封顶，能力越低起点越年轻
     p.contract = 2 + Math.floor(r() * 3); // 2–4 年
     p.overall = Math.round(overallOf(p.r) * 10) / 10;
   }
@@ -458,8 +461,8 @@ export function resignPriceOf(run, p) {
 export function runOffseason(run) {
   // 防重复进休赛期：连点「进入休赛期」不该让人多老一岁、历史多一条
   if (run.offseason) return run.offseason;
-  // 赛季中的交易和休赛期的交易各算各的次数：进来先重置
-  run.trades = { done: false, offers: [], bought: [] };
+  // 交易次数全季共享（常规赛 + 休赛期）：进休赛期不清零，下一季开打才重置
+  ensureTrades(run);
   const r = rng((run.seed ^ (0x9e3779b9 * ((run.seasonNo || 1) + 1))) >>> 0);
   seedContracts(run);
 
@@ -587,7 +590,7 @@ export function runOffseason(run) {
       r: { ...p.r },
       salary: Math.round(salaryOf(p) * 10) / 10,
       overall: Math.round(overallOf(p.r) * 10) / 10,
-      age: 25 + Math.floor(fr() * 5),
+      age: youngAgeOf(p),
       fa: true,
       freshEntrant: true,
     });
@@ -634,9 +637,10 @@ export function runOffseason(run) {
     entrants: freshPicks.map((p) => ({ cn: p.cn, pos: p.pos, overall: Math.round(overallOf(p.r)) })),
     rookies: makeRookieClass(run, 40, fa),
     fa,
-    picksLeft: 2,
+    picksLeft: 0,
     signed: [],
   };
+  initDraftState(run, run.offseason);
   run.phase = 'offseason';
   recomputeCap(run);
   return run.offseason;
@@ -661,8 +665,7 @@ export function refreshLineup(run) {
     let best = null, bestScore = -1;
     for (const p of pool) {
       if (used.has(p.id)) continue;
-      const d = Math.abs(POS_ORDER.indexOf(p.pos) - POS_ORDER.indexOf(slot));
-      const fit = [1, 0.96, 0.92, 0.86, 0.8][Math.min(d, 4)];
+      const fit = fitFactor(p.pos, slot);
       const score = (p.r.off * 0.4 + p.r.def * 0.3 + p.r.play * 0.15 + p.r.reb * 0.15) * fit;
       if (score > bestScore) { bestScore = score; best = p; }
     }
@@ -754,6 +757,7 @@ export function signPlayer(run, player, { rookie = false, replace = false, overC
   };
   claimJerseyNumber(run, entry);
   run.roster.push(entry);
+  if (rookie && run.offseason?.draft) recordDraftPick(run, player);
   // 图鉴用：记下你带过哪些人（跨存档计数，带够次数出铜/银/金框）
   run.seenIds = run.seenIds || [];
   if (!run.seenIds.includes(entry.id)) run.seenIds.push(entry.id);
@@ -761,8 +765,10 @@ export function signPlayer(run, player, { rookie = false, replace = false, overC
   // 休赛期相关记账：赛季中（比如买断）签人不该崩
   if (run.offseason) {
     if (rookie) {
-      run.offseason.picksLeft = Math.max(0, (run.offseason.picksLeft || 1) - 1);
-      run.offseason.rookies = (run.offseason.rookies || []).filter((x) => x.id !== player.id);
+      if (!run.offseason.draft) {
+        run.offseason.picksLeft = Math.max(0, (run.offseason.picksLeft || 1) - 1);
+        run.offseason.rookies = (run.offseason.rookies || []).filter((x) => x.id !== player.id);
+      }
     } else {
       run.offseason.fa = (run.offseason.fa || []).filter((x) => x.id !== player.id);
     }
@@ -793,7 +799,8 @@ export function startNextSeason(run) {
   // 球探预算和当年买的报告都是「一季一次性」的
   run.scoutSpend = 0;
   run.scoutReports = {};
-  run.trades = { done: false, offers: [], bought: [] };
+  run.trades = { done: false, offers: [], bought: [], count: 0, history: [] };
+  ensurePickAssets(run, run.seasonNo + 2);
   run.stats = { wins: 0, losses: 0, bestScore: 0, comeback: false, sweep: false, players: {}, league: {}, team: { pts: 0, opp: 0, games: 0 } };
   run.offseason = null;
   run.revealDone = true;

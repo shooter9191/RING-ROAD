@@ -1,13 +1,13 @@
-// 对手注册表：每年随机从「历年冠军」里抽 15 支当这个赛季的对手。
-// 一季之内固定（同 seed + 同赛季号 → 同一批队），换季就换一批。
+// 联盟对手注册表：每局从「历年冠军」里固定抽 15 支球队。
+// 跨季保持同一批队，选秀签位与未来资产才有稳定的东家；每季赛程、状态和新人仍会变。
 
 import { rng, shuffle } from '../ui/dom.js';
 import { CHAMPION_TEAMS } from './champions.js';
 import { LEGEND_TEAMS } from './league.js';
 
-/** 本赛季的 15 支对手（按种子和赛季号固定） */
+/** 本局的 15 支对手（按种子固定，不随赛季轮换） */
 export function seasonTeams(run) {
-  const r = rng((run.seed ^ 0x2545f491 ^ ((run.seasonNo || 1) * 2654435761)) >>> 0);
+  const r = rng((run.seed ^ 0x2545f491) >>> 0);
   return shuffle(r, CHAMPION_TEAMS).slice(0, 15);
 }
 

@@ -7,6 +7,7 @@ import { latestGameNews } from '../sim/news.js';
 import { paletteOf, loadChain, activeTitle } from '../data/chain-rewards.js';
 import { checkAchievements } from '../data/achievements.js';
 import { personalityOf } from '../data/personalities.js';
+import { tradeLimitReached } from '../sim/market.js';
 import {
   ensureSocial, marketSummary, postGains, fmtFans, SOCIAL_POSTS_PER_SEASON,
   postHype, supportPlayer, criticizePlayer, postSeasonWrap,
@@ -278,7 +279,7 @@ function paint(host, app, tab = '动态', selected) {
   const offers = run.trades?.offers?.length ? run.trades.offers : null;
   renderRumorList(rumorBox, run, offers, refresh);
   rumorsSec.append(rumorBox);
-  if (run.phase === 'season' && run.season?.idx >= 5 && !run.trades?.done) {
+  if (run.phase === 'season' && run.season?.idx >= 5 && !tradeLimitReached(run)) {
     rumorsSec.append(el('button.btn.btn-ghost.btn-sm', {
       text: '去交易市场看完整报价',
       onclick: () => { saveState(run); app.go('trade'); },

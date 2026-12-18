@@ -1,0 +1,110 @@
+// 市场估值：能力是即战力，年龄是未来。身价只决定工资，交易价还要看成长窗口。
+import { hashStr } from '../ui/hash.js';
+import { overallOf, POS_CN } from './ratings.js';
+
+export const GROWTH_END_AGE = 27;
+export const TRADE_LIMIT = 3;
+
+/** 全季（常规赛 + 休赛期）共享 3 次交易。旧档的 done 只代表做过一次，折成已用 1 次。 */
+export function ensureTrades(run) {
+  if (!run.trades) run.trades = { done: false, offers: [], bought: [], count: 0, history: [] };
+  const t = run.trades;
+  if (!Number.isInteger(t.count)) t.count = t.done ? 1 : 0;
+  if (!Array.isArray(t.offers)) t.offers = [];
+  if (!Array.isArray(t.bought)) t.bought = [];
+  if (!Array.isArray(t.history)) t.history = [];
+  if (t.schema !== 2) { t.offers = []; t.schema = 2; } // 旧版一口价报价不再沿用
+  t.done = t.count >= TRADE_LIMIT;
+  return t;
+}
+
+export function tradesLeft(run) {
+  return Math.max(0, TRADE_LIMIT - ensureTrades(run).count);
+}
+
+export function tradeLimitReached(run) {
+  return tradesLeft(run) <= 0;
+}
+
+export function spendTrade(run, incoming = [], record = null) {
+  const t = ensureTrades(run);
+  t.count += 1;
+  for (const id of incoming) if (id && !t.bought.includes(id)) t.bought.push(id);
+  if (record) t.history.push(record);
+  t.done = t.count >= TRADE_LIMIT;
+  return t;
+}
+
+/** 选秀、盲选、补位与普通交易目标：能力越低越年轻，入队一律不超过 24 岁。 */
+export function youngAgeOf(p) {
+  const o = p.overall ?? overallOf(p.r);
+  const base = 18 + Math.round(Math.max(0, Math.min(1, (o - 70) / 24)) * 6);
+  return Math.max(18, Math.min(24, base));
+}
+
+/** 交易市场的即战力老将：85+ 才启用，年龄固定由球员身份决定，刷新市场不会变。 */
+export function veteranAgeOf(p) {
+  return 30 + (hashStr(`${p.id || p.en || p.cn}:veteran`) % 4);
+}
+
+export function isVeteranTarget(p) {
+  return (p.overall ?? overallOf(p.r)) >= 85;
+}
+
+export function marketAgeOf(p) {
+  return isVeteranTarget(p) ? veteranAgeOf(p) : youngAgeOf(p);
+}
+
+/** 还能涨球的赛季数（到 27 岁为止；26–27 岁只剩小幅成长）。 */
+export function growthYears(age) {
+  return Math.max(0, GROWTH_END_AGE - (Number(age) || 0));
+}
+
+export function growthLabel(age) {
+  const years = growthYears(age);
+  if (!years) return '即战力 · 成长期已过';
+  return `还有 ${years} 年成长期`;
+}
+
+// 起始值（Posture B）：数据来自本游戏 1.105^能力 × 年龄系数；用 80→85 的交易与
+// 多季账本回归校准。年龄越大折价越快，给「拿未来换现在」标出代价。
+const AGE_VALUE = [
+  1.40, 1.34, 1.28, 1.23, 1.18, 1.13, 1.08, 1.04, 1.00, 0.95, 0.88,
+  0.80, 0.72, 0.65, 0.58, 0.52, 0.46, 0.40, 0.34, 0.28, 0.22,
+];
+
+export function ageMultiplier(age) {
+  const a = Math.max(18, Math.min(38, Number(age) || 24));
+  const lo = Math.floor(a) - 18;
+  const hi = Math.min(AGE_VALUE.length - 1, lo + 1);
+  const k = a - Math.floor(a);
+  return AGE_VALUE[lo] * (1 - k) + AGE_VALUE[hi] * k;
+}
+
+/** 一张球员卡的交易价值；只读公开信息：当前能力、年龄、位置，不偷看隐藏成长。 */
+export function playerTradeValue(p) {
+  const o = p.overall ?? overallOf(p.r);
+  const age = p.age ?? marketAgeOf(p);
+  return Math.pow(1.105, o - 70) * ageMultiplier(age);
+}
+
+// 选秀签起始价值（Posture B）：首轮约等于能进轮换的年轻人，次轮只是添头。
+// 没有末位保护/互换；签位归属与年份由选秀资产表记录。
+export const PICK_VALUE = { 1: 1.25, 2: 0.42 };
+
+export function pickTradeValue(pick) {
+  return PICK_VALUE[pick?.round] || 0;
+}
+
+/** 换入目标打哪个位置最合适：先看首发缺口，再看现有位置契合。 */
+export function recommendedSlot(p, needs = []) {
+  const natural = p?.pos;
+  if (needs.includes(natural)) return natural;
+  const order = ['PG', 'SG', 'SF', 'PF', 'C'];
+  const naturalIdx = order.indexOf(natural);
+  return needs.slice().sort((a, b) => Math.abs(order.indexOf(a) - naturalIdx) - Math.abs(order.indexOf(b) - naturalIdx))[0] || natural;
+}
+
+export function needLabel(pos) {
+  return `${POS_CN[pos] || pos} ${pos}`;
+}

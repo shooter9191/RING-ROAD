@@ -4,6 +4,7 @@ import { POOL } from '../data/players.js';
 import { hashStr } from '../ui/hash.js';
 import { overallOf, salaryOf } from './ratings.js';
 import { personalityOf } from '../data/personalities.js';
+import { tradeLimitReached, youngAgeOf } from './market.js';
 
 export const SOCIAL_BASE_FOLLOWERS = 40000;
 export const SHORT_MODE_FOLLOWERS = 90000; // 单赛季 / 每日 / 每周：起步就接近地区劲旅，短局也吃得到球市效果
@@ -389,9 +390,16 @@ export function postSeasonWrap(run) {
 
 function makeOfferRumor(run, offer, index) {
   const season = seasonOf(run);
-  const outP = (run.roster || []).find((p) => p.id === offer.giveId);
-  const getP = offer.getPlayer || POOL.find((p) => p.id === offer.getPid);
-  if (!outP || !getP) return null;
+  const outPs = (offer.giveIds || [offer.giveId]).map((id) => (run.roster || []).find((p) => p.id === id)).filter(Boolean);
+  const ai = run.league?.aiRosters?.[offer.fromId] || [];
+  const getPs = offer.getIds
+    ? offer.getIds.map((id) => ai.find((p) => p.id === id)
+      || (offer.getPlayer?.id === id ? offer.getPlayer : POOL.find((p) => p.id === id))).filter(Boolean)
+    : [offer.getPlayer || POOL.find((p) => p.id === offer.getPid)].filter(Boolean);
+  if (!outPs.length || !getPs.length) return null;
+  const outP = outPs[0];
+  const pickCount = (offer.getPickIds || []).length;
+  const extraPicks = pickCount ? `外加 ${pickCount} 个选秀签` : '';
   const roll = hashStr(`${run.seed ?? 0}:${season}:rumor:${index}:${offer.id}`) % 100;
   const trust = roll < 45 ? '高' : roll < 78 ? '中' : '低';
   const source = trust === '高' ? '球队跟队记者' : trust === '中' ? '联盟消息人士' : '匿名球探';
@@ -404,11 +412,11 @@ function makeOfferRumor(run, offer, index) {
     kind: 'offer',
     source,
     trust,
-    headline: `${offer.fromName || '对手'} 想要 ${outP.cn}`,
-    text: `${source}透露：${offer.fromName || '对手'}愿意用 ${getP.cn} 换 ${outP.cn}，${deltaText}。`,
+    headline: `${offer.fromName || '对手'} 想要 ${outPs.map((p) => p.cn).join('、')}`,
+    text: `${source}透露：${offer.fromName || '对手'}愿意用 ${getPs.map((p) => p.cn).join('、')}${extraPicks} 换 ${outPs.map((p) => p.cn).join('、')}，${deltaText}。`,
     playerName: outP.cn,
     pos: outP.pos,
-    asking: `${getP.cn}（综合 ${Math.round(overallOf(getP.r))}）`,
+    asking: `${getPs.map((p) => `${p.cn}（综合 ${Math.round(overallOf(p.r))}）`).join('、')}${extraPicks ? ' + ' + extraPicks : ''}`,
     replyLine: trust === '高' ? '报价我们收到了，会在窗口关闭前评估。' : trust === '中' ? '还在谈，等消息。' : '只是流言，专注下一场。',
   };
 }
@@ -444,7 +452,7 @@ export function getRumors(run, offers = null) {
   }
   const taken = new Set((run.roster || []).map((p) => p.id));
   const retired = new Set(run.retiredIds || []);
-  const tradeOpen = !!run.trades?.offers?.length || (run.season?.idx >= 5 && !run.trades?.done);
+  const tradeOpen = !!run.trades?.offers?.length || (run.season?.idx >= 5 && !tradeLimitReached(run));
   const cands = POOL
     .filter((p) => !taken.has(p.id) && !retired.has(p.id)
       && (run.league?.debut?.[p.id] ?? 1) <= season
@@ -558,7 +566,7 @@ export function marketStarFreeAgents(run, fa = []) {
     r: { ...p.r },
     salary: Math.round(salaryOf(p) * 2) / 2,
     overall: round1(overallOf(p.r)),
-    age: 23 + (hashStr(`${run.seed ?? 0}:${season}:age:${p.id}`) % 7),
+    age: youngAgeOf(p),
     fa: true,
     marketStar: true,
     marketNote: `${tier.name}：愿意听报价`,

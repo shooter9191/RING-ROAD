@@ -102,7 +102,7 @@ const handRetired = run.draft.hand.filter((c) => gone.has(c.pid));
 if (handRetired.length) bad(`选秀手上出现了 ${handRetired.length} 个已退役球员`);
 
 const offers = buildOffers(run);
-const offerRetired = offers.filter((o) => gone.has(o.getPid));
+const offerRetired = offers.filter((o) => (o.getIds || [o.getPid]).some((id) => gone.has(id)));
 if (offerRetired.length) bad(`交易报价里出现了 ${offerRetired.length} 个已退役球员`);
 
 console.log(`\n${N} 季跑完：`);

@@ -5,10 +5,12 @@ import { appBar, money, sectionTitle } from '../ui/chrome.js';
 import { playerFace } from '../ui/photo.js';
 import { overallOf, teamProfile } from '../sim/ratings.js';
 import { saveState, ROSTER_SIZE } from '../state.js';
-import { buildOffers, offerPlayer, applyRumorDiscount, tradeCard } from './trade.js';
+import { buildOffers, applyRumorDiscount, tradeCard, tradeWorkspace, acceptOffer } from './trade.js';
 import { makeWalkOn } from '../data/rookies.js';
 import { bumpDex } from '../ui/dex.js';
 import { marketSummary } from '../sim/social.js';
+import { ensureTrades, tradeLimitReached, tradesLeft } from '../sim/market.js';
+import { userDraftSlot, userPicksLeft, draftPickText, teamNameOf, pickLabel } from '../sim/draft-assets.js';
 import {
   resign, release, signPlayer, startNextSeason, canStartSeason, recomputeCap, refreshLineup,
   renewalQuote, nextCap, marketMul,
@@ -293,6 +295,123 @@ function overCapBar(run, off, host, app) {
 }
 
 function draftStep(run, off, host, app) {
+  if (!off.draft) return legacyDraftStep(run, off, host, app);
+  const d = off.draft;
+  const sec = el('section.off-sec.tr-draft');
+  sec.append(sectionTitle(`选秀大会 · 第 ${d.year} 届`, draftPickText(off)));
+
+  const board = el('div.dra-board');
+  const mine = d.slots.slice(d.next).filter((s) => s.owner === 'me');
+  for (const s of mine) {
+    const idx = d.slots.indexOf(s);
+    board.append(el('span.dra-chip', { text: `你的签：第 ${s.round} 轮 · 第 ${(idx % 16) + 1} 顺位 · 原属${teamNameOf(run, s.orig)}` }));
+  }
+  if (!mine.length) {
+    const picked = d.log.filter((x) => x.owner === 'me');
+    board.append(el('span.dra-chip.done', { text: picked.length ? `你的本届选人：${picked.map((x) => x.cn).join('、')}` : '你本届没有选秀签' }));
+  }
+  sec.append(board);
+
+  const recent = d.log.filter((x) => x.owner !== 'me').slice(-4).reverse();
+  if (recent.length) {
+    const note = el('p.draf-ai-log');
+    note.textContent = '刚被选走：' + recent.map((x) => `${x.cn}（${x.pos} ${Number(x.overall).toFixed(1)}，${teamNameOf(run, x.owner)}）`).join(' → ');
+    sec.append(note);
+  }
+  if (d.complete) {
+    sec.append(el('p.off-empty', { text: '本届选秀已结束。没被选中的年轻人会回到自由市场。' }));
+    return sec;
+  }
+
+  const slot = userDraftSlot(off);
+  if (!slot) {
+    sec.append(el('p.off-empty', { text: '剩余签位自动进行中。' }));
+    return sec;
+  }
+  const header = el('div.dra-clock');
+  header.append(el('span', { text: '轮到你选' }), el('b', { text: `第 ${slot.round} 轮 · 第 ${(d.next % 16) + 1} 顺位` }), el('em', { text: `原属 ${teamNameOf(run, slot.orig)}` }));
+  sec.append(header);
+
+  const full = run.roster.length >= ROSTER_SIZE;
+  const weakest = full ? run.roster.slice().sort((a, b) => a.overall - b.overall)[0] : null;
+  sec.append(el('p.draft-terms', { text: '新秀合同 6.5 折，25 岁前持续成长；越晚选越要接受别人挑剩的，也可能捡到隐藏成长的宝。' + (full && weakest ? '名单已满，选中将裁掉' + weakest.cn + '。' : '') }));
+  const list = el('div.draft-list');
+  const rookies = (off.rookies || []).slice(0, 6);
+  for (const ph of (off.rookies || [])) {
+    if (ph.scout === 'phenom' && !rookies.includes(ph)) rookies.push(ph);
+  }
+  for (const p of rookies) {
+    const flagged = p.scout === 'phenom';
+    const card = flagged ? el('div.draft-card.is-phenom') : el('button.draft-card');
+    const top = el('div.dc-top');
+    top.append(playerFace(p, { cls: 'rookie-face', num: false }));
+    top.append(el('span.of-pos', { text: p.pos }));
+    top.append(el('b', { text: p.cn }));
+    top.append(el('span.dc-ovr', { text: String(Math.round(p.overall)) }));
+    card.append(top);
+    const money2 = money(Math.round(p.salary * 0.65 * 2) / 2);
+    const reports = run.scoutReports || (run.scoutReports = {});
+    const rep = reports[p.id];
+    if (!flagged) {
+      card.append(el('span.dc-meta', {
+        text: `${p.age} 岁 · $${money2}M（市价 $${money(p.salary)}M） · ${p.traits.join(' / ') || '没有标签'}`,
+      }));
+    } else {
+      card.append(el('span.dc-meta', {
+        text: `${p.age} 岁 · $${money2}M · 球探只给了个标签：天选之子（报告只测现在，测不出上限）`,
+      }));
+      if (rep) {
+        const pg = el('div.dc-report-detail');
+        pg.append(el('b', { text: `球探报告 · ${(SCOUT_TIERS.find((t) => t.id === rep.tier) || {}).name || '体测'}` }));
+        pg.append(el('span', {
+          text: `身体 ${rep.phys} ±${rep.spread} · 关键球 ${rep.clutch} ±${rep.spread} · 技术 ${rep.skill} ±${rep.spread}`,
+        }));
+        pg.append(el('span', { text: `发育：${rep.dev}${rep.persona ? ` · 性格：${rep.persona}` : ''}${rep.confident ? ` · 球探：${rep.confident}` : ''}` }));
+        pg.append(el('em' + (rep.verdict === 'real' ? '.good' : ''), {
+          text: rep.verdict === 'real' ? '球探倾向：身体条件很特别' : '球探倾向：没什么特别的',
+        }));
+        if (rep.cost < 20) pg.append(el('i', { text: '报告只能提高命中率，永远不是答案。' }));
+        card.append(pg);
+      }
+      const report = el('span.dc-report');
+      for (const tier of SCOUT_TIERS) {
+        if (rep && rep.cost >= tier.cost) continue;
+        const buy = el('button.btn.btn-ghost.btn-sm', {
+          text: rep ? `升级到${tier.name} $${tier.cost}M` : `${tier.name} $${tier.cost}M`,
+        });
+        const extra = Math.max(0, tier.cost - (rep ? rep.cost : 0));
+        buy.disabled = run.cap - extra < 0;
+        buy.title = tier.desc;
+        buy.onclick = (ev) => {
+          ev.stopPropagation();
+          if (run.cap - extra < 0) { toast(`工资帽只剩 $${money(run.cap)}M，买不起`, 'bad'); return; }
+          run.scoutSpend = Math.round(((run.scoutSpend || 0) + extra) * 10) / 10;
+          reports[p.id] = makeReport(run, p, tier);
+          recomputeCap(run);
+          saveState(run);
+          toast(`球探报告到手（${tier.name}），花了 $${extra}M 工资帽`, 'good');
+          paint(host, app);
+        };
+        report.append(buy);
+      }
+      card.append(report);
+      if (rep) card.append(el('span.dc-fee-note', { text: '侦察费已扣工资帽，签不签都不退。' }));
+    }
+    card.onclick = () => {
+      const res = signPlayer(run, p, { rookie: true, replace: full, overCap: !!off.overCap });
+      if (!res.ok) { toast(res.msg, 'bad'); return; }
+      toast(res.cut ? `${p.cn} 加入，${res.cut.cn} 被裁` : `${p.cn} 加入球队`, 'good');
+      saveState(run);
+      off.step = userPicksLeft(off) > 0 ? 'draft' : 'fill';
+      paint(host, app);
+    };
+    list.append(card);
+  }
+  sec.append(list);
+  return sec;
+}
+
+function legacyDraftStep(run, off, host, app) {
   const sec = el('section.off-sec');
   // 上季排名越差，签位越靠前（16 队：倒数第一拿状元）
   const pickNo = Math.max(1, Math.min(16, 17 - (run.season.seed || 8)));
@@ -406,7 +525,7 @@ function fillStep(run, off, host, app) {
   for (const p of visibleFa) {
     const price = faPrice(p);
     const gap = Math.round((price - run.cap) * 10) / 10;
-    const card = playerRow(p, 'button', p.marketStar ? '★ 球星来投' : p.freshEntrant ? '本季新登场' : '');
+    const card = playerRow(p, 'button', p.marketStar ? '★ 球星来投' : p.undrafted ? '落选新秀' : p.freshEntrant ? '本季新登场' : '');
     const values = card.lastElementChild;
     values.append(el('span', { text: `$${money(price)}M` }));
     if (gap > 0) values.append(el('small', { text: (off.overCap ? '超帽 ' : '差 ') + '$' + money(gap) + 'M' }));
@@ -458,46 +577,35 @@ function fillStep(run, off, host, app) {
 
 function tradeStep(run, off, host, app) {
   const sec = el('section.off-sec');
-  sec.append(sectionTitle('交易市场', '休赛期可完成一笔交易'));
-  if (run.trades.done) {
-    const signed = run.roster.find(p => run.trades.bought?.includes(p.id));
-    if (signed) sec.append(playerRow(signed, 'div', '交易完成 · 已加入球队'));
-    else sec.append(el('p.off-empty', { text: '本次交易已完成' }));
+  const t = ensureTrades(run);
+  sec.append(sectionTitle('交易市场', `全季常规赛和休赛期合计 3 笔 · 本季还剩 ${tradesLeft(run)} 笔`));
+  if (tradeLimitReached(run)) {
+    const done = el('div.tr-done');
+    done.append(el('h3', { text: '本季三笔交易额度已用完' }));
+    done.append(el('p', { text: '下一季常规赛开始时会恢复 3 笔额度。' }));
+    sec.append(done);
     return sec;
   }
-  if (!run.trades.offers.length) run.trades.offers = buildOffers(run);
-
+  if (!t.offers.length) t.offers = buildOffers(run);
   applyRumorDiscount(run);
   const list = el('div.offers');
-  for (const o of run.trades.offers) {
-    const outP = run.roster.find((p) => p.id === o.giveId);
-    const getP = offerPlayer(o);
-    if (!outP || !getP) continue;
-    const { card, btn } = tradeCard(run, o, outP, getP);
+  for (const o of t.offers) {
+    const { card, btn } = tradeCard(run, o);
+    if (!card) continue;
     btn.onclick = () => {
-      const aging = 24 + (o.getPid.length % 8);
-      const out = run.roster.find((p) => p.id === outP.id);
-      if (out) maybeRetireJersey(run, out);
-      run.roster = run.roster.map((p) => (p.id === outP.id
-        ? {
-          ...getP, r: { ...getP.r }, price: o.getSalary ?? getP.salary, contract: 3, age: aging,
-          slotIndex: null, slot: getP.pos, role: null,
-          teamSeasons: 0, teamPts: 0, teamTitles: 0, peakOvr: overallOf(getP.r),
-        }
-        : p));
-      run.trades.done = true;
-      run.trades.bought = [getP.id];
-      bumpDex(run, getP.id);
-      recomputeCap(run);
-      refreshLineup(run);
+      const res = acceptOffer(run, o);
+      if (!res.done) { toast(res.reasons[0] || '报价已失效', 'bad'); paint(host, app); return; }
       saveState(run);
-      toast(`${getP.cn} 加入`, 'good');
+      toast(`交易完成：${res.incoming.map((p) => p.cn).join('、')} 加入，还剩 ${tradesLeft(run)} 笔`, 'good');
       paint(host, app);
     };
     list.append(card);
   }
-  if (!list.children.length) list.append(el('p.off-empty', { text: '今年没有合适的报价。' }));
-  sec.append(list);
+  if (list.children.length) {
+    sec.append(el('h2.market-title', {}, ['联盟问价', el('small', { text: '按同一套估值出价' })]));
+    sec.append(list);
+  }
+  sec.append(tradeWorkspace(run, () => paint(host, app)));
   return sec;
 }
 
@@ -566,9 +674,9 @@ function footer(run, off, host, app) {
   const hints = {
     summary: '本季回顾',
     resign: pending ? `待处理 ${pending} 份合同` : '合同已处理',
-    draft: `剩余 ${off.picksLeft || 0} 个选秀权`,
+    draft: userPicksLeft(off) ? `剩余 ${userPicksLeft(off)} 个选秀签` : '选秀已结束',
     fill: need ? `还差 ${need} 人补齐名单` : '名单已满',
-    trade: run.trades?.done ? '交易已完成' : '交易可跳过',
+    trade: `本季还剩 ${tradesLeft(run)} 笔交易`,
   };
   info.textContent = hints[off.step] || '';
   bar.append(info);

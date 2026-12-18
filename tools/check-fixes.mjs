@@ -117,10 +117,10 @@ console.log('交易报价不重复送人');
   const run = newRun({ seed: 424242 });
   for (let i = 0; i < 8; i++) run.roster.push({ ...POOL[i * 3], price: POOL[i * 3].salary });
   const offers = buildOffers(run);
-  const outs = offers.map((o) => o.giveId);
+  const outs = offers.flatMap((o) => o.giveIds || [o.giveId]);
   ok('三笔报价都有内容', offers.length === 3, `got ${offers.length}`);
   ok('送出球员互不相同', new Set(outs).size === outs.length, outs.join(','));
-  const gets = offers.map((o) => o.getPid);
+  const gets = offers.flatMap((o) => o.getIds || [o.getPid]);
   ok('得到球员互不相同', new Set(gets).size === gets.length, gets.join(','));
 }
 

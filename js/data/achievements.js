@@ -60,7 +60,7 @@ export function checkAchievements(run) {
   if (stats['triple-double'] > 0) add('triple-double');
   if (stats.buzzer > 0) add('buzzer');
   if ((run.roster || []).some((p) => (p.discount || 0) >= 8)) add('bargain');
-  if (!run.trades || !run.trades.done) {
+  if (!run.trades || !(run.trades.count ?? (run.trades.done ? 1 : 0))) {
     if (run.phase === 'result' || run.champion) add('iron-run');
   }
   if (run.champion) {

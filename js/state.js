@@ -9,6 +9,7 @@ import { corePositions } from './data/systems.js';
 import { filterPool } from './data/challenges.js';
 import { paletteOf } from './data/chain-rewards.js';
 import { simulateLeague, formSummary } from './sim/league-life.js';
+import { youngAgeOf } from './sim/market.js';
 
 export const CAP = 140;
 export const ROSTER_SIZE = 8;
@@ -224,6 +225,7 @@ export function pickCard(run, pool, i) {
     slotIndex: idx,
     role: slotRole(run, idx),
     pickRound: idx + 1,
+    age: youngAgeOf(p),
     // 王朝字段一开始就得齐全，否则非冠军年 teamTitles 一直是 undefined（存档还会丢字段）
     teamSeasons: 0,
     teamPts: 0,

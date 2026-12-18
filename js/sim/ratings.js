@@ -9,13 +9,13 @@ import { personalityOf, personalityPair } from '../data/personalities.js';
 export const POS_ORDER = ['PG', 'SG', 'SF', 'PF', 'C'];
 export const POS_CN = { PG: '控卫', SG: '分卫', SF: '小前', PF: '大前', C: '中锋' };
 
-/** 位置契合度：相邻位置只掉一点，跨越整条线掉得狠 */
+/** 位置契合度：相邻位置小幅让利，往后每错一档明显加重。五中锋挤首发会全面吃亏。 */
 export function fitFactor(natural, slot) {
   const a = POS_ORDER.indexOf(natural);
   const b = POS_ORDER.indexOf(slot);
   if (a < 0 || b < 0) return 0.9;
   const d = Math.abs(a - b);
-  return [1, 0.965, 0.92, 0.86, 0.8][Math.min(d, 4)];
+  return [1, 0.93, 0.8, 0.64, 0.48][Math.min(d, 4)];
 }
 
 /** 球员个人综合（不含体系与默契），用于定身价与展示 */
@@ -214,6 +214,22 @@ export function teamProfile(run) {
 export function missingPositions(starters) {
   const have = new Set(starters.map((p) => p.pos));
   return POS_ORDER.filter((p) => !have.has(p));
+}
+
+/** 首发五个格子的位置体检：哪里没人、哪里错位超过 10%，交易页据此推荐补强位置。 */
+export function lineupAssessment(run) {
+  const roster = run?.roster || [];
+  const ids = run?.lineup?.starters || [];
+  const slots = POS_ORDER.map((slot, i) => {
+    const p = roster.find((x) => x.id === ids[i]) || null;
+    return { slot, player: p, fit: p ? fitFactor(p.pos, slot) : 0 };
+  });
+  const needs = slots.filter((x) => !x.player || x.fit < 0.9).map((x) => x.slot);
+  const duplicates = Object.entries(slots.reduce((m, x) => {
+    if (x.player) m[x.player.pos] = (m[x.player.pos] || 0) + 1;
+    return m;
+  }, {})).filter(([, n]) => n > 1).map(([pos, n]) => ({ pos, n }));
+  return { slots, needs, duplicates };
 }
 
 /** 默契明细：同队、同时代、球权冲突、位置重叠 */

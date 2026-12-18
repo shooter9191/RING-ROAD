@@ -4,6 +4,7 @@
 import { assignFaces } from './virtual-face.js';
 import { rng, clamp, pick } from '../ui/dom.js';
 import { overallOf, salaryOf } from '../sim/ratings.js';
+import { youngAgeOf } from '../sim/market.js';
 
 const FIRST = [
   '贾马尔', '德里克', '马库斯', '泰瑞斯', '卡梅隆', '布兰登', '贾登', '特雷', '科尔', '达柳斯',
@@ -102,7 +103,7 @@ export function makeWalkOn(run, pos = 'SF') {
     en: `WalkOn ${n}`,
     pos,
     num: 1 + Math.floor(r() * 54),
-    age: 21 + Math.floor(r() * 4),
+    age: youngAgeOf({ overall: 60 }),
     r: dims,
     traits: [],
     peak: `${2026 + season}`,
@@ -247,7 +248,7 @@ export function makeRookieClass(run, n = 40, extra = []) {
   return list.sort((a, b) => b.overall - a.overall);
 }
 
-/** 补位用的自由球员：年纪偏大、能力中段，价格比新秀贵 */
+/** 补位用的自由球员：可塑的年轻人，能力中段，价格比新秀贵 */
 export function makeFreeAgents(run, n = 6, extra = []) {
   const season = run.seasonNo || 1;
   const r = rng((run.seed ^ 0x85ebca6b ^ (season * 3266489917)) >>> 0);
@@ -270,22 +271,22 @@ export function makeFreeAgents(run, n = 6, extra = []) {
     const p = {
       id: `fa${season}-${i}`,
       cn: makeName(r, used, run),
-      en: `Veteran ${i + 1}`,
+      en: `Free Agent ${i + 1}`,
       pos,
       num: 1 + Math.floor(r() * 54),
-      age: 27 + Math.floor(r() * 8),
       r: dims,
       traits: r() < 0.3 ? [pick(r, TRAITS).name] : [],
       peak: `${2026}`,
       era: 'fa',
-      era_cn: '老将',
+      era_cn: '自由球员',
       teams: '',
       rings: 0, mvps: 0, allstars: 0,
-      blurb: '还没找到下家的老将。',
+      blurb: '还没找到机会的年轻自由球员，给足球权还能涨。',
       fa: true,
     };
     p.overall = Math.round(overallOf(p.r) * 10) / 10;
     p.salary = Math.round(salaryOf(p) * 10) / 10;
+    p.age = youngAgeOf(p);
     list.push(p);
   }
   assignFaces(run, list, extra);

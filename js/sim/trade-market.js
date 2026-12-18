@@ -1,0 +1,253 @@
+// 交易市场：对手有持续存在的名单、可交易的未来签；估值同时看即战力、年龄与签位。
+import { rng, shuffle } from '../ui/dom.js';
+import { POOL } from '../data/players.js';
+import { seasonTeams } from '../data/teams.js';
+import { overallOf, salaryOf, lineupAssessment } from './ratings.js';
+import {
+  ensureTrades, tradesLeft, tradeLimitReached, spendTrade, playerTradeValue, pickTradeValue,
+  marketAgeOf, youngAgeOf, TRADE_LIMIT,
+} from './market.js';
+import { ensurePickAssets } from './draft-assets.js';
+import { tradeDiscount } from './social.js';
+import { maybeRetireJersey, recomputeCap, refreshLineup } from '../dynasty.js';
+import { bumpDex } from '../ui/dex.js';
+
+export const AI_MARKUP = 1.05;
+export const MAX_TRADE_PLAYERS = 3;
+export const MAX_TRADE_PICKS = 3;
+
+function isActiveInPool(run, p) {
+  const season = run.seasonNo || 1;
+  if ((run.retiredIds || []).includes(p.id)) return false;
+  const d = run.league?.debut?.[p.id] ?? 1;
+  const u = run.league?.until?.[p.id] ?? 50;
+  return d <= season && season <= u;
+}
+
+/** 把历史球员变成有市场年龄/合同的可交易对象。85+ 即战力老将，其余是可塑年轻人。 */
+export function marketPlayer(run, p) {
+  const r = { ...p.r };
+  const overall = Math.round(overallOf(r) * 10) / 10;
+  const age = marketAgeOf({ ...p, overall });
+  const salary = Math.round(salaryOf({ ...p, r }) * 10) / 10;
+  return {
+    ...p, r, overall, age, salary, price: salary,
+    contract: age >= 30 ? 2 : 3, teamSeasons: 0, teamPts: 0, teamTitles: 0, peakOvr: overall,
+    slotIndex: null, slot: p.pos, role: null, market: true,
+  };
+}
+
+function addToRosters(rosters, teams, players, r) {
+  const list = shuffle(r, players);
+  for (const p of list) {
+    const sizes = teams.map((t) => rosters[t.id].length);
+    let idx = 0;
+    for (let i = 1; i < teams.length; i++) if (sizes[i] < sizes[idx]) idx = i;
+    rosters[teams[idx].id].push(marketPlayer({}, p));
+  }
+}
+
+/** 懒建/补全 15 支对手的名单；不会把玩家名单里的人复制到对手那边。 */
+export function ensureLeagueRosters(run) {
+  const league = run.league || (run.league = {});
+  const teams = seasonTeams(run);
+  if (!league.aiRosters || typeof league.aiRosters !== 'object') {
+    const rosters = Object.fromEntries(teams.map((t) => [t.id, []]));
+    const taken = new Set([...(run.roster || []).map((p) => p.id), ...(run.retiredIds || [])]);
+    const r = rng((run.seed ^ 0x7a1e5eed ^ ((run.seasonNo || 1) * 2654435761)) >>> 0);
+    const active = shuffle(r, POOL.filter((p) => isActiveInPool(run, p) && !taken.has(p.id)));
+    league.aiRosters = rosters;
+    addToRosters(rosters, teams, active, r);
+    return rosters;
+  }
+  const rosters = league.aiRosters;
+  for (const t of teams) if (!Array.isArray(rosters[t.id])) rosters[t.id] = [];
+  const known = new Set([...(run.roster || []).map((p) => p.id), ...(run.retiredIds || [])]);
+  for (const list of Object.values(rosters)) for (const p of list) known.add(p.id);
+  const fresh = POOL.filter((p) => isActiveInPool(run, p) && !known.has(p.id));
+  if (fresh.length) {
+    const r = rng((run.seed ^ 0x3b9ac9f3 ^ ((run.seasonNo || 1) * 2246822519)) >>> 0);
+    addToRosters(rosters, teams, fresh, r);
+  }
+  return rosters;
+}
+
+export function marketTeam(run, teamId) {
+  return seasonTeams(run).find((t) => t.id === teamId) || null;
+}
+
+export function ownedPicks(run, owner) {
+  ensurePickAssets(run);
+  return (run.league?.picks || []).filter((p) => p.owner === owner)
+    .sort((a, b) => a.year - b.year || a.round - b.round || String(a.orig).localeCompare(String(b.orig)));
+}
+
+const sumValue = (players, picks) => players.reduce((s, p) => s + playerTradeValue(p), 0)
+  + picks.reduce((s, p) => s + pickTradeValue(p), 0);
+
+export function effectiveIncomingSalary(run, players) {
+  const d = tradeDiscount(run) || 0;
+  return players.reduce((s, p) => s + (p.salary ?? p.price ?? 0) * (1 - d), 0);
+}
+
+export function offerPlayers(run, offer, side) {
+  ensureLeagueRosters(run);
+  if (side === 'give') return (offer.giveIds || []).map((id) => run.roster.find((p) => p.id === id)).filter(Boolean);
+  const list = run.league.aiRosters?.[offer.fromId] || [];
+  return (offer.getIds || []).map((id) => list.find((p) => p.id === id)
+    || (offer.getPlayer?.id === id ? offer.getPlayer : null)).filter(Boolean);
+}
+
+export function offerPicks(run, offer, side) {
+  const ids = side === 'give' ? (offer.givePickIds || []) : (offer.getPickIds || []);
+  return ids.map((id) => (run.league.picks || []).find((p) => p.id === id)).filter(Boolean);
+}
+
+/** 兼容旧调用：把当前折扣写回报价，省流言读取。 */
+export function applyRumorDiscount(run) {
+  const t = ensureTrades(run);
+  const d = tradeDiscount(run) || 0;
+  for (const o of t.offers) {
+    const inP = offerPlayers(run, o, 'get');
+    const outP = offerPlayers(run, o, 'give');
+    if (inP.length !== (o.getIds || []).length || outP.length !== (o.giveIds || []).length) continue;
+    const inSalary = Math.round(effectiveIncomingSalary(run, inP) * 10) / 10;
+    const outSalary = Math.round(outP.reduce((s, p) => s + (p.price ?? p.salary ?? 0), 0) * 10) / 10;
+    o.discount = d;
+    o.getSalary = inSalary;
+    o.delta = Math.round((inSalary - outSalary) * 10) / 10;
+  }
+  return t.offers;
+}
+
+/** AI 主动问价：它想要你的年轻筹码/即战力，报价必须通过同一套估值。 */
+export function buildOffers(run) {
+  const t = ensureTrades(run);
+  ensurePickAssets(run);
+  const rosters = ensureLeagueRosters(run);
+  const r = rng((run.seed ^ 0x7f4a7c15 ^ ((run.seasonNo || 1) * 2654435761)) >>> 0);
+  const teams = shuffle(r, seasonTeams(run)).slice(0, 3);
+  const mine = (run.roster || []).filter((p) => !p.locked);
+  const usedOut = new Set(), usedIn = new Set();
+  const needs = lineupAssessment(run).needs;
+  const offers = [];
+  for (const team of teams) {
+    if (!mine.length) break;
+    let best = null;
+    for (const out of mine) {
+      if (usedOut.has(out.id)) continue;
+      const outValue = playerTradeValue(out);
+      for (const gain of (rosters[team.id] || [])) {
+        if (usedIn.has(gain.id)) continue;
+        const gainValue = playerTradeValue(gain);
+        const ratio = gainValue > 0 ? outValue / gainValue : 99;
+        // 不拿你的当家球星换一个明显低一档的人；报价只能小幅溢价，不能把玩家当冤大头。
+        if (ratio + 1e-9 < AI_MARKUP || ratio > 1.24) continue;
+        const score = gain.overall + (needs.includes(gain.pos) ? 2.5 : 0) - (ratio - AI_MARKUP) * 24;
+        if (!best || score > best.score) best = { out, gain, score };
+      }
+    }
+    if (!best) continue;
+    usedOut.add(best.out.id); usedIn.add(best.gain.id);
+    const discount = tradeDiscount(run) || 0;
+    const inSalary = Math.round(best.gain.salary * (1 - discount) * 10) / 10;
+    const outSalary = Math.round((best.out.price ?? best.out.salary ?? 0) * 10) / 10;
+    offers.push({
+      id: 'off' + offers.length, fromId: team.id, fromName: team.name, fromColor: team.color,
+      giveIds: [best.out.id], getIds: [best.gain.id], givePickIds: [], getPickIds: [],
+      discount, getSalary: inSalary, delta: Math.round((inSalary - outSalary) * 10) / 10,
+    });
+  }
+  t.offers = offers;
+  return offers;
+}
+
+/** 交易估值：用户的出价足额大于对方要价、薪资不超帽、名单人数合法才可成交。 */
+export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds = [], inPickIds = [] }) {
+  ensureTrades(run);
+  ensurePickAssets(run);
+  const rosters = ensureLeagueRosters(run);
+  const reasons = [];
+  const team = marketTeam(run, teamId);
+  if (!team) return { ok: false, accepted: false, reasons: ['请选择交易对象'], outValue: 0, inValue: 0, gap: 0 };
+  if (outIds.length > MAX_TRADE_PLAYERS || inIds.length > MAX_TRADE_PLAYERS) reasons.push(`每队最多打包 ${MAX_TRADE_PLAYERS} 名球员`);
+  if (outPickIds.length > MAX_TRADE_PICKS || inPickIds.length > MAX_TRADE_PICKS) reasons.push(`每队最多附带 ${MAX_TRADE_PICKS} 个选秀签`);
+  if (new Set(outIds).size !== outIds.length || new Set(inIds).size !== inIds.length
+    || new Set(outPickIds).size !== outPickIds.length || new Set(inPickIds).size !== inPickIds.length) reasons.push('不能重复选择同一项资产');
+  if (!(outIds.length + outPickIds.length) || !(inIds.length + inPickIds.length)) reasons.push('双方都要至少送出一项资产');
+  const outPlayers = outIds.map((id) => run.roster.find((p) => p.id === id)).filter(Boolean);
+  const inRoster = rosters[teamId] || [];
+  const inPlayers = inIds.map((id) => inRoster.find((p) => p.id === id)).filter(Boolean);
+  const outPicks = outPickIds.map((id) => (run.league.picks || []).find((p) => p.id === id && p.owner === 'me')).filter(Boolean);
+  const inPicks = inPickIds.map((id) => (run.league.picks || []).find((p) => p.id === id && p.owner === teamId)).filter(Boolean);
+  if (outPlayers.length !== outIds.length) reasons.push('送出的球员不在你的名单里');
+  if (inPlayers.length !== inIds.length) reasons.push('对方名单里没有这名球员');
+  if (outPicks.length !== outPickIds.length) reasons.push('送出的选秀签已不属于你');
+  if (inPicks.length !== inPickIds.length) reasons.push('对方已不持有这个选秀签');
+  if (outPlayers.some((p) => p.locked)) reasons.push('锁定球员不能送出，先去阵容页解锁');
+  const newCount = (run.roster?.length || 0) - outPlayers.length + inPlayers.length;
+  if (newCount > 8) reasons.push('换入人数太多，名单上限 8 人');
+  if (newCount < 5) reasons.push('换出人数太多，至少保留 5 人');
+  const outValue = sumValue(outPlayers, outPicks);
+  const inValue = sumValue(inPlayers, inPicks);
+  const ask = inValue * AI_MARKUP;
+  const gap = Math.max(0, ask - outValue);
+  const accepted = inValue > 0 && outValue + 1e-9 >= ask;
+  if (!accepted && outPlayers.length === outIds.length && inPlayers.length === inIds.length) {
+    reasons.push('对方认为筹码还不够');
+  }
+  const incomingEff = Math.round(effectiveIncomingSalary(run, inPlayers) * 10) / 10;
+  const outgoingRelief = Math.round(outPlayers.reduce((s, p) => s + (p.price ?? p.salary ?? 0), 0) * 10) / 10;
+  const delta = Math.round((incomingEff - outgoingRelief) * 10) / 10;
+  const left = Math.round(((run.cap || 0) - delta) * 10) / 10;
+  if (left < 0) reasons.push('换完后会超过工资帽');
+  return {
+    ok: reasons.length === 0, accepted, team, teamId,
+    outPlayers, inPlayers, outPicks, inPicks,
+    outValue: Math.round(outValue * 100) / 100, inValue: Math.round(inValue * 100) / 100,
+    ask: Math.round(ask * 100) / 100, gap: Math.round(gap * 100) / 100,
+    incomingSalary: incomingEff, outgoingSalary: outgoingRelief, delta, left,
+    reasons: reasons.filter((x, i) => reasons.indexOf(x) === i),
+  };
+}
+
+export function executeTrade(run, proposal) {
+  const check = evaluateTrade(run, proposal);
+  if (!check.ok || !check.accepted) return { ...check, done: false };
+  const { teamId, outIds = [], inIds = [], outPickIds = [], inPickIds = [] } = proposal;
+  const rosters = ensureLeagueRosters(run);
+  const discount = tradeDiscount(run) || 0;
+  const incoming = check.inPlayers.map((p) => {
+    const price = Math.round((p.salary ?? 0) * (1 - discount) * 10) / 10;
+    return {
+      ...p, r: { ...p.r }, price, traded: true, market: false,
+      contract: 3, teamSeasons: 0, teamPts: 0, teamTitles: 0,
+      peakOvr: overallOf(p.r), slotIndex: null, slot: p.pos, role: null,
+    };
+  });
+  for (const p of check.outPlayers) maybeRetireJersey(run, p);
+  const outSet = new Set(outIds);
+  run.roster = [...run.roster.filter((p) => !outSet.has(p.id)), ...incoming];
+  // 送走的人去对方名单；换出去过的人以后不会再凭空复制出来。
+  const inSet = new Set(inIds);
+  rosters[teamId] = [
+    ...(rosters[teamId] || []).filter((p) => !inSet.has(p.id)),
+    ...check.outPlayers.map((p) => ({ ...p, r: { ...p.r }, price: p.price ?? p.salary ?? 0, market: true })),
+  ];
+  const pickOut = new Set(outPickIds), pickIn = new Set(inPickIds);
+  for (const p of run.league.picks || []) {
+    if (pickOut.has(p.id)) p.owner = teamId;
+    if (pickIn.has(p.id)) p.owner = 'me';
+  }
+  for (const p of incoming) bumpDex(run, p.id);
+  const t = ensureTrades(run);
+  spendTrade(run, incoming.map((p) => p.id), {
+    seasonNo: run.seasonNo || 1, teamId, outIds, inIds, outPickIds, inPickIds,
+  });
+  t.offers = [];
+  recomputeCap(run);
+  refreshLineup(run);
+  return { ...check, done: true, incoming, tradesLeft: tradesLeft(run) };
+}
+
+export { tradesLeft, tradeLimitReached, TRADE_LIMIT, youngAgeOf };
