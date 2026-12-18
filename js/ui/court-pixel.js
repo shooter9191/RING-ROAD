@@ -388,7 +388,7 @@ function spec(o) {
   const hr = o.handR || [13, 27];
   return {
     hipX: 0, hipY, lean, jump: 0, rot: 0, headDx: 0, headDy: 0,
-    runPose: 0, turnScale: 1, ballBehind: false, sideTurn: 0,
+    runPose: 0, turnScale: 1, ballBehind: false, motionBlur: 0,
     footL: [-11, -U.ankle], footR: [11, -U.ankle],
     toeL: 0, toeR: 0,
     kneeL: 1, kneeR: 1, elbowL: -0.2, elbowR: 0.2,
@@ -443,6 +443,12 @@ function poseRun(gait, ph, amt = 1, sw = 12.5, strideScale = 1) {
   });
 }
 
+export function turnBlurAt(u) {
+  const t = Math.max(0, Math.min(1, Number(u) || 0));
+  if (t <= 0 || t >= 1) return 0;
+  return Math.pow(Math.sin(Math.PI * t), 0.35);
+}
+
 // 一拍从掌心出发，半拍落地，再弹回掌心。手只在接触时跟球，不能伸到地板。
 function poseDribble(rec, now, ph, sw) {
   const speed = Math.hypot(rec.vx || 0, rec.vy || 0);
@@ -495,9 +501,8 @@ function poseDribble(rec, now, ph, sw) {
     pose.headDx += mp.headDx || 0; pose.headDy += mp.headDy || 0;
     if (mp.footL) { pose.footL[0] += mp.footL[0]; pose.footL[1] += mp.footL[1]; }
     if (mp.footR) { pose.footR[0] += mp.footR[0]; pose.footR[1] += mp.footR[1]; }
-    pose.turnScale = mp.turnScale == null ? 1 : mp.turnScale;
     pose.ballBehind = !!mp.ballBehind;
-    pose.sideTurn = Math.max(0, Math.min(1, Number(mp.sideTurn) || 0));
+    pose.motionBlur = mp.turn ? turnBlurAt(mu) : 0;
     pose.ball = [x, y];
   }
   // 手腕下压、松开、迎球。另一只手护球，变向时两臂交换职责。
@@ -1459,82 +1464,6 @@ function drawHeadAcc(g, hx, hy, r, look, jersey, trim, dir, ow) {
   }
 }
 
-/** 转身时的 3/4 侧脸：不切整张背面，只把头部收窄、露出单眼、鼻梁、耳朵和下颌线。 */
-function drawSideHead(g, x, y, r, sty, skin, look, ow, dir, side) {
-  const w = 1 - 0.3 * side;
-  const under = (paint) => {
-    g.save(); g.translate(x, y); g.scale(w, 1); g.translate(-x, -y);
-    paint();
-    g.restore();
-  };
-  under(() => hairBack(g, x, y, r, sty, dir, ow));
-  under(() => drawHead(g, x, y, r, sty.jaw, skin, ow));
-  if (sty.hair !== 'bald') {
-    under(() => {
-      const wx = (v) => x + v * w;
-      g.beginPath();
-      // 后脑一侧留低，前额一侧发际线抬高，脸才不会被头发整块盖住。
-      g.moveTo(wx(-0.84), y + r * 0.22);
-      g.bezierCurveTo(wx(-1.04), y - r * 0.72, wx(-0.35), y - r * 1.02, wx(0.1), y - r * 0.98);
-      g.bezierCurveTo(wx(0.55), y - r * 0.94, wx(0.82), y - r * 0.6, wx(0.78), y - r * 0.28);
-      g.bezierCurveTo(wx(0.52), y - r * 0.42, wx(0.16), y - r * 0.36, wx(-0.1), y - r * 0.16);
-      g.quadraticCurveTo(wx(-0.32), y + r * 0.06, wx(-0.84), y + r * 0.22);
-      g.closePath();
-      g.fillStyle = sty.hairColor; g.fill();
-      g.lineWidth = 1; g.strokeStyle = OUTLINE; g.stroke();
-    });
-  }
-  // 耳朵放在远离镜头的一侧；越侧越明显
-  oval(g, x - dir * r * 0.82 * w, y + r * 0.08, r * 0.17, r * 0.25, shade(skin, -0.14), OUTLINE, ow * 0.7);
-  const fx = x + dir * r * (0.26 + 0.08 * side);
-  const ey = y - r * 0.08;
-  // 单眼
-  oval(g, fx, ey, r * 0.12, r * 0.14, '#f4efe6', OUTLINE, ow * 0.55);
-  oval(g, fx + dir * r * 0.03, ey + r * 0.02, r * 0.065, r * 0.09, '#16100c');
-  // 眉毛
-  g.strokeStyle = shade(sty.hairColor, -0.1);
-  g.lineWidth = Math.max(1, r * (sty.brow ? 0.16 : 0.1));
-  g.beginPath();
-  g.moveTo(fx - dir * r * 0.14, ey - r * 0.22);
-  g.lineTo(fx + dir * r * 0.13, ey - r * 0.25);
-  g.stroke();
-  // 鼻梁和鼻尖向转身方向探出
-  fillPoly(g, [
-    [x + dir * r * 0.26, y - r * 0.04],
-    [x + dir * r * (0.56 + 0.12 * side), y + r * 0.18],
-    [x + dir * r * 0.3, y + r * 0.3],
-  ], skin, OUTLINE, ow * 0.75);
-  // 胡子
-  if (sty.beard === 'full' || sty.beard === 'stubble') {
-    g.fillStyle = sty.beard === 'full' ? shade(sty.hairColor, 0.05) : 'rgba(22,15,10,.22)';
-    g.beginPath();
-    g.ellipse(x + dir * r * 0.1, y + r * 0.55, r * 0.42, r * 0.34, 0, 0, Math.PI * 2);
-    g.fill();
-  }
-  g.strokeStyle = shade(skin, -0.42);
-  g.lineWidth = Math.max(1, r * 0.09);
-  g.beginPath();
-  g.moveTo(x + dir * r * 0.24, y + r * 0.52);
-  g.lineTo(x + dir * r * 0.45, y + r * 0.52);
-  g.stroke();
-  if (sty.beard === 'goatee' || sty.beard === 'mustache' || sty.beard === 'full') {
-    g.strokeStyle = shade(sty.hairColor, 0.06);
-    g.lineWidth = Math.max(1.2, r * 0.13);
-    g.beginPath();
-    g.moveTo(x + dir * r * 0.16, y + r * 0.38);
-    g.lineTo(x + dir * r * 0.34, y + r * 0.38);
-    g.stroke();
-  }
-  under(() => hairFront(g, x, y, r, sty, dir, ow));
-  if (look.accessory === 'headband') under(() => drawHeadAcc(g, x, y, r, look, '#f4f1ea', '#e2d6b8', dir, ow));
-  if (look.accessory === 'goggles') {
-    g.strokeStyle = '#14171c'; g.lineWidth = Math.max(1, r * 0.12);
-    g.beginPath();
-    g.moveTo(x - dir * r * 0.78 * w, y - r * 0.08);
-    g.lineTo(x + dir * r * 0.5 * w, y - r * 0.1);
-    g.stroke();
-  }
-}
 
 /**
  * 画一个小人。view = { z, ox, oy }：设备像素 = 世界坐标 × z + (ox, oy)。
@@ -1580,7 +1509,6 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
   const shoe = tones(sty.shoe);
   const tight = tones('#252537');
   const foot = rec.pose;
-  const side = Math.max(0, Math.min(1, Number(foot.sideTurn) || 0));
   const poly = (points, color, border = 0) => fillPoly(g, points, color, border ? ink : null, border);
   const line = (points, color, width) => strokePoly(g, points, width, color);
   const disc = (p, r, color, border = 0) => oval(g, p[0], p[1], r, r, color, border ? ink : null, border);
@@ -1686,7 +1614,7 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
   shorts('R');
   shorts('L');
   // 跑动才分前后层次；防守、传球、投篮等动作双手都留在身体前层，别把手藏到背后。
-  const runningLayers = runArmLayersActive(foot) || side > 0.25;
+  const runningLayers = runArmLayersActive(foot);
   const layers = armLayers(dir);
   if (runningLayers) arm(layers.inner);
   const w = b.hipW + b.legW * .9, top = b.shoulderW;
@@ -1721,16 +1649,7 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
     drawDigits(g,rec.num,0,-14,kit[0],2);
     drawDigits(g,rec.num,0,-15,edge,2);
   };
-  if (side > 0.02) {
-    // 3/4 侧身：号码往转身方向挪一点并收窄，别像正对镜头贴上去。
-    g.save();
-    g.translate(side * 4.5, 0);
-    g.scale(1 - 0.35 * side, 1);
-    paintChest();
-    g.restore();
-  } else {
-    paintChest();
-  }
+  paintChest();
   g.restore();
 
   const [x,y] = j.head;
@@ -1750,18 +1669,7 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
       drawHeadAcc(g,x,y,r,look,kit[2],kit[1],1,1);
     }
   };
-  if (side > 0.03) {
-    g.save();
-    g.globalAlpha *= Math.max(0, 1 - side);
-    drawFrontHead();
-    g.restore();
-    g.save();
-    g.globalAlpha *= Math.min(1, side * 1.2);
-    drawSideHead(g, x, y, r, sty, flesh[2], look, 1, 1, side);
-    g.restore();
-  } else {
-    drawFrontHead();
-  }
+  drawFrontHead();
   if (runningLayers) arm(layers.outer);
   else {
     arm('R');
@@ -1838,8 +1746,8 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
 
 /** 转身时脚底扫出的一段弧线，给观众一个“人在转”的地面参照。 */
 function drawTurnArc(g, rec, view) {
-  const side = Number(rec.pose?.sideTurn) || 0;
-  if (!(side > 0.05)) return;
+  const blur = Number(rec.pose?.motionBlur) || 0;
+  if (!(blur > 0.05)) return;
   const z = view.z || 1;
   const dir = rec.dir || 1;
   const px = rec.x * z + view.ox;
@@ -1851,7 +1759,7 @@ function drawTurnArc(g, rec, view) {
   const end = start + dir * span;
   const color = rec.side === 'us' ? '#ffe0a8' : '#ffc9a8';
   g.save();
-  g.globalAlpha = 0.5 * side;
+  g.globalAlpha = 0.5 * blur;
   g.strokeStyle = color;
   g.lineWidth = Math.max(1, 1.6 * z);
   g.lineCap = 'round';
@@ -1863,7 +1771,7 @@ function drawTurnArc(g, rec, view) {
   const ax = px + Math.cos(th) * rx;
   const ay = py + Math.sin(th) * ry;
   g.fillStyle = color;
-  g.globalAlpha = 0.7 * side;
+  g.globalAlpha = 0.7 * blur;
   g.beginPath();
   g.moveTo(ax, ay);
   g.lineTo(ax - dir * 4.5 * z, ay - 2.4 * z);
@@ -1873,20 +1781,37 @@ function drawTurnArc(g, rec, view) {
   g.restore();
 }
 
-/** 两层半透明残影：真正在动的人会留两个“刚才在哪”的轮廓，而不是整张图翻面。 */
+/** 全身运动模糊：多层整身残影 + 水平速度线，转身全程都有，不做侧脸翻面。 */
 function drawTurnGhosts(g, rec, now, view) {
-  const side = Number(rec.pose?.sideTurn) || 0;
-  if (!(side > 0.06)) return;
+  const blur = Number(rec.pose?.motionBlur) || 0;
+  if (!(blur > 0.05)) return;
   const dir = rec.dir || 1;
+  const z = view.z || 1;
+  const cx = rec.x * z + view.ox;
+  const cy = rec.y * z + view.oy;
   const layers = [
-    { alpha: 0.16 * side, dx: -dir * 11 * side, stretch: 1.10 },
-    { alpha: 0.32 * side, dx: -dir * 5.5 * side, stretch: 1.05 },
+    { alpha: 0.09 * blur, dx: -dir * 17 * blur, dy: 0.9, stretch: 1.13 },
+    { alpha: 0.16 * blur, dx: -dir * 10.5 * blur, dy: 0.5, stretch: 1.09 },
+    { alpha: 0.27 * blur, dx: -dir * 5 * blur, dy: 0.2, stretch: 1.05 },
   ];
   for (const layer of layers) {
-    drawSprite(g, { ...rec, x: rec.x + layer.dx, y: rec.y + 0.6 * side }, now, view, {
+    drawSprite(g, { ...rec, x: rec.x + layer.dx, y: rec.y + layer.dy }, now, view, {
       freeze: true, noShadow: true, alpha: layer.alpha, stretchX: layer.stretch,
     });
   }
+  const color = rec.side === 'us' ? '#ffe0a8' : '#ffc9a8';
+  g.save();
+  g.lineCap = 'round';
+  g.strokeStyle = color;
+  for (const [dy, len, alpha] of [[-24, 26, 0.16], [-40, 34, 0.12], [-56, 24, 0.09]]) {
+    g.globalAlpha = alpha * blur;
+    g.lineWidth = Math.max(1, 2.2 * z);
+    g.beginPath();
+    g.moveTo(cx - dir * 7 * z, cy + dy * z);
+    g.lineTo(cx - dir * (7 + len) * z, cy + dy * z + (dir * 1.5 * z));
+    g.stroke();
+  }
+  g.restore();
 }
 
 /* ---------- 球 ---------- */
@@ -2394,7 +2319,7 @@ export function createPixelCourt(host, opts = {}) {
 
   const DIRECTOR_MS = { pass: 650, to: 700 };
   const BEAT_MAX_MS = 2600;   // 无球跑位到位就结束这一拍，跑不到位最多等这么久
-  const beatTempo = () => Math.max(0.85, Math.min(1.6, state.pace || 1));
+  const beatTempo = () => Math.max(0.85, Math.min(opts.highlight ? 2.4 : 1.6, state.pace || 1));
 
   // 每拍只等这一拍真正要做动作的人（掩护、空切、接球点），其他人可以边走边接下一拍。
   // 时间按当前距离和球员自己的速度估算，快后卫早到、慢内线晚到，不再统一卡 1.3 秒。
@@ -2408,7 +2333,7 @@ export function createPixelCourt(host, opts = {}) {
   function beatEtaMs(d, rec, burst = false) {
     if (!rec) return 0;
     const prof = athleteProfile(rec.p);
-    let speed = playerRunSpeed(state.pace || 1) * prof.top;
+    let speed = playerRunSpeed(state.pace || 1) * prof.top * (opts.highlight ? 1.7 : 1);
     if (rec.id === d.seq.handler && rec === state.ballHolder) speed *= prof.handle;
     if (burst) speed *= 1.28;
     const dist = Math.hypot(rec.tx - rec.x, rec.ty - rec.y);
@@ -2502,6 +2427,7 @@ export function createPixelCourt(host, opts = {}) {
     d.passPending = null;
     d.play.target(beat);
     d.beatMax = beatEstimateMs(d, beat);
+    if (d.quick) d.beatMax = Math.min(d.beatMax, 1050);
     const tagText = beat.tag || {
       screen: d.seq.def === 'switch' ? '换防' : '挡拆',
       use: d.seq.def === 'switch' ? '换防' : '借掩护',
@@ -2510,7 +2436,7 @@ export function createPixelCourt(host, opts = {}) {
       fake: '假动作',
     }[beat.type];
     const tagRec = state.players.get(`${side}:${beat.by || d.seq.handler || d.seq.shooter}`);
-    if (tagText && tagRec && (d.tags || 0) < 2) {
+    if (tagText && tagRec && (d.tags || 0) < 2 && !opts.highlight) {
       d.tags = (d.tags || 0) + 1;
       state.popups.push({
         text: tagText, x: tagRec.x, y: tagRec.y - 78, t0: now,
@@ -2549,14 +2475,15 @@ export function createPixelCourt(host, opts = {}) {
     }
     const tempo = beatTempo();
     d.beatStart = now;
-    const beatMax = beat.type === 'to' ? DIRECTOR_MS.to : (beat.frame ? d.beatMax : BEAT_MAX_MS);
+    const rawBeatMax = beat.type === 'to' ? DIRECTOR_MS.to : (beat.frame ? d.beatMax : BEAT_MAX_MS);
+    const beatMax = d.quick ? Math.min(rawBeatMax, 1200) : rawBeatMax;
     d.until = now + (state.pass?.dur ?? (beat.type === 'to' ? DIRECTOR_MS.to : beatMax) / tempo);
     if (beat.type === 'screen') {
       const big = state.players.get(`${side}:${beat.by}`);
       const gap = Math.hypot(big.tx - big.x, big.ty - big.y);
       d.until = now + (beat.frame
         ? d.beatMax / tempo
-        : 820 + gap * 1000 / playerRunSpeed(state.pace));
+        : Math.min(820 + gap * 1000 / playerRunSpeed(state.pace), d.quick ? 1200 : 1e9) / tempo);
     }
   }
 
@@ -2579,10 +2506,15 @@ export function createPixelCourt(host, opts = {}) {
   }
 
   /** 5v5 回合导演：先演传球/挡拆/空切，演完再执行真正的出手 */
-  function directSeq(seq, shot = null) {
+  function directSeq(seq, shot = null, seqOpts = {}) {
     if (!seq || !seq.side) return false;
     // 前一球 / 上一段走位还没演完：这一球按普通方式排队，别把画面掐断
-    if (busy()) return false;
+    if (busy()) {
+      // 集锦两球之间不等退防过渡和落地散球，上一球出手结果出来就切下一球。
+      if (!opts.highlight || state.director || state.shot || state.pass || state.queue.length) return false;
+      state.transition = null;
+      state.loose = null;
+    }
     if (!state.players.has(`${seq.side}:${seq.handler}`)) return false;
     state.attackRight = seq.side === 'us';
     state.queue.length = 0;
@@ -2591,12 +2523,13 @@ export function createPixelCourt(host, opts = {}) {
     state.pass = null;
     const hoop = HOOPS[state.attackRight ? 'right' : 'left'];
     const play = createPlay(seq, shot, [...state.players.values()], hoop, state.shotNo % 2 ? -1 : 1);
-    if (play.label) state.playBanner = { text: play.label, t0: courtTime };
     // 连续反击时，推进者和战术发起人不一致就先传球。
     const lead = seq.linked && state.players.get(`${seq.side}:${state.ballHolder}`);
     if (lead && lead.id !== seq.handler) {
       play.steps.unshift({ type: 'pass', from: lead.id, to: seq.handler, entry: true });
     }
+    if (seqOpts.quick && play.steps.length > 2) play.steps = play.steps.slice(-2);
+    if (play.label && !seqOpts.quick) state.playBanner = { text: play.label, t0: courtTime };
     state.director = {
       seq: { ...seq, handler: seq.handler },
       shot: shot || null,
@@ -2609,6 +2542,7 @@ export function createPixelCourt(host, opts = {}) {
       passPending: null,
       beatMax: null,
       tags: 0,
+      quick: !!seqOpts.quick,
 
       nextHolder: seq.handler,
     };
@@ -2618,12 +2552,12 @@ export function createPixelCourt(host, opts = {}) {
     // 先让两队跑向站位；持球人到弧顶就立刻开战术，队友边跑边进入自己的动作。
     play.target({ type: 'setup' });
     const now = courtTime;
-    const speed = playerRunSpeed(state.pace || 1);
+    const speed = playerRunSpeed(state.pace || 1) * (opts.highlight ? 1.7 : 1);
     const holder = state.players.get(`${seq.side}:${seq.handler}`);
     const waitDist = holder ? Math.hypot(holder.tx - holder.x, holder.ty - holder.y) : 0;
-    state.director.until = now + Math.max(800, (waitDist / speed) * 1000 + 800);
+    state.director.until = now + (seqOpts.quick ? 260 : Math.max(800, (waitDist / speed) * 1000 + 800));
     const readTag = { double: '夹击', zone: '联防', press: '紧逼' }[seq.def];
-    if (readTag && holder) {
+    if (readTag && holder && !seqOpts.quick) {
       state.popups.push({ text: readTag, x: holder.x, y: holder.y - 78, t0: now, color: '#ffd18a', big: false });
     }
     if (lead && lead.id !== seq.handler) startDirectorBeat(now);
@@ -3159,7 +3093,7 @@ export function createPixelCourt(host, opts = {}) {
           : (rec.defending ? 118 : 128) * prof.top;
         if (rec.shooting || rec.contesting) speed = 0;
       } else {
-        speed = playerRunSpeed(pace) * prof.top;
+        speed = playerRunSpeed(pace) * prof.top * (opts.highlight ? 1.7 : 1);
         const holding = !rec.defending && state.ballHolder != null && rec.id === state.ballHolder;
         if (holding) {
           const guard = state.onBallKey ? state.players.get(state.onBallKey) : null;
@@ -3351,9 +3285,9 @@ export function createPixelCourt(host, opts = {}) {
     const list = [...state.players.values()].sort((a, b) => (a.shooting && a.dunk ? 1e6 : 0) + a.y - ((b.shooting && b.dunk ? 1e6 : 0) + b.y));
     // 先把所有人的姿势按同一帧解出来，再画弧线/残影/正式小人；否则残影会差一帧。
     for (const rec of list) drawSprite(g, rec, now, dv, { resolveOnly: true });
-    if (holder && holder.pose?.sideTurn > 0.05) drawTurnArc(g, holder, dv);
+    if (holder && holder.pose?.motionBlur > 0.05) drawTurnArc(g, holder, dv);
     for (const rec of list) {
-      if (holder === rec && rec.pose?.sideTurn > 0.05) {
+      if (rec.pose?.motionBlur > 0.05) {
         drawTurnGhosts(g, rec, now, dv);
       }
       drawSprite(g, rec, now, dv, { freeze: true });
@@ -3530,25 +3464,6 @@ export function createPixelCourt(host, opts = {}) {
       g.ellipse(px(bx), px(gy) + 1, 5 * dv.z * sk, 1.8 * dv.z * sk, 0, 0, Math.PI * 2);
       g.fill();
       drawBall(g, bx, by, br, ball.spin || 0);
-      if (holder === (state.ballHolder && state.players.get(`${state.attackRight ? 'us' : 'them'}:${state.ballHolder}`))
-        && !state.pass && !state.shot && !state.loose && holder.pose?.sideTurn > 0.05) {
-        const side = holder.pose.sideTurn;
-        const hd = holder.dir || 1;
-        g.save();
-        g.globalAlpha = 0.55 * side;
-        g.strokeStyle = '#ffd9a0';
-        g.lineWidth = Math.max(1, br * 0.42);
-        g.lineCap = 'round';
-        for (let i = 0; i < 3; i++) {
-          const d = br * (0.8 + i * 0.55);
-          const yy = by + (i - 1) * br * 0.6;
-          g.beginPath();
-          g.moveTo(bx - hd * d, yy);
-          g.lineTo(bx - hd * (d + br * 1.9), yy + (i - 1) * br * 0.25);
-          g.stroke();
-        }
-        g.restore();
-      }
       // 进筐时先让球落到筐/网后面，再把更靠近镜头的球员盖在球、筐和网前面。
       const rimSide = ballAtRimEntry(ball);
       if (rimSide) {
@@ -4449,7 +4364,7 @@ export function playClutchShot({
       for (const rec of [def, shooter]) {
         drawSprite(g, rec, T, v, { scale: HERO_SCALE, blend: 0.35, resolveOnly: true });
       }
-      if (shooter.pose?.sideTurn > 0.05) {
+      if (shooter.pose?.motionBlur > 0.05) {
         drawTurnArc(g, shooter, v);
         drawTurnGhosts(g, shooter, T, v);
       }

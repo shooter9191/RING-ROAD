@@ -4,8 +4,6 @@ import { hashStr } from './hash.js';
 
 const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
 const wave = (u) => Math.sin(Math.PI * clamp01(u));
-// 0→1→保持→0 的窗口，让中段侧身能停住一小会儿，不是一帧闪过去。
-const plateau = (u, a, b, c, d) => clamp01((u - a) / (b - a)) * (1 - clamp01((u - c) / (d - c)));
 // 整数拍是球在手上的最高点，半拍落地；起点/终点都对齐到持球高点。
 const arcY = (u, amp, bounces = 1) => -46 + amp * Math.abs(Math.sin(Math.PI * clamp01(u) * bounces));
 
@@ -65,13 +63,11 @@ const MOVES = {
     sample(u, hand) {
       const w = wave(u);
       const step = Math.sin(Math.PI * u * 2);
-      const side = plateau(u, 0.28, 0.40, 0.60, 0.72);
       return {
         ball: [hand * 21 * Math.cos(Math.PI * u), arcY(u, 42, 2)],
         hipX: hand * 3.2 * Math.sin(Math.PI * u), hipY: 3.4 * w, lean: 0.1 * w,
         headDx: hand * 3.4 * step, headDy: -0.8 * w,
         footL: [7 * w - 8 * step, 0], footR: [-7 * w + 8 * step, 0],
-        sideTurn: side,
         ballBehind: u > 0.30 && u < 0.70,
         turn: 1,
       };
@@ -129,13 +125,11 @@ const MOVES = {
     label: '山姆高德', bounces: 2, switches: [0.5], big: true, slow: 1.35,
     sample(u, hand) {
       const w = wave(u);
-      const side = plateau(u, 0.32, 0.42, 0.58, 0.68);
       return {
         ball: [hand * 21 * Math.cos(Math.PI * u) - 26 * w, arcY(u, 42, 2)],
         hipX: hand * 2.6 * Math.sin(Math.PI * u), hipY: 2.8 * w, lean: 0.07 * w,
         headDx: -hand * 3 * w, headDy: 0,
         footL: [-4 * w, 0], footR: [4 * w, 0],
-        sideTurn: side,
         ballBehind: u > 0.25 && u < 0.75,
         turn: 1,
       };

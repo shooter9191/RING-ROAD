@@ -15,7 +15,9 @@ import {
   clutchFollowPose, clutchContestPose, playerRunSpeed, gaitForDistance, runCycle, beatGate,
   pickClutchMove, clutchMovePath, CLUTCH_MOVE_LABELS, pickDefenseReaction,
   clutchDefenseAnchor, clutchLiveMove,
+  turnBlurAt,
 } from '../js/ui/court-pixel.js';
+import { pickHighlights } from '../js/ui/highlight.js';
 
 let failed = 0;
 function ok(name, cond, extra = '') {
@@ -31,6 +33,20 @@ function ok(name, cond, extra = '') {
   const highlightSource = readFileSync(new URL('../js/ui/highlight.js', import.meta.url), 'utf8');
   ok('集锦关闭不触发 onFinish', !/if \(!finished\) finish\(true\)/.test(highlightSource));
   ok('快速模拟集锦按 5v5 回合演出', /court\.directSeq\(e\.seq/.test(highlightSource) && /g\.highlightEvents/.test(highlightSource));
+ok('快速集锦用短回合快速演出', /court\.directSeq\(e\.seq, shot, \{ quick: true \}\)/.test(highlightSource)
+  && /setPace\(3\.0\)/.test(highlightSource));
+  const sampleMakes = (side, kind, pts = 2) => ({ side, kind, pts, text: '', seq: { side } });
+  const pickedHl = pickHighlights({
+    highlightEvents: [
+      sampleMakes('us', 'make', 3), sampleMakes('us', 'make'), sampleMakes('us', 'miss'),
+      sampleMakes('them', 'make'), sampleMakes('them', 'miss'), sampleMakes('them', 'to'),
+    ],
+  });
+  ok('快速集锦两队轮流且最多 4 条', pickedHl.length === 4
+    && pickedHl.filter((e) => e.side === 'us').length === 2
+    && pickedHl.filter((e) => e.side === 'them').length === 2);
+  ok('快速集锦双方都留进球', pickedHl.some((e) => e.side === 'us' && e.kind === 'make')
+    && pickedHl.some((e) => e.side === 'them' && e.kind === 'make'));
   const gameSource = readFileSync(new URL('../js/screens/game.js', import.meta.url), 'utf8');
   ok('临场倍速默认中档且不记忆上次选择', /speed:\s*1\b/.test(gameSource) && !/rr\.speed/.test(gameSource));
   const finalShotSource = readFileSync(new URL('../js/ui/final-shot.js', import.meta.url), 'utf8');
@@ -199,6 +215,10 @@ console.log('引擎冒烟：300 场无 NaN / 无平局');
 
 console.log('最后一球动作保持');
 {
+  ok('转身全身运动模糊覆盖整个动作', turnBlurAt(0) === 0 && turnBlurAt(1) === 0
+    && turnBlurAt(0.25) > 0.8 && turnBlurAt(0.5) > 0.99 && turnBlurAt(0.75) > 0.8);
+  const courtSource = readFileSync(new URL('../js/ui/court-pixel.js', import.meta.url), 'utf8');
+  ok('转身不再切侧脸画片', !/drawSideHead|sideTurn/.test(courtSource) && /motionBlur/.test(courtSource));
   const tShoot = 620, releaseAt = 1170, arrive = 2270, tContest = 880;
   ok('出手前不出手', clutchFollowPose(tShoot - 1, tShoot, releaseAt, arrive) === null);
   ok('出手瞬间跟上', clutchFollowPose(releaseAt, tShoot, releaseAt, arrive) === 0.5);

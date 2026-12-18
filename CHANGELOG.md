@@ -1,5 +1,12 @@
 # 改动记录
 
+## 2026-12-18 转身改成全身运动模糊，快速模拟集锦更短、双方轮流出场
+
+- **转身全身模糊**（`js/ui/dribble-moves.js` / `js/ui/court-pixel.js`）：删除 `sideTurn` 和 `drawSideHead`；spin / shamgod 中段不再切 3/4 侧脸，也不压扁整张小人；`turnBlurAt()` 驱动整身运动模糊，头部、球衣、号码、四肢保持正面，身后叠 3 层半透明残影和 3 条水平速度线，球短暂移到身后再回手。spin 放慢 1.5 倍、shamgod 放慢 1.35 倍，中段用平台式窗口保持残影。
+- **集锦双方轮流**（`js/ui/highlight.js`）：`pickHighlights()` 改为每队各取 2 条最亮回合、尽量各带一个进球，不足时从另一边补满 4 条；按时间排序，不会一方刷屏。
+- **快速集锦提速**（`js/ui/court-pixel.js` / `js/ui/highlight.js`）：快速模式只演每回合最后 2 拍，隐藏战术名横幅和战术飘字；高亮模式跑位/导演速度 ×1.7，单拍上限 1050/1200 ms，setup 260 ms，集锦 pace 3.0；出手结果出来就切下一球，不再等待退防过渡和落地散球；「跳到最后」仍接最后一球，「关闭」仍直接结算。
+- **验证**：`tools/court-motion-check.mjs` 改为断言转身中段 `motionBlur`、无 `sideTurn`、动作结束回正、全花式动作不压扁；`tools/check-fixes.mjs` 新增集锦 4 条平衡、快速模式 pace 3.0 与减少等待断言；`npm test` 全套 13 项通过，`npm run build` 通过（13021 KB）；CDP 实机集锦 4 条双方各 2 条、用时约 11.1 秒（改前约 24.5 秒）、报错 0；慢放帧确认 spin / shamgod 整身残影清晰、无侧脸。
+
 ## 2026-12-18 快速模拟也跑 5v5：集锦按整回合演，最后一球接花式运球
 
 - **整场回合数据**（`js/sim/engine.js`）：快进时 `simulateFull` 累积 `game.highlightEvents`，每条事件带发生时的 `onCourt` 五人快照和 5v5 回合脚本 `seq`；`courtEvents` 也补齐 `onCourt`，包含投篮不中、罚球和失误。

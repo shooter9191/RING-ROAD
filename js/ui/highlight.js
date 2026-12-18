@@ -4,7 +4,7 @@ import { el, sleep } from './dom.js';
 import { createPixelCourt } from './court-pixel.js';
 import { Sfx } from './audio.js';
 
-function pickHighlights(g) {
+export function pickHighlights(g) {
   // 快速模拟现在会留下整场完整回合（含投篮不中、罚球、失误和 seq），
   // 优先用完整回合，老数据退回 g.events。
   const all = (g.highlightEvents || g.events || [])
@@ -21,22 +21,28 @@ function pickHighlights(g) {
     return n;
   };
 
-  const picked = all
-    .slice()
-    .sort((a, b) => weight(b) - weight(a))
-    .slice(0, 7)
-    .sort((a, b) => a.i - b.i)
-    .map(({ e }) => e);
-
-  // 全是打铁就不好看：至少留两个进球
-  const makes = picked.filter((e) => e.kind === 'make').length;
-  if (makes < 2) {
-    for (const { e } of all.slice().reverse()) {
-      if (e.kind === 'make' && !picked.includes(e)) picked.push(e);
-      if (picked.filter((x) => x.kind === 'make').length >= 2) break;
+  // 快速集锦要两队轮流来：每队各取 2 个最亮回合，各自尽量带一个进球。
+  const picked = [];
+  for (const side of ['us', 'them']) {
+    const pool = all.filter(({ e }) => e.side === side).sort((a, b) => weight(b) - weight(a));
+    const take = pool.slice(0, 2);
+    if (take.length && !take.some(({ e }) => e.kind === 'make')) {
+      const make = pool.find(({ e }) => e.kind === 'make');
+      if (make && !take.includes(make)) {
+        if (take.length >= 2) take[take.length - 1] = make;
+        else take.push(make);
+      }
+    }
+    picked.push(...take);
+  }
+  // 有一边几乎没有回合时，再从另一边补满 4 条。
+  if (picked.length < 4) {
+    for (const item of all.slice().sort((a, b) => weight(b) - weight(a))) {
+      if (picked.length >= 4) break;
+      if (!picked.includes(item)) picked.push(item);
     }
   }
-  return picked.slice(0, 7);
+  return picked.sort((a, b) => a.i - b.i).map(({ e }) => e);
 }
 
 const PLAY_LABEL = {
@@ -87,7 +93,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
   document.body.classList.add('hl-open');
 
   const court = createPixelCourt(courtHost, { highlight: true, tall: window.matchMedia('(max-width: 680px)').matches });
-  if (court.setPace) court.setPace(1.5);          // 集锦要紧凑：动作放快一点
+    if (court.setPace) court.setPace(3.0);          // 集锦要紧凑：动作放快一点
   if (run.team && run.team.palette) {
     court.setColors(run.team.palette.primary, (team && team.color) || '#888', usAbbr, team && team.color2);
   }
@@ -171,7 +177,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
       court.update({ us: fiveAtEvent('us', e), them: fiveAtEvent('them', e), stamina: {} });
     }
     let running = false;
-    if (e.seq) running = court.directSeq(e.seq, shot);
+    if (e.seq) running = court.directSeq(e.seq, shot, { quick: true });
     if (!running) {
       if (e.kind === 'to') {
         court.setPossession(e.side);
@@ -186,7 +192,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
     const waitDone = () => {
       if (stopped || finished) return;
       const s = court.state || {};
-      const busy = !!(s.transition || s.director || s.shot || s.pass || s.loose || (s.queue && s.queue.length));
+      const busy = !!(s.director || s.shot || s.pass || (s.queue && s.queue.length));
       if (busy) { timers.push(setTimeout(waitDone, 80)); return; }
       runPlay(i + 1);
     };
@@ -197,7 +203,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
   close.onclick = closeAll;
   ov.onclick = (ev) => { if (ev.target === ov) closeAll(); };
 
-  // 开场停半秒再放第一个回合
-  timers.push(setTimeout(() => runPlay(0), 550));
+  // 开场稍停就放第一个回合
+  timers.push(setTimeout(() => runPlay(0), 350));
   return { close: closeAll };
 }
