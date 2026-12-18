@@ -704,6 +704,7 @@ export function resign(run, pid, years = 3, { overCap = false } = {}) {
   p.price = price;
   p.contract = years;
   delete p.resignPrice;
+  delete p.salaryCut;
   run.roster = run.roster.map((x) => (x.id === pid ? p : x));
   run.offseason.expiring = (run.offseason.expiring || []).filter((x) => x !== pid);
   recomputeCap(run);
@@ -749,6 +750,7 @@ export function signPlayer(run, player, { rookie = false, replace = false, overC
     price,
     contract: rookie ? 3 : 2,
     discount: 0,
+    salaryCut: null,
     slotIndex: null,
     slot: player.pos,
     role: null,

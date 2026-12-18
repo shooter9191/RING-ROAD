@@ -68,11 +68,12 @@ function makeRun(over = {}) {
   run.phase = 'result';
   advanceSocialSeason(run);
   assert.equal(marketSummary(run).postsLeft, 0, '赛季结算不能再送四次发帖');
-  assert.equal(postSeasonWrap(run).ok, false);
+  assert.equal(postSeasonWrap(run).ok, true, '赛季总结独立于 4 次发帖额度');
+  assert.equal(postSeasonWrap(run).ok, false, '赛季总结一季只能发一次');
   run.phase = 'offseason';
   assert.equal(respondRumor(run, second).ok, false);
   assert.equal(postHype(run).ok, false);
-  assert.equal(run.social.posts, 4);
+  assert.equal(run.social.posts, 5);
   run.seasonNo = 2;
   run.phase = 'season';
   assert.equal(marketSummary(run).postsLeft, 4);
@@ -111,7 +112,7 @@ function makeRun(over = {}) {
   assert.equal(gains.wrap, 8000);
   assert.equal(marketSummary(run).postsLeft, 4);
   assert.equal(marketSummary(run).followers, 40000);
-  assert.equal(postGains(makeRun({ champion: true })).wrap, 30000);
+  assert.equal(postGains(makeRun({ champion: true })).wrap, 45000);
 }
 
 // 球市升级立刻兑现工资帽加成；大球市会出现愿意来投的球星
@@ -183,20 +184,22 @@ function makeRun(over = {}) {
   assert.ok(tb && ['off', 'def', 'tempo', 'chem'].includes(tb.kind), '喊话随机抽一种下一场加成');
   consumeGameBuffs(run);
   assert.equal(teamBuff(run), null, '打完一场消耗');
-  // 力挺 4 场 +0.3 / 不吃激将的批评 1 场 -0.15 并拖累默契
+  // 力挺 2 场 +0.25 / 不吃激将的批评 2 场 -0.2 并拖累默契
   assert.equal(supportPlayer(run, 'p1').ok, true);
-  assert.equal(playerFormBuff(run, 'p1'), 0.3);
-  consumeGameBuffs(run); consumeGameBuffs(run); consumeGameBuffs(run);
-  assert.ok(playerFormBuff(run, 'p1') > 0, '力挺还剩 1 场');
+  assert.equal(playerFormBuff(run, 'p1'), 0.25);
+  consumeGameBuffs(run);
+  assert.equal(playerFormBuff(run, 'p1'), 0.25, '力挺还剩 1 场');
   consumeGameBuffs(run);
   assert.equal(playerFormBuff(run, 'p1'), 0);
   assert.equal(criticizePlayer(run, 'p1').ok, true);
-  assert.equal(playerFormBuff(run, 'p1'), -0.15);
+  assert.equal(playerFormBuff(run, 'p1'), -0.2);
   assert.equal(teamChemBuff(run), -1, '不吃激将的性格会被批评拖累默契');
   consumeGameBuffs(run);
-  assert.equal(playerFormBuff(run, 'p1'), 0, '批评只作用下一场');
+  assert.equal(playerFormBuff(run, 'p1'), -0.2, '批评作用 2 场');
+  consumeGameBuffs(run);
+  assert.equal(playerFormBuff(run, 'p1'), 0);
   assert.equal(teamChemBuff(run), 0, '默契惩罚只作用下一场');
-  // 吃激将的性格：点名批评后 2 场手感 +0.3
+  // 吃激将的性格：点名批评后 3 场手感 +0.3
   const firedRun = makeRun();
   const firedPlayer = POOL.find((p) => criticismFires(p));
   assert.ok(firedPlayer, '卡池里应有吃激将的球员');
@@ -205,7 +208,9 @@ function makeRun(over = {}) {
   assert.equal(playerFormBuff(firedRun, firedPlayer.id), 0.3);
   assert.equal(teamChemBuff(firedRun), 0);
   consumeGameBuffs(firedRun);
-  assert.equal(playerFormBuff(firedRun, firedPlayer.id), 0.3, '激将效果持续 2 场');
+  assert.equal(playerFormBuff(firedRun, firedPlayer.id), 0.3, '激将效果持续 3 场');
+  consumeGameBuffs(firedRun);
+  assert.equal(playerFormBuff(firedRun, firedPlayer.id), 0.3, '激将还剩 1 场');
   consumeGameBuffs(firedRun);
   assert.equal(playerFormBuff(firedRun, firedPlayer.id), 0);
   // 回应流言：本季交易折扣，换季后失效

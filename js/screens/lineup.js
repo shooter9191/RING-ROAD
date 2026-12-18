@@ -11,6 +11,7 @@ import { seedContracts } from '../dynasty.js';
 import { Sfx } from '../ui/audio.js';
 import { personalityOf, personalityPair } from '../data/personalities.js';
 import { paletteOf } from '../data/chain-rewards.js';
+import { salaryWillingness } from '../sim/social.js';
 
 let pickSlot = null;
 
@@ -493,7 +494,17 @@ function playerDetail(p, run) {
     if (worst && worst.rel.v < 0) rel.append(el('p', { text: `有点不对付：${worst.x.cn}——${worst.rel.text}` }));
     if (rel.childNodes.length) box.append(rel);
   }
-  box.append(el('p.pd-money', { html: `身价 <b>$${money(p.salary)}M</b>　你花了 <b>$${money(p.price)}M</b>` }));
+  box.append(el('p.pd-money', { html: `身价 <b>$${money(p.salary)}M</b>　占帽 <b>$${money(p.price)}M</b>` }));
+  if (p.salaryCut?.used) {
+    box.append(el('p.pd-blurb', {
+      text: p.salaryCut.failed
+        ? '这份合同已经谈崩过，本季不能再谈降薪。'
+        : `已降薪 ${Math.round((p.salaryCut.pct || 0) * 100)}%${p.salaryCut.voluntary ? '（主动降薪）' : ''}，原占帽 $${money(p.salaryCut.oldPrice || p.price)}M。`,
+    }));
+  } else if (run?.phase === 'offseason' && Number(p.contract) >= 1 && Number(p.price) > 0) {
+    const w = salaryWillingness(run, p);
+    box.append(el('p.pd-blurb', { text: `降薪意愿：${w.label}（大概可接受 ${Math.round(w.acceptPct * 100)}% 以内）` }));
+  }
   modal({ title: '球员档案', body: box, actions: [{ label: '关闭', kind: 'btn-primary' }], onClose: () => stage?.destroy() });
   if (canvas) {
     stage = createPlayerStage(canvas, p, { color: paletteOf(run).primary });

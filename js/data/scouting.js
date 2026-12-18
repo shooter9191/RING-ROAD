@@ -1,4 +1,5 @@
 // 赛前侦察：把对手的阵容和打法摊开，再给三个「赛前部署」让玩家做一次真正的选择。
+import { hashStr } from '../ui/hash.js';
 
 const STYLE_TIP = {
   快: { text: '节奏快，转换进攻多', warn: '放他们跑起来会被打穿' },
@@ -73,4 +74,60 @@ export function recommendPlan(report, team) {
   const gap = report.stars.length > 1 ? report.stars[0].score - report.stars[1].score : 20;
   if (gap >= 12) return { id: 'lock-star', why: '他们太依赖那一个核心' };
   return { id: 'pack-paint', why: '先收住禁区，逼他们在外线解决' };
+}
+
+/** 教练组：等级由社媒档位决定，只提高“解读对手”的准确度，不加球队能力 */
+export const COACH_LEVELS = [
+  { id: 0, name: '临时教练组', acc: 0.30, candidates: 3, confidence: '只看出大概' },
+  { id: 1, name: '助教团队', acc: 0.45, candidates: 3, confidence: '参考级' },
+  { id: 2, name: '录像分析师', acc: 0.62, candidates: 2, confidence: '较可信' },
+  { id: 3, name: '战术教练组', acc: 0.82, candidates: 2, confidence: '高可信' },
+  { id: 4, name: '冠军智囊团', acc: 0.95, candidates: 1, confidence: '几乎确定' },
+];
+
+export function coachStaffForTier(tierId) {
+  return COACH_LEVELS[Math.max(0, Math.min(COACH_LEVELS.length - 1, Number(tierId) || 0))];
+}
+
+/** 对手每场的隐藏比赛计划：种子 + 风格决定，不消耗比赛随机数 */
+export function opponentPlanFor(seed, style) {
+  const byStyle = { 快: 'run-and-gun', 投: 'pack-paint', 磨: 'pack-paint', 单: 'lock-star', 传: 'run-and-gun' };
+  const preferred = byStyle[style] || 'pack-paint';
+  const roll = hashStr(`${seed}:${style}:opp-plan`) % 10;
+  const id = roll < 6 ? preferred : PLANS[hashStr(`${seed}:${style}:opp-plan-alt`) % PLANS.length].id;
+  return PLAN_BY_ID[id] || PLANS[0];
+}
+
+/** 对手计划的落位与节间调整（按比分，确定性的，快进和临场同一条路） */
+export function opponentTacticsFor(planId, diff = 0) {
+  const base = {
+    'lock-star': { off: 'iso', def: 'double' },
+    'pack-paint': { off: 'paint', def: 'zone' },
+    'run-and-gun': { off: 'fast', def: 'man' },
+  }[planId] || { off: 'balanced', def: 'man' };
+  if (diff <= -8) return { off: 'three', def: 'press' }; // 对面落后 8 分：抢三分 + 紧逼
+  if (diff >= 8) return { off: 'paint', def: 'zone' }; // 对面领先 8 分：压节奏 + 联防
+  return base;
+}
+
+/** 教练组解读：低等级会看错；高等级候选更少、更准。确定性，可重放。 */
+export function coachRead(planId, seed, level = 0) {
+  const staff = COACH_LEVELS[Math.max(0, Math.min(COACH_LEVELS.length - 1, Number(level) || 0))];
+  const truePlan = PLAN_BY_ID[planId] || PLANS[0];
+  const hitRoll = hashStr(`${seed}:coach:${staff.id}`) % 100;
+  const wrongs = PLANS.filter((p) => p.id !== truePlan.id);
+  const guess = hitRoll < staff.acc * 100 || !wrongs.length
+    ? truePlan
+    : wrongs[hashStr(`${seed}:coach:wrong:${staff.id}`) % wrongs.length] || truePlan;
+  const others = PLANS.filter((p) => p.id !== guess.id)
+    .sort((a, b) => hashStr(`${seed}:coach:cand:${a.id}`) - hashStr(`${seed}:coach:cand:${b.id}`));
+  const candidates = [guess, ...others].slice(0, Math.max(1, staff.candidates));
+  return {
+    staff,
+    guessId: guess.id,
+    guessName: guess.name,
+    confidence: staff.confidence,
+    candidates: candidates.map((p) => ({ id: p.id, name: p.name, desc: p.desc })),
+    correct: guess.id === truePlan.id,
+  };
 }

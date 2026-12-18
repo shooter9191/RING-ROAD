@@ -195,23 +195,23 @@ console.log('✓ 单赛季通关：夺冠点亮徽章与专属成就，没夺冠
   }
   assert.deepEqual([...kinds].sort(), ['chem', 'def', 'off', 'tempo'], '赛前喊话能抽到进攻 / 防守 / 节奏 / 默契');
 
-  // 力挺：该球员 4 场手感 +0.3
+  // 力挺：该球员 2 场手感 +0.25
   {
     const { run: r, profile: pf, opp: op } = mk(77);
     const b0 = createGame({ run: r, profile: pf, opponent: op, home: true, seed: 9 });
     assert.equal(supportPlayer(r, players[0].id).ok, true);
     const base = b0.state[players[0].id].form;
-    const expect = Math.min(1, base + 0.3) - base;
+    const expect = Math.min(1, base + 0.25) - base;
     const f1 = createGame({ run: r, profile: pf, opponent: op, home: true, seed: 9 });
-    assert.ok(Math.abs(f1.state[players[0].id].form - base - expect) < 0.011, '力挺给该球员 +0.3 手感（封顶 1）');
-    consumeGameBuffs(r); consumeGameBuffs(r); consumeGameBuffs(r);
-    const f4 = createGame({ run: r, profile: pf, opponent: op, home: true, seed: 9 });
-    assert.ok(Math.abs(f4.state[players[0].id].form - base - expect) < 0.011, '力挺第 4 场仍在');
+    assert.ok(Math.abs(f1.state[players[0].id].form - base - expect) < 0.011, '力挺给该球员 +0.25 手感（封顶 1）');
     consumeGameBuffs(r);
-    const f5 = createGame({ run: r, profile: pf, opponent: op, home: true, seed: 9 });
-    assert.equal(f5.state[players[0].id].form, base, '4 场后力挺消耗完');
+    const f2 = createGame({ run: r, profile: pf, opponent: op, home: true, seed: 9 });
+    assert.ok(Math.abs(f2.state[players[0].id].form - base - expect) < 0.011, '力挺第 2 场仍在');
+    consumeGameBuffs(r);
+    const f3 = createGame({ run: r, profile: pf, opponent: op, home: true, seed: 9 });
+    assert.equal(f3.state[players[0].id].form, base, '2 场后力挺消耗完');
   }
 }
-console.log('✓ 球市影响主线：主场、续约折扣、喊话随机加成（进攻/防守/节奏/默契）与力挺 4 场手感');
+console.log('✓ 球市影响主线：主场、续约折扣、喊话随机加成（进攻/防守/节奏/默契）与力挺 2 场手感');
 
 console.log('全部通过');

@@ -10,6 +10,7 @@ import { rng, clamp } from '../ui/dom.js';
 import { hashStr } from '../ui/hash.js';
 import { POS_ORDER, positionsOf } from './ratings.js';
 import { homeMarketBoost, teamBuff, playerFormBuff } from './social.js';
+import { opponentPlanFor, opponentTacticsFor } from '../data/scouting.js';
 
 export const OFF_TACTICS = [
   { id: 'balanced', name: '内外结合', short: '平衡', desc: '该打哪打哪，不吃亏也不赚。' },
@@ -184,6 +185,9 @@ function styleToOffTactic(style) {
 
 export function createGame({ run, profile, opponent, home = false, seed = 1, plan = null, fatigue = 0 }) {
   const r = rng(seed);
+  // 对手的隐藏赛前计划：同一场重开和快进都算出同一个，不消耗比赛随机数
+  const oppPlan = opponentPlanFor(seed, opponent.style || '磨');
+  const oppStart = opponentTacticsFor(oppPlan.id, 0);
   // 带伤上阵：能力按 82% 算（没人替的时候只能这样硬扛，不能满血）
   const dims = (p) => {
     if (!p.injury) return p.r;
@@ -210,7 +214,7 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
     timeouts: { us: 3, them: 3 },
     tactics: {
       us: { off: 'balanced', def: 'man' },
-      them: { off: opponent.tactics.off, def: 'man' },
+      them: { off: oppStart.off, def: oppStart.def },
     },
     momentum: 0,
     run: { us: 0, them: 0 },
@@ -242,6 +246,9 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
     // 赛前部署（侦察页选的那一条）与「这一节主打谁」
     plan: plan || null,
     planMods: (plan && plan.mods) || {},
+    oppPlanId: oppPlan.id,
+    oppPlanName: oppPlan.name,
+    oppPlanMods: oppPlan.mods || {},
     focus: null,
   };
 
@@ -419,6 +426,7 @@ function simPossessionCore(game, side, r) {
     if (tacOff === 'paint') threeProb -= 0.22;
     // 收缩护框：对面被迫在外线出手
     if (side === 'them') threeProb += game.planMods?.themThree || 0;
+    if (side === 'us') threeProb += game.oppPlanMods?.themThree || 0;
     threeProb = clamp(threeProb, 0.08, 0.82);
     const isThree = r() < threeProb;
 
@@ -752,6 +760,11 @@ export function nextQuarter(game) {
       const onCourt = game.onCourt[side].includes(p.id);
       st.stamina = clamp(st.stamina + (onCourt ? 0.14 : 0.3), 0.45, 1);
     }
+  }
+  // 对手按隐藏计划和当前比分做确定性调整：临场与快进同一条路
+  if (game.oppPlanId) {
+    const t = opponentTacticsFor(game.oppPlanId, game.score.us - game.score.them);
+    game.tactics.them = { ...game.tactics.them, off: t.off, def: t.def };
   }
 }
 

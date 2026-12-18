@@ -12,6 +12,8 @@ export function settleGame(run, game, fixture) {
   if (!playoff && (fixture.result || fixture !== season.games[season.idx])) return null;
   // 打完一场：消耗掉「下一场」类社媒效果（赛前喊话的进攻加成、力挺/批评的手感）
   consumeGameBuffs(run);
+  // 赛后揭晓对手本场计划（教练组解读是否看对，在结算页给答案）
+  run.lastOppPlan = game.oppPlanId || null;
   const won = winner(game) === 'us';
   const { us, them } = game.score;
   const stat = run.stats ||= {};

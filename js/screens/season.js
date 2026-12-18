@@ -11,7 +11,7 @@ import { goalProgress } from '../sim/season-goals.js';
 import { goalPanel } from '../ui/season-goals.js';
 import { maybeFirstLossPrompt, seasonSocialHint } from '../ui/social-guide.js';
 import { paletteOf } from '../data/chain-rewards.js';
-import { PLANS, PLAN_BY_ID, scoutReport, recommendPlan } from '../data/scouting.js';
+import { PLANS, PLAN_BY_ID, scoutReport, coachRead, coachStaffForTier, opponentPlanFor } from '../data/scouting.js';
 import {
   DYNASTY_MAX_SEASONS, activePool, prepareGameLineup, rivalOf,
 } from '../dynasty.js';
@@ -308,15 +308,21 @@ function nextCard(run, profile, game, host, app, idx) {
 
 /** 赛前侦察 + 赛前部署：一场一次，用不用都不影响长期数值 */
 function scoutPanel(run, team, game, report, profile, host, app) {
-  const rec = recommendPlan(report, team);
+  const staff = coachStaffForTier(marketSummary(run).tier.id);
+  const seed = (run.seed + (run.season.idx || 0) * 31) >>> 0;
+  const hidden = opponentPlanFor(seed, team.style);
+  const read = coachRead(hidden.id, seed, staff.id);
 
   const box = el('div.scout');
 
   const head = el('div.scout-head');
-  head.append(el('span.scout-tag', { text: '侦察' }));
+  head.append(el('span.scout-tag', { text: '教练组解读' }));
   head.append(el('span.scout-meta', { text: `${report.shape} · ${report.edge}` }));
-  head.append(el('span.scout-rec', { text: `建议：${rec.why}` }));
+  head.append(el('span.scout-rec', { text: `${staff.name}：更可能是「${read.guessName}」（${read.confidence}）` }));
   box.append(head);
+  box.append(el('p.scout-style', {
+    text: '教练组解读仅供参考，对手会在节间根据比分调整；社媒档位越高，教练组看得越准。',
+  }));
 
   const five = el('div.scout-five');
   for (const p of report.five) {
@@ -339,7 +345,6 @@ function scoutPanel(run, team, game, report, profile, host, app) {
     const b = el('button.plan' + (on ? '.is-on' : ''));
     const top = el('div.plan-top');
     top.append(el('b', { text: plan.name }));
-    if (rec.id === plan.id) top.append(el('em', { text: '推荐' }));
     b.append(top);
     b.append(el('span', { text: plan.desc }));
     // 提速对攻是自己更弱时的自杀选项，别让人踩了才发现

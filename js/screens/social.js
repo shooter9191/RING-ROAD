@@ -12,8 +12,13 @@ import { posLabel } from '../sim/ratings.js';
 import {
   ensureSocial, marketSummary, postGains, fmtFans, SOCIAL_POSTS_PER_SEASON,
   postHype, supportPlayer, criticizePlayer, postSeasonWrap,
-  getRumors, respondRumor, criticismFires,
+  getRumors, respondRumor, criticismFires, lastGameLost,
+  salaryCutInfo, salaryCutEligibility, salaryWillingness,
+  negotiateSalaryCut, voluntarySalaryCutOffer, resolveVoluntaryCut,
 } from '../sim/social.js';
+import { showSocialHandbook } from '../ui/social-guide.js';
+import { coachStaffForTier } from '../data/scouting.js';
+import { recomputeCap } from '../dynasty.js';
 
 let activePickerCleanup = null;
 
@@ -105,7 +110,7 @@ function quotaLabel(left) {
 function quotaNotice(left, detail) {
   const box = el('div.soc-quota');
   box.append(el('b', { text: `社媒每季共用 ${SOCIAL_POSTS_PER_SEASON} 次 · ${quotaLabel(left)}` }));
-  box.append(el('span', { text: `${detail}下季刷新。` }));
+  box.append(el('span', { text: `${detail}赛季总结不占次数，下季刷新其他次数。` }));
   return box;
 }
 
@@ -120,9 +125,9 @@ function postControls(run, social, onChange) {
     announceAchievements(run);
     onChange?.();
   }
-  return (label, gain, publish, style = 'btn-outline.btn-sm', extra = '') => {
+  return (label, gain, publish, style = 'btn-outline.btn-sm', extra = '', free = false) => {
     const btn = el(`button.btn.soc-action.${style}`, { text: label });
-    btn.disabled = !social.postsLeft;
+    btn.disabled = !free && !social.postsLeft;
     btn.append(el('small', { text: btn.disabled ? '次数已用完' : `+${fmtFans(gain)}${extra ? ` · ${extra}` : ''}` }));
     btn.onclick = () => finish(publish());
     return btn;
@@ -133,6 +138,12 @@ export function render(host, app, { hype } = {}) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
   paint(host, app);
+  const s = ensureSocial(run);
+  if (!s.guideSeen) {
+    s.guideSeen = true;
+    saveState(run);
+    showSocialHandbook(app);
+  }
   if (hype) requestAnimationFrame(() => host.querySelector('.soc-actions button')?.scrollIntoView({ block: 'center' }));
 }
 
@@ -155,6 +166,7 @@ function paint(host, app, tab = '动态', selected) {
   nav.append(el('button', { text: '‹', 'aria-label': backLabel, onclick: () => { saveState(run); app.go(back); } }),
     el('h1', { text: '球队社媒' }),
     el('span', { text: `本季剩 ${social.postsLeft} / ${SOCIAL_POSTS_PER_SEASON} 次` }));
+  nav.append(el('button.media-handbook', { text: '手册', 'aria-label': '打开社媒手册', onclick: () => showSocialHandbook(app) }));
   wrap.append(nav);
 
   const hero = el('div.soc-hero');
@@ -202,9 +214,19 @@ function paint(host, app, tab = '动态', selected) {
   perks.append(perk('主场加成', `进攻 +${social.homeBoost.toFixed(1)}`, '基础 +1.2，每级再 +0.6', social.tier.id > 0));
   perks.append(perk('球星引力', social.tier.starSlots ? `每季 ${social.tier.starSlots} 位` : '还没开启', social.tier.starSlots ? '自由市场主动来投' : '升到「全国热门」开启', social.tier.starSlots > 0));
   details.append(perks);
+  const coachStaff = coachStaffForTier(social.tier.id);
+  const coachBox = el('div.coach-staff');
+  coachBox.append(el('span', { text: '教练组解读' }), el('b', { text: coachStaff.name }),
+    el('em', { text: `准确度 ${Math.round(coachStaff.acc * 100)}% · 候选 ${coachStaff.candidates} 个 · ${coachStaff.confidence}` }));
+  coachBox.append(el('p', {
+    text: social.next
+      ? `粉丝升到「${social.next.name}」后升级为「${coachStaffForTier(social.next.id).name}」：教练组解读更准，不加球队能力。`
+      : '已经是最高档教练组：赛前、节间和关键球的解读近乎明牌。',
+  }));
+  details.append(coachBox);
   wrap.append(hero);
   const tabs = el('nav.media-tabs', { 'aria-label': '社媒栏目' });
-  for (const name of ['动态', '交易流言', '球市']) {
+  for (const name of ['动态', '交易流言', '球市', '谈判']) {
     tabs.append(el('button', { text: name, 'aria-pressed': String(tab === name),
       onclick: () => paint(host, app, name, selectedId) }));
   }
@@ -213,9 +235,10 @@ function paint(host, app, tab = '动态', selected) {
   const guide = el('details.soc-guide');
   guide.append(el('summary', { text: '怎么用社媒影响比赛和交易？' }));
   const guideList = el('div.soc-guide-list');
-  guideList.append(el('p', { text: '赛前喊话：涨粉 + 下一场随机抽「进攻 / 防守 / 节奏 / 默契」一种全队加成；只占 1 次发帖额度（每季共 4 次），不花别的资源。' }));
+  guideList.append(el('p', { text: '赛前喊话：涨粉 + 下一场随机抽「进攻 / 防守 / 节奏 / 默契」一种全队加成；占 1 次发帖额度（每季共 4 次），不花别的资源。' }));
   guideList.append(el('p', { text: '回应流言：涨粉 + 本季交易对方承担 8% 薪资（新援按 92% 占帽），占用 1 次发帖额度。' }));
-  guideList.append(el('p', { text: '点名批评：涨粉比力挺更高。受激将的性格被批评反而来劲：接下来 2 场手感 +0.3；不吃这一套的下一场手感 -0.15、全队默契 -1。力挺：该球员 4 场手感 +0.3。' }));
+  guideList.append(el('p', { text: '力挺：目标球员 2 场手感 +0.25，稳定安全。点名批评：涨粉更高；受激将的性格接下来 3 场手感 +0.3；刚输球时普通性格也会得到 2 场 +0.1，但更衣室默契 -1；其余情况 2 场手感 -0.2、全队默契 -1。' }));
+  guideList.append(el('p', { text: '赛季总结：一季一次、不占 4 次发帖额度，涨粉固定高于普通帖（冠军最多）。降薪谈判：休赛期按社媒档位开放名额和上限。' }));
   guide.append(guideList);
   if (tab === '动态') wrap.append(guide);
 
@@ -236,6 +259,7 @@ function paint(host, app, tab = '动态', selected) {
     if (!player) return;
     selectedId = player.id;
     const fires = criticismFires(player);
+    const lost = lastGameLost(run);
     const persona = personalityOf(player);
     const story = el('article.soc-sec.media-story');
     const last = (run.season?.games || []).filter(g => g.result).at(-1);
@@ -252,11 +276,15 @@ function paint(host, app, tab = '动态', selected) {
     story.append(art,
       el('h3', { text: player.cn + ' · ' + persona.name }),
       el('p.media-effect' + (fires ? '.is-fired' : ''), {
-        text: fires ? '受激将：点名批评反而来劲，接下来 2 场手感 +0.3' : '不吃这一套：点名批评后下一场手感 -0.15、全队默契 -1',
+        text: fires
+          ? '受激将：点名批评反而来劲，接下来 3 场手感 +0.3'
+          : lost
+            ? '刚输球：点名批评可能激起回应，2 场手感 +0.1，但全队默契 -1'
+            : '不吃这一套：点名批评后 2 场手感 -0.2、全队默契 -1',
       }));
     story.append(el('div.media-choice', {}, [
-      postButton('公开力挺', gains.support, () => supportPlayer(run, player.id), 'btn-primary', '4 场手感 +0.3'),
-      postButton('点名批评', gains.criticize, () => criticizePlayer(run, player.id), 'btn-outline.soc-critic', fires ? '2 场手感 +0.3' : '下场手感和默契下降'),
+      postButton('公开力挺', gains.support, () => supportPlayer(run, player.id), 'btn-primary', '2 场手感 +0.25'),
+      postButton('点名批评', gains.criticize, () => criticizePlayer(run, player.id), 'btn-outline.soc-critic', fires ? '3 场手感 +0.3' : lost ? '2 场手感 +0.1，默契 -1' : '2 场手感 -0.2，默契 -1'),
     ]));
     storyHost.replaceChildren(story);
   };
@@ -264,11 +292,11 @@ function paint(host, app, tab = '动态', selected) {
 
   const ops = el('section.soc-sec');
   ops.append(sectionTitle('运营台'));
-  ops.append(quotaNotice(social.postsLeft, '赛前喊话、力挺或批评球员、回应流言、赛季总结，每条消耗 1 次。'));
+  ops.append(quotaNotice(social.postsLeft, '赛前喊话、力挺或批评球员、回应流言共用次数；'));
   const actions = el('div.soc-actions');
   actions.append(postButton('发一条赛前喊话', gains.hype, () => postHype(run), 'btn-primary', '随机：进攻/防守/节奏/默契'));
   if (canWrap) {
-    actions.append(postButton('发赛季总结', gains.wrap, () => postSeasonWrap(run), 'btn-outline.btn-sm', '涨粉最多'));
+    actions.append(postButton('发赛季总结', gains.wrap, () => postSeasonWrap(run), 'btn-outline.btn-sm', '不占次数，涨粉最高', true));
   }
   ops.append(actions);
 
@@ -286,6 +314,7 @@ function paint(host, app, tab = '动态', selected) {
       onclick: () => { saveState(run); app.go('trade'); },
     }));
   }
+  const negotiationSec = negotiationPanel(run, refresh);
 
   const pulse = recentPulse(run);
   if (pulse) mainCol.append(pulse);
@@ -314,7 +343,7 @@ function paint(host, app, tab = '动态', selected) {
   }
   feedSec.append(feedList);
   mainCol.append(feedSec);
-  wrap.append(tab === '动态' ? mainCol : tab === '交易流言' ? rumorsSec : details);
+  wrap.append(tab === '动态' ? mainCol : tab === '交易流言' ? rumorsSec : tab === '谈判' ? negotiationSec : details);
   if (tab === '球市' && social.next) wrap.append(el('p.soc-foot', {
     text: '升级后立即增加 $1M 工资帽、1% 签约与续约折扣、0.6 主场进攻。球星来投会在休赛期的自由市场出现。',
   }));
@@ -325,7 +354,7 @@ function paint(host, app, tab = '动态', selected) {
 function buffStrip(run, social) {
   const b = social.buffs;
   const items = [];
-  if (b.team) items.push(`${b.team.text}（赛前喊话）`);
+  if (b.team) items.push(`${b.team.text}（赛前喊话，还剩 ${b.team.games} 场）`);
   if (b.trade) items.push(`本季交易 -${Math.round(b.trade.discount * 100)}% 薪资（流言回应）`);
   if (b.chem) items.push(`全队默契 ${b.chem.chem > 0 ? '+' : ''}${b.chem.chem}（还剩 ${b.chem.games} 场）`);
   for (const [id, v] of Object.entries(b.players || {})) {
@@ -337,6 +366,97 @@ function buffStrip(run, social) {
   box.append(el('b', { text: '生效中' }));
   for (const t of items) box.append(el('span', { text: t }));
   return box;
+}
+
+/** 降薪谈判：社媒档位、主动报价、手动谈判 */
+export function negotiationPanel(run, refresh) {
+  const sec = el('section.soc-sec');
+  sec.append(sectionTitle('球队谈判桌', '社媒档位决定最高降幅和每季名额；同一份合同只谈一次，谈崩扣默契。'));
+  const info = salaryCutInfo(run);
+  const line = el('p.soc-rumor-note', {
+    text: `当前：${info.tier.name} · 单名最高降薪 ${Math.round(info.capPct * 100)}%${info.special ? '（冠军核心上限 15%）' : ''} · 本季名额 ${info.left}/${info.slots}`,
+  });
+  sec.append(line);
+  if (info.capPct <= 0) {
+    sec.append(el('p.off-empty', { text: '当前社媒档位还不能降薪，先把粉丝做上去。' }));
+    return sec;
+  }
+  if (run.phase !== 'offseason') {
+    sec.append(el('p.off-empty', { text: '降薪谈判只在休赛期开放；现在可以查看潜力和下一档目标。' }));
+  }
+  const finish = (res) => {
+    if (!res?.ok) { if (res?.msg) toast(res.msg, 'bad'); return; }
+    toast(res.msg || '完成', 'good');
+    recomputeCap(run);
+    saveState(run);
+    announceAchievements(run);
+    refresh();
+  };
+
+  const offer = voluntarySalaryCutOffer(run);
+  if (offer) {
+    const box = el('div.soc-offer');
+    box.append(el('b', { text: `主动降薪：${offer.cn}` }));
+    box.append(el('p', {
+      text: `${offer.cn} 愿意主动降薪 ${Math.round(offer.pct * 100)}% 留队，每季腾出 $${money(offer.saved)}M；本季只有一个主动报价，不占手动谈判名额。`,
+    }));
+    const accept = el('button.btn.btn-primary.btn-sm', { text: '接受降薪' });
+    accept.disabled = run.phase !== 'offseason';
+    accept.onclick = () => finish(resolveVoluntaryCut(run, true));
+    const decline = el('button.btn.btn-outline.btn-sm', { text: '婉拒' });
+    decline.disabled = run.phase !== 'offseason';
+    decline.onclick = () => finish(resolveVoluntaryCut(run, false));
+    box.append(accept, decline);
+    sec.append(box);
+  }
+
+  const list = el('div.market-list');
+  const roster = (run.roster || []).slice().sort((a, b) => (b.price || 0) - (a.price || 0));
+  let eligibleCount = 0;
+  for (const p of roster) {
+    const elig = salaryCutEligibility(run, p);
+    const cut = p.salaryCut;
+    if (!elig.ok && !cut?.used) continue;
+    eligibleCount += 1;
+    const row = el('div.market-player');
+    const bio = el('div.market-bio');
+    bio.append(el('b', { text: p.cn }), el('span', { text: `${p.pos} · 年薪 $${money(p.price || 0)}M · 合同 ${p.contract} 年` }));
+    row.append(bio);
+    if (cut?.used) {
+      bio.append(el('small', {
+        text: cut.failed ? `本季谈崩，这份合同不能再谈` : `已降薪 ${Math.round((cut.pct || 0) * 100)}%${cut.voluntary ? '（主动）' : ''}`,
+      }));
+      list.append(row);
+      continue;
+    }
+    const w = salaryWillingness(run, p);
+    bio.append(el('small', { text: `降薪意愿：${w.label} · 大概可接受 ${Math.round(w.acceptPct * 100)}% 以内` }));
+    const controls = el('div.soc-cut-controls');
+    const maxPct = Math.max(1, Math.round(info.capPct * 100));
+    const defaultPct = Math.max(1, Math.round(w.acceptPct * 100) || 1);
+    const input = el('input.soc-cut-range', { type: 'range', min: '1', max: String(maxPct), value: String(defaultPct), 'aria-label': `${p.cn} 降薪比例` });
+    const val = el('span.soc-cut-val', { text: `${defaultPct}%` });
+    input.oninput = () => { val.textContent = `${input.value}%`; };
+    const talk = el('button.btn.btn-outline.btn-sm', { text: '谈降薪' });
+    talk.disabled = run.phase !== 'offseason' || info.left <= 0;
+    talk.onclick = () => {
+      const res = negotiateSalaryCut(run, p.id, Number(input.value) / 100);
+      if (!res.ok) {
+        recomputeCap(run);
+        saveState(run);
+        toast(res.msg, 'bad');
+        refresh();
+        return;
+      }
+      finish(res);
+    };
+    controls.append(input, val, talk);
+    row.append(controls);
+    list.append(row);
+  }
+  if (!eligibleCount) list.append(el('p.off-empty', { text: '现在没有可谈的球员：只谈队内薪资前三或核心球员，合同年请走续约。' }));
+  sec.append(list);
+  return sec;
 }
 
 function recentPulse(run) {

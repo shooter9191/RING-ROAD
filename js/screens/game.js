@@ -1,6 +1,6 @@
 // 比赛界面：分节推进 + 节间决策 + 最后三分钟的临场选择。
 import { hashStr } from '../ui/hash.js';
-import { el, toast, modal, sleep, rng } from '../ui/dom.js';
+import { el, toast, modal, sleep } from '../ui/dom.js';
 import { appBar } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
 import { teamProfile, posLabel } from '../sim/ratings.js';
@@ -9,7 +9,8 @@ import { activePool, refreshLineup, prepareGameLineup } from '../dynasty.js';
 import { settleGame } from '../sim/settle-game.js';
 import { submitRecord } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
-import { PLAN_BY_ID } from '../data/scouting.js';
+import { PLAN_BY_ID, coachRead, coachStaffForTier, opponentTacticsFor } from '../data/scouting.js';
+import { marketSummary } from '../sim/social.js';
 import { currentSeries, recordPlayoffGame, advanceRound } from './bracket.js';
 import { Sfx } from '../ui/audio.js';
 import { paletteOf } from '../data/chain-rewards.js';
@@ -18,7 +19,7 @@ import { playerFace } from '../ui/photo.js';
 import { replayFinalShot, shotLabel } from '../ui/final-shot.js';
 import {
   createGame, simulate, nextQuarter, substitute, autoSubs, timeout as callTimeout,
-  setTactic, clockText, boxRows, winner, OFF_TACTICS, DEF_TACTICS, onCourtOf, makeOpponent, MATRIX,
+  setTactic, clockText, boxRows, winner, OFF_TACTICS, DEF_TACTICS, onCourtOf, makeOpponent,
   teamFromSnapshot, CLUTCH_PLAYS,
 } from '../sim/engine.js';
 
@@ -868,7 +869,7 @@ async function playBlock(c, { first = false } = {}) {
   if (c.wantTimeout && g.stage !== 'clutch' && g.stage !== 'final' && g.clock > 0) return showTimeout(c);
   // 托管：节间和关键三分钟自己过，不打扰玩家
   if (c.auto) {
-    if (g.stage === 'break') { nextQuarter(g); aiOpponentTactic(g); return playBlock(c); }
+    if (g.stage === 'break') { nextQuarter(g); return playBlock(c); }
     if (g.stage === 'clutch') return autoClutch(c);
   }
   if (g.stage === 'break') return showBreak(c);
@@ -948,17 +949,12 @@ function showBreak(c, { timeout = false } = {}) {
   card.append(tacticPicker(c, 'off'));
   card.append(tacticPicker(c, 'def'));
 
-  // 对面这节在打什么、用什么能压住——把博弈摆到台面上
-  const theirOff = OFF_TACTICS.find((t) => t.id === g.tactics.them.off);
-  const theirDef = DEF_TACTICS.find((t) => t.id === g.tactics.them.def);
-  let bestOff = null;
-  for (const o of OFF_TACTICS) {
-    const v = MATRIX[o.id]?.[g.tactics.them.def] ?? 1;
-    if (!bestOff || v > bestOff.v) bestOff = { v, name: o.name };
-  }
+  // 对手布置不再明牌：只展示教练组的解读，准确度由社媒档位决定
+  const staff = coachStaffForTier(marketSummary(c.run).tier.id);
+  const read = coachRead(g.oppPlanId, g.seed, staff.id);
   const intel = el('div.break-intel');
-  intel.innerHTML = `对面在打 <b>${theirOff ? theirOff.name : '—'}</b>，防 <b>${theirDef ? theirDef.name : '人盯人'}</b>　<span class="bi-tip">用「${bestOff.name}」能压住（+${Math.round((bestOff.v - 1) * 100)}%）</span>`
-    + `<span class="bi-tip">选好的攻防会直接改变接下来的走位和节奏</span>`;
+  intel.innerHTML = `教练组（${staff.name}）解读：对面更可能打 <b>${read.guessName}</b>（${read.confidence}）`
+    + `<span class="bi-tip">对手会根据比分调整，仅供参考；社媒档位越高解读越准</span>`;
   card.append(intel);
 
   // 这一节主打谁：只倾斜球权，不加命中——喂给手热的人是赚，喂错是亏
@@ -1004,8 +1000,6 @@ function showBreak(c, { timeout = false } = {}) {
   next.onclick = () => {
     if (!timeout) {
       nextQuarter(g);
-      // 对手也会调整
-      aiOpponentTactic(g);
     }
     // nextQuarter 会把 focus 清掉，所以在这之后再设定
     if (picked) g.focus = picked;
@@ -1038,16 +1032,6 @@ function tacticPicker(c, kind) {
   return wrap;
 }
 
-/** 对手的临场调整：从比赛种子派生 rng，同一场重开不会变卦 */
-function aiOpponentTactic(g) {
-  const pool = ['balanced', 'three', 'paint', 'fast', 'iso'];
-  const defs = ['man', 'zone', 'double', 'switch', 'press'];
-  const r = rng((g.seed ^ (g.q * 104729) ^ (g.score.us * 31 + g.score.them)) >>> 0);
-  g.tactics.them.off = pool[Math.floor(r() * pool.length)];
-  g.tactics.them.def = defs[Math.floor(r() * defs.length)];
-  if (g.score.them < g.score.us) g.tactics.them.def = 'press';
-}
-
 /* ---------------------------------------------------------------- 最后三分钟 */
 
 function showClutch(c) {
@@ -1070,31 +1054,27 @@ function showClutch(c) {
   card.append(el('p.pc-sub', { text: diff > 0 ? '守住这两个回合，就够了。' : diff < 0 ? '还差一点。现在每一个球都得有答案。' : '一球定生死的时候。' }));
   card.append(el('p.px-hint', { text: '像素镜头已待命：这轮的反超 / 追平会切回放' }));
 
-  // 对面的布置是明牌：读对了才有便宜占
-  const theirDef = DEF_TACTICS.find((t) => t.id === g.tactics.them.def);
-  const tendency = {
-    double: '他们要夹击你的持球人',
-    zone: '他们缩在联防里',
-    press: '他们要全场紧逼',
-    switch: '他们换防，不给你错位',
-    man: '他们人盯人，不协防',
-  }[g.tactics.them.def] || '他们在人盯人';
+  // 对面布置不明牌：按教练组解读给出估计，低档社媒可能看错
+  const staff = coachStaffForTier(marketSummary(c.run).tier.id);
+  const read = coachRead(g.oppPlanId, g.seed, staff.id);
+  const estDefId = opponentTacticsFor(read.guessId, g.score.us - g.score.them).def;
+  const theirDef = DEF_TACTICS.find((t) => t.id === estDefId);
   const intel = el('div.clutch-intel');
-  intel.append(el('span', { text: '对面' }));
-  intel.append(el('b', { text: theirDef ? theirDef.name : '人盯人' }));
-  intel.append(el('em', { text: tendency }));
+  intel.append(el('span', { text: '教练组解读' }));
+  intel.append(el('b', { text: `${read.guessName}${theirDef ? ' · ' + theirDef.name : ''}` }));
+  intel.append(el('em', { text: `${staff.name} · ${read.confidence}，仅供参考` }));
   card.append(intel);
 
   // 挑打法：每种打法对他们现在这套防守的加成，直接写在卡上
   let picked = null;
   const row = el('div.clutch-row');
   for (const plan of CLUTCH_PLAYS) {
-    const mod = plan.mods[g.tactics.them.def] ?? 1;
+    const mod = plan.mods[estDefId] ?? 1;
     const b = el('button.clutch-card');
     const top = el('div.cc-top');
     top.append(el('b', { text: plan.name }));
     const pct = el('em.cc-pct' + (mod > 1.02 ? '.good' : mod < 0.98 ? '.bad' : ''));
-    pct.textContent = `${mod > 1 ? '+' : ''}${Math.round((mod - 1) * 100)}%`;
+    pct.textContent = `估计${mod > 1 ? '+' : ''}${Math.round((mod - 1) * 100)}%`;
     top.append(pct);
     b.append(top);
     b.append(el('span', { text: plan.desc }));
@@ -1134,7 +1114,7 @@ function showClutch(c) {
   const sync = () => {
     start.disabled = !picked;
     foot.textContent = picked
-      ? `${picked.name} 打 ${theirDef ? theirDef.name : '人盯人'}：${picked.mods[g.tactics.them.def] > 1.02 ? '对上了' : picked.mods[g.tactics.them.def] < 0.98 ? '被克制了' : '差不多'}。交给 ${onCourt.find((p) => p.id === shooterId)?.cn || '核心'}。`
+      ? `${picked.name}（按教练组解读：${read.guessName} / ${theirDef ? theirDef.name : '防守未明'}）。交给 ${onCourt.find((p) => p.id === shooterId)?.cn || '核心'}。`
       : '先挑一种打法。';
   };
   start.onclick = () => {
@@ -1165,10 +1145,13 @@ function showClutch(c) {
 function autoClutch(c) {
   if (!alive(c)) return;
   const g = c.game;
+  const staff = coachStaffForTier(marketSummary(c.run).tier.id);
+  const read = coachRead(g.oppPlanId, g.seed, staff.id);
+  const estDef = opponentTacticsFor(read.guessId, g.score.us - g.score.them).def;
   let best = CLUTCH_PLAYS[0];
   let bv = -1;
   for (const plan of CLUTCH_PLAYS) {
-    const v = plan.mods[g.tactics.them.def] ?? 1;
+    const v = plan.mods[estDef] ?? 1;
     if (v > bv) { bv = v; best = plan; }
   }
   const core = onCourtOf(g, 'us').slice().sort((x, y) => (y.r.clutch + y.r.off) - (x.r.clutch + x.r.off))[0];
@@ -1181,9 +1164,6 @@ function runClutch(c, plan, shooterId) {
   if (!alive(c) || g.stage !== 'clutch') return;
   g.clutch = { play: plan.id, shooterId, tempo: plan.tempo };
   g.tactics.us.off = plan.id;
-  const r = rng((g.seed ^ 0x2f6b1a3d ^ Math.round(g.clock * 13)) >>> 0);
-  const themOff = ['three', 'iso', 'paint'];
-  g.tactics.them.off = themOff[Math.floor(r() * themOff.length)];
   ensureAnimQuarter(c, g);
   c.clutchQuota = c.animUsed + (c.animUsed % 2 ? 1 : 2);
   g.stage = 'playing';
@@ -1503,9 +1483,11 @@ function tacticalBoard() {
   const body = el('div.tac-board');
 
   const cur = el('div.tb-current');
+  const staff = coachStaffForTier(marketSummary(ctx.run).tier.id);
+  const read = coachRead(g.oppPlanId, g.seed, staff.id);
   const paintCurrent = () => {
     cur.innerHTML = `我方：<b>${OFF_TACTICS.find((t) => t.id === g.tactics.us.off)?.name}</b> / <b>${DEF_TACTICS.find((t) => t.id === g.tactics.us.def)?.name}</b>
-      　对面：<b>${OFF_TACTICS.find((t) => t.id === g.tactics.them.off)?.name}</b>`;
+      　对面：教练组解读「<b>${read.guessName}</b>」（${read.confidence}）`;
   };
   paintCurrent();
   body.append(cur);
@@ -1529,30 +1511,8 @@ function tacticalBoard() {
   }
   body.append(picks);
 
-  // 克制表直接从引擎矩阵生成，避免文案和数值各说各话
-  const table = el('table.tac-matrix');
-  const hr = el('tr');
-  hr.append(el('th', { text: '我方 \\ 对面防守' }));
-  for (const d of DEF_TACTICS) hr.append(el('th', { text: d.name }));
-  table.append(hr);
-  let best = { v: 0, off: '', def: '' };
-  for (const o of OFF_TACTICS) {
-    const tr = el('tr');
-    const th = el('th', { text: o.name });
-    tr.append(th);
-    for (const d of DEF_TACTICS) {
-      const v = MATRIX[o.id]?.[d.id] ?? 1;
-      const cell = el('td', { text: `${v > 1 ? '+' : ''}${Math.round((v - 1) * 100)}%` });
-      if (v > 1.03) cell.classList.add('is-good');
-      else if (v < 0.97) cell.classList.add('is-bad');
-      if (v > best.v) best = { v, off: o.name, def: d.name };
-      tr.append(cell);
-    }
-    table.append(tr);
-  }
-  body.append(table);
   body.append(el('p.pc-foot', {
-    text: `绿色是对得上位（命中率最高 +${Math.round((best.v - 1) * 100)}%），红色是被吃。当前最好的一手：${best.off} 打 ${best.def}。`,
+    text: '对手具体布置不会明牌，会随比分调整；教练组解读只是判断，赛后才会揭晓。休赛期把社媒做上去，解读会更准。',
   }));
   modal({ title: '战术板', body, actions: [{ label: '关闭' }], wide: true });
 }

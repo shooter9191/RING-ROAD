@@ -11,6 +11,7 @@ import { bumpDex } from '../ui/dex.js';
 import { marketSummary } from '../sim/social.js';
 import { ensureTrades, tradeLimitReached, tradesLeft } from '../sim/market.js';
 import { userDraftSlot, userPicksLeft, draftPickText, teamNameOf, pickLabel } from '../sim/draft-assets.js';
+import { negotiationPanel } from './social.js';
 import {
   resign, release, signPlayer, startNextSeason, canStartSeason, recomputeCap, refreshLineup,
   renewalQuote, nextCap, marketMul,
@@ -50,6 +51,7 @@ function makeReport(run, p, tier) {
 
 const STEPS = [
   { id: 'summary', label: '成长' },
+  { id: 'cut', label: '降薪' },
   { id: 'resign', label: '续约' },
   { id: 'draft', label: '选秀' },
   { id: 'fill', label: '补位' },
@@ -123,6 +125,7 @@ function body(run, off, host, app) {
   const box = el('div.off-body');
   switch (off.step) {
     case 'summary': box.append(summaryStep(run, off)); break;
+    case 'cut': box.append(cutStep(run, off, host, app)); break;
     case 'resign': box.append(resignStep(run, off, host, app)); break;
     case 'draft': box.append(draftStep(run, off, host, app)); break;
     case 'fill': box.append(fillStep(run, off, host, app)); break;
@@ -134,6 +137,10 @@ function body(run, off, host, app) {
 
 function reviewPlayer(run, a) {
   return run.roster.find(p => p.id === a.pid) || { ...a, id: a.pid };
+}
+
+function cutStep(run, off, host, app) {
+  return negotiationPanel(run, () => paint(host, app));
 }
 
 function summaryStep(run, off) {

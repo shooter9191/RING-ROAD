@@ -17,13 +17,13 @@ import { markBadge } from '../data/badges.js';
 import { submitDaily } from '../ui/online.js';
 import { loadNick } from '../ui/player.js';
 import { recordDaily } from '../ui/daily.js';
-import { advanceSocialSeason, marketSummary, capLimit, fmtFans } from '../sim/social.js';
+import { advanceSocialSeason, marketSummary, capLimit, fmtFans, postSeasonWrap } from '../sim/social.js';
 import { seasonNews } from '../sim/news.js';
-import { maybeFirstLossPrompt } from '../ui/social-guide.js';
 import {
   recordChainResult, loadChain, CHAIN_REWARDS,
 } from '../data/chain-rewards.js';
 import { openChampionPaper } from '../ui/chain-paper.js';
+import { PLAN_BY_ID } from '../data/scouting.js';
 
 const ROUND_CN = ['首轮', '半决赛', '总决赛'];
 
@@ -183,12 +183,31 @@ export function render(host, app) {
   }
   const next = el('div.result-next');
   wrap.append(next);
+  if (run.social && run.social.wrapSeason !== (run.seasonNo || 1)) {
+    const wrapHint = el('p.res-social-hint', {
+      text: '赛季总结还没发：不占发帖次数，一季一次，涨粉是普通发帖里最高的。',
+    });
+    wrapHint.append(el('button.btn.btn-outline.btn-sm', {
+      text: '发赛季总结',
+      onclick: () => {
+        const res = postSeasonWrap(run);
+        if (!res.ok) { toast(res.msg, 'bad'); return; }
+        saveState(run);
+        toast(res.msg, 'good');
+        render(host, app);
+      },
+    }));
+    wrap.append(wrapHint);
+  }
   const fixedChallenge = !!(run.period || (run.challenge?.id && run.challenge.id !== 'standard'));
   const modeWord = run.mode === 'free' ? '自选' : run.period?.type === 'daily' ? '每日' : run.period?.type === 'weekly' ? '每周' : '盲选';
   const details = el('details.report-info');
   details.append(el('summary', { text: '本局信息' }), el('p.res-seed', {
     text: `种子 #${run.seed} · ${modeWord}模式 · ${fixedChallenge ? '重开请从标题重新进入同一挑战' : '重开一局会换新种子'}`,
   }));
+  if (run.lastOppPlan && PLAN_BY_ID[run.lastOppPlan]) {
+    wrap.append(el('p.res-seed', { text: `对手本场隐藏计划：${PLAN_BY_ID[run.lastOppPlan].name}` }));
+  }
   const newsItems = seasonNews(run).filter(n => n.tag !== '战绩' && n.tag !== '赛季' && n.tag !== '冠军');
   if (newsItems.length) {
     const sec = el('section.res-news');
@@ -332,7 +351,6 @@ export function render(host, app) {
   host.append(wrap);
   archive(run, champion);
   maybeSubmitPeriod(run, champion);
-  maybeFirstLossPrompt(run, app);
 }
 
 // 上传中只记在当前页面。刷新或退出后可以重试，只有成功才写入存档。

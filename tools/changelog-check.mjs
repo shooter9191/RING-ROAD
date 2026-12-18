@@ -11,8 +11,8 @@ for (const g of groups) {
 }
 for (const g of groups) assert.ok(g.items.every((u) => u.date === g.date && u.title && u.summary && Array.isArray(u.details)), g.date + ' 当天字段完整');
 const today = groups[0];
-assert.equal(today.date, '2026-12-18');
-assert.ok(today.items.length >= 18);
+assert.equal(today.date, '2026-12-19');
+assert.ok(today.items.length >= 2);
 const split = groupUpdatesByDay([UPDATES[0], UPDATES[1], { ...UPDATES[0], title: '插到后面仍归今天' }]);
 assert.equal(split.length, 1, '同日更新即使不相邻也归到同一张卡');
 assert.equal(split[0].items.length, 3);

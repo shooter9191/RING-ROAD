@@ -39,6 +39,172 @@ export function criticismFires(p) {
   return FIRES_UP.has(personalityOf(p).id);
 }
 
+/** 赛季最终走到哪一步：冠军 / 亚军 / 季后赛 / 没进季后赛 */
+export function seasonFinish(run) {
+  if (run?.champion) return 'champion';
+  const madePlayoffs = !!run?.eliminated || (run?.season?.seed && run.season.seed <= 8)
+    || (run?.bracket && (run.bracket.round ?? -1) >= 0);
+  if (!madePlayoffs) return 'missed';
+  const lastRound = (run?.bracket?.rounds?.length || 3) - 1;
+  if (run?.eliminated && (run?.bracket?.round ?? -1) >= lastRound) return 'finals';
+  return 'playoffs';
+}
+
+/** 最近一场常规赛是否输了（用来判断“刚输球/低迷”的批评加成） */
+export function lastGameLost(run) {
+  const done = (run?.season?.games || []).filter((g) => g.result);
+  const last = done[done.length - 1];
+  return !!last && !last.result.win;
+}
+
+// 降薪谈判：沿用社媒 5 档，单名球员最高降幅与每季谈判名额见计划表
+const SALARY_CUT_CAPS = [0, 0.02, 0.04, 0.07, 0.12];
+const SALARY_CUT_SLOTS = [0, 1, 1, 2, 2];
+const CUT_HARD_CAP = 0.15;
+
+export function salaryCutInfo(run) {
+  const s = ensureSocial(run);
+  const tier = marketTierOf(run);
+  const special = tier.id === 4 && (run?.career?.titles || 0) > 0;
+  const capPct = Math.min(CUT_HARD_CAP, special ? CUT_HARD_CAP : (SALARY_CUT_CAPS[tier.id] || 0));
+  const slots = SALARY_CUT_SLOTS[tier.id] || 0;
+  const used = Math.max(0, s.cutUsedSlots || 0);
+  return {
+    tier, capPct, slots, used, left: Math.max(0, slots - used), special,
+    voluntaryDone: s.voluntaryResolution?.season === seasonOf(run),
+  };
+}
+
+function coreSalaryIds(run) {
+  return new Set((run?.roster || []).slice().sort((a, b) => (b.price || 0) - (a.price || 0)).slice(0, 3).map((p) => p.id));
+}
+
+export function salaryCutEligibility(run, p) {
+  if (!p) return { ok: false, reason: '不在名单里' };
+  if (run?.phase !== 'offseason') return { ok: false, reason: '降薪谈判只在休赛期开放' };
+  if (!(Number(p.contract) >= 1)) return { ok: false, reason: '合同年请走续约，不能重复降薪' };
+  if (!(Number(p.price) > 0)) return { ok: false, reason: '薪资太低，不用谈' };
+  if (!coreSalaryIds(run).has(p.id) && overallOf(p.r) < 86) return { ok: false, reason: '只谈队内薪资前三或核心球员' };
+  if (p.salaryCut?.used) {
+    return { ok: false, reason: p.salaryCut.failed ? '这份合同已经谈崩过' : '这份合同已经降过薪' };
+  }
+  return { ok: true, reason: '' };
+}
+
+/** 降薪意愿：性格、年龄、队龄、冠军、球市档位；确定性，可重放 */
+export function salaryWillingness(run, p) {
+  const tier = marketTierOf(run);
+  const persona = personalityOf(p).id;
+  const base = { leader: 26, calm: 16, professor: 12, enforcer: 6, killer: 2, joker: -4, hothead: -10, loner: -18 }[persona] || 0;
+  const age = p.age || 26;
+  let score = 24 + base + tier.id * 7 + (run?.career?.titles || 0) * 6 + Math.max(0, p.teamTitles || 0) * 4;
+  if (age >= 33) score += 18;
+  else if (age >= 30) score += 12;
+  else if (age >= 27) score += 5;
+  else if (age <= 23) score -= 10;
+  if ((p.teamSeasons || 0) >= 4) score += 6;
+  if (lastGameLost(run)) score -= 4;
+  score = clamp(Math.round(score), 0, 100);
+  const cap = salaryCutInfo(run).capPct;
+  const raw = cap * Math.max(0, score - 30) / 70;
+  const acceptPct = cap > 0 && score > 30
+    ? Math.min(CUT_HARD_CAP, Math.max(0.01, Math.round(raw * 100) / 100))
+    : 0;
+  return { score, acceptPct, label: score >= 75 ? '愿意降' : score >= 55 ? '可以谈' : score >= 35 ? '不太愿意' : '基本没戏' };
+}
+
+export function salarySlotsLeft(run) {
+  return salaryCutInfo(run).left;
+}
+
+function cutEntry(run, p, oldPrice, newPrice, pct, voluntary, failed) {
+  const s = ensureSocial(run);
+  const season = seasonOf(run);
+  const entry = {
+    id: `cut-${season}-${p.id}`,
+    seasonNo: season,
+    kind: 'salary',
+    tone: failed ? 'hot' : 'good',
+    title: failed ? `降薪谈崩：${p.cn}` : `${voluntary ? '主动降薪' : '降薪谈判'}：${p.cn} 同意降薪 ${Math.round(pct * 100)}%`,
+    text: failed
+      ? `${p.cn} 拒绝了降薪要求，更衣室气氛受到影响，这份合同本季不再谈。`
+      : `${p.cn} 的年薪从 $${money(oldPrice)}M 降到 $${money(newPrice)}M，腾出 $${money(oldPrice - newPrice)}M 空间。`,
+    comments: [],
+    gain: 0,
+    tag: '降薪谈判',
+  };
+  pushSeasonEntry(run, entry);
+  return entry;
+}
+
+/** 手动谈判：pct 用小数（0.05 = 5%）；一次失败也会锁死这份合同 */
+export function negotiateSalaryCut(run, playerId, pct) {
+  const s = ensureSocial(run);
+  const info = salaryCutInfo(run);
+  const p = (run.roster || []).find((x) => x.id === playerId);
+  const elig = salaryCutEligibility(run, p);
+  if (!elig.ok) return { ok: false, msg: elig.reason };
+  const req = Math.round(Number(pct) * 1000) / 1000;
+  if (!(req > 0)) return { ok: false, msg: '先把降薪比例拉起来。' };
+  if (req > info.capPct + 1e-9) return { ok: false, msg: `当前档位最多只能谈 ${Math.round(info.capPct * 100)}%。` };
+  if (info.left <= 0) return { ok: false, msg: '本季降薪谈判名额用完了。' };
+  const willing = salaryWillingness(run, p);
+  const oldPrice = Number(p.price || 0);
+  if (req <= willing.acceptPct + 1e-9) {
+    const newPrice = Math.round(oldPrice * (1 - req) * 10) / 10;
+    p.price = newPrice;
+    p.salaryCut = { used: true, season: seasonOf(run), pct: req, oldPrice, failed: false, voluntary: false };
+    s.cutUsedSlots = (s.cutUsedSlots || 0) + 1;
+    const entry = cutEntry(run, p, oldPrice, newPrice, req, false, false);
+    return { ok: true, price: newPrice, saved: Math.round((oldPrice - newPrice) * 10) / 10, entry, msg: `谈成了：${p.cn} 降薪 ${Math.round(req * 100)}%，本季省出 $${money(oldPrice - newPrice)}M` };
+  }
+  p.salaryCut = { used: true, season: seasonOf(run), pct: req, oldPrice, failed: true, voluntary: false };
+  s.cutUsedSlots = (s.cutUsedSlots || 0) + 1;
+  s.buffs.chem = { games: 2, chem: -1, label: '降薪谈崩' };
+  const entry = cutEntry(run, p, oldPrice, oldPrice, req, false, true);
+  return { ok: false, refused: true, entry, msg: `谈崩了：${p.cn} 不接受 ${Math.round(req * 100)}%，更衣室默契下降。` };
+}
+
+/** 休赛期主动降薪报价（每季最多一个；接受不占谈判名额） */
+export function voluntarySalaryCutOffer(run) {
+  const s = ensureSocial(run);
+  const season = seasonOf(run);
+  if (s.voluntaryResolution?.season === season) return null;
+  if (!['offseason', 'result'].includes(run?.phase)) return null;
+  const info = salaryCutInfo(run);
+  if (info.capPct <= 0) return null;
+  const cands = (run.roster || []).filter((p) => salaryCutEligibility(run, p).ok)
+    .map((p) => ({ p, w: salaryWillingness(run, p) }))
+    .filter((x) => x.w.score >= 55)
+    .sort((a, b) => b.w.score - a.w.score || String(a.p.id).localeCompare(String(b.p.id)));
+  if (!cands.length) return null;
+  const top = cands[0];
+  const prob = 28 + info.tier.id * 12 + (run.champion ? 12 : 0) + Math.max(0, run?.career?.titles || 0) * 4;
+  if (hashStr(`${run.seed ?? 0}:${season}:voluntary-cut`) % 100 >= prob) return null;
+  const pct = Math.min(info.capPct, Math.max(0.01, Math.round(top.w.acceptPct * 100) / 100));
+  return {
+    playerId: top.p.id, cn: top.p.cn, pct,
+    saved: Math.round((top.p.price || 0) * pct * 10) / 10,
+    willingness: top.w.score,
+  };
+}
+
+export function resolveVoluntaryCut(run, accept) {
+  const s = ensureSocial(run);
+  const offer = voluntarySalaryCutOffer(run);
+  if (!offer) return { ok: false, msg: '现在没有主动降薪报价。' };
+  const p = (run.roster || []).find((x) => x.id === offer.playerId);
+  if (!p) return { ok: false, msg: '球员已经不在名单里。' };
+  s.voluntaryResolution = { season: seasonOf(run), accepted: !!accept, playerId: offer.playerId };
+  if (!accept) return { ok: true, accepted: false, msg: `婉拒了 ${p.cn} 的主动降薪，不扣默契。` };
+  const oldPrice = Number(p.price || 0);
+  const newPrice = Math.round(oldPrice * (1 - offer.pct) * 10) / 10;
+  p.price = newPrice;
+  p.salaryCut = { used: true, season: seasonOf(run), pct: offer.pct, oldPrice, failed: false, voluntary: true };
+  const entry = cutEntry(run, p, oldPrice, newPrice, offer.pct, true, false);
+  return { ok: true, accepted: true, price: newPrice, saved: Math.round((oldPrice - newPrice) * 10) / 10, entry, msg: `${p.cn} 主动降薪 ${Math.round(offer.pct * 100)}%，每季省出 $${money(oldPrice - newPrice)}M` };
+}
+
 function fmtCount(v) {
   if (v >= 100000000) return `${money(v / 100000000)} 亿`;
   if (v >= 10000) return `${money(v / 10000)} 万`;
@@ -83,6 +249,13 @@ export function ensureSocial(run) {
   if (!Number.isFinite(s.settledSeason)) s.settledSeason = 0;
   if (!Number.isFinite(s.wrapSeason)) s.wrapSeason = 0;
   if (!Number.isFinite(s.lastGain)) s.lastGain = 0;
+  if (s.cutSeason !== seasonOf(run)) {
+    s.cutSeason = seasonOf(run);
+    s.cutUsedSlots = 0;
+    s.voluntaryResolution = null;
+  }
+  if (!Number.isFinite(s.cutUsedSlots)) s.cutUsedSlots = 0;
+  if (typeof s.guideSeen !== 'boolean') s.guideSeen = false;
   return s;
 }
 
@@ -196,14 +369,21 @@ export function postGains(run) {
   const gain = (pct, floor, mult = 1) => Math.round(Math.max(floor, fans * pct) * mult * factor / 100) * 100;
   return {
     hype: gain(0.07, 5000),
-    support: gain(0.065, 4800),
-    criticize: gain(0.075, 6000),
-    wrap: run.champion ? gain(0.2, 20000, 1.5) : gain(0.08, 8000),
+    support: gain(0.06, 4800),
+    criticize: gain(0.09, 6000),
+    wrap: (() => {
+      const finish = seasonFinish(run);
+      if (finish === 'champion') return gain(0.30, 30000, 1.5);
+      if (finish === 'finals') return gain(0.18, 16000, 1.25);
+      if (finish === 'playoffs') return gain(0.15, 10000);
+      return gain(0.12, 8000);
+    })(),
     rumor: { 高: gain(0.045, 4200, 1.3), 中: gain(0.045, 4200, 1.1), 低: gain(0.045, 4200, 0.9) },
   };
 }
 
-function postBlockReason(run) {
+function postBlockReason(run, kind = 'post') {
+  if (kind === 'wrap') return '';
   const s = ensureSocial(run);
   if (s.seasonPosts >= SOCIAL_POSTS_PER_SEASON) return `本季 ${SOCIAL_POSTS_PER_SEASON} 次发帖用完了，下一季会刷新。`;
   return '';
@@ -223,7 +403,7 @@ function applyTierCap(run, before, after) {
   }
 }
 
-function pushEntry(run, data) {
+function pushEntry(run, data, { free = false } = {}) {
   const s = ensureSocial(run);
   const beforeTier = marketTierOf(run, s.followers);
   const entry = {
@@ -238,7 +418,7 @@ function pushEntry(run, data) {
     tag: data.tag || '',
   };
   s.posts += 1;
-  s.seasonPosts += 1;
+  if (!free) s.seasonPosts += 1;
   s.followers = Math.max(0, Math.round(s.followers + entry.gain));
   applyTierCap(run, beforeTier, marketTierOf(run, s.followers));
   s.lastGain = entry.gain;
@@ -333,20 +513,26 @@ export function postPlayerTake(run, playerId, mode = 'support') {
     gain,
     tag: criticize ? '批评' : '力挺',
   });
-  // 力挺：接下来 4 场手感提升；批评：受激将反而 2 场提升，不吃这一套下一场下滑并拖累全队默契
+  // 力挺：下一场起 2 场手感 +0.25；批评：受激将 3 场 +0.3，普通但刚输球/低迷 2 场 +0.1，其余 2 场 -0.2 并扣默契
+  const lost = lastGameLost(run);
   if (!criticize) {
-    s.buffs.players[playerId] = { games: 4, form: 0.3, label: '力挺' };
+    s.buffs.players[playerId] = { games: 2, form: 0.25, label: '力挺' };
   } else if (fired) {
-    s.buffs.players[playerId] = { games: 2, form: 0.3, label: '激将', fired: true };
+    s.buffs.players[playerId] = { games: 3, form: 0.3, label: '激将', fired: true };
+  } else if (lost) {
+    s.buffs.players[playerId] = { games: 2, form: 0.1, label: '批评·低迷回应', fired: false };
+    s.buffs.chem = { games: 2, chem: -1, label: '批评后遗症' };
   } else {
-    s.buffs.players[playerId] = { games: 1, form: -0.15, label: '批评', fired: false };
-    s.buffs.chem = { games: 1, chem: -1, label: '批评后遗症' };
+    s.buffs.players[playerId] = { games: 2, form: -0.2, label: '批评', fired: false };
+    s.buffs.chem = { games: 2, chem: -1, label: '批评后遗症' };
   }
   const effectMsg = !criticize
-    ? `${p.cn}（${persona.name}）接下来 4 场手感提升`
+    ? `${p.cn}（${persona.name}）接下来 2 场手感 +0.25`
     : fired
-      ? `${p.cn}（${persona.name}）受激将：点名批评反而来劲，接下来 2 场手感 +0.3`
-      : `${p.cn}（${persona.name}）不吃这一套：下一场手感 -0.15、全队默契 -1`;
+      ? `${p.cn}（${persona.name}）受激将：点名批评反而来劲，接下来 3 场手感 +0.3`
+      : lost
+        ? `${p.cn}（${persona.name}）刚输球后愿意回应：接下来 2 场手感 +0.1，但更衣室默契 -1`
+        : `${p.cn}（${persona.name}）不吃这一套：接下来 2 场手感 -0.2、全队默契 -1`;
   return {
     ok: true, gain, entry, persona, fired,
     msg: `发出去了，涨了 ${fmtFans(gain)}；${effectMsg}`,
@@ -363,8 +549,6 @@ export function criticizePlayer(run, playerId) {
 
 export function postSeasonWrap(run) {
   const s = ensureSocial(run);
-  const blocked = postBlockReason(run);
-  if (blocked) return { ok: false, msg: blocked };
   if (!(run.champion || run.offseason || ['result', 'offseason', 'legacy'].includes(run.phase))) {
     return { ok: false, msg: '赛季还没结束，先专注下一场。' };
   }
@@ -383,7 +567,7 @@ export function postSeasonWrap(run) {
   ] : [
     '下季再来', '休赛期补强！', '已经很拼了', '等一个更完整的赛季', '管理层该出手了',
   ], 3);
-  const entry = pushEntry(run, { kind: 'wrap', tone: champion ? 'gold' : 'normal', title, text, comments, gain, tag: '赛季总结' });
+  const entry = pushEntry(run, { kind: 'wrap', tone: champion ? 'gold' : 'normal', title, text, comments, gain, tag: '赛季总结' }, { free: true });
   s.wrapSeason = season;
   return { ok: true, gain, entry, msg: `赛季总结已发出，涨了 ${fmtFans(gain)}` };
 }

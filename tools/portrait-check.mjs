@@ -40,7 +40,7 @@ for (const p of initial.rosters.us) {
 }
 const player = run.roster[1];
 assert.ok(supportPlayer(run, player.id).ok);
-assert.equal(game().state[player.id].form, Math.min(1, initial.state[player.id].form + .3));
+assert.equal(game().state[player.id].form, Math.min(1, initial.state[player.id].form + .25));
 const jersey = maybeRetireJersey(run, { ...player, teamSeasons: 10, teamTitles: 4, teamPts: 3000 });
 assert.deepEqual(lookOf(jersey), lookOf(player));
 run.trades.schema = 2;

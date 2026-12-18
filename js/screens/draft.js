@@ -1,11 +1,12 @@
 // 选秀：先定体系（另一个界面），然后按 1~5 号位 + 三个替补依次签人。
 // 每个签位只出同位置的牌，前两签是核心、体系的核心位置也按核心开牌，最后三签是板凳。
-import { el, toast } from '../ui/dom.js';
+import { el, toast, rng } from '../ui/dom.js';
+import { hashStr } from '../ui/hash.js';
 import { blindCard } from '../ui/cards.js';
 import { appBar, money } from '../ui/chrome.js';
 import { POOL } from '../data/players.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
-import { overallOf, POS_CN, gateProgress, posLabel } from '../sim/ratings.js';
+import { overallOf, POS_CN, gateProgress, posLabel, identityClue } from '../sim/ratings.js';
 import { draftBudget } from '../sim/draft-budget.js';
 import { SYSTEM_BY_ID } from '../data/systems.js';
 import { runKind, runLabel } from '../data/challenges.js';
@@ -160,7 +161,7 @@ function handColumn(run, host, app) {
       photo: free ? PLAYER_PHOTOS[p.id] : undefined,
       team: (free ? POSITION_COLORS[p.pos] : SCOUT_COLORS[card.scout.dim]) || '#586478',
       scout: free ? `综合 <b>${Math.round(overallOf(p.r) * 10) / 10}</b>` : card.scout.html,
-      clue: free ? `#${p.num} · ${p.peak}` : card.clue,
+      clue: free ? `#${p.num} · ${p.peak}` : (card.clueVerified && card.clueTruth ? card.clueTruth : card.clue),
       clueSource: free ? '' : card.clueSource,
       clueTrust: free ? '' : card.clueTrust,
       clueVerified: free ? false : card.clueVerified,
@@ -298,6 +299,11 @@ function paintPickBar(host, app) {
       card.clueVerified = true;
       const fake = Boolean(card.clueFake);
       card.clueResult = fake ? 'fake' : 'true';
+      // 旧档如果缺 clueTruth，用种子重新算一条真实线索，绝不继续显示旧烟雾弹
+      if (!card.clueTruth) {
+        const truthRng = rng((run.seed ^ hashStr(`clue-truth:${card.pid}`)) >>> 0);
+        card.clueTruth = identityClue(p, truthRng);
+      }
       if (fake) {
         card.clue = card.clueTruth;
         card.clueFake = false;
