@@ -1,11 +1,11 @@
 # 改动记录
 
-## 2026-12-18 转身不再纸片翻面：2.5D 背身、镜头位和脚步
+## 2026-12-18 转身改 3/4 侧脸 + 残影：不再用整块背面骗人
 
-- **去掉整图压缩**（`js/ui/court-pixel.js` / `js/ui/dribble-moves.js`）：spin 和 shamgod 不再用 `turnScale` 把整张小人横向压扁；`drawSprite()` 里 turnScale 也限制在 0.88 以上，避免以后再加出纸片人。
-- **背身姿态**（`js/ui/court-pixel.js`）：`spec` 新增 `faceAway`，`poseDribble` 把动作的 `faceAway` 带入姿态；`drawUniform()` 在背身时隐藏真人头像/五官和正面号码，画后脑勺、双耳、盖到后颈的头发和后领缝，头带保留、护目镜不出现。
-- **转身过程**（`js/ui/dribble-moves.js`）：spin 加入轴心脚、交叉步、头先转、肩胯跟进、重心起落和球绕身；shamgod 在球藏到身后时短暂进入背身；两者中段 `ballBehind` 与 `faceAway` 同步。
-- **验证**：`court-motion-check.mjs` 新增花式动作 `turnScale >= 0.88`、spin/shamgod 中段 `faceAway` + `ballBehind`、起终点回到正面等断言；`npm test` 全套 13 项通过，`npm run build` 通过（13012 KB）；CDP 实机捕获 spin/shamgod 中段背身和转回正面。
+- **侧脸替换背身**（`js/ui/court-pixel.js` / `js/ui/dribble-moves.js`）：spin 和 shamgod 中段去掉整块后脑勺和整图 `turnScale` 压扁，改用 `sideTurn` 驱动 3/4 侧脸：头部横向收窄、正面头像淡出，叠画单眼、鼻梁、耳朵、嘴和胡须；头带保留，护目镜不在背面出现。
+- **残影与速度线**（`js/ui/court-pixel.js`）：侧身时在身后叠两层半透明残影（朝反方向错开并横向拉伸 5%/10%）、脚底画旋转弧线、球旁拉速度线；侧身窗口约 0.1–0.15 秒，只覆盖转身中段。
+- **号码与手臂**：侧身时正面号码朝转身方向偏移并收窄；手臂前后分层，避免转身时挡脸或压成纸片。
+- **验证**：`court-motion-check.mjs` 更新为断言 spin/shamgod 中段 `sideTurn` 接近 1、球在身后且起终点回正，所有花式动作 `turnScale >= 0.88`；`npm test` 全套 13 项通过，`npm run build` 通过（13018 KB）；CDP 实机捕获 spin/shamgod 中段 3/4 侧脸、残影和转回正面。
 
 ## 2026-12-18 运球花式动作：变向、胯下、背后、转身、拜佛和后撤步
 

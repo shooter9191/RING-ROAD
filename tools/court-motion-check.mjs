@@ -828,9 +828,9 @@ console.log('✓ 速率档案、卡位防抽搐与空位快出手');
   assert.ok(seen.size >= 5, '花式动作有变化');
   for (const id of ['spin', 'shamgod']) {
     const s = sampleDribbleMove(id, 0.5, 1);
-    assert.ok(s.faceAway && s.turn === 1, `${id} 中段进入背身`);
-    assert.ok(s.ballBehind, `${id} 背身时球在身后`);
-    assert.ok(!sampleDribbleMove(id, 0, 1).faceAway && !sampleDribbleMove(id, 1, 1).faceAway, `${id} 起终点回到正面`);
+    assert.ok(s.sideTurn > 0.95 && s.turn === 1, `${id} 中段转到 3/4 侧身`);
+    assert.ok(s.ballBehind, `${id} 侧身时球在身后`);
+    assert.ok(sampleDribbleMove(id, 0, 1).sideTurn < 0.05 && sampleDribbleMove(id, 1, 1).sideTurn < 0.05, `${id} 起终点回到正面`);
   }
   console.log('✓ 运球花式动作库与选动作');
 }

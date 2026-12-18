@@ -63,13 +63,14 @@ const MOVES = {
     sample(u, hand) {
       const w = wave(u);
       const step = Math.sin(Math.PI * u * 2);
+      const side = u > 0.38 && u < 0.62 ? Math.sin(Math.PI * (u - 0.38) / 0.24) : 0;
       return {
         ball: [hand * 21 * Math.cos(Math.PI * u), arcY(u, 42, 2)],
         hipX: hand * 3.2 * Math.sin(Math.PI * u), hipY: 3.4 * w, lean: 0.1 * w,
         headDx: hand * 3.4 * step, headDy: -0.8 * w,
         footL: [7 * w - 8 * step, 0], footR: [-7 * w + 8 * step, 0],
-        faceAway: u > 0.28 && u < 0.72,
-        ballBehind: u > 0.28 && u < 0.72,
+        sideTurn: side,
+        ballBehind: u > 0.34 && u < 0.66,
         turn: 1,
       };
     },
@@ -126,12 +127,13 @@ const MOVES = {
     label: '山姆高德', bounces: 2, switches: [0.5], big: true,
     sample(u, hand) {
       const w = wave(u);
+      const side = u > 0.42 && u < 0.58 ? Math.sin(Math.PI * (u - 0.42) / 0.16) : 0;
       return {
         ball: [hand * 21 * Math.cos(Math.PI * u) - 26 * w, arcY(u, 42, 2)],
         hipX: hand * 2.6 * Math.sin(Math.PI * u), hipY: 2.8 * w, lean: 0.07 * w,
         headDx: -hand * 3 * w, headDy: 0,
         footL: [-4 * w, 0], footR: [4 * w, 0],
-        faceAway: u > 0.36 && u < 0.64,
+        sideTurn: side,
         ballBehind: u > 0.25 && u < 0.75,
         turn: 1,
       };
