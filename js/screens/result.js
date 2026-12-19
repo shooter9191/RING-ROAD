@@ -25,6 +25,8 @@ import {
 import { openChampionPaper } from '../ui/chain-paper.js';
 import { PLAN_BY_ID } from '../data/scouting.js';
 import { planImpactText } from '../sim/settle-game.js';
+import { OFF_TACTICS, DEF_TACTICS } from '../sim/engine.js';
+import { tacticLedgerLines } from '../sim/tactic-ledger.js';
 
 const ROUND_CN = ['首轮', '半决赛', '总决赛'];
 
@@ -214,6 +216,13 @@ export function render(host, app) {
     wrap.append(el('p.res-seed.res-plan-impact', {
       text: `我方本场部署：${active ? active.name : run.lastOurPlan} · ${planImpactText(run.lastPlanImpact)}`,
     }));
+  }
+  const ledgerLines = tacticLedgerLines(run.lastTacticLedger, { off: OFF_TACTICS, def: DEF_TACTICS }, { limit: 3 });
+  if (ledgerLines.length) {
+    const sec = el('details.report-info');
+    sec.append(el('summary', { text: '本场攻防账' }));
+    for (const line of ledgerLines) sec.append(el('p.res-ledger-line', { text: line }));
+    wrap.append(sec);
   }
   const newsItems = seasonNews(run).filter(n => n.tag !== '战绩' && n.tag !== '赛季' && n.tag !== '冠军');
   if (newsItems.length) {

@@ -665,6 +665,7 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
 #screen-result .ach.is-on b{color:#10262b;font-weight:800}
 #screen-result .ach.is-on span{color:#4c4636}
 #screen-result .res-seed{padding-bottom:12px !important;font-family:var(--rb-serif);font-size:13px !important;line-height:1.85 !important;color:#4c4636 !important}
+#screen-result .res-ledger-line{font-variant-numeric:tabular-nums}
 
 /* 其他纸面插入：赛季目标、徽章与尾注 */
 #screen-result .result .se-goal{

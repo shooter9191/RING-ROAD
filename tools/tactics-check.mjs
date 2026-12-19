@@ -3,9 +3,10 @@ import { POOL } from '../js/data/players.js';
 import { LEGEND_TEAMS } from '../js/data/league.js';
 import { newRun, autoLineup } from '../js/state.js';
 import { teamProfile } from '../js/sim/ratings.js';
-import { makeOpponent, createGame, simulateFull, setGamePlan, setMatchup, winner } from '../js/sim/engine.js';
-import { PLANS, PLAN_BY_ID, opponentTacticsFor, scoutReport, counterPlanFor, coachRead } from '../js/data/scouting.js';
+import { makeOpponent, createGame, simulateFull, setGamePlan, setMatchup, winner, MATRIX, OFF_TACTICS, DEF_TACTICS, nextQuarter } from '../js/sim/engine.js';
+import { PLANS, PLAN_BY_ID, opponentTacticsFor, scoutReport, counterPlanFor, coachRead, tacticEdge } from '../js/data/scouting.js';
 import { planImpactOf, planImpactText } from '../js/sim/settle-game.js';
+import { tacticLedgerOf, tacticLedgerLines } from '../js/sim/tactic-ledger.js';
 
 let failed = 0;
 function ok(name, cond, extra = '') {
@@ -97,6 +98,45 @@ ok('赛后部署影响统计可读', impact && impact.planId === 'pack-paint' &&
 const noPlan = makeGame(4242);
 simulateFull(noPlan);
 ok('没有部署时不伪造赛后影响', planImpactOf(noPlan) === null);
+
+// 攻防选择标签：进攻看自己命中倍率，防守看对手命中倍率（越低越好）
+ok('战术克制标签方向正确', tacticEdge('off', 'three', 'zone', MATRIX).verdict === 'good'
+  && tacticEdge('off', 'iso', 'double', MATRIX).verdict === 'bad'
+  && tacticEdge('off', 'balanced', 'man', MATRIX).verdict === 'flat'
+  && tacticEdge('def', 'zone', 'paint', MATRIX).verdict === 'good'
+  && tacticEdge('def', 'double', 'paint', MATRIX).verdict === 'bad');
+
+// 攻防账：每个球权按当时我方战术记账，不抽随机数，总数与 box 对得上
+const ledgerGame = makeGame(555, PLAN_BY_ID['run-and-gun']);
+simulateFull(ledgerGame);
+const ledger = tacticLedgerOf(ledgerGame);
+const offRows = Object.values(ledger.off || {});
+const defRows = Object.values(ledger.def || {});
+const sum = (rows, key) => rows.reduce((s, r) => s + (r[key] || 0), 0);
+ok('攻防账同时记录进攻与防守战术', offRows.length > 0 && defRows.length > 0
+  && sum(offRows, 'poss') > 0 && sum(defRows, 'poss') > 0);
+ok('攻防账与球权结果一致', sum(offRows, 'pts') === ledgerGame.score.us
+  && sum(defRows, 'pts') === ledgerGame.score.them
+  && sum(offRows, 'fga') === ledgerGame.rosters.us.reduce((s, p) => s + (ledgerGame.box[p.id]?.fga || 0), 0));
+ok('攻防账可读且没有空战术名', (() => {
+  const lines = tacticLedgerLines(ledger, { off: OFF_TACTICS, def: DEF_TACTICS }, { limit: 5 });
+  return lines.length > 0
+    && lines.every((l) => l.includes('回合') && (l.includes('得') || l.includes('丢')) && !l.includes('undefined'));
+})(), JSON.stringify(tacticLedgerLines(ledger, { off: OFF_TACTICS, def: DEF_TACTICS }, { limit: 2 })));
+
+// 同种子同部署：攻防账内容完全一致（记账不消耗随机数）
+const ledgerGame2 = makeGame(555, PLAN_BY_ID['run-and-gun']);
+simulateFull(ledgerGame2);
+ok('记账不改变比赛结果也不引入随机', JSON.stringify(ledger) === JSON.stringify(tacticLedgerOf(ledgerGame2))
+  && ledgerGame.score.us === ledgerGame2.score.us && ledgerGame.score.them === ledgerGame2.score.them);
+
+// 对手变阵：nextQuarter 需要记录变化；先跑一节，再看下一节的确定性调整
+const changeGame = makeGame(999);
+changeGame.score.us = 40; changeGame.score.them = 55;
+nextQuarter(changeGame);
+const expectedChange = opponentTacticsFor(changeGame.oppPlanId, -15, null);
+ok('节间对手变阵会留下可播报的变化', changeGame.oppTacticChange?.changed === true
+  && changeGame.tactics.them.off === expectedChange.off && changeGame.tactics.them.def === expectedChange.def);
 
 if (failed) {
   console.error(`\n${failed} 项失败`);

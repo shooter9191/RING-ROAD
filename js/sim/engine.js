@@ -12,6 +12,7 @@ import { POS_ORDER, positionsOf } from './ratings.js';
 import { homeMarketBoost, teamBuff, playerFormBuff } from './social.js';
 import { opponentPlanFor, opponentTacticsFor } from '../data/scouting.js';
 import { attackRoleOf } from './roles.js';
+import { tacticSnapshot, recordTacticPossession, resetQuarterLedger } from './tactic-ledger.js';
 
 export const OFF_TACTICS = [
   { id: 'balanced', name: '内外结合', short: '平衡', desc: '该打哪打哪，不吃亏也不赚。' },
@@ -424,8 +425,12 @@ function isClutchTime(game) {
 /* ---------------------------------------------------------------- 单次球权 */
 
 function simPossession(game, side, r) {
+  const before = tacticSnapshot(game, side);
   const ev = simPossessionCore(game, side, r);
-  if (ev) ev.seq = possessionSequence(game, side, ev);
+  if (ev) {
+    recordTacticPossession(game, side, before);
+    ev.seq = possessionSequence(game, side, ev);
+  }
   return ev;
 }
 
@@ -835,10 +840,16 @@ export function nextQuarter(game) {
     }
   }
   // 对手按隐藏计划和当前比分做确定性调整：临场与快进同一条路
+  game.oppTacticChange = null;
   if (game.oppPlanId) {
+    const from = { off: game.tactics.them.off, def: game.tactics.them.def };
     const t = opponentTacticsFor(game.oppPlanId, game.score.us - game.score.them, game.plan?.id || null);
     game.tactics.them = { ...game.tactics.them, off: t.off, def: t.def };
+    if (from.off !== t.off || from.def !== t.def) {
+      game.oppTacticChange = { changed: true, from, to: { off: t.off, def: t.def } };
+    }
   }
+  resetQuarterLedger(game);
 }
 
 export function substitute(game, side, outId, inId) {

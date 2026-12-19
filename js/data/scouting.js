@@ -155,6 +155,17 @@ export function opponentTacticsFor(planId, diff = 0, ourPlanId = null) {
   return base;
 }
 
+// 克制表上的走向：进攻看命中倍率，防守看对手命中倍率（越低越好）。
+export function tacticEdge(kind, ourId, oppId, matrix) {
+  const mod = kind === 'off' ? matrix?.[ourId]?.[oppId] : matrix?.[oppId]?.[ourId];
+  if (typeof mod !== 'number') return { mod: 1, verdict: 'flat', label: '一般' };
+  const good = kind === 'off' ? mod >= 1.02 : mod <= 0.98;
+  const bad = kind === 'off' ? mod <= 0.98 : mod >= 1.02;
+  if (good) return { mod, verdict: 'good', label: '克制' };
+  if (bad) return { mod, verdict: 'bad', label: '被克' };
+  return { mod, verdict: 'flat', label: '一般' };
+}
+
 /** 教练组解读：低等级会看错；高等级候选更少、更准。确定性，可重放。 */
 export function coachRead(planId, seed, level = 0) {
   const staff = COACH_LEVELS[Math.max(0, Math.min(COACH_LEVELS.length - 1, Number(level) || 0))];

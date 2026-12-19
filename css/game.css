@@ -201,6 +201,12 @@
 }
 .tb-pick:hover{color:var(--text);border-color:var(--dim2)}
 .tb-pick.is-on{color:var(--amber2);border-color:color-mix(in srgb,var(--amber) 45%,transparent);background:rgba(242,178,60,.08)}
+.tb-pick,.tp{display:inline-flex;align-items:center;gap:4px}
+.tp-edge,.tb-edge{font-family:var(--f-mono);font-size:9px;line-height:1;padding:2px 4px;border:1px solid currentColor;font-weight:500;white-space:nowrap}
+.tp-edge.is-good,.tb-edge.is-good{color:#6fd39a;border-color:rgba(111,211,154,.45);background:rgba(111,211,154,.1)}
+.tp-edge.is-bad,.tb-edge.is-bad{color:#ff927f;border-color:rgba(255,146,127,.45);background:rgba(255,146,127,.1)}
+.tp-edge.is-flat,.tb-edge.is-flat{color:var(--dim2);border-color:rgba(150,170,170,.28)}
+.break-ledger p{margin:3px 0 0;font-size:11px;line-height:1.55;color:var(--dim)}
 .tac-matrix{border-collapse:collapse;font-size:11.5px;width:100%}
 .tac-matrix th{
   font-family:var(--f-mono);font-size:9.5px;letter-spacing:.06em;color:var(--dim2);

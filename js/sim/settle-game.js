@@ -4,6 +4,7 @@ import { winner } from './engine.js';
 import { goalFeedback } from './season-goals.js';
 import { recordAlmanacGame } from './almanac.js';
 import { consumeGameBuffs } from './social.js';
+import { tacticLedgerOf } from './tactic-ledger.js';
 
 /** 赛后把本场部署的实际结果记下来，给结算页看：不看模型预测，看场上真发生了什么 */
 export function planImpactOf(game) {
@@ -44,6 +45,7 @@ export function settleGame(run, game, fixture) {
   run.lastOppPlan = game.oppPlanId || null;
   run.lastOurPlan = game.plan?.id || null;
   run.lastPlanImpact = planImpactOf(game);
+  run.lastTacticLedger = tacticLedgerOf(game);
   const won = winner(game) === 'us';
   const { us, them } = game.score;
   const stat = run.stats ||= {};
