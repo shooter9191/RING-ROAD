@@ -58,7 +58,7 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
 :is(#screen-draft,#screen-result,#screen-stats,#screen-codex,#screen-almanac,#screen-social,#screen-changelog) .appbar .team-badge{
   border-radius:2px !important;border:1px solid #10262b !important;box-shadow:2px 2px 0 #b23926 !important;
 }
-:is(#screen-draft,#screen-result,#screen-stats,#screen-codex,#screen-almanac,#screen-social,#screen-changelog) .appbar .team-badge span{color:var(--team-ink,#fff) !important}
+:is(#screen-draft,#screen-result,#screen-stats,#screen-codex,#screen-almanac,#screen-social,#screen-changelog) .appbar .appbar-brand .team-badge span{color:var(--team-ink,#fff) !important}
 :is(#screen-draft,#screen-result,#screen-stats,#screen-codex,#screen-almanac,#screen-social,#screen-changelog) .appbar .appbar-brand b{
   font-family:var(--rb-serif);font-weight:900;color:#10262b !important;font-size:16px;letter-spacing:.06em;
 }
