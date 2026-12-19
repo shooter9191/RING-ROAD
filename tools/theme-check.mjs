@@ -5,7 +5,7 @@ import { SYSTEMS } from '../js/data/systems.js';
 import { formation } from '../js/ui/formation.js';
 
 const vars = {};
-const root = { dataset: {}, style: { setProperty: (key, value) => { vars[key] = value; } } };
+const root = { dataset: {}, style: { setProperty: (key, value) => { vars[key] = value; }, removeProperty: (key) => { delete vars[key]; } } };
 globalThis.document = { documentElement: root, createElement: () => ({ setAttribute() {} }) };
 
 for (const palette of PALETTES) {
@@ -16,6 +16,7 @@ for (const palette of PALETTES) {
   assert.match(vars['--rb-team-soft'], /^rgba\(/);
   assert.ok(['team', 'gold'].includes(root.dataset.teamAccent));
   assert.equal(vars['--amber'], vars['--rb-team']);
+  assert.equal(vars['--rb-gold'], vars['--rb-team']);
   assert.match(vars['--amber2'], /^#[a-f0-9]{6}$/i);
   assert.ok(!Object.values(vars).some(v => v.includes('NaN')));
 }
