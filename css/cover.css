@@ -46,6 +46,7 @@
   letter-spacing:.23em
 }
 .cover-kicker i{width:32px;height:15px;background:repeating-linear-gradient(90deg,var(--amber) 0 7px,transparent 7px 11px);transform:skew(-25deg)}
+.cover-ver{margin-left:auto;flex:none;padding:2px 8px;border:1px solid color-mix(in srgb,var(--amber) 45%,transparent);border-radius:999px;color:var(--amber2);font:600 11px/1.5 var(--f-mono);letter-spacing:.08em;white-space:nowrap}
 #screen-title .hero-title{
   display:block;position:relative;margin:14px 0 0 -.045em;padding:0 0 .22em;
   font:1000 clamp(76px,8.85vw,175px)/1.16 var(--f-body);

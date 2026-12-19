@@ -190,7 +190,9 @@ function paint(host, app, tab = '动态', selected) {
   }));
   if (social.next) {
     const stars = social.next.starSlots - social.tier.starSlots;
-    fans.append(el('b.media-boost', { text: `升级后　工资帽 +$1M　${stars ? '球星来投 +1 人' : '签约折扣多 1%'}` }));
+    fans.append(el('b.media-boost', {
+      html: `升级后　<span class="nb">工资帽 +$1M</span>　<span class="nb">${stars ? '球星来投 +1 人' : '签约折扣多 1%'}</span>`,
+    }));
   }
   const details = el('section.soc-sec');
   details.append(el('p.soc-marketline', {

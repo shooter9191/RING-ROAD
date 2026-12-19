@@ -22,6 +22,17 @@ npm run deploy   # 构建 + wrangler 直传到生产（需要 CLOUDFLARE_API_TOK
 npm run backup:kv# 备份线上三张榜到 docs/kv-backup-*.json
 ```
 
+## 更新日志与版本号（每次改完都要做）
+
+改完任何玩家可见的内容，必须把记录和版本一起更新；漏写不算完成。
+
+1. 在 `js/data/changelog.js` 的 `UPDATES` **顶部**新增一条，字段：`date`、`tag`、`version`、`title`、`summary`、`details`。旧记录只留不改，不重排、不重编号。
+2. 版本号规则：第一条更新是 `0.1.0`。**大改**（新玩法 / 新模式、长期新系统、画面或引擎大换代、重大规则或内容包）升第二位并清零第三位（如 `0.24.2` → `0.25.0`）；**其余**新功能、页面、动画、数值调整、视觉细化和修复都只升第三位（如 `0.24.2` → `0.24.3`）。拿不准按小改算。
+3. 同步三处：`js/data/version.js` 的 `APP_VERSION`、`package.json` 的 `version`、`js/data/changelog.js` 最新一条的 `version`，三者必须相同。
+4. 在 `CHANGELOG.md` 顶部补一节，和 `js/data/changelog.js` 的内容对应。
+5. 顺序：`UPDATES` 是新在上，同一天内最新在最前；校验脚本按日期从旧到新、同一天按原记录倒序还原真实顺序，不要简单整个反转。
+6. 提交前跑 `npm test`（含 `tools/version-check.mjs`，检查版本连续和同步）和 `npm run build`。校验报错先修，不要绕过或删掉。
+
 ## 硬约束（改之前先知会）
 
 1. **没有构建工具链**：原生 ES module + 纯 CSS，不要引入 webpack / vite / React / TypeScript。

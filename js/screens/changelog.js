@@ -1,6 +1,7 @@
 // 更新日志：从第一版到现在的所有更新，点开看细节。
 import { el } from '../ui/dom.js';
 import { UPDATES } from '../data/changelog.js';
+import { APP_VERSION } from '../data/version.js';
 
 /** 同一天的多条更新并成一组；保持 UPDATES 原顺序，跨数组位置也能并回来。 */
 export function groupUpdatesByDay(list = UPDATES) {
@@ -32,6 +33,9 @@ export function render(host, app) {
   wrap.append(el('h1', { text: '更新日志' }));
   const days = groupUpdatesByDay(UPDATES);
   wrap.append(el('p.cl-sub', { text: `共 ${days.length} 天 · ${UPDATES.length} 条更新 · 同一天的更新已合并，点开查看当天全部` }));
+  const now = el('p.cl-now');
+  now.append(el('span', { text: '当前版本' }), el('b', { text: `v${APP_VERSION}` }));
+  wrap.append(now);
 
   const list = el('div.cl-list');
   days.forEach((g, i) => {
@@ -54,6 +58,7 @@ export function render(host, app) {
       const pieceHead = el('div.cl-piece-head');
       pieceHead.append(el('span.cl-piece-no', { text: String(n + 1).padStart(2, '0') }));
       pieceHead.append(el('span.cl-tag', { text: u.tag }));
+      if (u.version) pieceHead.append(el('span.cl-ver', { text: `v${u.version}` }));
       pieceHead.append(el('h3', { text: u.title }));
       piece.append(pieceHead);
       piece.append(el('p.cl-piece-brief', { text: u.summary }));
