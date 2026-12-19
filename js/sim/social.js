@@ -79,9 +79,9 @@ function coreSalaryIds(run) {
   return new Set((run?.roster || []).slice().sort((a, b) => (b.price || 0) - (a.price || 0)).slice(0, 3).map((p) => p.id));
 }
 
-export function salaryCutEligibility(run, p) {
+export function salaryCutEligibility(run, p, { ignorePhase = false } = {}) {
   if (!p) return { ok: false, reason: '不在名单里' };
-  if (run?.phase !== 'offseason') return { ok: false, reason: '降薪谈判只在休赛期开放' };
+  if (!ignorePhase && run?.phase !== 'offseason') return { ok: false, reason: '降薪谈判只在休赛期开放' };
   if (!(Number(p.contract) >= 1)) return { ok: false, reason: '合同年请走续约，不能重复降薪' };
   if (!(Number(p.price) > 0)) return { ok: false, reason: '薪资太低，不用谈' };
   if (!coreSalaryIds(run).has(p.id) && overallOf(p.r) < 86) return { ok: false, reason: '只谈队内薪资前三或核心球员' };

@@ -1702,9 +1702,9 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
   font-family:var(--rb-serif);font-weight:800;font-size:13.5px;line-height:1.6;letter-spacing:.03em;color:#7a5416 !important;
 }
 
-/* 三栏报页标签 */
+/* 四栏报页标签 */
 #screen-social .media-tabs{
-  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:14px 0 14px;border-bottom:1px solid #10262b;background:transparent;
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:14px 0 14px;border-bottom:1px solid #10262b;background:transparent;
 }
 #screen-social .media-tabs button{
   position:relative;min-height:48px;padding:6px 4px 9px;border:0;border-radius:0;background:transparent !important;box-shadow:none !important;color:#5d5645 !important;
@@ -1715,9 +1715,37 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
 #screen-social .media-tabs button[aria-pressed="true"]{
   color:#10262b !important;font-weight:900;background:linear-gradient(180deg,rgba(255,252,244,0),rgba(178,57,38,.08)) !important;box-shadow:inset 0 -4px 0 #b23926 !important;
 }
+#screen-social .media-tab-badge{
+  display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;margin-left:4px;
+  border-radius:9px;background:#b23926;color:#fff7e8;font-family:var(--rb-num);font-size:11px;font-weight:800;line-height:1;letter-spacing:0;vertical-align:1px;
+}
+#screen-social .media-tab-note{
+  display:inline-block;margin-left:4px;font-family:var(--rb-sans);font-size:10px;font-weight:600;line-height:1.2;letter-spacing:0;color:#7a6a52;vertical-align:1px;
+}
 #screen-social button:focus-visible,#screen-social summary:focus-visible,#screen-social select:focus-visible,#screen-social a:focus-visible{
   outline:2px solid #10262b !important;outline-offset:2px !important;box-shadow:0 0 0 5px #f3d28c !important;
 }
+
+/* 降薪谈判入口与状态：页签、摘要条、球市页卡片和谈判台共用同一套信息 */
+#screen-social .soc-nego-strip{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:9px 11px;
+  border:1px solid rgba(16,38,43,.26);border-left:4px solid #b23926;background:rgba(255,250,238,.58);
+}
+#screen-social .soc-nego-strip p{margin:0;flex:1;min-width:0;font-family:var(--rb-sans);font-size:12.5px;line-height:1.6;color:#3f3a2d}
+#screen-social .soc-nego-strip b{font-family:var(--rb-serif);font-weight:800;color:#10262b}
+#screen-social .soc-nego-strip .btn{flex:none;min-height:40px;padding:5px 12px;white-space:nowrap;border-radius:0}
+#screen-social .soc-nego-card{
+  display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:8px 10px;margin:12px 0 0;padding:11px 12px;
+  border:1px solid rgba(16,38,43,.24);border-left:3px solid #b23926;background:rgba(255,250,238,.42);
+}
+#screen-social .soc-nego-card b{flex:1 1 100%;font-family:var(--rb-serif);font-size:14px;font-weight:800;line-height:1.5;color:#10262b}
+#screen-social .soc-nego-card p{flex:1 1 190px;margin:0;font-family:var(--rb-sans);font-size:12px;line-height:1.7;color:#3f3a2d}
+#screen-social .soc-nego-card .btn{flex:none;min-height:40px;padding:5px 12px;white-space:nowrap;border-radius:0}
+#screen-social .soc-nego-status{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:10px 0 0}
+#screen-social .soc-nego-stat{display:flex;flex-direction:column;gap:2px;min-width:0;padding:8px 9px;border:1px solid rgba(16,38,43,.2);background:rgba(255,250,238,.46)}
+#screen-social .soc-nego-stat span{font-family:var(--rb-sans);font-size:11px;line-height:1.5;color:#5d5645;white-space:nowrap}
+#screen-social .soc-nego-stat b{font-family:var(--rb-num);font-size:18px;line-height:1.25;color:#10262b}
+
 
 /* 使用说明 */
 #screen-social .soc-guide{

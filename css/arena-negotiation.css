@@ -320,7 +320,7 @@
 
 #screen-social .soc-sec .soc-cut-controls {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   column-gap: 9px;
   width: 100%;
@@ -365,13 +365,14 @@
 }
 
 #screen-social .soc-sec .soc-cut-val {
-  min-width: 42px;
+  min-width: 104px;
   padding: 0;
-  text-align: center;
-  font: 800 19px/1 var(--rb-num);
-  letter-spacing: .03em;
+  text-align: right;
+  font: 700 12px/1.35 var(--rb-sans);
+  letter-spacing: 0;
   color: #9a2f22;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 #screen-social .soc-sec .soc-cut-controls .btn {
@@ -454,8 +455,8 @@
   }
   #screen-offseason .soc-sec > .market-list .market-bio b { font-size: 16.5px; }
   #screen-offseason .soc-sec > .market-list .market-bio > span { font-size: 11.5px; }
-  #screen-offseason .soc-cut-controls .btn { height: 42px; min-height: 42px; padding: 0 14px; }
-  #screen-offseason .soc-cut-range { height: 38px; }
+  #screen-offseason .soc-cut-controls .btn { height: 44px; min-height: 44px; padding: 0 14px; }
+  #screen-offseason .soc-cut-range { height: 44px; }
 
   #screen-social .soc-sec > .market-list > .market-player {
     grid-template-columns: minmax(0, 1fr);
@@ -464,18 +465,19 @@
     padding: 15px 3px 16px;
   }
   #screen-social .soc-sec > .market-list .market-bio b { font-size: 17.5px; }
-  #screen-social .soc-sec .soc-cut-controls .btn { height: 42px; min-height: 42px; padding: 0 14px; }
-  #screen-social .soc-sec .soc-cut-range { height: 38px; }
+  #screen-social .soc-sec .soc-cut-controls .btn { height: 44px; min-height: 44px; padding: 0 14px; }
+  #screen-social .soc-sec .soc-cut-range { height: 44px; }
+  #screen-social .soc-sec > .soc-offer .btn { height: 44px; min-height: 44px; }
 }
 
 @media (max-width: 370px) {
   #screen-offseason .soc-cut-controls,
   #screen-social .soc-sec .soc-cut-controls {
-    grid-template-columns: minmax(0, 1fr) 34px auto;
-    column-gap: 7px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 6px;
   }
   #screen-offseason .soc-cut-val,
-  #screen-social .soc-sec .soc-cut-val { min-width: 34px; font-size: 18px; }
+  #screen-social .soc-sec .soc-cut-val { min-width: 92px; font-size: 11px; }
   #screen-offseason .soc-cut-controls .btn,
-  #screen-social .soc-sec .soc-cut-controls .btn { padding: 0 12px; }
+  #screen-social .soc-sec .soc-cut-controls .btn { padding: 0 10px; }
 }
