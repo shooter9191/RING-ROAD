@@ -92,4 +92,4 @@ function size(dir) {
 }
 
 console.log('已生成 dist/ ，总大小 ' + (size(DIST) / 1024).toFixed(0) + ' KB');
-console.log('部署命令：node tools/../.tools/cf/node_modules/wrangler/bin/wrangler.js pages deploy dist --project-name ring-road');
+console.log('发布命令：npm run release（先同步远端 → 测试 → 构建 → 上传生产与预览 → 校验线上）');

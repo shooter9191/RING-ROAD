@@ -18,9 +18,15 @@
 npm run dev      # 本地起服务 → http://localhost:5178
 npm test         # 回归：300 场冒烟 + 8 季王朝闭环（必须全绿）
 npm run build    # 构建 dist/（带护栏，样式/脚本被写空会中止）
-npm run deploy   # 构建 + wrangler 直传到生产（需要 CLOUDFLARE_API_TOKEN）
+npm run release:sync # 开工先查并同步 GitHub main；多人提交不会漏
+npm run check:release # 只读查看本地 / GitHub main / 上次发布基线
+npm run release  # 一条命令发布：核对基线 → 测试 → 构建 → GitHub main → 生产+预览 → 线上哈希校验
 npm run backup:kv# 备份线上三张榜到 docs/kv-backup-*.json
 ```
+
+不要再用裸 `git push` / `wrangler pages deploy` 发版。它们会跳过「线上版本必须包含远端最新提交」的检查。
+`npm run deploy` 等同 `npm run release`；`deploy:prod` / `deploy:preview` 只用于明确只发一端。
+若 `release:sync` 报本地与远端都有改动，不能强推或覆盖，必须先人工合并再发布。详见 `docs/DEPLOY.md`。
 
 ## 更新日志与版本号（每次改完都要做）
 
