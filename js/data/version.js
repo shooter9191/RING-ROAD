@@ -1,3 +1,3 @@
 // 当前版本号：与 package.json 和更新日志最新一条保持一致。
 // 规则：第一条更新是 0.1.0；新玩法/新系统升第二位并清零第三位；修复/小改升第三位。
-export const APP_VERSION = '0.65.2';
+export const APP_VERSION = '0.24.2';
