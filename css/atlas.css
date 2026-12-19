@@ -59,7 +59,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 
 /* 按钮：金是动作，不是散景 */
 .btn{border-radius:2px;font-family:var(--rb-sans);font-weight:700;letter-spacing:.03em;transition:background .16s ease,border-color .16s ease,color .16s ease,transform .16s ease}
-.btn-primary{background:linear-gradient(180deg,#ffd98a 0%,var(--rb-gold) 56%,#e6a33a 100%)!important;color:var(--rb-on-gold)!important;border-color:var(--rb-gold-hi)!important;box-shadow:0 8px 24px -12px rgba(247,186,70,.72),inset 0 1px 0 rgba(255,255,255,.45)!important;font-weight:800!important;text-shadow:0 1px 0 rgba(255,255,255,.25)}
+.btn-primary{background:linear-gradient(180deg,var(--rb-gold-hi) 0%,var(--rb-gold) 56%,var(--rb-gold-deep) 100%)!important;color:var(--rb-on-gold)!important;border-color:var(--rb-gold-hi)!important;box-shadow:0 8px 24px -12px rgba(247,186,70,.72),inset 0 1px 0 rgba(255,255,255,.45)!important;font-weight:800!important;text-shadow:0 1px 0 rgba(255,255,255,.25)}
 .btn-primary:hover{filter:brightness(1.06);transform:translateY(-1px)}
 .btn-primary svg,.btn-primary i{color:var(--rb-on-gold)}
 .btn-outline{background:rgba(4,22,29,.32)!important;border-color:rgba(244,232,207,.32)!important;color:var(--rb-ivory)!important;backdrop-filter:blur(4px)}
