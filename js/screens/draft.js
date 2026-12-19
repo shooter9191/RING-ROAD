@@ -4,7 +4,7 @@ import { el, toast, rng } from '../ui/dom.js';
 import { hashStr } from '../ui/hash.js';
 import { blindCard } from '../ui/cards.js';
 import { appBar, money } from '../ui/chrome.js';
-import { POOL } from '../data/players.js';
+import { ALL_PLAYERS, personIdOf } from '../data/player-editions.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { overallOf, POS_CN, gateProgress, posLabel, identityClue } from '../sim/ratings.js';
 import { draftBudget } from '../sim/draft-budget.js';
@@ -32,7 +32,7 @@ export function render(host, app) {
   }
   if (run.phase === 'system') { app.go('system'); return; }
   if (run.phase !== 'draft') { app.go(run.phase === 'lineup' ? 'lineup' : 'season'); return; }
-  if (!run.draft.hand.length) dealHand(run, POOL);
+  if (!run.draft.hand.length) dealHand(run, ALL_PLAYERS);
   selected = -1;
   paint(host, app);
 }
@@ -151,17 +151,17 @@ function handColumn(run, host, app) {
 
   const hand = el('div.hand');
   run.draft.hand.forEach((card, i) => {
-    const p = POOL.find((x) => x.id === card.pid);
+    const p = ALL_PLAYERS.find((x) => x.id === card.pid);
     if (!p) return;
     const node = blindCard({
       price: card.price,
       pos: posLabel(p),
       num: free ? p.num : null,
       name: free ? p.cn : undefined,
-      photo: free ? PLAYER_PHOTOS[p.id] : undefined,
+      photo: free ? (PLAYER_PHOTOS[personIdOf(p)] || PLAYER_PHOTOS[p.id]) : undefined,
       team: (free ? POSITION_COLORS[p.pos] : SCOUT_COLORS[card.scout.dim]) || '#586478',
       scout: free ? `综合 <b>${Math.round(overallOf(p.r) * 10) / 10}</b>` : card.scout.html,
-      clue: free ? `#${p.num} · ${p.peak}` : (card.clueVerified && card.clueTruth ? card.clueTruth : card.clue),
+      clue: free ? [`#${p.num}`, p.peak, p.edition?.short || '经典'].filter(Boolean).join(' · ') : (card.clueVerified && card.clueTruth ? card.clueTruth : card.clue),
       clueSource: free ? '' : card.clueSource,
       clueTrust: free ? '' : card.clueTrust,
       clueVerified: free ? false : card.clueVerified,
@@ -204,7 +204,7 @@ function handColumn(run, host, app) {
   const rr = el('button.btn.btn-outline', { html: `换一批 <span class="sub">剩 ${run.draft.rerolls}</span>` });
   rr.disabled = run.draft.rerolls <= 0;
   rr.onclick = () => {
-    if (!reroll(run, POOL)) {
+    if (!reroll(run, ALL_PLAYERS)) {
       toast('这个位置没有其他候选了，已保留换牌次数');
       return;
     }
@@ -255,7 +255,7 @@ function paintPickBar(host, app) {
   }
 
   const card = run.draft.hand[selected];
-  const p = POOL.find((x) => x.id === card.pid);
+  const p = ALL_PLAYERS.find((x) => x.id === card.pid);
   const budget = draftBudget(run, card.price);
   const info = el('div.pickbar-info');
   info.append(el('strong', { text: free ? p.cn : `${slot.label} · 候选 ${serial(selected)}` }));
@@ -324,7 +324,7 @@ function paintPickBar(host, app) {
   const btn = el('button.btn.btn-primary.btn-xl', { text: `签下 · ${amount(card.price)}` });
   btn.disabled = bad;
   btn.onclick = () => {
-    const res = pickCard(run, POOL, selected);
+    const res = pickCard(run, ALL_PLAYERS, selected);
     if (!res.ok) { toast(res.msg, 'bad'); return; }
     saveState(run);
     toast(free ? `${res.slot.label}：签下 ${res.player.cn}` : `${res.slot.label} 已签下 · ${ROLE_CN[role]}档`, 'good');

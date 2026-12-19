@@ -16,6 +16,7 @@ import {
 import { markBadge } from '../data/badges.js';
 import { submitDaily } from '../ui/online.js';
 import { loadNick } from '../ui/player.js';
+import { editionShort } from '../data/player-editions.js';
 import { recordDaily } from '../ui/daily.js';
 import { advanceSocialSeason, marketSummary, capLimit, fmtFans, postSeasonWrap } from '../sim/social.js';
 import { seasonNews } from '../sim/news.js';
@@ -24,6 +25,9 @@ import {
 } from '../data/chain-rewards.js';
 import { openChampionPaper } from '../ui/chain-paper.js';
 import { PLAN_BY_ID } from '../data/scouting.js';
+import { planImpactText } from '../sim/settle-game.js';
+import { OFF_TACTICS, DEF_TACTICS } from '../sim/engine.js';
+import { tacticLedgerLines } from '../sim/tactic-ledger.js';
 
 const ROUND_CN = ['首轮', '半决赛', '总决赛'];
 
@@ -208,6 +212,19 @@ export function render(host, app) {
   if (run.lastOppPlan && PLAN_BY_ID[run.lastOppPlan]) {
     wrap.append(el('p.res-seed', { text: `对手本场隐藏计划：${PLAN_BY_ID[run.lastOppPlan].name}` }));
   }
+  if (run.lastOurPlan && run.lastPlanImpact) {
+    const active = PLAN_BY_ID[run.lastOurPlan];
+    wrap.append(el('p.res-seed.res-plan-impact', {
+      text: `我方本场部署：${active ? active.name : run.lastOurPlan} · ${planImpactText(run.lastPlanImpact)}`,
+    }));
+  }
+  const ledgerLines = tacticLedgerLines(run.lastTacticLedger, { off: OFF_TACTICS, def: DEF_TACTICS }, { limit: 3 });
+  if (ledgerLines.length) {
+    const sec = el('details.report-info');
+    sec.append(el('summary', { text: '本场攻防账' }));
+    for (const line of ledgerLines) sec.append(el('p.res-ledger-line', { text: line }));
+    wrap.append(sec);
+  }
   const newsItems = seasonNews(run).filter(n => n.tag !== '战绩' && n.tag !== '赛季' && n.tag !== '冠军');
   if (newsItems.length) {
     const sec = el('section.res-news');
@@ -233,6 +250,7 @@ export function render(host, app) {
     c.append(playerFace(p, { cls: 'result-face', num: false }));
     c.append(el('span', { text: posLabel(p) + '  #' + p.num }));
     c.append(el('b', { text: p.cn }));
+    if (editionShort(p)) c.append(el('span.edition-tag', { text: editionShort(p) }));
     c.append(el('em', { text: `$${p.price}M` }));
     row.append(c);
   }

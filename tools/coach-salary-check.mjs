@@ -120,6 +120,10 @@ function salaryRun(over = {}) {
   assert.equal(info.capPct, 0.15, '冠军核心在最高档可到 15%');
   assert.equal(info.slots, 2);
   assert.equal(salaryCutEligibility(run, run.roster[3]).ok, false, '低薪非核心不能谈');
+  const inSeason = salaryRun({ phase: 'season' });
+  const corePotential = inSeason.roster.filter((p) => salaryCutEligibility(inSeason, p, { ignorePhase: true }).ok);
+  assert.ok(corePotential.length >= 1, '赛季中也能预告休赛期候选人');
+  assert.equal(salaryCutEligibility(inSeason, corePotential[0]).ok, false, '赛季中默认仍不能实际谈判');
   const p = run.roster[0];
   const w = salaryWillingness(run, p);
   assert.ok(w.acceptPct > 0 && w.acceptPct <= info.capPct);

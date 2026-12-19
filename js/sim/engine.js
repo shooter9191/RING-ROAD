@@ -11,6 +11,9 @@ import { hashStr } from '../ui/hash.js';
 import { POS_ORDER, positionsOf } from './ratings.js';
 import { homeMarketBoost, teamBuff, playerFormBuff } from './social.js';
 import { opponentPlanFor, opponentTacticsFor } from '../data/scouting.js';
+import { attackRoleOf } from './roles.js';
+import { personIdOf, playerName } from '../data/player-editions.js';
+import { tacticSnapshot, recordTacticPossession, resetQuarterLedger } from './tactic-ledger.js';
 
 export const OFF_TACTICS = [
   { id: 'balanced', name: '内外结合', short: '平衡', desc: '该打哪打哪，不吃亏也不赚。' },
@@ -118,18 +121,18 @@ export function makeOpponent(team, pool, seed) {
   const r = rng(seed);
   const names = (team.five || []).slice(0, 8);
   const base = (team.off + team.def) / 2;
-  const usedIds = new Set();
+  const usedPersons = new Set();
   const players = [];
   for (let i = 0; i < 8; i++) {
-    // 同一个人不能占两个位置：已经被用过的名字当没找到处理
-    let found = pool.find((p) => p.en === names[i] && !usedIds.has(p.id));
-    if (found) usedIds.add(found.id);
+    // 同一个人不能占两个位置（不同时期版本也算同一个人）
+    let found = pool.find((p) => p.en === names[i] && !usedPersons.has(personIdOf(p)));
+    if (found) usedPersons.add(personIdOf(found));
     const slotPos = POS_ORDER[Math.min(4, i)];
     // 名字对不上就按位置从池子里挑一个没用过的真人——别再叫「角色球员 N」
     if (!found) {
-      const cands = pool.filter((p) => positionsOf(p).includes(slotPos) && !usedIds.has(p.id) && p.overall >= base - 12);
+      const cands = pool.filter((p) => positionsOf(p).includes(slotPos) && !usedPersons.has(personIdOf(p)) && p.overall >= base - 12 && !p.edition?.estimated);
       const alt = cands.length ? cands[Math.floor(r() * cands.length)] : null;
-      if (alt) { found = alt; usedIds.add(alt.id); }
+      if (alt) { found = alt; usedPersons.add(personIdOf(alt)); }
     }
     const drift = i === 0 ? 0 : i < 5 ? -8 : -13;
     const jitter = () => (r() - 0.5) * 5;
@@ -147,9 +150,10 @@ export function makeOpponent(team, pool, seed) {
       id: 'o' + i,
       // 比赛用席位编号隔离同名对手，美术资源用原始球员编号。
       sourceId: found?.id, faceId: found?.faceId,
+      personId: found ? personIdOf(found) : undefined,
       en: found?.en,
       era: found?.era,
-      cn: found ? found.cn : `角色球员 ${i + 1}`,
+      cn: found ? playerName(found) : `角色球员 ${i + 1}`,
       pos: found ? found.pos : slotPos, altPos: found?.altPos,
       r: dims,
       num: found ? found.num : 5 + i * 3,
@@ -187,7 +191,7 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
   const r = rng(seed);
   // 对手的隐藏赛前计划：同一场重开和快进都算出同一个，不消耗比赛随机数
   const oppPlan = opponentPlanFor(seed, opponent.style || '磨');
-  const oppStart = opponentTacticsFor(oppPlan.id, 0);
+  const oppStart = opponentTacticsFor(oppPlan.id, 0, plan?.id || null);
   // 带伤上阵：能力按 82% 算（没人替的时候只能这样硬扛，不能满血）
   const dims = (p) => {
     if (!p.injury) return p.r;
@@ -196,10 +200,10 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
     return out;
   };
   const ours = (profile.starters || []).map((p) => ({
-    id: p.id, faceId: p.faceId, cn: p.cn, pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, usage: 1, injured: !!p.injury,
+    id: p.id, personId: personIdOf(p), faceId: p.faceId, cn: playerName(p), pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, usage: 1, injured: !!p.injury,
   }));
   const bench = (profile.bench || []).map((p) => ({
-    id: p.id, faceId: p.faceId, cn: p.cn, pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, usage: 0.85, injured: !!p.injury,
+    id: p.id, personId: personIdOf(p), faceId: p.faceId, cn: playerName(p), pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, usage: 0.85, injured: !!p.injury,
   }));
 
   const game = {
@@ -249,7 +253,9 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
     oppPlanId: oppPlan.id,
     oppPlanName: oppPlan.name,
     oppPlanMods: oppPlan.mods || {},
+    oppPlan,
     focus: null,
+    matchup: null,
   };
 
   // 赛前喊话抽到的下一场加成（进攻 / 防守 / 节奏 / 默契），只作用在我们身上
@@ -289,19 +295,56 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
   game.bonus.them = { off: home ? 0 : 1.2, def: 0 };
   if (tb && tb.pace) game.teamRating.us.pace += tb.pace;
 
-  // 赛前部署：只改这一场的球队加成，不进长期数值
-  if (plan && plan.effect) {
-    const e = plan.effect;
-    game.bonus.us.off += e.us?.off || 0;
-    game.bonus.us.def += e.us?.def || 0;
-    game.bonus.them.off += e.them?.off || 0;
-    game.bonus.them.def += e.them?.def || 0;
-    if (e.pace) {
-      game.teamRating.us.pace += e.pace / 2;
-      game.teamRating.them.pace += e.pace / 2;
-    }
-  }
+  // 赛前部署：只改这一场的球队加成，不进长期数值；节间可换部署，所以先记一份基线
+  game.planBase = {
+    usOff: game.bonus.us.off, usDef: game.bonus.us.def,
+    themOff: game.bonus.them.off, themDef: game.bonus.them.def,
+    usPace: game.teamRating.us.pace, themPace: game.teamRating.them.pace,
+  };
+  applyPlans(game);
   return game;
+}
+
+function addPlanEffect(game, plan, side) {
+  const e = plan?.effect;
+  if (!e) return;
+  const other = side === 'us' ? 'them' : 'us';
+  game.bonus[side].off += e[side]?.off || 0;
+  game.bonus[side].def += e[side]?.def || 0;
+  game.bonus[other].off += e[other]?.off || 0;
+  game.bonus[other].def += e[other]?.def || 0;
+  if (e.pace) {
+    game.teamRating.us.pace += e.pace / 2;
+    game.teamRating.them.pace += e.pace / 2;
+  }
+}
+
+function applyPlans(game) {
+  const b = game.planBase;
+  if (!b) return;
+  game.bonus.us.off = b.usOff; game.bonus.us.def = b.usDef;
+  game.bonus.them.off = b.themOff; game.bonus.them.def = b.themDef;
+  game.teamRating.us.pace = b.usPace; game.teamRating.them.pace = b.themPace;
+  addPlanEffect(game, game.plan, 'us');
+  addPlanEffect(game, game.oppPlan, 'them');
+}
+
+/** 节间/暂停换赛前部署：可传 null 取消当前部署；下一段比赛立刻生效 */
+export function setGamePlan(game, plan) {
+  game.plan = plan || null;
+  game.planMods = (plan && plan.mods) || {};
+  applyPlans(game);
+  return game.plan;
+}
+
+/** 节间/暂停指定谁去防对面核心；只在该防守人仍在场时生效，换下去就失效 */
+export function setMatchup(game, oppId, usId) {
+  if (!oppId || !usId) { game.matchup = null; return null; }
+  const opp = game.rosters.them.find((p) => p.id === oppId);
+  const us = game.rosters.us.find((p) => p.id === usId);
+  if (!opp || !us) return game.matchup || null;
+  game.matchup = { oppId, usId };
+  return game.matchup;
 }
 
 /* ---------------------------------------------------------------- 工具 */
@@ -328,16 +371,38 @@ function rebStrength(game, side) {
 }
 
 function usageWeights(game, side) {
-  return onCourtOf(game, side).map((p) => {
+  const list = onCourtOf(game, side);
+  const base = list.map((p) => {
     const st = game.state[p.id];
     const iso = game.tactics[side].off === 'iso' ? (p.r.off / 60) : 1;
     // 「这一节主打谁」只是球权倾斜，不加命中——喂对了手热的人是赚，喂错了是亏
-    const focus = side === 'us' && game.focus === p.id ? 1.7 : 1;
-    // 关键两分钟：指定的那个人吃双倍球权
-    const clutchFocus = side === 'us' && game.clutch && game.clutch.shooterId === p.id ? 2.1 : 1;
+    const focus = side === 'us' && game.focus === p.id ? 1.35 : 1;
+    // 关键两分钟：指定的那个人多拿球，但不整场无限开火
+    const clutchFocus = side === 'us' && game.clutch && game.clutch.shooterId === p.id ? 1.6 : 1;
     const w = Math.pow(p.r.off / 60, 1.7) * (0.55 + p.r.play / 300) * (0.65 + st.form * 0.7) * (p.usage || 1) * iso * focus * clutchFocus;
     return Math.max(0.05, w);
   });
+  const totalBase = base.reduce((a, b) => a + b, 0);
+  if (!totalBase) return base;
+  // 角色球权：先按角色乘权重，再单队归一化回原总球权，不让全队出手凭空变多
+  let w = base.map((b, i) => b * attackRoleOf(list[i]).usage);
+  // 单人软上限 30%：超出的部分分给其余人
+  for (let pass = 0; pass < 4; pass++) {
+    const total = w.reduce((a, b) => a + b, 0);
+    const cap = total * 0.3;
+    let excess = 0;
+    const free = [];
+    for (let i = 0; i < w.length; i++) {
+      if (w[i] > cap) { excess += w[i] - cap; w[i] = cap; }
+      else free.push(i);
+    }
+    if (excess <= 1e-9 || !free.length) break;
+    const freeSum = free.reduce((a, i) => a + w[i], 0);
+    if (freeSum <= 0) break;
+    for (const i of free) w[i] += excess * (w[i] / freeSum);
+  }
+  const sumW = w.reduce((a, b) => a + b, 0) || totalBase;
+  return w.map((x) => x * (totalBase / sumW));
 }
 
 function weightedPick(r, list, weights) {
@@ -362,8 +427,12 @@ function isClutchTime(game) {
 /* ---------------------------------------------------------------- 单次球权 */
 
 function simPossession(game, side, r) {
+  const before = tacticSnapshot(game, side);
   const ev = simPossessionCore(game, side, r);
-  if (ev) ev.seq = possessionSequence(game, side, ev);
+  if (ev) {
+    recordTacticPossession(game, side, before);
+    ev.seq = possessionSequence(game, side, ev);
+  }
   return ev;
 }
 
@@ -419,8 +488,13 @@ function simPossessionCore(game, side, r) {
     const st = game.state[shooter.id];
 
     let threeProb = 0.3;
-    if ((shooter.traits || []).some((t) => /三分|射手/.test(t)) || (shooter.pos === 'SG' && shooter.r.off > 84)) threeProb += 0.16;
-    if (shooter.pos === 'C') threeProb -= 0.2;
+    const shooterTraits = (shooter.traits || []).some((t) => /三分|射手/.test(t));
+    const shooterRole = attackRoleOf(shooter).key;
+    if (shooterTraits || (shooter.pos === 'SG' && shooter.r.off > 84)) threeProb += 0.16;
+    if (shooter.pos === 'C') threeProb -= shooterTraits ? 0.08 : 0.22;
+    else if (shooter.pos === 'PF' && !shooterTraits) threeProb -= 0.14;
+    if (shooterRole === 'stretch') threeProb += shooterTraits ? 0.04 : 0.18;
+    else if (shooterRole === 'big') threeProb -= 0.08;
     if (game.teamRating[side]?.system === 'pace-space') threeProb += (game.bonus?.[side]?.three ?? 0.12);
     if (tacOff === 'three') threeProb += 0.32;
     if (tacOff === 'paint') threeProb -= 0.22;
@@ -436,7 +510,13 @@ function simPossessionCore(game, side, r) {
     const skill = (shooter.r.off - 76) * 0.0024 + (isThree ? (shooter.r.play - 76) * 0.0008 : 0)
       + (game.bonus?.[side]?.off || 0) * 0.0026 + sharp + bPlay * 0.0006;
     // 防守加成换算成对手命中率的折扣。系数比进攻略低：这是进攻年代。
-    const defAdj = (defAvg - 76) * 0.0018 + (game.bonus?.[other]?.def || 0) * 0.0018;
+    // 指定对位：核心出手时多算一点主防人的防守；主防人被换下就回到全队平均防守
+    let defValue = defAvg;
+    if (side === 'them' && game.matchup?.oppId === shooter.id) {
+      const md = def.find((p) => p.id === game.matchup.usId);
+      if (md) defValue = defAvg * 0.7 + md.r.def * 0.3;
+    }
+    const defAdj = (defValue - 76) * 0.0018 + (game.bonus?.[other]?.def || 0) * 0.0018;
     const fatigue = (1 - stam) * 0.1;
     const formAdj = (st.form - 0.5) * 0.08;
     const hotAdj = st.hot * 0.026;
@@ -769,10 +849,16 @@ export function nextQuarter(game) {
     }
   }
   // 对手按隐藏计划和当前比分做确定性调整：临场与快进同一条路
+  game.oppTacticChange = null;
   if (game.oppPlanId) {
-    const t = opponentTacticsFor(game.oppPlanId, game.score.us - game.score.them);
+    const from = { off: game.tactics.them.off, def: game.tactics.them.def };
+    const t = opponentTacticsFor(game.oppPlanId, game.score.us - game.score.them, game.plan?.id || null);
     game.tactics.them = { ...game.tactics.them, off: t.off, def: t.def };
+    if (from.off !== t.off || from.def !== t.def) {
+      game.oppTacticChange = { changed: true, from, to: { off: t.off, def: t.def } };
+    }
   }
+  resetQuarterLedger(game);
 }
 
 export function substitute(game, side, outId, inId) {

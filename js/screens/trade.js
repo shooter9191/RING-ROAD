@@ -2,7 +2,7 @@
 import { el, toast } from '../ui/dom.js';
 import { appBar, money, sectionTitle } from '../ui/chrome.js';
 import { seasonTeams } from '../data/teams.js';
-import { POOL } from '../data/players.js';
+import { ALL_PLAYERS, personIdOf, playerName } from '../data/player-editions.js';
 import { overallOf, lineupAssessment, POS_CN, positionsOf, posLabel } from '../sim/ratings.js';
 import { saveState } from '../state.js';
 import { bumpDex } from '../ui/dex.js';
@@ -448,7 +448,7 @@ function assetRow(p, { kind, selected, locked = false, need = false, needs = [],
   box.append(el('span.tr-pos', { text: posLabel(p) }));
   box.append(playerFace(p, { cls: 'tr-face', num: false }));
   const body = el('span.tr-asset-main');
-  body.append(el('b', { text: p.cn }));
+  body.append(el('b', { text: playerName(p) }));
   body.append(el('small', { text: `综合 ${ovrOf(p)} · ${age} 岁 · $${money(kind === 'out' ? (p.price ?? p.salary ?? 0) : (p.salary ?? 0))}M` }));
   const tags = el('span.tr-asset-tags');
   tags.append(el('em', { text: growthLabel(age) }));
@@ -508,7 +508,7 @@ function playerMini(p, label, kind, salary = p.price ?? p.salary) {
   const box = el('div.pmini.' + kind);
   box.append(el('span.pm-label', { text: label + ' · ' + posLabel(p) }));
   box.append(playerFace(p, { cls: 'swap-face', num: false }));
-  box.append(el('b', { text: p.cn }));
+  box.append(el('b', { text: playerName(p) }));
   box.append(el('span.pm-meta', { text: `综合 ${ovrOf(p)} · ${age} 岁 · $${money(salary ?? 0)}M` }));
   box.append(el('span.pm-growth' + (age >= 30 ? '.old' : ''), { text: growthLabel(age) }));
   return box;
@@ -525,9 +525,9 @@ function buyoutSection(run, onChange) {
   const r = rngBuyout(run);
   const debut = run.league?.debut || {};
   const season = run.seasonNo || 1;
-  const pool = POOL.filter((p) => !(run.retiredIds || []).includes(p.id)
-    && (debut[p.id] ?? 1) <= season
-    && !run.roster.some((x) => x.id === p.id)
+  const pool = ALL_PLAYERS.filter((p) => !(run.retiredIds || []).includes(p.id) && !(run.retiredIds || []).includes(personIdOf(p))
+    && (debut[personIdOf(p)] ?? 1) <= season
+    && !run.roster.some((x) => personIdOf(x) === personIdOf(p))
     && (p.salary ?? 0) <= run.cap + 8);
   const picks = shuffleBy(r, pool).slice(0, 2);
   const sec = el('section.tr-buyout');
@@ -545,9 +545,9 @@ function buyoutSection(run, onChange) {
     const age = marketAgeOf(p);
     const card = el('div.buyout-card');
     card.append(playerFace(p, { cls: 'buyout-face', num: false }));
-    card.append(el('b', { text: posLabel(p) + ' · ' + p.cn }));
+    card.append(el('b', { text: posLabel(p) + ' · ' + playerName(p) }));
     card.append(el('span.bo-meta', { text: `综合 ${ovrOf(p)} · ${age} 岁 · $${money(p.salary)}M · ${growthLabel(age)}` }));
-    card.append(el('span.bo-cut', { text: '替换 ' + weakest.cn }));
+    card.append(el('span.bo-cut', { text: '替换 ' + playerName(weakest) }));
     const btn = el('button.btn.btn-outline.btn-sm', { text: tradeLimitReached(run) ? '额度已用完' : bad ? '空间不足' : '签下' });
     btn.disabled = bad || tradeLimitReached(run);
     btn.onclick = () => {
@@ -564,7 +564,7 @@ function buyoutSection(run, onChange) {
       spendTrade(run, [p.id], { seasonNo: season, kind: 'buyout', inIds: [p.id], outIds: [weakest.id], outPickIds: [], inPickIds: [] });
       bumpDex(run, p.id);
       saveState(run);
-      toast(`${p.cn} 加入，${weakest.cn} 离队，还剩 ${tradesLeft(run)} 次交易`, 'good');
+      toast(`${playerName(p)} 加入，${playerName(weakest)} 离队，还剩 ${tradesLeft(run)} 次交易`, 'good');
       onChange();
     };
     card.append(btn);

@@ -12,11 +12,13 @@ import { goalPanel } from '../ui/season-goals.js';
 import { maybeFirstLossPrompt, seasonSocialHint } from '../ui/social-guide.js';
 import { paletteOf } from '../data/chain-rewards.js';
 import { PLANS, PLAN_BY_ID, scoutReport, coachRead, coachStaffForTier, opponentPlanFor } from '../data/scouting.js';
+import { attackRoleOf } from '../sim/roles.js';
 import {
   DYNASTY_MAX_SEASONS, activePool, prepareGameLineup, rivalOf,
 } from '../dynasty.js';
 import { runKind, runLabel } from '../data/challenges.js';
 import { marketSummary, fmtFans } from '../sim/social.js';
+import { playerName } from '../data/player-editions.js';
 import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
 import { STORIES, STORY_BY_ID, applyStoryEffect } from '../data/stories.js';
@@ -194,7 +196,7 @@ function nextCard(run, profile, game, host, app, idx) {
   const report = scoutReport(team, opp.players, profile);
   const note = el('p.ng-note', { text: team.blurb });
   const star = report.stars[0]?.p;
-  if (star) note.append(el('em', { text: ' 本场重点盯防：' + star.cn }));
+  if (star) note.append(el('em', { text: ` 本场重点盯防：${playerName(star)}（${attackRoleOf(star).name}）` }));
   card.append(note);
   const gp = goalProgress(run.season);
   if (gp) {
@@ -235,7 +237,7 @@ function nextCard(run, profile, game, host, app, idx) {
     box.append(head);
     for (const p of hurt) {
       const row = el('div.sh-row');
-      row.append(el('span.sh-name', { text: `${posLabel(p)} ${p.cn}` }));
+      row.append(el('span.sh-name', { text: `${posLabel(p)} ${playerName(p)}` }));
       row.append(el('span.sh-meta', { text: `伤停 ${p.injury} 场` }));
       const playBtn = el('button.btn.btn-sm' + (p.playHurt ? '.btn-primary' : '.btn-ghost'), { text: '带伤上' });
       const restBtn = el('button.btn.btn-sm' + (p.playHurt ? '.btn-ghost' : '.btn-primary'), { text: '休养' });
@@ -323,13 +325,14 @@ function scoutPanel(run, team, game, report, profile, host, app) {
   box.append(el('p.scout-style', {
     text: '教练组解读仅供参考，对手会在节间根据比分调整；社媒档位越高，教练组看得越准。',
   }));
+  box.append(el('p.scout-evidence', { text: report.evidence.text }));
 
   const five = el('div.scout-five');
   for (const p of report.five) {
     const star = report.stars.some((s) => s.p.id === p.id);
     const row = el('div.sf-row' + (star ? '.is-star' : ''));
     row.append(el('span.sf-pos', { text: posLabel(p) }));
-    row.append(el('b', { text: p.cn }));
+    row.append(el('b', { text: playerName(p) }));
     row.append(el('span.sf-ovr', { text: String(Math.round(overallOf(p.r))) }));
     five.append(row);
   }
@@ -346,10 +349,15 @@ function scoutPanel(run, team, game, report, profile, host, app) {
     const top = el('div.plan-top');
     top.append(el('b', { text: plan.name }));
     b.append(top);
-    b.append(el('span', { text: plan.desc }));
+    b.append(el('span.plan-line', { html: `<i>怎么打</i>${plan.desc}` }));
+    b.append(el('span.plan-line', { html: `<i>克制谁</i>${plan.hint}` }));
+    b.append(el('span.plan-line', { html: `<i>代价</i>${plan.cost}` }));
     // 提速对攻是自己更弱时的自杀选项，别让人踩了才发现
     if (plan.id === 'run-and-gun' && (profile?.overall ?? 0) < (team.off + team.def) / 2) {
       b.append(el('em.plan-warn', { text: '我们纸面更弱，提速会放大差距' }));
+    }
+    if (plan.id === 'slow-down' && (profile?.overall ?? 0) < (team.off + team.def) / 2) {
+      b.append(el('em.plan-warn', { text: '我们纸面更弱，放慢节奏会更难追分' }));
     }
     b.onclick = () => {
       if (game.plan === plan.id) delete game.plan;
@@ -363,7 +371,7 @@ function scoutPanel(run, team, game, report, profile, host, app) {
 
   if (game.plan) {
     const active = PLAN_BY_ID[game.plan];
-    box.append(el('p.plan-active', { text: `本场部署：${active.name}（${active.hint}）` }));
+    box.append(el('p.plan-active', { text: `本场部署：${active.name} · 代价：${active.cost}` }));
   }
   return box;
 }
@@ -473,7 +481,7 @@ function marketCard(run, app) {
   if (b.trade) buffTxt.push(`本季交易 -${Math.round(b.trade.discount * 100)}% 薪资（流言回应）`);
   for (const [id, v] of Object.entries(b.players)) {
     const p = (run.roster || []).find((x) => x.id === id);
-    if (p) buffTxt.push(`${p.cn} ${v.form > 0 ? '手感 +' : '手感 '}${v.form}（${v.games} 场）`);
+    if (p) buffTxt.push(`${playerName(p)} ${v.form > 0 ? '手感 +' : '手感 '}${v.form}（${v.games} 场）`);
   }
   if (buffTxt.length) card.append(el('p.sm-buffs', { text: `生效中：${buffTxt.join(' · ')}` }));
   card.append(el('button.btn.btn-primary.btn-sm.se-market-btn', {

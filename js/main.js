@@ -1,7 +1,7 @@
 // 入口：界面切换、全局状态、标题页。
 import { $, $$, el, toast, modal, closeModal } from './ui/dom.js';
 import { refreshCover, editManager, confirmNewRun, requireNick } from './ui/cover.js';
-import { POOL } from './data/players.js';
+import { ALL_PLAYERS } from './data/player-editions.js';
 import { newRun, loadState, saveState, clearSave, reserveSaveSlot, activateSaveSlot, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, CAP, ROSTER_SIZE } from './state.js';
 import { CHALLENGES, CHALLENGE_BY_ID, applyChallenge, dailyChallenge, weeklyChallenge, loadCleared, isUnlocked } from './data/challenges.js';
 import { runOffseason, endDynasty, seedContracts } from './dynasty.js';
@@ -587,7 +587,7 @@ function boot() {
       run.phase = 'draft';
       let guard = 0;
       while (run.roster.length < ROSTER_SIZE && guard++ < 40) {
-        if (!run.draft.hand.length) dealHand(run, POOL);
+        if (!run.draft.hand.length) dealHand(run, ALL_PLAYERS);
         const slotsLeft = ROSTER_SIZE - run.roster.length;
         const affordable = run.draft.hand
           .map((c, i) => ({ c, i }))
@@ -595,7 +595,7 @@ function boot() {
         const pickIdx = affordable.length
           ? affordable[Math.floor(Math.random() * affordable.length)].i
           : 0;
-        const res = pickCard(run, POOL, pickIdx);
+        const res = pickCard(run, ALL_PLAYERS, pickIdx);
         if (!res.ok) { console.warn('dev fill stop:', res.msg); break; }
       }
       if (run.roster.length === ROSTER_SIZE) {

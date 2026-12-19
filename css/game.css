@@ -65,7 +65,8 @@
 .sf-row.is-star .sf-ovr{color:var(--amber2)}
 .scout-style{margin-top:9px;font-size:11.5px;color:var(--dim2)}
 .scout-style b{color:var(--dim)}
-.plan-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.plan-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+.plan-hint{display:block;font-size:10.5px;line-height:1.45;color:#5d665c;margin-top:3px}
 .plan{
   text-align:left;padding:9px 11px;border-radius:7px;border:1px solid var(--line);
   background:rgba(0,0,0,.2);transition:.15s ease;display:flex;flex-direction:column;gap:4px;
@@ -80,6 +81,10 @@
 }
 .plan.is-on .plan-top em{color:var(--amber2);border-color:color-mix(in srgb, var(--amber) 40%, transparent)}
 .plan span{font-size:10.5px;color:var(--dim2);line-height:1.5}
+.plan .plan-line{display:block;margin-top:3px}
+.plan .plan-line i{font-style:normal;font-weight:700;color:var(--dim);margin-right:4px}
+.plan .plan-line i::after{content:"：";font-weight:400}
+.scout-evidence{margin-top:2px;font-size:11px;line-height:1.6;color:var(--dim2)}
 .plan-warn{
   font-style:normal;font-family:var(--f-mono);font-size:9.5px;color:#e08a6a;
   border-top:1px solid rgba(224,138,106,.25);padding-top:4px;margin-top:2px;
@@ -196,6 +201,12 @@
 }
 .tb-pick:hover{color:var(--text);border-color:var(--dim2)}
 .tb-pick.is-on{color:var(--amber2);border-color:color-mix(in srgb,var(--amber) 45%,transparent);background:rgba(242,178,60,.08)}
+.tb-pick,.tp{display:inline-flex;align-items:center;gap:4px}
+.tp-edge,.tb-edge{font-family:var(--f-mono);font-size:9px;line-height:1;padding:2px 4px;border:1px solid currentColor;font-weight:500;white-space:nowrap}
+.tp-edge.is-good,.tb-edge.is-good{color:#6fd39a;border-color:rgba(111,211,154,.45);background:rgba(111,211,154,.1)}
+.tp-edge.is-bad,.tb-edge.is-bad{color:#ff927f;border-color:rgba(255,146,127,.45);background:rgba(255,146,127,.1)}
+.tp-edge.is-flat,.tb-edge.is-flat{color:var(--dim2);border-color:rgba(150,170,170,.28)}
+.break-ledger p{margin:3px 0 0;font-size:11px;line-height:1.55;color:var(--dim)}
 .tac-matrix{border-collapse:collapse;font-size:11.5px;width:100%}
 .tac-matrix th{
   font-family:var(--f-mono);font-size:9.5px;letter-spacing:.06em;color:var(--dim2);

@@ -19,6 +19,7 @@ import {
 import { showSocialHandbook } from '../ui/social-guide.js';
 import { coachStaffForTier } from '../data/scouting.js';
 import { recomputeCap } from '../dynasty.js';
+import { playerName } from '../data/player-editions.js';
 
 let activePickerCleanup = null;
 
@@ -28,7 +29,7 @@ function playerPicker(roster, player, onPick) {
   const trigger = el('button.soc-picker-trigger', {
     type: 'button', 'aria-haspopup': 'listbox', 'aria-expanded': 'false',
   });
-  const nameEl = el('span.soc-picker-name', { text: player.cn });
+  const nameEl = el('span.soc-picker-name', { text: playerName(player) });
   trigger.append(nameEl, el('span.soc-picker-caret', { text: '▾', 'aria-hidden': 'true' }));
   const menu = el('div.soc-picker-menu', { role: 'listbox', 'aria-label': '选择回应对象' });
   menu.hidden = true;
@@ -74,10 +75,10 @@ function playerPicker(roster, player, onPick) {
     const fires = criticismFires(p);
     const opt = el('button.soc-picker-option' + (p.id === player.id ? '.is-selected' : ''), {
       type: 'button', role: 'option', 'data-id': p.id, 'aria-selected': String(p.id === player.id),
-      'aria-label': p.cn + (fires ? '，受激将' : ''),
+      'aria-label': playerName(p) + (fires ? '，受激将' : ''),
       onclick: () => { close(); onPick(p.id); },
     });
-    opt.append(el('span.soc-picker-option-name', { text: p.cn }));
+    opt.append(el('span.soc-picker-option-name', { text: playerName(p) }));
     if (fires) opt.append(el('span.soc-pick-fire', { title: '受激将：点名批评反而来劲' }));
     options.push(opt);
     menu.append(opt);
@@ -112,6 +113,22 @@ function quotaNotice(left, detail) {
   box.append(el('b', { text: `社媒每季共用 ${SOCIAL_POSTS_PER_SEASON} 次 · ${quotaLabel(left)}` }));
   box.append(el('span', { text: `${detail}赛季总结不占次数，下季刷新其他次数。` }));
   return box;
+}
+
+function negotiationStatus(run) {
+  const info = salaryCutInfo(run);
+  const candidates = (run.roster || []).filter((p) => salaryCutEligibility(run, p, { ignorePhase: true }).ok).length;
+  const open = run.phase === 'offseason';
+  const left = Math.max(0, info.left || 0);
+  return { info, candidates, open, left, maxPct: Math.round(info.capPct * 100) };
+}
+
+function negotiationStatusText(nego) {
+  if (nego.maxPct <= 0) return '当前档位还不能谈降薪，先把粉丝做上去。';
+  if (!nego.open) return `休赛期开放 · 本季名额 ${nego.info.slots} 个 · 候选 ${nego.candidates} 人`;
+  if (nego.left <= 0) return `本季名额已用完（${nego.info.slots}/${nego.info.slots}）`;
+  if (nego.candidates <= 0) return `名额 ${nego.left}/${nego.info.slots} · 暂无可谈球员`;
+  return `名额 ${nego.left}/${nego.info.slots} · 可谈 ${nego.candidates} 人 · 最高降 ${nego.maxPct}%`;
 }
 
 function postControls(run, social, onChange) {
@@ -151,6 +168,7 @@ function paint(host, app, tab = '动态', selected) {
   const run = app.state;
   const s = ensureSocial(run);
   const social = marketSummary(run);
+  const nego = negotiationStatus(run);
   const seasonNo = run.seasonNo || 1;
   let selectedId = selected;
   activePickerCleanup?.();
@@ -226,11 +244,48 @@ function paint(host, app, tab = '动态', selected) {
       : '已经是最高档教练组：赛前、节间和关键球的解读近乎明牌。',
   }));
   details.append(coachBox);
+  const negoCard = el('div.soc-nego-card');
+  negoCard.append(el('b', { text: `降薪谈判 · ${social.tier.name}` }));
+  negoCard.append(el('p', {
+    text: `单名最高降幅 ${nego.maxPct}% · ${negotiationStatusText(nego)}`,
+  }));
+  negoCard.append(el('button.btn.btn-outline.btn-sm.soc-nego-go', {
+    type: 'button', text: '去谈判',
+    onclick: () => paint(host, app, '谈判', selectedId),
+  }));
+  details.append(negoCard);
   wrap.append(hero);
+  const negoStrip = el('div.soc-nego-strip');
+  negoStrip.append(el('p', {}, [
+    el('b', { text: '降薪谈判 · ' }),
+    el('span', { text: negotiationStatusText(nego) }),
+  ]));
+  negoStrip.append(el('button.btn.btn-outline.btn-sm.soc-nego-go', {
+    type: 'button', text: '去谈判',
+    onclick: () => paint(host, app, '谈判', selectedId),
+  }));
+  wrap.append(negoStrip);
   const tabs = el('nav.media-tabs', { 'aria-label': '社媒栏目' });
-  for (const name of ['动态', '交易流言', '球市', '谈判']) {
-    tabs.append(el('button', { text: name, 'aria-pressed': String(tab === name),
-      onclick: () => paint(host, app, name, selectedId) }));
+  for (const [key, label] of [['动态', '动态'], ['交易流言', '交易流言'], ['球市', '球市'], ['谈判', '降薪谈判']]) {
+    const btn = el('button', {
+      type: 'button', 'aria-pressed': String(tab === key),
+      onclick: () => paint(host, app, key, selectedId),
+    });
+    btn.append(el('span.media-tab-label', { text: label }));
+    if (key === '谈判') {
+      const badge = nego.open && nego.maxPct > 0 && nego.candidates > 0 && nego.left > 0 ? String(nego.candidates) : '';
+      if (badge) {
+        btn.append(el('span.media-tab-badge', { text: badge, 'aria-hidden': 'true' }));
+        btn.setAttribute('aria-label', `降薪谈判，${nego.open ? '可谈' : '休赛期可谈'} ${badge} 人`);
+      } else {
+        const note = nego.open
+          ? (nego.maxPct <= 0 ? '先涨粉' : nego.left <= 0 ? '名额已满' : '暂无可谈')
+          : '休赛期';
+        btn.append(el('span.media-tab-note', { text: note }));
+        btn.setAttribute('aria-label', `降薪谈判，${note}`);
+      }
+    }
+    tabs.append(btn);
   }
   wrap.append(tabs);
 
@@ -271,12 +326,12 @@ function paint(host, app, tab = '动态', selected) {
       paintStory();
     });
     story.append(el('div.media-byline', {}, [el('b', { text: run.team.city + '篮球报' }), picker]),
-      el('h2', { text: news?.lead || line + '球队如何评价' + player.cn + '？' }));
+      el('h2', { text: news?.lead || line + '球队如何评价' + playerName(player) + '？' }));
     const art = el('div.media-photo');
     art.append(playerFace(player, { cls: 'media-player', num: false, lazy: false }),
       el('strong', { text: '#' + player.num }), el('span', { text: posLabel(player) + '  /  第 ' + seasonNo + ' 季' }));
     story.append(art,
-      el('h3', { text: player.cn + ' · ' + persona.name }),
+      el('h3', { text: playerName(player) + ' · ' + persona.name }),
       el('p.media-effect' + (fires ? '.is-fired' : ''), {
         text: fires
           ? '受激将：点名批评反而来劲，接下来 3 场手感 +0.3'
@@ -361,7 +416,7 @@ function buffStrip(run, social) {
   if (b.chem) items.push(`全队默契 ${b.chem.chem > 0 ? '+' : ''}${b.chem.chem}（还剩 ${b.chem.games} 场）`);
   for (const [id, v] of Object.entries(b.players || {})) {
     const p = (run.roster || []).find((x) => x.id === id);
-    if (p) items.push(`${p.cn} ${v.form > 0 ? '手感 +' : '手感 -'}${Math.abs(v.form)}（${v.label || '发帖'}，还剩 ${v.games} 场）`);
+    if (p) items.push(`${playerName(p)} ${v.form > 0 ? '手感 +' : '手感 -'}${Math.abs(v.form)}（${v.label || '发帖'}，还剩 ${v.games} 场）`);
   }
   if (!items.length) return null;
   const box = el('div.soc-buffs');
@@ -375,6 +430,17 @@ export function negotiationPanel(run, refresh) {
   const sec = el('section.soc-sec');
   sec.append(sectionTitle('球队谈判桌', '社媒档位决定最高降幅和每季名额；同一份合同只谈一次，谈崩扣默契。'));
   const info = salaryCutInfo(run);
+  const candidates = (run.roster || []).filter((p) => salaryCutEligibility(run, p, { ignorePhase: true }).ok).length;
+  const stats = el('div.soc-nego-status');
+  const stat = (label, value) => {
+    const cell = el('div.soc-nego-stat');
+    cell.append(el('span', { text: label }), el('b', { text: value }));
+    return cell;
+  };
+  stats.append(stat('本季名额', `${info.left}/${info.slots}`),
+    stat('最高降幅', `${Math.round(info.capPct * 100)}%`),
+    stat(run.phase === 'offseason' ? '可谈人数' : '休赛期候选', String(candidates)));
+  sec.append(stats);
   const line = el('p.soc-rumor-note', {
     text: `当前：${info.tier.name} · 单名最高降薪 ${Math.round(info.capPct * 100)}%${info.special ? '（冠军核心上限 15%）' : ''} · 本季名额 ${info.left}/${info.slots}`,
   });
@@ -432,13 +498,15 @@ export function negotiationPanel(run, refresh) {
       continue;
     }
     const w = salaryWillingness(run, p);
-    bio.append(el('small', { text: `降薪意愿：${w.label} · 大概可接受 ${Math.round(w.acceptPct * 100)}% 以内` }));
+    bio.append(el('small', { text: `降薪意愿：${w.label} · 最多可谈 ${Math.round(w.acceptPct * 100)}%` }));
+    bio.append(el('small', { text: '谈崩代价：全队默契 -1，持续 2 场' }));
     const controls = el('div.soc-cut-controls');
     const maxPct = Math.max(1, Math.round(info.capPct * 100));
     const defaultPct = Math.max(1, Math.round(w.acceptPct * 100) || 1);
     const input = el('input.soc-cut-range', { type: 'range', min: '1', max: String(maxPct), value: String(defaultPct), 'aria-label': `${p.cn} 降薪比例` });
-    const val = el('span.soc-cut-val', { text: `${defaultPct}%` });
-    input.oninput = () => { val.textContent = `${input.value}%`; };
+    const savedText = (pct) => `${pct}% · 省 $${money((p.price || 0) * pct / 100)}M`;
+    const val = el('span.soc-cut-val', { text: savedText(defaultPct) });
+    input.oninput = () => { val.textContent = savedText(Number(input.value)); };
     const talk = el('button.btn.btn-outline.btn-sm', { text: '谈降薪' });
     talk.disabled = run.phase !== 'offseason' || info.left <= 0;
     talk.onclick = () => {

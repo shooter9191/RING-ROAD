@@ -72,16 +72,23 @@
   /* 统计页主视觉的竖排红签留出文字宽度，避免压住战绩 */
   #screen-stats .stats-page .st-hero { padding-left: 46px !important; }
 
-  /* 社媒页签：四个页签等分一行，不再把“谣言”挤到第二排 */
-  #screen-social .media-tabs { display: flex; flex-wrap: nowrap; }
+  /* 社媒页签：手机 2×2 等分，避免四个字/四个页签挤成一行或留下孤行 */
+  #screen-social .media-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #screen-social .media-tabs button {
-    flex: 1 1 0;
     min-width: 0;
-    padding: 6px 2px 9px;
-    font-size: 13px;
-    letter-spacing: .04em;
+    min-height: 48px;
+    padding: 8px 4px 9px;
+    font-size: 14px;
+    letter-spacing: .06em;
     white-space: nowrap;
   }
+  #screen-social .media-tabs button:nth-child(3)::before { display: none; }
+  #screen-social .media-tabs button:nth-child(n+3) { border-top: 1px solid rgba(16, 38, 43, .18); }
+  #screen-social .soc-nego-strip { padding: 9px 10px; gap: 8px; }
+  #screen-social .soc-nego-strip p { font-size: 12px; }
+  #screen-social .soc-nego-strip .soc-nego-go,
+  #screen-social .soc-nego-card .soc-nego-go,
+  #screen-social .soc-cut-controls .btn { min-height: 44px; }
   #screen-social .media-nav > button { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
   #screen-social .soc-picker-trigger { min-height: 44px; }
   #screen-social .media-boost .nb { white-space: nowrap; }
@@ -179,6 +186,47 @@
 @media (max-width: 820px) and (hover: hover) and (pointer: fine) {
   /* 少数带 hover 的小设备保留按下反馈即可 */
   button:active, .btn:active { opacity: .88; }
+}
+
+/* 320px 小屏：社媒标题与手册、剩余次数保持一行 */
+@media (max-width: 360px) {
+  #screen-social .media-nav { gap: 6px; }
+  #screen-social .media-nav h1 { font-size: 18px; letter-spacing: .03em; white-space: nowrap; }
+  #screen-social .media-nav > span { font-size: 10px; padding: 2px 5px; letter-spacing: .02em; white-space: nowrap; }
+  #screen-social .media-nav > .media-handbook { width: auto; padding: 0 9px; white-space: nowrap; }
+}
+
+/* 交易/休赛期：高优先级皮肤规则把确认键、位置筛选压回 38px/30px，手机端拉回 44px 触控。 */
+@media (max-width: 760px) {
+  #screen-trade .btn, #screen-trade button,
+  #screen-offseason .btn, #screen-offseason button { min-height: 44px !important; }
+  #screen-trade .tr-ai-pos, #screen-offseason .tr-ai-pos { min-width: 44px; }
+}
+
+/* 球员时期版本小标签（阵容、交易、档案等共用） */
+.edition-tag {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
+  font-style: normal;
+  font-weight: 600;
+  font-size: 9px;
+  line-height: 1.4;
+  letter-spacing: .02em;
+  white-space: nowrap;
+  vertical-align: middle;
+  color: var(--rb-gold, #e8b85c);
+  border: 1px solid color-mix(in srgb, var(--rb-gold, #e8b85c) 45%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--rb-gold, #e8b85c) 10%, transparent);
+}
+.pd-era-tagline { color: var(--amber2, #e8b85c); font-weight: 600; }
+.pd-era-list { margin: 6px 0 8px; padding-left: 18px; font-size: 11.5px; line-height: 1.75; color: var(--dim, #b8b3a7); }
+.pd-edition-tag { font-size: 10px; }
+[data-theme="paper"] .edition-tag, #screen-codex .edition-tag {
+  color: #10262b;
+  border-color: rgba(16, 38, 43, .38);
+  background: rgba(16, 38, 43, .06);
 }
 
 /* 阵容卡/社媒聚焦排版修复：旧定位未重置导致标签被拉伸 */

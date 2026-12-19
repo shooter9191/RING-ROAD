@@ -9,7 +9,7 @@ import { activePool, refreshLineup, prepareGameLineup } from '../dynasty.js';
 import { settleGame } from '../sim/settle-game.js';
 import { submitRecord } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
-import { PLAN_BY_ID, coachRead, coachStaffForTier, opponentTacticsFor } from '../data/scouting.js';
+import { PLANS, PLAN_BY_ID, coachRead, coachStaffForTier, opponentTacticsFor, counterPlanFor, tacticEdge } from '../data/scouting.js';
 import { marketSummary } from '../sim/social.js';
 import { currentSeries, recordPlayoffGame, advanceRound } from './bracket.js';
 import { Sfx } from '../ui/audio.js';
@@ -20,8 +20,10 @@ import { replayFinalShot, shotLabel } from '../ui/final-shot.js';
 import {
   createGame, simulate, nextQuarter, substitute, autoSubs, timeout as callTimeout,
   setTactic, clockText, boxRows, winner, OFF_TACTICS, DEF_TACTICS, onCourtOf, makeOpponent,
-  teamFromSnapshot, CLUTCH_PLAYS,
+  teamFromSnapshot, CLUTCH_PLAYS, setGamePlan, setMatchup, MATRIX,
 } from '../sim/engine.js';
+import { attackRoleOf } from '../sim/roles.js';
+import { tacticLedgerLines } from '../sim/tactic-ledger.js';
 
 let ctx = null;
 let ambWatch = 0;
@@ -34,6 +36,29 @@ let ambWatch = 0;
  */
 function alive(c) {
   return !!c && !c.dead && ctx === c && !!document.getElementById('gamePanel');
+}
+
+// 教练组对对手当前攻防的判断：先猜隐藏计划，再按比分和我方部署推当前打法。
+function opponentIntel(c, g = c.game) {
+  const staff = coachStaffForTier(marketSummary(c.run).tier.id);
+  const read = coachRead(g.oppPlanId, g.seed, staff.id);
+  const est = opponentTacticsFor(read.guessId, g.score.us - g.score.them, g.plan?.id || null);
+  return { staff, read, est };
+}
+
+function tacticName(list, id) {
+  return list.find((t) => t.id === id)?.name || id;
+}
+
+function edgeText(edge) {
+  return edge.verdict === 'good' ? '克' : edge.verdict === 'bad' ? '怕' : '一般';
+}
+
+function announceOppChange(c) {
+  const g = c.game;
+  if (!g?.oppTacticChange?.changed || c.skip) return;
+  const { est } = opponentIntel(c, g);
+  toast(`对手变阵 · 教练组解读：攻 ${tacticName(OFF_TACTICS, est.off)} / 守 ${tacticName(DEF_TACTICS, est.def)}`, '');
 }
 
 export function leaveGame() {
@@ -234,6 +259,8 @@ function paintShell(c) {
   c.handler = el('div.cp-handler');
   cpHead.append(c.handler);
   cpHead.append(el('span.cp-note', { id: 'cpNote' }));
+  c.planEl = el('span.cp-plan', { id: 'cpPlan', text: '未部署' });
+  cpHead.append(c.planEl);
   c.runEl = el('span.cp-run', { id: 'cpRun' });
   cpHead.append(c.runEl);
   cpHead.append(el('span.cp-spacer'));
@@ -362,6 +389,13 @@ function updateBoard(c) {
   c.lastScore = { us: g.score.us, them: g.score.them };
   document.getElementById('sbQ').textContent = g.q > 4 ? `加时 ${g.q - 4}` : `第 ${g.q} 节`;
   document.getElementById('sbClock').textContent = clockText(Math.max(0, g.clock));
+  const planEl = document.getElementById('cpPlan');
+  if (planEl) {
+    const pl = g.plan?.id ? PLAN_BY_ID[g.plan.id] : null;
+    planEl.textContent = pl ? `部署 ${pl.name}` : '未部署';
+    planEl.classList.toggle('is-on', !!pl);
+    planEl.title = pl ? `代价：${pl.cost}` : '节间或暂停时可以部署';
+  }
   const qs = document.getElementById('qstrip');
   if (qs) {
     qs.innerHTML = '';
@@ -873,7 +907,13 @@ async function playBlock(c, { first = false } = {}) {
   if (c.wantTimeout && g.stage !== 'clutch' && g.stage !== 'final' && g.clock > 0) return showTimeout(c);
   // 托管：节间和关键三分钟自己过，不打扰玩家
   if (c.auto) {
-    if (g.stage === 'break') { nextQuarter(g); return playBlock(c); }
+    if (g.stage === 'break') {
+      autoCoachBreak(c);
+      nextQuarter(g);
+      announceOppChange(c);
+      g.focus = autoFocusId(g);
+      return playBlock(c);
+    }
     if (g.stage === 'clutch') return autoClutch(c);
   }
   if (g.stage === 'break') return showBreak(c);
@@ -950,37 +990,116 @@ function showBreak(c, { timeout = false } = {}) {
         : `打平，${left}。这一节的选择决定后面。`,
   }));
 
-  card.append(tacticPicker(c, 'off'));
-  card.append(tacticPicker(c, 'def'));
+  const offPick = tacticPicker(c, 'off');
+  const defPick = tacticPicker(c, 'def');
+  card.append(offPick, defPick);
+
+  // 节间/暂停可改本场部署，后续回合立刻生效
+  const planPick = el('div.focus-row.break-plan-row');
+  planPick.append(el('span.focus-label', { text: '本场部署' }));
+  for (const pl of [{ id: '', name: '不部署' }, ...PLANS]) {
+    const on = (g.plan?.id || '') === pl.id;
+    const b = el('button.focus-chip' + (on ? '.is-on' : ''), { title: pl.id ? PLAN_BY_ID[pl.id].desc : '取消本场部署' });
+    b.append(el('b', { text: pl.name }));
+    if (pl.id) b.append(el('span', { text: PLAN_BY_ID[pl.id].hint }));
+    b.onclick = () => {
+      setGamePlan(g, pl.id ? PLAN_BY_ID[pl.id] : null);
+      updateBoard(c);
+      offPick.refresh?.();
+      defPick.refresh?.();
+      planPick.querySelectorAll('.focus-chip').forEach((x) => x.classList.remove('is-on'));
+      b.classList.add('is-on');
+      paintIntel();
+      toast(pl.id ? `已改部署：${pl.name}，后续回合生效` : '已取消本场部署', 'good');
+    };
+    planPick.append(b);
+  }
+  card.append(planPick);
+
+  // 对位：指定谁去防对面第一得分点；只有他在场时生效，换下就回到全队平均防守
+  const oppCore = onCourtOf(g, 'them').slice().sort((a, b) => b.r.off - a.r.off)[0];
+  let matchupNote = null;
+  if (oppCore) {
+    const mrow = el('div.focus-row.break-matchup-row');
+    mrow.append(el('span.focus-label', { text: `谁防对面核心` }));
+    mrow.append(el('span.focus-sub', { text: `${oppCore.cn}（${Math.round(oppCore.r.off)}）` }));
+    for (const p of onCourtOf(g, 'us')) {
+      const on = g.matchup?.oppId === oppCore.id && g.matchup?.usId === p.id;
+      const chip = el('button.focus-chip' + (on ? '.is-on' : ''));
+      chip.append(el('b', { text: p.cn }));
+      chip.append(el('span', { text: `防守 ${Math.round(p.r.def)} · ${attackRoleOf(p).name}` }));
+      chip.onclick = () => {
+        const cancel = g.matchup?.oppId === oppCore.id && g.matchup?.usId === p.id;
+        setMatchup(g, cancel ? null : oppCore.id, cancel ? null : p.id);
+        mrow.querySelectorAll('.focus-chip').forEach((x) => x.classList.remove('is-on'));
+        if (!cancel) chip.classList.add('is-on');
+        if (matchupNote) matchupNote.textContent = cancel ? '对位已取消' : `已安排 ${p.cn} 主防 ${oppCore.cn}；他不在场时回到全队平均防守`;
+        toast(cancel ? '已取消核心对位' : `已安排 ${p.cn} 主防 ${oppCore.cn}`, 'good');
+      };
+      mrow.append(chip);
+    }
+    card.append(mrow);
+    matchupNote = el('p.focus-note');
+    if (g.matchup?.oppId === oppCore.id && g.matchup?.usId) {
+      const who = onCourtOf(g, 'us').find((p) => p.id === g.matchup.usId);
+      matchupNote.textContent = who
+        ? `已安排 ${who.cn} 主防 ${oppCore.cn}；他不在场时回到全队平均防守`
+        : '指定的防守人不在场，对位暂时失效';
+    }
+    card.append(matchupNote);
+  }
 
   // 对手布置不再明牌：只展示教练组的解读，准确度由社媒档位决定
-  const staff = coachStaffForTier(marketSummary(c.run).tier.id);
-  const read = coachRead(g.oppPlanId, g.seed, staff.id);
   const intel = el('div.break-intel');
-  intel.innerHTML = `教练组（${staff.name}）解读：对面更可能打 <b>${read.guessName}</b>（${read.confidence}）`
-    + `<span class="bi-tip">对手会根据比分调整，仅供参考；社媒档位越高解读越准</span>`;
+  const paintIntel = () => {
+    const { staff, read, est } = opponentIntel(c, g);
+    const cand = read.candidates?.length > 1 ? ` · 候选：${read.candidates.map((x) => x.name).join(' / ')}` : '';
+    intel.innerHTML = `教练组（${staff.name}）解读：对面本场更像 <b>${read.guessName}</b>（${read.confidence}）`
+      + `，当前预计攻 <b>${tacticName(OFF_TACTICS, est.off)}</b> / 守 <b>${tacticName(DEF_TACTICS, est.def)}</b>`
+      + `<span class="bi-tip">会随比分和我方部署变，仅供参考${cand}</span>`;
+  };
+  paintIntel();
   card.append(intel);
+
+  // 本段/上节攻防账：只记实际发生过的回合
+  const ledgerLines = tacticLedgerLines(g.quarterTacticLedger, { off: OFF_TACTICS, def: DEF_TACTICS }, { limit: 2 });
+  if (ledgerLines.length) {
+    const ledgerBox = el('div.break-intel.break-ledger');
+    ledgerBox.append(el('b', { text: timeout ? '本段攻防账' : '上节攻防账' }));
+    for (const line of ledgerLines) ledgerBox.append(el('p', { text: line }));
+    card.append(ledgerBox);
+  }
 
   // 这一节主打谁：只倾斜球权，不加命中——喂给手热的人是赚，喂错是亏
   let picked = null;
   const focus = el('div.focus-row');
   focus.append(el('span.focus-label', { text: timeout ? '接下来主打' : '这一节主打' }));
-  const onCourt = onCourtOf(g, 'us').slice().sort((a, b) => {
-    const ha = g.state[a.id].hot, hb = g.state[b.id].hot;
-    return hb - ha || b.r.off - a.r.off;
-  }).slice(0, 3);
+  const allOnCourt = onCourtOf(g, 'us');
+  const byRole = allOnCourt.slice().sort((a, b) => {
+    const aa = attackRoleOf(a), bb = attackRoleOf(b);
+    return bb.usage * b.r.off - aa.usage * a.r.off;
+  });
+  const hotOne = allOnCourt.slice().sort((a, b) => g.state[b.id].hot - g.state[a.id].hot || b.r.off - a.r.off)
+    .find((p) => !byRole.slice(0, 2).includes(p));
+  const onCourt = [byRole[0], byRole[1], hotOne || byRole[2]].filter(Boolean)
+    .filter((p, i, arr) => arr.indexOf(p) === i);
+  const focusNote = el('p.focus-note');
   for (const p of onCourt) {
     const hot = g.state[p.id].hot;
     const chip = el('button.focus-chip');
     chip.append(el('b', { text: p.cn }));
-    chip.append(el('span', { text: hot >= 0.35 ? '🔥 手热' : hot <= -0.35 ? '❄ 手冷' : `火力 ${Math.round(p.r.off)}` }));
+    const role = attackRoleOf(p);
+    chip.append(el('span', { text: hot >= 0.35 ? '🔥 手热' : hot <= -0.35 ? '❄ 手冷' : `火力 ${Math.round(p.r.off)} · ${role.name}` }));
     chip.onclick = () => {
       picked = picked === p.id ? null : p.id;
       focus.querySelectorAll('.focus-chip').forEach((x) => x.classList.toggle('is-on', x === chip && !!picked));
+      focusNote.textContent = picked && !['star', 'second'].includes(role.key)
+        ? `${p.cn} 是${role.name}，主打会多喂球，但球权有上限，不会抢成主攻` : '';
     };
     focus.append(chip);
   }
   card.append(focus);
+  card.append(focusNote);
 
   const actions = el('div.pc-actions');
   const to = el('button.btn.btn-outline', { html: `叫暂停 <span class="sub">剩 ${g.timeouts.us}</span>` });
@@ -1004,6 +1123,7 @@ function showBreak(c, { timeout = false } = {}) {
   next.onclick = () => {
     if (!timeout) {
       nextQuarter(g);
+      announceOppChange(c);
     }
     // nextQuarter 会把 focus 清掉，所以在这之后再设定
     if (picked) g.focus = picked;
@@ -1021,17 +1141,34 @@ function tacticPicker(c, kind) {
   const wrap = el('div.tac-picker');
   wrap.append(el('span.tp-label', { text: kind === 'off' ? '进攻' : '防守' }));
   const row = el('div.tp-row');
+  const items = [];
   for (const t of list) {
     const on = g.tactics.us[kind] === t.id;
     const b = el('button.tp' + (on ? '.is-on' : ''), { title: t.desc });
     b.append(el('b', { text: t.name }));
+    const edgeEl = el('span.tp-edge');
+    b.append(edgeEl);
     b.onclick = () => {
       setTactic(g, 'us', kind, t.id);
       row.querySelectorAll('.tp').forEach((x) => x.classList.remove('is-on'));
       b.classList.add('is-on');
     };
     row.append(b);
+    items.push({ t, edgeEl });
   }
+  const paintEdges = () => {
+    const { est } = opponentIntel(c, g);
+    const oppId = kind === 'off' ? est.def : est.off;
+    const oppName = kind === 'off' ? tacticName(DEF_TACTICS, oppId) : tacticName(OFF_TACTICS, oppId);
+    for (const { t, edgeEl } of items) {
+      const edge = tacticEdge(kind, t.id, oppId, MATRIX);
+      edgeEl.className = 'tp-edge ' + (edge.verdict === 'good' ? 'is-good' : edge.verdict === 'bad' ? 'is-bad' : 'is-flat');
+      edgeEl.textContent = edgeText(edge);
+      edgeEl.title = `按教练组解读，对手现在${kind === 'off' ? '守' : '攻'}：${oppName}`;
+    }
+  };
+  paintEdges();
+  wrap.refresh = paintEdges;
   wrap.append(row);
   return wrap;
 }
@@ -1058,14 +1195,14 @@ function showClutch(c) {
   card.append(el('p.pc-sub', { text: diff > 0 ? '守住这两个回合，就够了。' : diff < 0 ? '还差一点。现在每一个球都得有答案。' : '一球定生死的时候。' }));
   card.append(el('p.px-hint', { text: '像素镜头已待命：这轮的反超 / 追平会切回放' }));
 
-  // 对面布置不明牌：按教练组解读给出估计，低档社媒可能看错
-  const staff = coachStaffForTier(marketSummary(c.run).tier.id);
-  const read = coachRead(g.oppPlanId, g.seed, staff.id);
-  const estDefId = opponentTacticsFor(read.guessId, g.score.us - g.score.them).def;
+  // 对面布置不明牌：按教练组解读给出当前攻防估计，低档社媒可能看错
+  const { staff, read, est } = opponentIntel(c, g);
+  const estDefId = est.def;
+  const theirOff = OFF_TACTICS.find((t) => t.id === est.off);
   const theirDef = DEF_TACTICS.find((t) => t.id === estDefId);
   const intel = el('div.clutch-intel');
   intel.append(el('span', { text: '教练组解读' }));
-  intel.append(el('b', { text: `${read.guessName}${theirDef ? ' · ' + theirDef.name : ''}` }));
+  intel.append(el('b', { text: `${read.guessName} · 攻 ${theirOff ? theirOff.name : '未明'} / 守 ${theirDef ? theirDef.name : '未明'}` }));
   intel.append(el('em', { text: `${staff.name} · ${read.confidence}，仅供参考` }));
   card.append(intel);
 
@@ -1118,7 +1255,7 @@ function showClutch(c) {
   const sync = () => {
     start.disabled = !picked;
     foot.textContent = picked
-      ? `${picked.name}（按教练组解读：${read.guessName} / ${theirDef ? theirDef.name : '防守未明'}）。交给 ${onCourt.find((p) => p.id === shooterId)?.cn || '核心'}。`
+      ? `${picked.name}（教练组估计对面守 ${theirDef ? theirDef.name : '未明'}）。交给 ${onCourt.find((p) => p.id === shooterId)?.cn || '核心'}。`
       : '先挑一种打法。';
   };
   start.onclick = () => {
@@ -1142,6 +1279,32 @@ function showClutch(c) {
   panel.append(card);
 }
 
+/** 托管节间：教练组按自己读到的对手计划选部署；读错就会选错 */
+function autoCoachBreak(c) {
+  const g = c.game;
+  const staff = coachStaffForTier(marketSummary(c.run).tier.id);
+  const read = coachRead(g.oppPlanId, g.seed, staff.id);
+  if (!g.plan) {
+    const pick = counterPlanFor(read.guessId);
+    if (pick) setGamePlan(g, pick);
+  }
+  const oppCore = onCourtOf(g, 'them').slice().sort((a, b) => b.r.off - a.r.off)[0];
+  const bestDef = onCourtOf(g, 'us').slice().sort((a, b) => (b.r.def + b.r.phys * 0.2) - (a.r.def + a.r.phys * 0.2))[0];
+  if (oppCore && bestDef) setMatchup(g, oppCore.id, bestDef.id);
+}
+
+function autoFocusId(g) {
+  const list = onCourtOf(g, 'us');
+  if (!list.length) return null;
+  return list.slice().sort((a, b) => {
+    const score = (p) => {
+      const role = attackRoleOf(p);
+      return role.usage * (p.r.off + p.r.clutch * 0.25) * (0.75 + g.state[p.id].form * 0.5);
+    };
+    return score(b) - score(a);
+  })[0].id;
+}
+
 /**
  * 托管进关键三分钟：挑对对面防守加成最高的打法，交给关键属性最高的人。
  * 玩家任何时候点「接管」都能拿回决定权。
@@ -1149,9 +1312,7 @@ function showClutch(c) {
 function autoClutch(c) {
   if (!alive(c)) return;
   const g = c.game;
-  const staff = coachStaffForTier(marketSummary(c.run).tier.id);
-  const read = coachRead(g.oppPlanId, g.seed, staff.id);
-  const estDef = opponentTacticsFor(read.guessId, g.score.us - g.score.them).def;
+  const estDef = opponentIntel(c, g).est.def;
   let best = CLUTCH_PLAYS[0];
   let bv = -1;
   for (const plan of CLUTCH_PLAYS) {
@@ -1487,11 +1648,11 @@ function tacticalBoard() {
   const body = el('div.tac-board');
 
   const cur = el('div.tb-current');
-  const staff = coachStaffForTier(marketSummary(ctx.run).tier.id);
-  const read = coachRead(g.oppPlanId, g.seed, staff.id);
+  const { staff, read, est } = opponentIntel(ctx, g);
   const paintCurrent = () => {
-    cur.innerHTML = `我方：<b>${OFF_TACTICS.find((t) => t.id === g.tactics.us.off)?.name}</b> / <b>${DEF_TACTICS.find((t) => t.id === g.tactics.us.def)?.name}</b>
-      　对面：教练组解读「<b>${read.guessName}</b>」（${read.confidence}）`;
+    const cand = read.candidates?.length > 1 ? ` · 候选：${read.candidates.map((x) => x.name).join(' / ')}` : '';
+    cur.innerHTML = `我方：<b>${tacticName(OFF_TACTICS, g.tactics.us.off)}</b> / <b>${tacticName(DEF_TACTICS, g.tactics.us.def)}</b>
+      　对面（教练组解读）：计划 <b>${read.guessName}</b>（${read.confidence}）· 预计攻 <b>${tacticName(OFF_TACTICS, est.off)}</b> / 守 <b>${tacticName(DEF_TACTICS, est.def)}</b>${cand}`;
   };
   paintCurrent();
   body.append(cur);
@@ -1501,8 +1662,17 @@ function tacticalBoard() {
   for (const [kind, list, label] of [['off', OFF_TACTICS, '进攻'], ['def', DEF_TACTICS, '防守']]) {
     const row = el('div.tb-pick-row');
     row.append(el('span.tb-pick-label', { text: label }));
+    const oppId = kind === 'off' ? est.def : est.off;
+    const oppName = kind === 'off' ? tacticName(DEF_TACTICS, oppId) : tacticName(OFF_TACTICS, oppId);
     for (const t of list) {
-      const b = el('button.tb-pick' + (g.tactics.us[kind] === t.id ? '.is-on' : ''), { text: t.short || t.name, title: t.desc });
+      const b = el('button.tb-pick' + (g.tactics.us[kind] === t.id ? '.is-on' : ''), {
+        title: `${t.desc}（按教练组解读，对手现在${kind === 'off' ? '守' : '攻'}：${oppName}）`,
+      });
+      b.append(el('b', { text: t.short || t.name }));
+      const edge = tacticEdge(kind, t.id, oppId, MATRIX);
+      b.append(el('span.tb-edge.' + (edge.verdict === 'good' ? 'is-good' : edge.verdict === 'bad' ? 'is-bad' : 'is-flat'), {
+        text: edgeText(edge),
+      }));
       b.onclick = () => {
         setTactic(g, 'us', kind, t.id);
         row.querySelectorAll('.tb-pick').forEach((x) => x.classList.toggle('is-on', x === b));
@@ -1516,7 +1686,7 @@ function tacticalBoard() {
   body.append(picks);
 
   body.append(el('p.pc-foot', {
-    text: '对手具体布置不会明牌，会随比分调整；教练组解读只是判断，赛后才会揭晓。休赛期把社媒做上去，解读会更准。',
+    text: '对手具体布置不会明牌，会随比分调整；教练组解读和“克/怕”只是判断，赛后才会揭晓。休赛期把社媒做上去，解读会更准。',
   }));
   modal({ title: '战术板', body, actions: [{ label: '关闭' }], wide: true });
 }
