@@ -301,7 +301,7 @@ function openPlayer(rows, index, count, rosterIds) {
 
     const chips = el('div.pd-chips');
     chips.append(el('span.pd-chip.is-pos', { text: posLabel(p) }));
-    if (editionShort(p)) chips.append(el('span.pd-chip.is-era', { text: `${p.edition.season || ''} · ${editionShort(p)}` }));
+    if (editionShort(p)) chips.append(el('span.pd-chip.is-era', { text: p.edition.season ? `${p.edition.season} · ${editionShort(p)}` : editionShort(p) }));
     chips.append(el('span.pd-chip', { text: p.era_cn || ERA_LABEL[p.era] || p.era }));
     for (const t of (p.teams || []).slice(0, 4)) chips.append(el('span.pd-chip', { text: t }));
     const inTeam = versions.filter((v) => rosterIds.has(v.id));

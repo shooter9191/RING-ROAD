@@ -454,7 +454,7 @@ function playerDetail(p, run) {
   const t = el('div');
   t.append(el('b', { text: p.cn }));
   if (editionShort(p)) t.append(el('span.edition-tag.pd-edition-tag', { text: editionShort(p) }));
-  t.append(el('span', { text: virtual ? `#${p.num} · ${p.age} 岁 · 效力第 ${(p.teamSeasons || 0) + 1} 季` : `${p.en} · 巅峰 ${p.peak}` }));
+  t.append(el('span', { text: virtual ? `#${p.num} · ${p.age} 岁 · 效力第 ${(p.teamSeasons || 0) + 1} 季` : `${p.en}${p.peak ? ` · 巅峰 ${p.peak}` : ''}` }));
   head.append(t);
   box.append(head);
   if (virtual) {

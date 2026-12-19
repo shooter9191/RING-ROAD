@@ -16,13 +16,14 @@ const base = ALL_PLAYERS.filter((p) => !p.personId || p.personId === p.id);
 const alts = ALL_PLAYERS.filter((p) => p.personId && p.personId !== p.id);
 assert.equal(POOL.length, 202);
 assert.equal(base.length, 202);
-assert.equal(alts.length, 7);
-assert.equal(ALL_PLAYERS.length, 209);
+assert.equal(alts.length, 404);
+assert.equal(ALL_PLAYERS.length, 606);
 assert.equal(new Set(ALL_PLAYERS.map((p) => p.id)).size, ALL_PLAYERS.length);
 
 const multi = Object.values(PERSON_EDITIONS).filter((g) => g.length > 1);
-assert.equal(multi.length, 6);
+assert.equal(multi.length, 202);
 for (const group of Object.values(PERSON_EDITIONS)) {
+  assert.equal(group.length, 3, '每个球员恰好三张时期卡');
   assert.equal(personIdOf(group[0]), group[0].id);
   const basePersona = personalityOf(group[0]).id;
   for (const p of group) {
@@ -35,6 +36,24 @@ for (const group of Object.values(PERSON_EDITIONS)) {
   }
 }
 console.log('✓ 时期版本分组、名字与性格稳定');
+
+// 全部球员补齐新秀/暮年推演卡：数值低于本人基础卡，卡面明确标注推演，不伪造赛季。
+const generated = ALL_PLAYERS.filter((p) => p.edition?.estimated);
+const baseById = Object.fromEntries(base.map((p) => [p.id, p]));
+assert.equal(generated.length, 397);
+for (const p of generated) {
+  const b = baseById[p.personId];
+  assert.ok(b, `${p.id} 必须能找回本人基础卡`);
+  assert.ok(p.overall < b.overall, `${p.id} 推演卡总评应低于基础卡`);
+  assert.equal(p.peak, '');
+  assert.equal(p.edition.season, '');
+  assert.ok(p.edition.short.includes('推演'));
+  assert.ok(p.age >= 19 && p.age <= 40);
+  for (const key of ['ppg', 'rpg', 'apg', 'spg', 'bpg']) {
+    assert.ok((p.stats?.[key] || 0) <= (b.stats?.[key] || 0), `${p.id} ${key} 不应高于基础卡`);
+  }
+}
+console.log(`✓ 全部球员时期卡：202 人 × 3 张，含 ${generated.length} 张推演卡`);
 
 // 选秀：同一次选秀和已选名单里不出现同一个人的两个版本。
 let picks = 0;

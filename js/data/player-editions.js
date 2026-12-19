@@ -273,8 +273,101 @@ const ALT_CARDS = ALT_SPECS.map((spec) => {
   };
 }).filter(Boolean);
 
-/** 全部可上场的卡：202 张基础卡 + 时期版本卡。旧数据/旧种子仍用 POOL。 */
-export const ALL_PLAYERS = [...BASE_CARDS, ...ALT_CARDS];
+function hashOf(text) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+
+function clampRating(v) {
+  return Math.max(45, Math.min(99, Math.round(v)));
+}
+
+function scaleStat(v, factor) {
+  return Math.round(v * factor * 10) / 10;
+}
+
+// 其余球员补齐新秀/暮年两张推演卡；巅峰卡仍是现有基础卡或手写时期卡。
+function generatedCard(base, kind, team, age) {
+  const rookie = kind === 'rookie';
+  const jitter = (hashOf(`${base.id}-${kind}`) % 5) - 2;
+  const d = rookie
+    ? { off: 10, def: 12, play: 9, reb: 4, phys: 2, clutch: 12 }
+    : { off: 6, def: 9, play: 5, reb: 6, phys: 12, clutch: 2 };
+  const r = {};
+  for (const key of Object.keys(d)) r[key] = clampRating(base.r[key] - d[key] + jitter);
+  const factor = rookie
+    ? { ppg: 0.6, rpg: 0.76, apg: 0.76, spg: 0.78, bpg: 0.78 }
+    : { ppg: 0.8, rpg: 0.9, apg: 0.9, spg: 0.85, bpg: 0.85 };
+  const stats = {};
+  for (const key of Object.keys(factor)) stats[key] = scaleStat(base.stats?.[key] || 0, factor[key]);
+  const overall = calcOverall(r);
+  const label = rookie ? '新秀时期（推演）' : '暮年时期（推演）';
+  const short = rookie ? '新秀（推演）' : '暮年（推演）';
+  const where = team || '原球队';
+  const tagline = rookie ? '还没到巅峰，先把天赋带上场。' : '速度慢了半拍，脑子还快一步。';
+  const intro = rookie
+    ? `${base.cn}的新秀时期推演卡：球队按生涯首站记为 ${where}。能力和数据按现有巅峰资料与年龄曲线估算，不是逐季实测。`
+    : `${base.cn}的暮年时期推演卡：球队按生涯末站记为 ${where}。能力和数据按现有巅峰资料与年龄曲线估算，不是逐季实测。`;
+  const highlights = [
+    rookie ? `生涯首站：${where}` : `生涯末站：${where}`,
+    '能力/数据按年龄曲线推演，非逐季实测',
+  ];
+  const id = `${base.id}-${rookie ? 'rookie' : 'veteran'}`;
+  return {
+    ...base,
+    id,
+    personId: base.id,
+    personEra: base.era,
+    teams: team ? [team] : [],
+    num: base.num,
+    age,
+    peak: '',
+    stats,
+    r,
+    traits: [...(base.traits || [])],
+    blurb: intro,
+    salary: Math.max(1, Math.round(base.salary * (overall / (base.overall || overall)) * 2) / 2),
+    overall,
+    edition: {
+      id, personId: base.id, kind, estimated: true,
+      label, short, season: '', age, team, num: base.num,
+      tagline, intro, highlights,
+    },
+  };
+}
+
+const HAND_CARDS = [...BASE_CARDS, ...ALT_CARDS];
+const BY_PERSON = HAND_CARDS.reduce((map, card) => {
+  if (!map[card.personId]) map[card.personId] = [];
+  map[card.personId].push(card);
+  return map;
+}, {});
+const GENERATED_CARDS = [];
+for (const p of POOL) {
+  const existing = BY_PERSON[p.id] || [];
+  if (existing.length >= 3) continue;
+  const teams = (p.teams || []).filter(Boolean);
+  const first = teams[0] || '';
+  const last = teams[teams.length - 1] || first;
+  const ages = existing.map((c) => c.edition?.age ?? c.age).filter((a) => typeof a === 'number');
+  const rookieAge = 19 + (hashOf(`${p.id}-age`) % 2);
+  const veteranAge = Math.min(40, Math.max(35, Math.round(ages.length ? Math.max(...ages) : 30) + 4 + (hashOf(`${p.id}-vetage`) % 3)));
+  if (existing.length === 2) {
+    const usedTeams = new Set(existing.map((c) => c.edition?.team).filter(Boolean));
+    if (last && !usedTeams.has(last)) GENERATED_CARDS.push(generatedCard(p, 'veteran', last, veteranAge));
+    else GENERATED_CARDS.push(generatedCard(p, 'rookie', first, rookieAge));
+  } else {
+    GENERATED_CARDS.push(generatedCard(p, 'rookie', first, rookieAge));
+    GENERATED_CARDS.push(generatedCard(p, 'veteran', last, veteranAge));
+  }
+}
+
+/** 全部可上场的卡：202 张基础卡 + 7 张手写时期卡 + 其余推演时期卡（每人共 3 张）。旧数据/旧种子仍用 POOL。 */
+export const ALL_PLAYERS = [...HAND_CARDS, ...GENERATED_CARDS];
 export const ALL_BY_ID = Object.fromEntries(ALL_PLAYERS.map((p) => [p.id, p]));
 export const BASE_CARDS_BY_ID = Object.fromEntries(BASE_CARDS.map((p) => [p.id, p]));
 

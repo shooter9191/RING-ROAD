@@ -130,7 +130,7 @@ export function makeOpponent(team, pool, seed) {
     const slotPos = POS_ORDER[Math.min(4, i)];
     // 名字对不上就按位置从池子里挑一个没用过的真人——别再叫「角色球员 N」
     if (!found) {
-      const cands = pool.filter((p) => positionsOf(p).includes(slotPos) && !usedPersons.has(personIdOf(p)) && p.overall >= base - 12);
+      const cands = pool.filter((p) => positionsOf(p).includes(slotPos) && !usedPersons.has(personIdOf(p)) && p.overall >= base - 12 && !p.edition?.estimated);
       const alt = cands.length ? cands[Math.floor(r() * cands.length)] : null;
       if (alt) { found = alt; usedPersons.add(personIdOf(alt)); }
     }

@@ -198,6 +198,13 @@
   #screen-social .media-nav > .media-handbook { width: auto; padding: 0 9px; white-space: nowrap; }
 }
 
+/* 交易/休赛期：高优先级皮肤规则把确认键、位置筛选压回 38px/30px，手机端拉回 44px 触控。 */
+@media (max-width: 760px) {
+  #screen-trade .btn, #screen-trade button,
+  #screen-offseason .btn, #screen-offseason button { min-height: 44px !important; }
+  #screen-trade .tr-ai-pos, #screen-offseason .tr-ai-pos { min-width: 44px; }
+}
+
 /* 球员时期版本小标签（阵容、交易、档案等共用） */
 .edition-tag {
   display: inline-block;

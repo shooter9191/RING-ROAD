@@ -161,7 +161,7 @@ function handColumn(run, host, app) {
       photo: free ? (PLAYER_PHOTOS[personIdOf(p)] || PLAYER_PHOTOS[p.id]) : undefined,
       team: (free ? POSITION_COLORS[p.pos] : SCOUT_COLORS[card.scout.dim]) || '#586478',
       scout: free ? `综合 <b>${Math.round(overallOf(p.r) * 10) / 10}</b>` : card.scout.html,
-      clue: free ? `#${p.num} · ${p.peak} · ${p.edition?.short || '经典'}` : (card.clueVerified && card.clueTruth ? card.clueTruth : card.clue),
+      clue: free ? [`#${p.num}`, p.peak, p.edition?.short || '经典'].filter(Boolean).join(' · ') : (card.clueVerified && card.clueTruth ? card.clueTruth : card.clue),
       clueSource: free ? '' : card.clueSource,
       clueTrust: free ? '' : card.clueTrust,
       clueVerified: free ? false : card.clueVerified,
