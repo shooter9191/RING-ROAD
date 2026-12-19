@@ -10,6 +10,7 @@ import {
 import { ACHIEVEMENTS, checkAchievements } from '../js/data/achievements.js';
 import { salaryOf } from '../js/sim/ratings.js';
 import { POOL } from '../js/data/players.js';
+import { ALL_PLAYERS } from '../js/data/player-editions.js';
 
 function makeRun(over = {}) {
   return {
@@ -135,7 +136,7 @@ function makeRun(over = {}) {
   assert.deepEqual(starsA.map((p) => p.id), starsB.map((p) => p.id));
   assert.ok(starsA.every((p) => p.marketStar && p.overall >= 83 && /愿意听报价/.test(p.marketNote) && p.age <= 24));
   const starBase = starsA[0];
-  const starSrc = POOL.find((p) => p.id === starBase.id);
+  const starSrc = ALL_PLAYERS.find((p) => p.id === starBase.id);
   assert.equal(starBase.salary, Math.round(salaryOf(starSrc) * 2) / 2, '球星来投不预扣球市折扣');
 }
 

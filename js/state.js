@@ -7,6 +7,7 @@ import { LEGEND_TEAMS, CITIES, NICKNAMES, PALETTES } from './data/league.js';
 import { seasonTeams } from './data/teams.js';
 import { corePositions } from './data/systems.js';
 import { filterPool } from './data/challenges.js';
+import { personIdOf } from './data/player-editions.js';
 import { paletteOf } from './data/chain-rewards.js';
 import { simulateLeague, formSummary } from './sim/league-life.js';
 import { youngAgeOf, repairInitialContracts } from './sim/market.js';
@@ -158,8 +159,14 @@ export function dealHand(run, pool) {
   // 挑战模式会过滤选秀池（年代 / 无超巨）；已经退役的人也不会再被发到手上
   const gone = new Set(run.retiredIds || []);
   const usable = filterPool(run, pool).filter((p) => !gone.has(p.id));
-  const taken = new Set([...run.roster.map((p) => p.id), ...run.draft.hand.map((c) => c.pid)]);
-  const avail = usable.filter((p) => !taken.has(p.id) && posMatches(p, slot.pos));
+  // 同一球馆默认一人一卡：同一个人已经有版本在队里，就不再发他的其他时期。
+  const rosterPersons = new Set(run.roster.map(personIdOf));
+  const handPersons = new Set(run.draft.hand.map((c) => {
+    const cp = pool.find((x) => x.id === c.pid);
+    return cp ? personIdOf(cp) : c.pid;
+  }));
+  const avail = usable.filter((p) => !rosterPersons.has(personIdOf(p))
+    && !handPersons.has(personIdOf(p)) && posMatches(p, slot.pos));
   if (!avail.length) { run.draft.hand = []; return []; }
 
   const slotsLeft = ROSTER_SIZE - run.roster.length;
@@ -180,7 +187,7 @@ export function dealHand(run, pool) {
   const used = new Set();
   const push = (p, priceHint) => {
     chosen.push(makeCard(run, [p], r, priceHint, cands));
-    used.add(p.id);
+    used.add(personIdOf(p));
   };
 
   // 1) 先塞一张买得起的，避免一手全是买不起的牌（+0.5 是给四舍五入留的余量）
@@ -193,13 +200,15 @@ export function dealHand(run, pool) {
   }
 
   // 2) 再抽四张
-  for (const p of shuffle(r, cands.filter((x) => !used.has(x.id)))) {
+  for (const p of shuffle(r, cands)) {
     if (chosen.length >= 5) break;
+    if (used.has(personIdOf(p))) continue;
     push(p);
   }
   if (chosen.length < 5) {
-    for (const p of shuffle(r, avail.filter((x) => !used.has(x.id)))) {
+    for (const p of shuffle(r, avail)) {
       if (chosen.length >= 5) break;
+      if (used.has(personIdOf(p))) continue;
       push(p);
     }
   }
@@ -214,6 +223,9 @@ export function pickCard(run, pool, i) {
   if (!card) return { ok: false, msg: '没有这张牌' };
   const p = pool.find((x) => x.id === card.pid);
   if (!p) return { ok: false, msg: '球员不存在' };
+  if (run.roster.some((x) => personIdOf(x) === personIdOf(p))) {
+    return { ok: false, msg: '同一个球员只能保留一个时期版本' };
+  }
   const idx = run.draft.idx || 0;
   if (run.cap - card.price < (ROSTER_SIZE - run.roster.length - 1) * MIN_PRICE) {
     return { ok: false, msg: `买下他只剩 ${Math.round((run.cap - card.price) * 10) / 10}M，填不满剩下 ${ROSTER_SIZE - run.roster.length - 1} 个名额` };

@@ -3,6 +3,7 @@
 import { faceIndex, virtualFace } from './virtual-face.js';
 import { SKIN_BY_ID } from './player-skin.js';
 import { POOL_BY_ID } from './players.js';
+import { ALL_BY_ID } from './player-editions.js';
 import { hashStr } from '../ui/hash.js';
 
 const STARS = {
@@ -80,12 +81,14 @@ for (const p of Object.values(POOL_BY_ID)) byName.set(p.cn, byName.has(p.cn) ? n
 export function appearanceId(p) {
   const index = faceIndex(p);
   if (index != null) return 'virtual-' + index;
-  if (p.sourceId) return p.sourceId;
+  // 对手/比赛席位的 sourceId 可能是时期版本 id，照样回到本人的基础头像。
+  if (p.sourceId) return ALL_BY_ID[p.sourceId]?.personId || p.sourceId;
   if (/^[oc]\d+$/.test(p.id)) {
     // 老挑战只留下名字，找不到历史球员时给同名虚拟球员固定分配一张脸。
     return byName.get(p.cn) || 'virtual-' + (hashStr(p.cn || p.id) % 64);
   }
-  return p.id;
+  // 时期版本卡用同一名球员的头像与外观；旧卡没有 personId 时就是自己。
+  return p.personId || p.id;
 }
 
 export function lookOf(p) {

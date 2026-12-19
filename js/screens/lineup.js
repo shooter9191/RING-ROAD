@@ -13,6 +13,7 @@ import { personalityOf, personalityPair } from '../data/personalities.js';
 import { paletteOf } from '../data/chain-rewards.js';
 import { salaryWillingness } from '../sim/social.js';
 import { attackRoleOf } from '../sim/roles.js';
+import { editionShort, editionOf } from '../data/player-editions.js';
 
 let pickSlot = null;
 
@@ -97,6 +98,7 @@ function mainColumn(run, profile, host, app) {
     chip.append(playerFace(p, { cls: 'chip-face', num: false }));
     chip.append(el('span', { text: posLabel(p) }));
     chip.append(el('b', { text: p.cn }));
+    if (editionShort(p)) chip.append(el('i.edition-tag', { text: editionShort(p) }));
     chip.append(el('em', { text: p.injury ? `伤停 ${p.injury} 场` : `$${money(p.price)}M` }));
     chip.onclick = () => playerDetail(p, run);
     bench.append(chip);
@@ -110,6 +112,7 @@ function mainColumn(run, profile, host, app) {
     const b = el('button.lk-chip' + (p.locked ? '.is-on' : ''));
     b.append(el('i', { text: p.locked ? '🔒' : '🔓' }));
     b.append(el('b', { text: p.cn }));
+    if (editionShort(p)) b.append(el('em.edition-tag', { text: editionShort(p) }));
     b.title = p.locked ? '已锁定：交易里不会出现他' : '点一下锁住，防止被交易走';
     b.onclick = () => {
       p.locked = !p.locked;
@@ -203,6 +206,7 @@ function slotCard(run, slot, p, i, host, app) {
   const jw = playerFace(p, { cls: 'sc-face', lazy: false });
   card.append(jw);
   card.append(el('b', { text: p.cn }));
+  if (editionShort(p)) card.append(el('span.edition-tag', { text: editionShort(p) }));
   const sub = el('span.sc-sub');
   const fitTxt = fit === 1
     ? (p.pos === slot ? '<em class="fit-ok">本位</em>' : '<em class="fit-ok">双能位</em>')
@@ -223,6 +227,7 @@ function openPicker(run, slot, i, host, app) {
     const row = el('button.picker-row' + (run.lineup.starters[i] === p.id ? '.is-on' : ''));
     row.append(el('span.pr-pos', { text: posLabel(p) }));
     row.append(el('b', { text: p.cn }));
+    if (editionShort(p)) row.append(el('span.edition-tag', { text: editionShort(p) }));
     row.append(el('span.pr-num', { text: `火力 ${p.r.off} · 防守 ${p.r.def}` }));
     row.append(el('span.pr-fit' + (fit === 1 ? '.ok' : fit < 0.9 ? '.bad' : ''), { text: `${Math.round(fit * 100)}%` }));
     row.onclick = () => {
@@ -348,6 +353,7 @@ function reveal(host, app) {
     card.append(el('span.rc-slot', { text: `第 ${i + 1} 签` }));
     card.append(el('span.rc-pos', { text: posLabel(p) }));
     card.append(el('b', { text: p.cn }));
+    if (editionShort(p)) card.append(el('span.edition-tag', { text: editionShort(p) }));
     const d = p.discount || 0;
     const tag = d > 4.5 ? ['抄底', 'good'] : d < -4.5 ? ['溢价', 'bad'] : ['公道', ''];
     const meta = el('span.rc-meta');
@@ -447,6 +453,7 @@ function playerDetail(p, run) {
   head.append(el('span.pd-pos', { text: posLabel(p) }));
   const t = el('div');
   t.append(el('b', { text: p.cn }));
+  if (editionShort(p)) t.append(el('span.edition-tag.pd-edition-tag', { text: editionShort(p) }));
   t.append(el('span', { text: virtual ? `#${p.num} · ${p.age} 岁 · 效力第 ${(p.teamSeasons || 0) + 1} 季` : `${p.en} · 巅峰 ${p.peak}` }));
   head.append(t);
   box.append(head);
@@ -477,6 +484,16 @@ function playerDetail(p, run) {
   if (!virtual) traits.append(el('span.tag', { text: `${p.allstars} 次全明星` }));
   box.append(traits);
   box.append(el('p.pd-blurb', { text: p.blurb }));
+  const era = editionOf(p);
+  if (era && (era.intro || (era.highlights && era.highlights.length))) {
+    if (era.tagline) box.append(el('p.pd-blurb.pd-era-tagline', { text: era.tagline }));
+    if (era.intro) box.append(el('p.pd-blurb.pd-era-intro', { text: era.intro }));
+    if (era.highlights && era.highlights.length) {
+      const list = el('ul.pd-era-list');
+      for (const h of era.highlights) list.append(el('li', { text: h }));
+      box.append(list);
+    }
+  }
   const persona = personalityOf(p);
   const pr = el('div.pd-persona');
   pr.append(el('span.pd-persona-glyph', { text: persona.glyph }));

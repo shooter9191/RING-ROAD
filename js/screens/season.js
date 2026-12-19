@@ -18,6 +18,7 @@ import {
 } from '../dynasty.js';
 import { runKind, runLabel } from '../data/challenges.js';
 import { marketSummary, fmtFans } from '../sim/social.js';
+import { playerName } from '../data/player-editions.js';
 import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
 import { STORIES, STORY_BY_ID, applyStoryEffect } from '../data/stories.js';
@@ -195,7 +196,7 @@ function nextCard(run, profile, game, host, app, idx) {
   const report = scoutReport(team, opp.players, profile);
   const note = el('p.ng-note', { text: team.blurb });
   const star = report.stars[0]?.p;
-  if (star) note.append(el('em', { text: ` 本场重点盯防：${star.cn}（${attackRoleOf(star).name}）` }));
+  if (star) note.append(el('em', { text: ` 本场重点盯防：${playerName(star)}（${attackRoleOf(star).name}）` }));
   card.append(note);
   const gp = goalProgress(run.season);
   if (gp) {
@@ -236,7 +237,7 @@ function nextCard(run, profile, game, host, app, idx) {
     box.append(head);
     for (const p of hurt) {
       const row = el('div.sh-row');
-      row.append(el('span.sh-name', { text: `${posLabel(p)} ${p.cn}` }));
+      row.append(el('span.sh-name', { text: `${posLabel(p)} ${playerName(p)}` }));
       row.append(el('span.sh-meta', { text: `伤停 ${p.injury} 场` }));
       const playBtn = el('button.btn.btn-sm' + (p.playHurt ? '.btn-primary' : '.btn-ghost'), { text: '带伤上' });
       const restBtn = el('button.btn.btn-sm' + (p.playHurt ? '.btn-ghost' : '.btn-primary'), { text: '休养' });
@@ -331,7 +332,7 @@ function scoutPanel(run, team, game, report, profile, host, app) {
     const star = report.stars.some((s) => s.p.id === p.id);
     const row = el('div.sf-row' + (star ? '.is-star' : ''));
     row.append(el('span.sf-pos', { text: posLabel(p) }));
-    row.append(el('b', { text: p.cn }));
+    row.append(el('b', { text: playerName(p) }));
     row.append(el('span.sf-ovr', { text: String(Math.round(overallOf(p.r))) }));
     five.append(row);
   }
@@ -480,7 +481,7 @@ function marketCard(run, app) {
   if (b.trade) buffTxt.push(`本季交易 -${Math.round(b.trade.discount * 100)}% 薪资（流言回应）`);
   for (const [id, v] of Object.entries(b.players)) {
     const p = (run.roster || []).find((x) => x.id === id);
-    if (p) buffTxt.push(`${p.cn} ${v.form > 0 ? '手感 +' : '手感 '}${v.form}（${v.games} 场）`);
+    if (p) buffTxt.push(`${playerName(p)} ${v.form > 0 ? '手感 +' : '手感 '}${v.form}（${v.games} 场）`);
   }
   if (buffTxt.length) card.append(el('p.sm-buffs', { text: `生效中：${buffTxt.join(' · ')}` }));
   card.append(el('button.btn.btn-primary.btn-sm.se-market-btn', {

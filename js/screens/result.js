@@ -16,6 +16,7 @@ import {
 import { markBadge } from '../data/badges.js';
 import { submitDaily } from '../ui/online.js';
 import { loadNick } from '../ui/player.js';
+import { editionShort } from '../data/player-editions.js';
 import { recordDaily } from '../ui/daily.js';
 import { advanceSocialSeason, marketSummary, capLimit, fmtFans, postSeasonWrap } from '../sim/social.js';
 import { seasonNews } from '../sim/news.js';
@@ -249,6 +250,7 @@ export function render(host, app) {
     c.append(playerFace(p, { cls: 'result-face', num: false }));
     c.append(el('span', { text: posLabel(p) + '  #' + p.num }));
     c.append(el('b', { text: p.cn }));
+    if (editionShort(p)) c.append(el('span.edition-tag', { text: editionShort(p) }));
     c.append(el('em', { text: `$${p.price}M` }));
     row.append(c);
   }

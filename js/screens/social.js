@@ -19,6 +19,7 @@ import {
 import { showSocialHandbook } from '../ui/social-guide.js';
 import { coachStaffForTier } from '../data/scouting.js';
 import { recomputeCap } from '../dynasty.js';
+import { playerName } from '../data/player-editions.js';
 
 let activePickerCleanup = null;
 
@@ -28,7 +29,7 @@ function playerPicker(roster, player, onPick) {
   const trigger = el('button.soc-picker-trigger', {
     type: 'button', 'aria-haspopup': 'listbox', 'aria-expanded': 'false',
   });
-  const nameEl = el('span.soc-picker-name', { text: player.cn });
+  const nameEl = el('span.soc-picker-name', { text: playerName(player) });
   trigger.append(nameEl, el('span.soc-picker-caret', { text: '▾', 'aria-hidden': 'true' }));
   const menu = el('div.soc-picker-menu', { role: 'listbox', 'aria-label': '选择回应对象' });
   menu.hidden = true;
@@ -74,10 +75,10 @@ function playerPicker(roster, player, onPick) {
     const fires = criticismFires(p);
     const opt = el('button.soc-picker-option' + (p.id === player.id ? '.is-selected' : ''), {
       type: 'button', role: 'option', 'data-id': p.id, 'aria-selected': String(p.id === player.id),
-      'aria-label': p.cn + (fires ? '，受激将' : ''),
+      'aria-label': playerName(p) + (fires ? '，受激将' : ''),
       onclick: () => { close(); onPick(p.id); },
     });
-    opt.append(el('span.soc-picker-option-name', { text: p.cn }));
+    opt.append(el('span.soc-picker-option-name', { text: playerName(p) }));
     if (fires) opt.append(el('span.soc-pick-fire', { title: '受激将：点名批评反而来劲' }));
     options.push(opt);
     menu.append(opt);
@@ -325,12 +326,12 @@ function paint(host, app, tab = '动态', selected) {
       paintStory();
     });
     story.append(el('div.media-byline', {}, [el('b', { text: run.team.city + '篮球报' }), picker]),
-      el('h2', { text: news?.lead || line + '球队如何评价' + player.cn + '？' }));
+      el('h2', { text: news?.lead || line + '球队如何评价' + playerName(player) + '？' }));
     const art = el('div.media-photo');
     art.append(playerFace(player, { cls: 'media-player', num: false, lazy: false }),
       el('strong', { text: '#' + player.num }), el('span', { text: posLabel(player) + '  /  第 ' + seasonNo + ' 季' }));
     story.append(art,
-      el('h3', { text: player.cn + ' · ' + persona.name }),
+      el('h3', { text: playerName(player) + ' · ' + persona.name }),
       el('p.media-effect' + (fires ? '.is-fired' : ''), {
         text: fires
           ? '受激将：点名批评反而来劲，接下来 3 场手感 +0.3'
@@ -415,7 +416,7 @@ function buffStrip(run, social) {
   if (b.chem) items.push(`全队默契 ${b.chem.chem > 0 ? '+' : ''}${b.chem.chem}（还剩 ${b.chem.games} 场）`);
   for (const [id, v] of Object.entries(b.players || {})) {
     const p = (run.roster || []).find((x) => x.id === id);
-    if (p) items.push(`${p.cn} ${v.form > 0 ? '手感 +' : '手感 -'}${Math.abs(v.form)}（${v.label || '发帖'}，还剩 ${v.games} 场）`);
+    if (p) items.push(`${playerName(p)} ${v.form > 0 ? '手感 +' : '手感 -'}${Math.abs(v.form)}（${v.label || '发帖'}，还剩 ${v.games} 场）`);
   }
   if (!items.length) return null;
   const box = el('div.soc-buffs');

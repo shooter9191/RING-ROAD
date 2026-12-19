@@ -12,6 +12,7 @@ import { POS_ORDER, positionsOf } from './ratings.js';
 import { homeMarketBoost, teamBuff, playerFormBuff } from './social.js';
 import { opponentPlanFor, opponentTacticsFor } from '../data/scouting.js';
 import { attackRoleOf } from './roles.js';
+import { personIdOf, playerName } from '../data/player-editions.js';
 import { tacticSnapshot, recordTacticPossession, resetQuarterLedger } from './tactic-ledger.js';
 
 export const OFF_TACTICS = [
@@ -120,18 +121,18 @@ export function makeOpponent(team, pool, seed) {
   const r = rng(seed);
   const names = (team.five || []).slice(0, 8);
   const base = (team.off + team.def) / 2;
-  const usedIds = new Set();
+  const usedPersons = new Set();
   const players = [];
   for (let i = 0; i < 8; i++) {
-    // 同一个人不能占两个位置：已经被用过的名字当没找到处理
-    let found = pool.find((p) => p.en === names[i] && !usedIds.has(p.id));
-    if (found) usedIds.add(found.id);
+    // 同一个人不能占两个位置（不同时期版本也算同一个人）
+    let found = pool.find((p) => p.en === names[i] && !usedPersons.has(personIdOf(p)));
+    if (found) usedPersons.add(personIdOf(found));
     const slotPos = POS_ORDER[Math.min(4, i)];
     // 名字对不上就按位置从池子里挑一个没用过的真人——别再叫「角色球员 N」
     if (!found) {
-      const cands = pool.filter((p) => positionsOf(p).includes(slotPos) && !usedIds.has(p.id) && p.overall >= base - 12);
+      const cands = pool.filter((p) => positionsOf(p).includes(slotPos) && !usedPersons.has(personIdOf(p)) && p.overall >= base - 12);
       const alt = cands.length ? cands[Math.floor(r() * cands.length)] : null;
-      if (alt) { found = alt; usedIds.add(alt.id); }
+      if (alt) { found = alt; usedPersons.add(personIdOf(alt)); }
     }
     const drift = i === 0 ? 0 : i < 5 ? -8 : -13;
     const jitter = () => (r() - 0.5) * 5;
@@ -149,9 +150,10 @@ export function makeOpponent(team, pool, seed) {
       id: 'o' + i,
       // 比赛用席位编号隔离同名对手，美术资源用原始球员编号。
       sourceId: found?.id, faceId: found?.faceId,
+      personId: found ? personIdOf(found) : undefined,
       en: found?.en,
       era: found?.era,
-      cn: found ? found.cn : `角色球员 ${i + 1}`,
+      cn: found ? playerName(found) : `角色球员 ${i + 1}`,
       pos: found ? found.pos : slotPos, altPos: found?.altPos,
       r: dims,
       num: found ? found.num : 5 + i * 3,
@@ -198,10 +200,10 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
     return out;
   };
   const ours = (profile.starters || []).map((p) => ({
-    id: p.id, faceId: p.faceId, cn: p.cn, pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, usage: 1, injured: !!p.injury,
+    id: p.id, personId: personIdOf(p), faceId: p.faceId, cn: playerName(p), pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, usage: 1, injured: !!p.injury,
   }));
   const bench = (profile.bench || []).map((p) => ({
-    id: p.id, faceId: p.faceId, cn: p.cn, pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, usage: 0.85, injured: !!p.injury,
+    id: p.id, personId: personIdOf(p), faceId: p.faceId, cn: playerName(p), pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, usage: 0.85, injured: !!p.injury,
   }));
 
   const game = {

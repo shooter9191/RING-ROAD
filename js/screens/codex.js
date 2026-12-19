@@ -1,7 +1,7 @@
 // 球员图鉴：202 张卡全貌，按位置 / 年代筛。看得到谁强、谁有标签、谁已经被你带过。
 import { el, hash } from '../ui/dom.js';
 import { appBar, sectionTitle } from '../ui/chrome.js';
-import { POOL } from '../data/players.js';
+import { PERSON_EDITIONS, editionsOf, personIdOf, editionShort } from '../data/player-editions.js';
 import { playerFace } from '../ui/photo.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { overallOf, posLabel, positionsOf } from '../sim/ratings.js';
@@ -31,13 +31,14 @@ export function render(host, app, { from, origin } = {}) {
   wrap.append(el('p.eyebrow', { html: '<i></i>球员图鉴' }));
   const head = el('div.cx-head');
   head.append(el('h1', { text: '传奇收藏' }));
-  const lit0 = POOL.filter((p) => count(p.id) > 0).length;
+  const persons = Object.values(PERSON_EDITIONS).map((list) => list[0]);
+  const lit0 = persons.filter((p) => editionsOf(p.personId).some((v) => count(v.id) > 0)).length;
   head.append(el('p.sub', {
-    text: `已点亮 ${lit0} / ${POOL.length} 人 · 链上战将 ${Object.keys(chainUse).length} 人`,
+    text: `已点亮 ${lit0} / ${persons.length} 人 · 链上战将 ${Object.keys(chainUse).length} 人`,
   }));
   const prog = el('div.cx-prog');
   const progBar = el('i');
-  progBar.style.width = `${Math.round((lit0 / POOL.length) * 100)}%`;
+  progBar.style.width = `${Math.round((lit0 / persons.length) * 100)}%`;
   prog.append(progBar);
   head.append(prog);
 
@@ -57,11 +58,14 @@ export function render(host, app, { from, origin } = {}) {
   const counter = el('span.cx-count');
 
   function draw() {
-    const rows = POOL
+    const rows = persons
       .filter((p) => state.pos === 'ALL' || positionsOf(p).includes(state.pos))
-      .filter((p) => state.era === 'ALL' || p.era === state.era)
+      .filter((p) => state.era === 'ALL' || editionsOf(p.personId).some((v) => v.era === state.era))
       .slice()
-      .sort((a, b) => overallOf(b.r) - overallOf(a.r));
+      .sort((a, b) => {
+        const best = (x) => Math.max(...editionsOf(x.personId).map((v) => overallOf(v.r)));
+        return best(b) - best(a);
+      });
     counter.textContent = `${rows.length} 人`;
     list.innerHTML = '';
     if (!rows.length) {
@@ -69,13 +73,16 @@ export function render(host, app, { from, origin } = {}) {
       return;
     }
     rows.forEach((p, idx) => {
+      const versions = editionsOf(p.personId);
+      const personN = versions.reduce((sum, v) => sum + count(v.id), 0);
       const ovr = Math.round(overallOf(p.r));
-      const n = count(p.id);
+      const n = personN;
       const frame = frameOf(n);
       const lit = n > 0;
       const card = el('div.cx-card' + (lit ? '.is-lit' : '.is-dark') + (frame ? `.frame-${frame}` : ''));
       card.dataset.playerId = p.id;
-      if (rosterIds.has(p.id)) card.classList.add('in-team');
+      const inTeam = versions.some((v) => rosterIds.has(v.id));
+      if (inTeam) card.classList.add('in-team');
       const top = el('div.cx-top');
       top.append(el('span.cx-num', { text: '#' + p.num }));
       top.append(el('span.cx-pos', { text: posLabel(p) }));
@@ -83,16 +90,25 @@ export function render(host, app, { from, origin } = {}) {
       card.append(top, playerFace(p, { cls: 'collection-face', num: false }));
       card.append(el('b.cx-name', { text: p.cn }));
       card.append(el('span.cx-era', { text: `${ERA_LABEL[p.era] || p.era_cn || p.era} · ${(p.teams || []).join(' ') || '—'}` }));
+      if (versions.length > 1) {
+        const eds = el('div.cx-editions');
+        for (const v of versions) {
+          eds.append(el('span.cx-edition' + (editionShort(v) ? '' : '.is-base') + (count(v.id) > 0 ? '.is-lit' : ''), {
+            text: editionShort(v) || '经典',
+          }));
+        }
+        card.append(eds);
+      }
       if (p.traits && p.traits.length) {
         const tags = el('div.cx-tags');
         for (const t of p.traits.slice(0, 3)) tags.append(el('span', { text: t }));
         card.append(tags);
       }
       if (lit) {
-        const tag = rosterIds.has(p.id) ? `${FRAME_LABEL[frame]} ×${n} · 在你队里` : `${FRAME_LABEL[frame]} ×${n}`;
+        const tag = inTeam ? `${FRAME_LABEL[frame]} ×${n} · 在你队里` : `${FRAME_LABEL[frame]} ×${n}`;
         card.append(el('span.cx-badge.on', { text: tag }));
       } else card.append(el('span.cx-badge', { text: '未点亮' }));
-      const chainStages = chainUse[p.id] || [];
+      const chainStages = [...new Set(versions.flatMap((v) => chainUse[v.id] || []))];
       if (chainStages.length) {
         const mark = el('span.cx-chain-mark', { title: chainStages.map((id) => CHAIN_REWARDS[id].stageName).join(' / ') });
         mark.append(el('b', { text: '链' }), ...chainStages.map((id) => el('em', { text: CHAIN_REWARDS[id].numeral })));
@@ -100,7 +116,7 @@ export function render(host, app, { from, origin } = {}) {
       }
       card.tabIndex = 0;
       card.setAttribute('role', 'button');
-      card.setAttribute('aria-label', `${p.cn} 球员详情`);
+      card.setAttribute('aria-label', `${p.cn} 球员详情${versions.length > 1 ? `（${versions.length} 个时期版本）` : ''}`);
       const open = () => openPlayer(rows, idx, count, rosterIds);
       card.onclick = open;
       card.onkeydown = (e) => {
@@ -199,6 +215,8 @@ function fmtStat(v) {
 function openPlayer(rows, index, count, rosterIds) {
   if (document.querySelector('.pd-overlay')) return;
   let i = index;
+  let vi = -1;
+  let currentPerson = '';
   let stageApi = null;
   const overlay = el('div.pd-overlay');
   const panel = el('div.pd-panel');
@@ -226,14 +244,24 @@ function openPlayer(rows, index, count, rosterIds) {
 
   const go = (delta) => {
     i = (i + delta + rows.length) % rows.length;
+    vi = -1;
     paint();
   };
 
   function paint() {
     if (stageApi) { stageApi.destroy(); stageApi = null; }
-    const p = rows[i];
-    const n = count(p.id);
-    const chainStages = chainUsedPlayers(loadChain())[p.id] || [];
+    const row = rows[i];
+    const versions = editionsOf(personIdOf(row));
+    if (currentPerson !== personIdOf(row)) {
+      currentPerson = personIdOf(row);
+      // 默认选中队里已有的版本，否则选基础/经典版本。
+      vi = Math.max(0, versions.findIndex((v) => rosterIds.has(v.id)));
+    }
+    if (vi < 0 || vi >= versions.length) vi = 0;
+    const p = versions[vi];
+    const personN = versions.reduce((sum, v) => sum + count(v.id), 0);
+    const n = personN;
+    const chainStages = [...new Set(versions.flatMap((v) => chainUsedPlayers(loadChain())[v.id] || []))];
     const frame = frameOf(n);
     const lit = n > 0;
     const color = teamColor((p.teams && p.teams[0]) || 'NBA');
@@ -244,8 +272,9 @@ function openPlayer(rows, index, count, rosterIds) {
 
     const hero = el('div.pd-hero');
     hero.append(el('div.pd-num', { text: String(p.num ?? 0).padStart(2, '0') }));
-    if (PLAYER_PHOTOS[p.id]) {
-      const img = el('img.pd-photo', { src: PLAYER_PHOTOS[p.id], alt: `${p.cn} 球员照片` });
+    const photo = PLAYER_PHOTOS[p.id] || PLAYER_PHOTOS[personIdOf(p)];
+    if (photo) {
+      const img = el('img.pd-photo', { src: photo, alt: `${p.cn} 球员照片` });
       img.onerror = () => img.remove();
       hero.append(img);
     }
@@ -255,14 +284,29 @@ function openPlayer(rows, index, count, rosterIds) {
     copy.append(el('p.pd-eyebrow', {
       html: `<i></i>PLAYER FILE · ${ERA_LABEL[p.era] || p.era_cn || p.era}`,
     }));
+    if (versions.length > 1) {
+      const tabs = el('div.pd-era-tabs', { role: 'tablist', 'aria-label': `${p.cn} 时期版本` });
+      versions.forEach((v, vIdx) => {
+        const tab = el('button.pd-era-tab' + (vIdx === vi ? '.is-on' : ''), {
+          type: 'button', role: 'tab', 'aria-selected': String(vIdx === vi),
+          text: `${editionShort(v) || '经典'}${rosterIds.has(v.id) ? ' · 阵中' : ''}`,
+        });
+        tab.onclick = () => { vi = vIdx; paint(); };
+        tabs.append(tab);
+      });
+      copy.append(tabs);
+    }
     copy.append(el('h2.pd-name', { text: p.cn }));
     copy.append(el('p.pd-en', { text: p.en }));
 
     const chips = el('div.pd-chips');
     chips.append(el('span.pd-chip.is-pos', { text: posLabel(p) }));
+    if (editionShort(p)) chips.append(el('span.pd-chip.is-era', { text: `${p.edition.season || ''} · ${editionShort(p)}` }));
     chips.append(el('span.pd-chip', { text: p.era_cn || ERA_LABEL[p.era] || p.era }));
     for (const t of (p.teams || []).slice(0, 4)) chips.append(el('span.pd-chip', { text: t }));
-    if (rosterIds.has(p.id)) chips.append(el('span.pd-chip.is-team', { text: '在你队里' }));
+    const inTeam = versions.filter((v) => rosterIds.has(v.id));
+    if (inTeam.some((v) => v.id === p.id)) chips.append(el('span.pd-chip.is-team', { text: '在你队里' }));
+    else if (inTeam.length) chips.append(el('span.pd-chip.is-team', { text: `队里已有：${editionShort(inTeam[0]) || '经典'}` }));
     if (chainStages.length) chips.append(el('span.pd-chip.is-chain', { text: '链上战将 · ' + chainStages.map((id) => CHAIN_REWARDS[id].stageName).join(' / ') }));
     copy.append(chips);
 
@@ -275,7 +319,7 @@ function openPlayer(rows, index, count, rosterIds) {
     else copy.append(el('span.pd-frame', { text: '未点亮 · 带进名单才会亮' }));
 
     hero.append(copy);
-    hero.append(el('span.pd-credit', { text: PLAYER_PHOTOS[p.id] ? 'PHOTO · NBA / NBAE' : 'ART · RING ROAD' }));
+    hero.append(el('span.pd-credit', { text: photo ? 'PHOTO · NBA / NBAE' : 'ART · RING ROAD' }));
 
     const body = el('div.pd-body');
     const main = el('div.pd-main');
@@ -331,6 +375,17 @@ function openPlayer(rows, index, count, rosterIds) {
     side.append(stage);
     side.append(el('h3.pd-h', { text: '生涯' }));
     side.append(el('p.pd-blurb', { text: p.blurb }));
+    const era = p.edition;
+    if (era && (era.intro || (era.highlights && era.highlights.length))) {
+      side.append(el('h3.pd-h', { text: era.label || '时期档案' }));
+      if (era.tagline) side.append(el('p.pd-era-tagline', { text: era.tagline }));
+      if (era.intro) side.append(el('p.pd-blurb.pd-era-intro', { text: era.intro }));
+      if (era.highlights && era.highlights.length) {
+        const list = el('ul.pd-era-list');
+        for (const h of era.highlights) list.append(el('li', { text: h }));
+        side.append(list);
+      }
+    }
     const person = personalityOf(p);
     const pr = el('div.pd-persona');
     pr.append(el('span.pd-persona-glyph', { text: person.glyph }));

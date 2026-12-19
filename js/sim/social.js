@@ -1,6 +1,6 @@
 // 球队自媒体：粉丝、发帖、交易流言、球市等级与球星吸引力。
 // 只读 run 的种子和赛季数据，所有结果都可重放；不碰比赛结果随机数。
-import { POOL } from '../data/players.js';
+import { ALL_PLAYERS, personIdOf, playerName } from '../data/player-editions.js';
 import { hashStr } from '../ui/hash.js';
 import { overallOf, salaryOf } from './ratings.js';
 import { personalityOf } from '../data/personalities.js';
@@ -183,7 +183,7 @@ export function voluntarySalaryCutOffer(run) {
   if (hashStr(`${run.seed ?? 0}:${season}:voluntary-cut`) % 100 >= prob) return null;
   const pct = Math.min(info.capPct, Math.max(0.01, Math.round(top.w.acceptPct * 100) / 100));
   return {
-    playerId: top.p.id, cn: top.p.cn, pct,
+    playerId: top.p.id, cn: playerName(top.p), pct,
     saved: Math.round((top.p.price || 0) * pct * 10) / 10,
     willingness: top.w.score,
   };
@@ -578,8 +578,8 @@ function makeOfferRumor(run, offer, index) {
   const ai = run.league?.aiRosters?.[offer.fromId] || [];
   const getPs = offer.getIds
     ? offer.getIds.map((id) => ai.find((p) => p.id === id)
-      || (offer.getPlayer?.id === id ? offer.getPlayer : POOL.find((p) => p.id === id))).filter(Boolean)
-    : [offer.getPlayer || POOL.find((p) => p.id === offer.getPid)].filter(Boolean);
+      || (offer.getPlayer?.id === id ? offer.getPlayer : ALL_PLAYERS.find((p) => p.id === id))).filter(Boolean)
+    : [offer.getPlayer || ALL_PLAYERS.find((p) => p.id === offer.getPid)].filter(Boolean);
   if (!outPs.length || !getPs.length) return null;
   const outP = outPs[0];
   const pickCount = (offer.getPickIds || []).length;
@@ -596,11 +596,11 @@ function makeOfferRumor(run, offer, index) {
     kind: 'offer',
     source,
     trust,
-    headline: `${offer.fromName || '对手'} 想要 ${outPs.map((p) => p.cn).join('、')}`,
-    text: `${source}透露：${offer.fromName || '对手'}愿意用 ${getPs.map((p) => p.cn).join('、')}${extraPicks} 换 ${outPs.map((p) => p.cn).join('、')}，${deltaText}。`,
+    headline: `${offer.fromName || '对手'} 想要 ${outPs.map(playerName).join('、')}`,
+    text: `${source}透露：${offer.fromName || '对手'}愿意用 ${getPs.map(playerName).join('、')}${extraPicks} 换 ${outPs.map(playerName).join('、')}，${deltaText}。`,
     playerName: outP.cn,
     pos: outP.pos,
-    asking: `${getPs.map((p) => `${p.cn}（综合 ${Math.round(overallOf(p.r))}）`).join('、')}${extraPicks ? ' + ' + extraPicks : ''}`,
+    asking: `${getPs.map((p) => `${playerName(p)}（综合 ${Math.round(overallOf(p.r))}）`).join('、')}${extraPicks ? ' + ' + extraPicks : ''}`,
     replyLine: trust === '高' ? '报价我们收到了，会在窗口关闭前评估。' : trust === '中' ? '还在谈，等消息。' : '只是流言，专注下一场。',
   };
 }
@@ -616,8 +616,8 @@ function makePreviewRumor(run, p, index, tradeOpen) {
     kind: 'preview',
     source,
     trust,
-    headline: `${p.cn} 的名字出现在流言里`,
-    text: `${source}：${p.cn}（${pos}，综合 ${Math.round(overallOf(p.r))}）还没有确定下家；${tradeOpen ? '交易窗口已经打开' : '第 5 场之后交易窗口会打开'}，多队在打听价格。`,
+    headline: `${playerName(p)} 的名字出现在流言里`,
+    text: `${source}：${playerName(p)}（${pos}，综合 ${Math.round(overallOf(p.r))}）还没有确定下家；${tradeOpen ? '交易窗口已经打开' : '第 5 场之后交易窗口会打开'}，多队在打听价格。`,
     playerName: p.cn,
     pos,
     asking: `身价约 $${money(salaryOf(p))}M`,
@@ -634,13 +634,13 @@ export function getRumors(run, offers = null) {
       replied: s.rumorReplies[r.id] || null,
     }));
   }
-  const taken = new Set((run.roster || []).map((p) => p.id));
+  const taken = new Set((run.roster || []).map(personIdOf));
   const retired = new Set(run.retiredIds || []);
   const tradeOpen = !!run.trades?.offers?.length || (run.season?.idx >= 5 && !tradeLimitReached(run));
-  const cands = POOL
-    .filter((p) => !taken.has(p.id) && !retired.has(p.id)
-      && (run.league?.debut?.[p.id] ?? 1) <= season
-      && (run.league?.until?.[p.id] ?? 50) >= season)
+  const cands = ALL_PLAYERS
+    .filter((p) => !taken.has(personIdOf(p)) && !retired.has(personIdOf(p)) && !retired.has(p.id)
+      && (run.league?.debut?.[personIdOf(p)] ?? 1) <= season
+      && (run.league?.until?.[personIdOf(p)] ?? 50) >= season)
     .sort((a, b) => overallOf(b.r) - overallOf(a.r) || String(a.id).localeCompare(String(b.id)))
     .slice(0, 24)
     .sort((a, b) => hashStr(`${run.seed ?? 0}:${season}:rumor-preview:${a.id}`) - hashStr(`${run.seed ?? 0}:${season}:rumor-preview:${b.id}`));
@@ -735,12 +735,12 @@ export function marketStarFreeAgents(run, fa = []) {
   const tier = marketTierOf(run, s.followers);
   if (!tier.starSlots) return [];
   const season = seasonOf(run);
-  const taken = new Set([...(run.roster || []).map((p) => p.id), ...(fa || []).map((p) => p.id)]);
+  const taken = new Set([...(run.roster || []), ...(fa || [])].map(personIdOf));
   const retired = new Set(run.retiredIds || []);
-  const pool = POOL
-    .filter((p) => !taken.has(p.id) && !retired.has(p.id)
-      && (run.league?.debut?.[p.id] ?? 1) <= season
-      && (run.league?.until?.[p.id] ?? 50) >= season
+  const pool = ALL_PLAYERS
+    .filter((p) => !taken.has(personIdOf(p)) && !retired.has(personIdOf(p)) && !retired.has(p.id)
+      && (run.league?.debut?.[personIdOf(p)] ?? 1) <= season
+      && (run.league?.until?.[personIdOf(p)] ?? 50) >= season
       && overallOf(p.r) >= 83)
     .sort((a, b) => overallOf(b.r) - overallOf(a.r) || String(a.id).localeCompare(String(b.id)))
     .slice(0, Math.min(20, Math.max(tier.starSlots * 4, 8)))
