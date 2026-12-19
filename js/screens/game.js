@@ -9,7 +9,7 @@ import { activePool, refreshLineup, prepareGameLineup } from '../dynasty.js';
 import { settleGame } from '../sim/settle-game.js';
 import { submitRecord } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
-import { PLAN_BY_ID, coachRead, coachStaffForTier, opponentTacticsFor } from '../data/scouting.js';
+import { PLANS, PLAN_BY_ID, coachRead, coachStaffForTier, opponentTacticsFor } from '../data/scouting.js';
 import { marketSummary } from '../sim/social.js';
 import { currentSeries, recordPlayoffGame, advanceRound } from './bracket.js';
 import { Sfx } from '../ui/audio.js';
@@ -20,8 +20,9 @@ import { replayFinalShot, shotLabel } from '../ui/final-shot.js';
 import {
   createGame, simulate, nextQuarter, substitute, autoSubs, timeout as callTimeout,
   setTactic, clockText, boxRows, winner, OFF_TACTICS, DEF_TACTICS, onCourtOf, makeOpponent,
-  teamFromSnapshot, CLUTCH_PLAYS,
+  teamFromSnapshot, CLUTCH_PLAYS, setGamePlan,
 } from '../sim/engine.js';
+import { attackRoleOf } from '../sim/roles.js';
 
 let ctx = null;
 let ambWatch = 0;
@@ -949,6 +950,24 @@ function showBreak(c, { timeout = false } = {}) {
   card.append(tacticPicker(c, 'off'));
   card.append(tacticPicker(c, 'def'));
 
+  // 节间/暂停可改本场部署，后续回合立刻生效
+  const planPick = el('div.focus-row.break-plan-row');
+  planPick.append(el('span.focus-label', { text: '本场部署' }));
+  for (const pl of [{ id: '', name: '不部署' }, ...PLANS]) {
+    const on = (g.plan?.id || '') === pl.id;
+    const b = el('button.focus-chip' + (on ? '.is-on' : ''), { title: pl.id ? PLAN_BY_ID[pl.id].desc : '取消本场部署' });
+    b.append(el('b', { text: pl.name }));
+    if (pl.id) b.append(el('span', { text: PLAN_BY_ID[pl.id].hint }));
+    b.onclick = () => {
+      setGamePlan(g, pl.id ? PLAN_BY_ID[pl.id] : null);
+      planPick.querySelectorAll('.focus-chip').forEach((x) => x.classList.remove('is-on'));
+      b.classList.add('is-on');
+      toast(pl.id ? `已改部署：${pl.name}，后续回合生效` : '已取消本场部署', 'good');
+    };
+    planPick.append(b);
+  }
+  card.append(planPick);
+
   // 对手布置不再明牌：只展示教练组的解读，准确度由社媒档位决定
   const staff = coachStaffForTier(marketSummary(c.run).tier.id);
   const read = coachRead(g.oppPlanId, g.seed, staff.id);
@@ -965,18 +984,23 @@ function showBreak(c, { timeout = false } = {}) {
     const ha = g.state[a.id].hot, hb = g.state[b.id].hot;
     return hb - ha || b.r.off - a.r.off;
   }).slice(0, 3);
+  const focusNote = el('p.focus-note');
   for (const p of onCourt) {
     const hot = g.state[p.id].hot;
     const chip = el('button.focus-chip');
     chip.append(el('b', { text: p.cn }));
-    chip.append(el('span', { text: hot >= 0.35 ? '🔥 手热' : hot <= -0.35 ? '❄ 手冷' : `火力 ${Math.round(p.r.off)}` }));
+    const role = attackRoleOf(p);
+    chip.append(el('span', { text: hot >= 0.35 ? '🔥 手热' : hot <= -0.35 ? '❄ 手冷' : `火力 ${Math.round(p.r.off)} · ${role.name}` }));
     chip.onclick = () => {
       picked = picked === p.id ? null : p.id;
       focus.querySelectorAll('.focus-chip').forEach((x) => x.classList.toggle('is-on', x === chip && !!picked));
+      focusNote.textContent = picked && !['star', 'second'].includes(role.key)
+        ? `${p.cn} 是${role.name}，主打会多喂球，但球权有上限，不会抢成主攻` : '';
     };
     focus.append(chip);
   }
   card.append(focus);
+  card.append(focusNote);
 
   const actions = el('div.pc-actions');
   const to = el('button.btn.btn-outline', { html: `叫暂停 <span class="sub">剩 ${g.timeouts.us}</span>` });

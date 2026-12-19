@@ -12,6 +12,7 @@ import { Sfx } from '../ui/audio.js';
 import { personalityOf, personalityPair } from '../data/personalities.js';
 import { paletteOf } from '../data/chain-rewards.js';
 import { salaryWillingness } from '../sim/social.js';
+import { attackRoleOf } from '../sim/roles.js';
 
 let pickSlot = null;
 
@@ -482,6 +483,8 @@ function playerDetail(p, run) {
   pr.append(el('b', { text: persona.name }));
   pr.append(el('span', { text: persona.desc }));
   box.append(pr);
+  const role = attackRoleOf(p);
+  box.append(el('p.pd-blurb.pd-role', { html: `进攻角色：<b>${role.name}</b>　角色决定球权倾向，位置决定出手偏好` }));
   // 更衣室关系：队里最合拍和最不对付的人各说一个
   const mates = (run?.roster || []).filter((x) => x.id !== p.id)
     .map((x) => ({ x, rel: personalityPair(persona, personalityOf(x)) }))

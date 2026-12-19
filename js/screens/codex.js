@@ -10,6 +10,7 @@ import { personalityOf } from '../data/personalities.js';
 import { createPlayerStage } from '../ui/court-pixel.js';
 import { lookOf } from '../data/player-looks.js';
 import { loadChain, chainUsedPlayers, CHAIN_REWARDS } from '../data/chain-rewards.js';
+import { attackRoleOf } from '../sim/roles.js';
 
 const ERA_LABEL = {
   '1960s': '60 年代', '1970s': '70 年代', '1980s': '80 年代', '1990s': '90 年代',
@@ -336,6 +337,7 @@ function openPlayer(rows, index, count, rosterIds) {
     pr.append(el('b', { text: person.name }));
     pr.append(el('span', { text: person.desc }));
     side.append(pr);
+    side.append(el('p.pd-meta', { html: `进攻角色 <b>${attackRoleOf(p).name}</b>` }));
     if (p.peak) side.append(el('p.pd-meta', { html: `巅峰赛季 <b>${p.peak}</b>` }));
     if (p.salary != null) side.append(el('p.pd-meta', { html: `身价 <b>$${p.salary}M</b>` }));
     if (p.traits && p.traits.length) {

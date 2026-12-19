@@ -13,7 +13,7 @@ export const SYSTEMS = [
     tag: '节奏',
     core: ['PG', 'SG'],
     desc: '抢下篮板就往前推，不落阵地。回合数堆上去，火力换体能。',
-    effect: { off: 5.2, pace: 7, def: -1.2, phys: 2 },
+    effect: { off: 5.0, pace: 7, def: -1.2, phys: 2 },
     req: { key: 'phys', label: '全队体能均值 ≥ 74', min: 74, avg: true },
     partial: 0.55,
     blurb: '第四节掉速之前，先把分差拉开。',

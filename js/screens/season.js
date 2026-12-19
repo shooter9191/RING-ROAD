@@ -12,6 +12,7 @@ import { goalPanel } from '../ui/season-goals.js';
 import { maybeFirstLossPrompt, seasonSocialHint } from '../ui/social-guide.js';
 import { paletteOf } from '../data/chain-rewards.js';
 import { PLANS, PLAN_BY_ID, scoutReport, coachRead, coachStaffForTier, opponentPlanFor } from '../data/scouting.js';
+import { attackRoleOf } from '../sim/roles.js';
 import {
   DYNASTY_MAX_SEASONS, activePool, prepareGameLineup, rivalOf,
 } from '../dynasty.js';
@@ -194,7 +195,7 @@ function nextCard(run, profile, game, host, app, idx) {
   const report = scoutReport(team, opp.players, profile);
   const note = el('p.ng-note', { text: team.blurb });
   const star = report.stars[0]?.p;
-  if (star) note.append(el('em', { text: ' 本场重点盯防：' + star.cn }));
+  if (star) note.append(el('em', { text: ` 本场重点盯防：${star.cn}（${attackRoleOf(star).name}）` }));
   card.append(note);
   const gp = goalProgress(run.season);
   if (gp) {
@@ -347,9 +348,13 @@ function scoutPanel(run, team, game, report, profile, host, app) {
     top.append(el('b', { text: plan.name }));
     b.append(top);
     b.append(el('span', { text: plan.desc }));
+    b.append(el('em.plan-hint', { text: `适用：${plan.hint}` }));
     // 提速对攻是自己更弱时的自杀选项，别让人踩了才发现
     if (plan.id === 'run-and-gun' && (profile?.overall ?? 0) < (team.off + team.def) / 2) {
       b.append(el('em.plan-warn', { text: '我们纸面更弱，提速会放大差距' }));
+    }
+    if (plan.id === 'slow-down' && (profile?.overall ?? 0) < (team.off + team.def) / 2) {
+      b.append(el('em.plan-warn', { text: '我们纸面更弱，放慢节奏会更难追分' }));
     }
     b.onclick = () => {
       if (game.plan === plan.id) delete game.plan;

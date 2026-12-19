@@ -2322,7 +2322,8 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
 #screen-season .scout-five .sf-row.is-star .sf-ovr{color:#a3341f}
 #screen-season .scout .scout-style{margin:6px 0 10px;font-family:var(--rb-sans);font-size:12.5px;line-height:1.75;color:#31444a !important}
 #screen-season .scout .scout-style b{color:#10262b;font-weight:700}
-#screen-season .scout .plan-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+#screen-season .scout .plan-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0}
+#screen-season .scout .plan .plan-hint{display:block;font-family:var(--rb-sans);font-size:10.5px;line-height:1.45;color:#5d665c;margin-top:3px;font-style:normal}
 #screen-season .scout .plan{
   display:flex;flex-direction:column;gap:4px;padding:9px 11px 10px;margin:0;text-align:left;cursor:pointer;border-radius:1px;min-width:0;
   border:1px solid rgba(16,38,43,.32);background:rgba(255,250,240,.5) !important;color:#10262b !important;box-shadow:none !important;

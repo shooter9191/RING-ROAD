@@ -622,6 +622,8 @@
 #gamePanel .focus-chip:hover { border-color: rgba(247, 186, 70, .55); }
 #gamePanel .focus-chip.is-on { border-color: var(--rb-gold); background: rgba(247, 186, 70, .12); }
 #gamePanel .focus-chip.is-on b { color: var(--rb-gold-hi); }
+#gamePanel .focus-note { margin: -6px 0 10px; font-size: 10px; line-height: 1.5; color: var(--rb-muted); }
+#gamePanel .focus-note:empty { display: none; }
 
 #gamePanel .tac-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 10px; margin-bottom: 8px; }
 #gamePanel .tp-label { flex: none; width: 34px; color: var(--rb-gold); font: 600 10px/1.4 var(--rb-sans, "Noto Sans SC", sans-serif); letter-spacing: .08em; }
