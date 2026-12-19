@@ -252,6 +252,7 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
     oppPlanMods: oppPlan.mods || {},
     oppPlan,
     focus: null,
+    matchup: null,
   };
 
   // 赛前喊话抽到的下一场加成（进攻 / 防守 / 节奏 / 默契），只作用在我们身上
@@ -331,6 +332,16 @@ export function setGamePlan(game, plan) {
   game.planMods = (plan && plan.mods) || {};
   applyPlans(game);
   return game.plan;
+}
+
+/** 节间/暂停指定谁去防对面核心；只在该防守人仍在场时生效，换下去就失效 */
+export function setMatchup(game, oppId, usId) {
+  if (!oppId || !usId) { game.matchup = null; return null; }
+  const opp = game.rosters.them.find((p) => p.id === oppId);
+  const us = game.rosters.us.find((p) => p.id === usId);
+  if (!opp || !us) return game.matchup || null;
+  game.matchup = { oppId, usId };
+  return game.matchup;
 }
 
 /* ---------------------------------------------------------------- 工具 */
@@ -492,7 +503,13 @@ function simPossessionCore(game, side, r) {
     const skill = (shooter.r.off - 76) * 0.0024 + (isThree ? (shooter.r.play - 76) * 0.0008 : 0)
       + (game.bonus?.[side]?.off || 0) * 0.0026 + sharp + bPlay * 0.0006;
     // 防守加成换算成对手命中率的折扣。系数比进攻略低：这是进攻年代。
-    const defAdj = (defAvg - 76) * 0.0018 + (game.bonus?.[other]?.def || 0) * 0.0018;
+    // 指定对位：核心出手时多算一点主防人的防守；主防人被换下就回到全队平均防守
+    let defValue = defAvg;
+    if (side === 'them' && game.matchup?.oppId === shooter.id) {
+      const md = def.find((p) => p.id === game.matchup.usId);
+      if (md) defValue = defAvg * 0.7 + md.r.def * 0.3;
+    }
+    const defAdj = (defValue - 76) * 0.0018 + (game.bonus?.[other]?.def || 0) * 0.0018;
     const fatigue = (1 - stam) * 0.1;
     const formAdj = (st.form - 0.5) * 0.08;
     const hotAdj = st.hot * 0.026;

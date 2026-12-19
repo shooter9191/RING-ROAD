@@ -324,6 +324,7 @@ function scoutPanel(run, team, game, report, profile, host, app) {
   box.append(el('p.scout-style', {
     text: '教练组解读仅供参考，对手会在节间根据比分调整；社媒档位越高，教练组看得越准。',
   }));
+  box.append(el('p.scout-evidence', { text: report.evidence.text }));
 
   const five = el('div.scout-five');
   for (const p of report.five) {
@@ -347,8 +348,9 @@ function scoutPanel(run, team, game, report, profile, host, app) {
     const top = el('div.plan-top');
     top.append(el('b', { text: plan.name }));
     b.append(top);
-    b.append(el('span', { text: plan.desc }));
-    b.append(el('em.plan-hint', { text: `适用：${plan.hint}` }));
+    b.append(el('span.plan-line', { html: `<i>怎么打</i>${plan.desc}` }));
+    b.append(el('span.plan-line', { html: `<i>克制谁</i>${plan.hint}` }));
+    b.append(el('span.plan-line', { html: `<i>代价</i>${plan.cost}` }));
     // 提速对攻是自己更弱时的自杀选项，别让人踩了才发现
     if (plan.id === 'run-and-gun' && (profile?.overall ?? 0) < (team.off + team.def) / 2) {
       b.append(el('em.plan-warn', { text: '我们纸面更弱，提速会放大差距' }));
@@ -368,7 +370,7 @@ function scoutPanel(run, team, game, report, profile, host, app) {
 
   if (game.plan) {
     const active = PLAN_BY_ID[game.plan];
-    box.append(el('p.plan-active', { text: `本场部署：${active.name}（${active.hint}）` }));
+    box.append(el('p.plan-active', { text: `本场部署：${active.name} · 代价：${active.cost}` }));
   }
   return box;
 }

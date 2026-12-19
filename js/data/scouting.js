@@ -17,6 +17,7 @@ export const PLANS = [
     desc: '全场夹击对方第一得分点，逼其他人处理球。代价是自己的进攻会变紧。',
     effect: { us: { off: -1 }, them: { off: -3.5 } },
     hint: '对方依赖单打核心、帮手不稳时最有效',
+    cost: '自己进攻变紧，夹击容易被传球打穿',
   },
   {
     id: 'pack-paint',
@@ -26,6 +27,7 @@ export const PLANS = [
     // 真正的代价：对面出手更多三分（打内线队很好用，打射手队是自杀）
     mods: { themThree: 0.12 },
     hint: '对面三分不太准时最有效',
+    cost: '对手三分出手变多，一旦投顺手就被射穿',
   },
   {
     id: 'run-and-gun',
@@ -33,6 +35,7 @@ export const PLANS = [
     desc: '把回合数拉起来，两边都多打几个回合。谁更强谁更赚，纸面弱时容易放大差距。',
     effect: { us: { off: 2.5 }, them: { off: 2.5 }, pace: 5 },
     hint: '纸面强于对手时最合适',
+    cost: '纸面弱时放大差距，体能掉得也更快',
   },
   {
     id: 'slow-down',
@@ -40,6 +43,7 @@ export const PLANS = [
     desc: '把回合数压下来，拖进半场肉搏。领先时好用，落后时更难追；克快节奏队。',
     effect: { us: { def: 2 }, them: { off: -1.5 }, pace: -5 },
     hint: '领先或对手爱跑快攻时最合适',
+    cost: '落后时更难追，回合少、容错低',
   },
 ];
 
@@ -62,7 +66,24 @@ export function scoutReport(team, players, profile) {
   const edge = gap >= 5 ? '明显强于我们' : gap >= 2 ? '略强于我们' : gap > -2 ? '与我们相当' : gap > -5 ? '略弱于我们' : '明显弱于我们';
   const balance = team.off - team.def;
   const shape = balance >= 4 ? '攻强守弱' : balance <= -4 ? '守强攻弱' : '攻守均衡';
-  return { five, stars, style, edge, shape, gap };
+  const starGap = stars.length > 1 ? Math.round(stars[0].score - stars[1].score) : 20;
+  const threePct = Math.max(0.18, Math.min(0.52,
+    ({ 投: 0.42, 快: 0.35, 传: 0.33, 单: 0.29, 磨: 0.23 }[team.style] || 0.3)
+    + (five.filter((p) => /三分|射手/.test((p.traits || []).join(''))).length * 0.02) - 0.02));
+  const isoPct = Math.round(Math.max(6, Math.min(24,
+    ({ 单: 18, 快: 11, 传: 8, 投: 11, 磨: 12 }[team.style] || 12) + (starGap >= 12 ? 4 : 0))));
+  const pace = Math.round(team.pace || 100);
+  const paceLabel = pace >= 104 ? '快' : pace <= 98 ? '慢' : '中';
+  const coreLabel = starGap >= 14 ? '高度依赖' : starGap >= 7 ? '比较依赖' : '多点开花';
+  const evidence = {
+    threePct, threePctText: `${Math.round(threePct * 100)}%`,
+    pace, paceLabel,
+    isoPct, isoPctText: `${isoPct}%`,
+    starGap, coreLabel,
+    coreName: stars[0]?.p.cn || '核心',
+    text: `球探估算：三分出手约 ${Math.round(threePct * 100)}% · 节奏${paceLabel}（${pace}）· 单打约 ${isoPct}% · ${coreLabel}（${stars[0]?.p.cn || '核心'} 领先二当家 ${starGap} 分）`,
+  };
+  return { five, stars, style, edge, shape, gap, evidence };
 }
 
 // 推荐表按 tools/plan-check.mjs 的实测结果来（每种风格谁最优就推谁）
@@ -81,6 +102,17 @@ export function recommendPlan(report, team) {
   const gap = report.stars.length > 1 ? report.stars[0].score - report.stars[1].score : 20;
   if (gap >= 12) return { id: 'lock-star', why: '他们太依赖那一个核心' };
   return { id: 'pack-paint', why: '先收住禁区，逼他们在外线解决' };
+}
+
+/** 教练组按自己「读到的」对手计划挑一套针对部署；读错了就可能选错 */
+export function counterPlanFor(oppPlanId) {
+  const id = ({
+    'run-and-gun': 'slow-down',
+    'pack-paint': 'run-and-gun',
+    'slow-down': 'run-and-gun',
+    'lock-star': 'lock-star',
+  })[oppPlanId];
+  return PLAN_BY_ID[id] || null;
 }
 
 /** 教练组：等级由社媒档位决定，只提高“解读对手”的准确度，不加球队能力 */

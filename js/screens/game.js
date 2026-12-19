@@ -9,7 +9,7 @@ import { activePool, refreshLineup, prepareGameLineup } from '../dynasty.js';
 import { settleGame } from '../sim/settle-game.js';
 import { submitRecord } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
-import { PLANS, PLAN_BY_ID, coachRead, coachStaffForTier, opponentTacticsFor } from '../data/scouting.js';
+import { PLANS, PLAN_BY_ID, coachRead, coachStaffForTier, opponentTacticsFor, counterPlanFor } from '../data/scouting.js';
 import { marketSummary } from '../sim/social.js';
 import { currentSeries, recordPlayoffGame, advanceRound } from './bracket.js';
 import { Sfx } from '../ui/audio.js';
@@ -20,7 +20,7 @@ import { replayFinalShot, shotLabel } from '../ui/final-shot.js';
 import {
   createGame, simulate, nextQuarter, substitute, autoSubs, timeout as callTimeout,
   setTactic, clockText, boxRows, winner, OFF_TACTICS, DEF_TACTICS, onCourtOf, makeOpponent,
-  teamFromSnapshot, CLUTCH_PLAYS, setGamePlan,
+  teamFromSnapshot, CLUTCH_PLAYS, setGamePlan, setMatchup,
 } from '../sim/engine.js';
 import { attackRoleOf } from '../sim/roles.js';
 
@@ -235,6 +235,8 @@ function paintShell(c) {
   c.handler = el('div.cp-handler');
   cpHead.append(c.handler);
   cpHead.append(el('span.cp-note', { id: 'cpNote' }));
+  c.planEl = el('span.cp-plan', { id: 'cpPlan', text: '未部署' });
+  cpHead.append(c.planEl);
   c.runEl = el('span.cp-run', { id: 'cpRun' });
   cpHead.append(c.runEl);
   cpHead.append(el('span.cp-spacer'));
@@ -363,6 +365,13 @@ function updateBoard(c) {
   c.lastScore = { us: g.score.us, them: g.score.them };
   document.getElementById('sbQ').textContent = g.q > 4 ? `加时 ${g.q - 4}` : `第 ${g.q} 节`;
   document.getElementById('sbClock').textContent = clockText(Math.max(0, g.clock));
+  const planEl = document.getElementById('cpPlan');
+  if (planEl) {
+    const pl = g.plan?.id ? PLAN_BY_ID[g.plan.id] : null;
+    planEl.textContent = pl ? `部署 ${pl.name}` : '未部署';
+    planEl.classList.toggle('is-on', !!pl);
+    planEl.title = pl ? `代价：${pl.cost}` : '节间或暂停时可以部署';
+  }
   const qs = document.getElementById('qstrip');
   if (qs) {
     qs.innerHTML = '';
@@ -870,7 +879,12 @@ async function playBlock(c, { first = false } = {}) {
   if (c.wantTimeout && g.stage !== 'clutch' && g.stage !== 'final' && g.clock > 0) return showTimeout(c);
   // 托管：节间和关键三分钟自己过，不打扰玩家
   if (c.auto) {
-    if (g.stage === 'break') { nextQuarter(g); return playBlock(c); }
+    if (g.stage === 'break') {
+      autoCoachBreak(c);
+      nextQuarter(g);
+      g.focus = autoFocusId(g);
+      return playBlock(c);
+    }
     if (g.stage === 'clutch') return autoClutch(c);
   }
   if (g.stage === 'break') return showBreak(c);
@@ -960,6 +974,7 @@ function showBreak(c, { timeout = false } = {}) {
     if (pl.id) b.append(el('span', { text: PLAN_BY_ID[pl.id].hint }));
     b.onclick = () => {
       setGamePlan(g, pl.id ? PLAN_BY_ID[pl.id] : null);
+      updateBoard(c);
       planPick.querySelectorAll('.focus-chip').forEach((x) => x.classList.remove('is-on'));
       b.classList.add('is-on');
       toast(pl.id ? `已改部署：${pl.name}，后续回合生效` : '已取消本场部署', 'good');
@@ -967,6 +982,39 @@ function showBreak(c, { timeout = false } = {}) {
     planPick.append(b);
   }
   card.append(planPick);
+
+  // 对位：指定谁去防对面第一得分点；只有他在场时生效，换下就回到全队平均防守
+  const oppCore = onCourtOf(g, 'them').slice().sort((a, b) => b.r.off - a.r.off)[0];
+  let matchupNote = null;
+  if (oppCore) {
+    const mrow = el('div.focus-row.break-matchup-row');
+    mrow.append(el('span.focus-label', { text: `谁防对面核心` }));
+    mrow.append(el('span.focus-sub', { text: `${oppCore.cn}（${Math.round(oppCore.r.off)}）` }));
+    for (const p of onCourtOf(g, 'us')) {
+      const on = g.matchup?.oppId === oppCore.id && g.matchup?.usId === p.id;
+      const chip = el('button.focus-chip' + (on ? '.is-on' : ''));
+      chip.append(el('b', { text: p.cn }));
+      chip.append(el('span', { text: `防守 ${Math.round(p.r.def)} · ${attackRoleOf(p).name}` }));
+      chip.onclick = () => {
+        const cancel = g.matchup?.oppId === oppCore.id && g.matchup?.usId === p.id;
+        setMatchup(g, cancel ? null : oppCore.id, cancel ? null : p.id);
+        mrow.querySelectorAll('.focus-chip').forEach((x) => x.classList.remove('is-on'));
+        if (!cancel) chip.classList.add('is-on');
+        if (matchupNote) matchupNote.textContent = cancel ? '对位已取消' : `已安排 ${p.cn} 主防 ${oppCore.cn}；他不在场时回到全队平均防守`;
+        toast(cancel ? '已取消核心对位' : `已安排 ${p.cn} 主防 ${oppCore.cn}`, 'good');
+      };
+      mrow.append(chip);
+    }
+    card.append(mrow);
+    matchupNote = el('p.focus-note');
+    if (g.matchup?.oppId === oppCore.id && g.matchup?.usId) {
+      const who = onCourtOf(g, 'us').find((p) => p.id === g.matchup.usId);
+      matchupNote.textContent = who
+        ? `已安排 ${who.cn} 主防 ${oppCore.cn}；他不在场时回到全队平均防守`
+        : '指定的防守人不在场，对位暂时失效';
+    }
+    card.append(matchupNote);
+  }
 
   // 对手布置不再明牌：只展示教练组的解读，准确度由社媒档位决定
   const staff = coachStaffForTier(marketSummary(c.run).tier.id);
@@ -980,10 +1028,15 @@ function showBreak(c, { timeout = false } = {}) {
   let picked = null;
   const focus = el('div.focus-row');
   focus.append(el('span.focus-label', { text: timeout ? '接下来主打' : '这一节主打' }));
-  const onCourt = onCourtOf(g, 'us').slice().sort((a, b) => {
-    const ha = g.state[a.id].hot, hb = g.state[b.id].hot;
-    return hb - ha || b.r.off - a.r.off;
-  }).slice(0, 3);
+  const allOnCourt = onCourtOf(g, 'us');
+  const byRole = allOnCourt.slice().sort((a, b) => {
+    const aa = attackRoleOf(a), bb = attackRoleOf(b);
+    return bb.usage * b.r.off - aa.usage * a.r.off;
+  });
+  const hotOne = allOnCourt.slice().sort((a, b) => g.state[b.id].hot - g.state[a.id].hot || b.r.off - a.r.off)
+    .find((p) => !byRole.slice(0, 2).includes(p));
+  const onCourt = [byRole[0], byRole[1], hotOne || byRole[2]].filter(Boolean)
+    .filter((p, i, arr) => arr.indexOf(p) === i);
   const focusNote = el('p.focus-note');
   for (const p of onCourt) {
     const hot = g.state[p.id].hot;
@@ -1160,6 +1213,32 @@ function showClutch(c) {
   row.children[0]?.classList.add('is-on');
   paintShooters();
   panel.append(card);
+}
+
+/** 托管节间：教练组按自己读到的对手计划选部署；读错就会选错 */
+function autoCoachBreak(c) {
+  const g = c.game;
+  const staff = coachStaffForTier(marketSummary(c.run).tier.id);
+  const read = coachRead(g.oppPlanId, g.seed, staff.id);
+  if (!g.plan) {
+    const pick = counterPlanFor(read.guessId);
+    if (pick) setGamePlan(g, pick);
+  }
+  const oppCore = onCourtOf(g, 'them').slice().sort((a, b) => b.r.off - a.r.off)[0];
+  const bestDef = onCourtOf(g, 'us').slice().sort((a, b) => (b.r.def + b.r.phys * 0.2) - (a.r.def + a.r.phys * 0.2))[0];
+  if (oppCore && bestDef) setMatchup(g, oppCore.id, bestDef.id);
+}
+
+function autoFocusId(g) {
+  const list = onCourtOf(g, 'us');
+  if (!list.length) return null;
+  return list.slice().sort((a, b) => {
+    const score = (p) => {
+      const role = attackRoleOf(p);
+      return role.usage * (p.r.off + p.r.clutch * 0.25) * (0.75 + g.state[p.id].form * 0.5);
+    };
+    return score(b) - score(a);
+  })[0].id;
 }
 
 /**
