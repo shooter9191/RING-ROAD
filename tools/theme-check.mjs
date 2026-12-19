@@ -10,13 +10,13 @@ globalThis.document = { documentElement: root, createElement: () => ({ setAttrib
 
 for (const palette of PALETTES) {
   applyTeamTheme({ team: { palette } });
-  // 夜场金旗：动作强调永远是联赛金，队色只写进 --rb-team* 做身份点缀。
-  assert.equal(root.dataset.teamTheme, 'gold');
+  // 队色接管：强调色随主队颜色走，--rb-team* 同步写入做身份点缀。
+  assert.ok(['team', 'gold'].includes(root.dataset.teamTheme));
   assert.match(vars['--rb-team'], /^#[a-f0-9]{6}$/i);
   assert.match(vars['--rb-team-soft'], /^rgba\(/);
   assert.ok(['team', 'gold'].includes(root.dataset.teamAccent));
-  assert.equal(vars['--amber'], '#f2b23c');
-  assert.equal(vars['--amber2'], '#ffd27a');
+  assert.equal(vars['--amber'], vars['--rb-team']);
+  assert.match(vars['--amber2'], /^#[a-f0-9]{6}$/i);
   assert.ok(!Object.values(vars).some(v => v.includes('NaN')));
 }
 applyGoldTheme();
