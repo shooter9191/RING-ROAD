@@ -1,6 +1,6 @@
 // 交易市场：对手有持续存在的名单、可交易的未来签；估值同时看即战力、年龄与签位。
 import { rng, shuffle } from '../ui/dom.js';
-import { POOL } from '../data/players.js';
+import { ALL_PLAYERS, personIdOf } from '../data/player-editions.js';
 import { seasonTeams } from '../data/teams.js';
 import { overallOf, salaryOf, lineupAssessment, positionsOf } from './ratings.js';
 import {
@@ -39,11 +39,17 @@ export function marketPlayer(run, p) {
 
 function addToRosters(rosters, teams, players, r) {
   const list = shuffle(r, players);
+  const teamPersons = Object.fromEntries(teams.map((t) => [
+    t.id, new Set((rosters[t.id] || []).map(personIdOf)),
+  ]));
   for (const p of list) {
-    const sizes = teams.map((t) => rosters[t.id].length);
+    const eligible = teams.filter((t) => !teamPersons[t.id].has(personIdOf(p)));
+    if (!eligible.length) continue;
+    const sizes = eligible.map((t) => rosters[t.id].length);
     let idx = 0;
-    for (let i = 1; i < teams.length; i++) if (sizes[i] < sizes[idx]) idx = i;
-    rosters[teams[idx].id].push(marketPlayer({}, p));
+    for (let i = 1; i < eligible.length; i++) if (sizes[i] < sizes[idx]) idx = i;
+    rosters[eligible[idx].id].push(marketPlayer({}, p));
+    teamPersons[eligible[idx].id].add(personIdOf(p));
   }
 }
 
@@ -55,7 +61,7 @@ export function ensureLeagueRosters(run) {
     const rosters = Object.fromEntries(teams.map((t) => [t.id, []]));
     const taken = new Set([...(run.roster || []).map((p) => p.id), ...(run.retiredIds || [])]);
     const r = rng((run.seed ^ 0x7a1e5eed ^ ((run.seasonNo || 1) * 2654435761)) >>> 0);
-    const active = shuffle(r, POOL.filter((p) => isActiveInPool(run, p) && !taken.has(p.id)));
+    const active = shuffle(r, ALL_PLAYERS.filter((p) => isActiveInPool(run, p) && !taken.has(p.id)));
     league.aiRosters = rosters;
     addToRosters(rosters, teams, active, r);
     return rosters;
@@ -64,7 +70,7 @@ export function ensureLeagueRosters(run) {
   for (const t of teams) if (!Array.isArray(rosters[t.id])) rosters[t.id] = [];
   const known = new Set([...(run.roster || []).map((p) => p.id), ...(run.retiredIds || [])]);
   for (const list of Object.values(rosters)) for (const p of list) known.add(p.id);
-  const fresh = POOL.filter((p) => isActiveInPool(run, p) && !known.has(p.id));
+  const fresh = ALL_PLAYERS.filter((p) => isActiveInPool(run, p) && !known.has(p.id));
   if (fresh.length) {
     const r = rng((run.seed ^ 0x3b9ac9f3 ^ ((run.seasonNo || 1) * 2246822519)) >>> 0);
     addToRosters(rosters, teams, fresh, r);
@@ -188,6 +194,17 @@ export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds
   const newCount = (run.roster?.length || 0) - outPlayers.length + inPlayers.length;
   if (newCount > 8) reasons.push('换入人数太多，名单上限 8 人');
   if (newCount < 5) reasons.push('换出人数太多，至少保留 5 人');
+  // 同一支球队默认只留一个时期版本：换入的人不能和队里剩下的人重复（送走原版本再换入可以）。
+  const outIdsSet = new Set(outIds);
+  const stayingPersons = new Set((run.roster || []).filter((p) => !outIdsSet.has(p.id)).map(personIdOf));
+  const incomingPersons = new Set();
+  for (const p of inPlayers) {
+    const pid = personIdOf(p);
+    if (stayingPersons.has(pid) || incomingPersons.has(pid)) {
+      reasons.push(`同一个球员只能保留一个时期版本：${p.cn}`);
+    }
+    incomingPersons.add(pid);
+  }
   const outValue = sumValue(outPlayers, outPicks);
   const inValue = sumValue(inPlayers, inPicks);
   const ask = inValue * AI_MARKUP;

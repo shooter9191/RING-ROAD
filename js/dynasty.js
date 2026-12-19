@@ -4,7 +4,7 @@
 import { rng, clamp, toast } from './ui/dom.js';
 import { bumpDex } from './ui/dex.js';
 import { overallOf, salaryOf, teamProfile, POS_ORDER, fitFactor, posLabel } from './sim/ratings.js';
-import { POOL } from './data/players.js';
+import { ALL_PLAYERS, personIdOf } from './data/player-editions.js';
 import { CHAMPION_TEAMS } from './data/champions.js';
 import { seasonTeams } from './data/teams.js';
 import { faceIndex } from './data/virtual-face.js';
@@ -199,7 +199,7 @@ export function leagueStarBoard(run) {
   for (const t of seasonTeams(run)) {
     let best = null;
     for (const n of (t.five || [])) {
-      const p = POOL.find((x) => x.en === n);
+      const p = ALL_PLAYERS.find((x) => x.en === n);
       if (p && (!best || overallOf(p.r) > overallOf(best.r))) best = p;
     }
     if (!best) continue;
@@ -378,7 +378,7 @@ export function initLeague(run) {
   const stars = new Set(CHAMPION_TEAMS.map((t) => t.star).filter(Boolean));
   const debut = {};
   const until = {};
-  for (const p of POOL) {
+  for (const p of ALL_PLAYERS) {
     const isStar = stars.has(p.en);
     const isFeatured = featured.has(p.en);
     let d;
@@ -409,14 +409,14 @@ export function isActive(run, p) {
 
 /** 当前赛季在联盟里的真实球员 */
 export function activePool(run) {
-  return POOL.filter((p) => isActive(run, p));
+  return ALL_PLAYERS.filter((p) => isActive(run, p));
 }
 
 /** 这一季新登场的人 */
 export function entrantsThisSeason(run) {
   const season = run.seasonNo || 1;
   const debut = run.league?.debut || {};
-  return POOL.filter((p) => debut[p.id] === season);
+  return ALL_PLAYERS.filter((p) => debut[p.id] === season);
 }
 
 /** 给每个入队球员定年龄和合同（第一次进王朝时调用） */
@@ -574,10 +574,10 @@ export function runOffseason(run) {
   const nextSeason = (run.seasonNo || 1) + 1;
   const fa = makeFreeAgents(run, 10);
   const debutMap = run.league.debut;
-  const fresh = POOL.filter((p) => {
+  const fresh = ALL_PLAYERS.filter((p) => {
     const d = debutMap[p.id] || 1;
     return d === nextSeason
-      && !run.roster.some((x) => x.id === p.id)
+      && !run.roster.some((x) => personIdOf(x) === personIdOf(p))
       && !(run.retiredIds || []).includes(p.id);
   });
   const freshPicks = [];
@@ -725,6 +725,10 @@ export function release(run, pid) {
 /** 选一个新人（新秀或自由球员），签对应合同；名单满了可以挤掉最弱的一个 */
 export function signPlayer(run, player, { rookie = false, replace = false, overCap = false } = {}) {
   if (run.roster.some((p) => p.id === player.id)) return { ok: false, msg: '已经在队里了' };
+  // 同一支球队默认只留一个时期版本：想换版本，先放走旧版本再签。
+  if (run.roster.some((p) => personIdOf(p) === personIdOf(player))) {
+    return { ok: false, msg: '同一个球员只能保留一个时期版本，先放走旧版本再签' };
+  }
   let cut = null;
   if ((run.roster || []).length >= 8) {
     if (!replace) return { ok: false, msg: '名单已经满了（8 人），要用他挤掉一个' };

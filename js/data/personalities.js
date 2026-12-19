@@ -19,7 +19,8 @@ export const PERSONALITY_BY_ID = Object.fromEntries(PERSONALITIES.map((p) => [p.
 export function personalityOf(p) {
   if (!p) return PERSONALITIES[0];
   const role = p.pos || '';
-  const n = hashStr(`${p.id || p.cn || ''}|${p.en || p.name || ''}|${p.era || ''}|${role}`);
+  // 同一名球员的不同时期版本共用基础卡 id 与人物年代，性格不会跟着换队/换年代变。
+  const n = hashStr(`${p.personId || p.id || p.cn || ''}|${p.en || p.name || ''}|${p.personEra || p.era || ''}|${role}`);
   return PERSONALITIES[n % PERSONALITIES.length];
 }
 

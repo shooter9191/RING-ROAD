@@ -5,7 +5,7 @@
 import { clamp } from '../ui/dom.js';
 import { SYSTEM_BY_ID, checkSystem, systemFactor } from '../data/systems.js';
 import { personalityOf, personalityPair } from '../data/personalities.js';
-import { POOL_BY_ID } from '../data/players.js';
+import { ALL_BY_ID } from '../data/player-editions.js';
 
 export const POS_ORDER = ['PG', 'SG', 'SF', 'PF', 'C'];
 export const POS_CN = { PG: '控卫', SG: '分卫', SF: '小前', PF: '大前', C: '中锋' };
@@ -26,7 +26,7 @@ export function positionsOf(p) {
   if (!p || typeof p !== 'object') return [];
   const primary = p.pos;
   const savedAlt = POS_ORDER.includes(p.altPos) && p.altPos !== primary ? p.altPos : '';
-  const alt = savedAlt || POOL_BY_ID[p.id]?.altPos || altPositionFor(primary, p.id ?? primary);
+  const alt = savedAlt || ALL_BY_ID[p.id]?.altPos || altPositionFor(primary, p.id ?? primary);
   return [...new Set([primary, alt].filter((x) => POS_ORDER.includes(x)))];
 }
 
