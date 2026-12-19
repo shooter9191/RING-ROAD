@@ -4,7 +4,7 @@ export const UPDATES = [
   {
     "date": "2026-12-19",
     "tag": "修复",
-    "version": "0.25.3",
+    "version": "0.25.4",
     "title": "修正新手引导与体系页的关键时段说明",
     "summary": "对手布置不明牌，赛后才揭晓；关键加成窗口为最后三分钟、分差不超过 9 分。",
     "details": [
