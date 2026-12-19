@@ -2,7 +2,7 @@
 import { $, $$, el, toast, modal, closeModal } from './ui/dom.js';
 import { refreshCover, editManager, confirmNewRun, requireNick } from './ui/cover.js';
 import { POOL } from './data/players.js';
-import { newRun, loadState, saveState, clearSave, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, CAP, ROSTER_SIZE } from './state.js';
+import { newRun, loadState, saveState, clearSave, reserveSaveSlot, activateSaveSlot, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, CAP, ROSTER_SIZE } from './state.js';
 import { CHALLENGES, CHALLENGE_BY_ID, applyChallenge, dailyChallenge, weeklyChallenge, loadCleared, isUnlocked } from './data/challenges.js';
 import { runOffseason, endDynasty, seedContracts } from './dynasty.js';
 import { loadBoard, fetchDaily } from './ui/online.js';
@@ -13,6 +13,7 @@ import { showOnboarding } from './ui/onboarding.js';
 import { pendingDynasties, reupload, markUploaded } from './ui/recover.js';
 import { applyTeamTheme, applyGoldTheme } from './ui/theme.js';
 import { applyChainLook } from './ui/chain-look.js';
+import { openSaveSlots } from './ui/save-slots.js';
 import {
   loadChain, CHAIN_ORDER, CHAIN_REWARDS, startGauntlet,
   parseChainCode, isChainStage, isChainComplete, chainSummary,
@@ -109,9 +110,9 @@ export const App = {
     if (opts.code) {
       const parsed = parseChainCode(opts.code);
       if (!parsed || parsed.stageId !== stageId) { toast('挑战码对不上这一关', 'bad'); return false; }
-      confirmNewRun(() => startRun('blind', stageId, { seed: parsed.seed, code: parsed.code }));
+      confirmNewRun((o = {}) => startRun('blind', stageId, { seed: parsed.seed, code: parsed.code, replaceSlot: o.replaceSlot }));
     } else {
-      confirmNewRun(() => startRun('blind', stageId));
+      confirmNewRun((o = {}) => startRun('blind', stageId, { replaceSlot: o.replaceSlot }));
     }
     return true;
   },
@@ -119,10 +120,10 @@ export const App = {
   startChainGauntlet() {
     const chain = loadChain();
     if (!isChainComplete(chain)) { toast('先把四关都通了，再开铁链', 'bad'); return false; }
-    confirmNewRun(() => {
+    confirmNewRun((o = {}) => {
       const nextId = startGauntlet(chain);
       if (!nextId) { toast('铁链开不起来', 'bad'); return; }
-      startRun('blind', nextId, { gauntletIndex: CHAIN_ORDER.indexOf(nextId) });
+      return startRun('blind', nextId, { gauntletIndex: CHAIN_ORDER.indexOf(nextId), replaceSlot: o.replaceSlot });
     });
     return true;
   },
@@ -139,12 +140,23 @@ function startRun(mode = 'blind', challengeId = 'standard', opts = {}) {
   if (opts.code) run.chainCode = opts.code;
   if (opts.gauntletIndex != null) run.chainGauntlet = { index: opts.gauntletIndex };
   run.phase = 'team';
+  if (ch.period === 'daily' && !dailyStatus(ch.dailyKey).remaining) {
+    toast('今日 3 次已用完，明天再来', 'bad');
+    return false;
+  }
+  if (!reserveSaveSlot(run, { replaceSlot: opts.replaceSlot })) {
+    toast('6 个存档位都满了，请先选一档覆盖或删除旧档', 'bad');
+    return false;
+  }
   if (ch.period === 'daily') {
     if (!startDaily(run)) {
-      toast(dailyStatus(ch.dailyKey).remaining ? '无法保存本局，请检查浏览器存储' : '今日 3 次已用完，明天再来', 'bad');
+      toast('无法保存本局，请检查浏览器存储', 'bad');
       return false;
     }
-  } else saveState(run);
+  } else if (!saveState(run)) {
+    toast('无法保存本局，请检查浏览器存储', 'bad');
+    return false;
+  }
   App.state = run;
   App.go('team');
   return true;
@@ -448,9 +460,9 @@ function helpModal() {
 // 存档里的阶段名 → 界面名（季后赛存的是 playoffs，界面叫 bracket）
 const PHASE_SCREEN = { team: 'team', draft: 'draft', lineup: 'lineup', season: 'season', playoffs: 'bracket', bracket: 'bracket', result: 'result', offseason: 'offseason', legacy: 'legacy', system: 'system' };
 
-function resumeRun() {
-  const s = loadState();
-  if (!s) { toast('还没有存档'); return; }
+function resumeRun(slotId = null) {
+  const s = slotId ? activateSaveSlot(slotId) : loadState();
+  if (!s) { toast(slotId ? '这个存档暂时打不开' : '还没有存档', slotId ? 'bad' : ''); return; }
   // 只校验结构：刚开局（第一签之前）名单本来就是空的，那是合法存档
   if (!s.team || !Array.isArray(s.roster)) { toast('存档损坏', 'bad'); return; }
   requireNick(() => {
@@ -480,7 +492,7 @@ function wireTitle() {
     if (act === 'mode-standard') {
       Sfx.unlock();
       Sfx.tick();
-      confirmNewRun(() => startRun('blind', 'standard'));
+      confirmNewRun((o = {}) => startRun('blind', 'standard', { replaceSlot: o.replaceSlot }));
     }
     else if (act === 'mode-challenge') { Sfx.unlock(); Sfx.tick(); modeModal('challenge'); }
     else if (act === 'mode-period') { Sfx.unlock(); Sfx.tick(); modeModal('period'); }
@@ -491,7 +503,7 @@ function wireTitle() {
       Sfx.unlock();
       Sfx.tick();
       closeModal();
-      confirmNewRun(() => startRun('blind', act));
+      confirmNewRun((o = {}) => startRun('blind', act, { replaceSlot: o.replaceSlot }));
     }
     else if (act === 'daily-board') {
       const today = dailyChallenge();
@@ -508,7 +520,7 @@ function wireTitle() {
       Sfx.unlock();
       Sfx.tick();
       closeModal();
-      confirmNewRun(() => startRun(ch.free ? 'free' : 'blind', ch.id));
+      confirmNewRun((o = {}) => startRun(ch.free ? 'free' : 'blind', ch.id, { replaceSlot: o.replaceSlot }));
     }
     else if (act === 'help') helpModal();
     else if (act === 'onboard') showOnboarding({ force: true });
@@ -523,6 +535,7 @@ function wireTitle() {
     else if (act === 'codex') App.go('codex', { from: 'title' });
     else if (act === 'chain-room') { closeModal(); App.go('chain'); }
     else if (act === 'resume') resumeRun();
+    else if (act === 'slots') { Sfx.tick(); openSaveSlots({ onResume: (id) => resumeRun(id), onChanged: refreshCover }); }
     else if (act === 'sound') {
       const next = !Sfx.isEnabled();
       Sfx.setEnabled(next);

@@ -1,9 +1,10 @@
 // 标题页只从真实存档和当日规则生成摘要。切回标题页时重新读取。
 import { $, el, modal } from './dom.js';
 import { loadNick, saveNick, teamLabel, nickValid, NICK_MIN, NICK_MAX } from './player.js';
-import { loadState } from '../state.js';
+import { loadState, listSaveSlots, SAVE_SLOT_LIMIT } from '../state.js';
 import { POOL } from '../data/players.js';
 import { loadChain, chainSummary } from '../data/chain-rewards.js';
+import { openSaveSlots } from './save-slots.js';
 
 const PHASES = {
   team: '建队', system: '选体系', draft: '选秀', lineup: '组建阵容', season: '常规赛',
@@ -36,6 +37,11 @@ export function refreshCover() {
   if (meta) meta.textContent = run ? summary(run) : '';
   const resume = $('.cover-resume');
   if (resume) resume.hidden = !run;
+  const slots = listSaveSlots();
+  const count = $('#saveSlotCount');
+  if (count) count.textContent = `${slots.length} / ${SAVE_SLOT_LIMIT}`;
+  const slotsBtn = $('#saveSlotsBtn');
+  if (slotsBtn) slotsBtn.classList.toggle('is-full', slots.length >= SAVE_SLOT_LIMIT);
 }
 
 function managerModal({ title = '先给经理起个名字', note = '经理名会显示在球队名称前，也会用于排行榜。', actionLabel = '保存并继续', cancel = false, onSave } = {}) {
@@ -89,12 +95,8 @@ export function editManager() {
 
 export function confirmNewRun(start) {
   requireNick(() => {
-    const old = loadState();
-    if (!old) { start(); return; }
-    modal({
-      title: '要覆盖当前存档吗？',
-      body: el('p', { text: `新王朝会替换「${summary(old)}」。取消后仍可继续上一局。` }),
-      actions: [{ label: '取消' }, { label: '覆盖并开局', kind: 'btn-primary', onClick: start }],
-    });
+    // 有空槽就直接开新档；六格全满才请玩家挑一档覆盖。
+    if (listSaveSlots().length < SAVE_SLOT_LIMIT) { start({ replaceSlot: null }); return; }
+    openSaveSlots({ mode: 'replace', onReplace: (slotId) => start({ replaceSlot: slotId }) });
   });
 }
