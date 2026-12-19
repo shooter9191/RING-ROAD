@@ -1,4 +1,5 @@
 // 更新日志：从第一版到现在，按日期分组；点开每一条看细节。
+// 每次玩家可见改动都要在顶部新增一条并填 version，同步 js/data/version.js 与 package.json；规则见 AGENTS.md「更新日志与版本号」。
 export const UPDATES = [
   {
     "date": "2026-12-19",
