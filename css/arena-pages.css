@@ -33,8 +33,8 @@ body[data-screen=team],body[data-screen=system],body[data-screen=lineup],body[da
 /* 通用金切角主按钮：斜切右缘 + 右上高光 + 右下收暗 */
 #screen-title .mode-entry-primary,
 #screen-team .btn-primary,#screen-system .btn-primary,#screen-lineup .btn-primary,#screen-season .btn-primary,#screen-bracket .btn-primary,#screen-challenge .btn-primary,#screen-legacy .btn-primary,#screen-chain .btn-primary{
-  background:linear-gradient(135deg,#ffe6a8 0%,#f9c257 40%,#eaa632 100%)!important;
-  color:var(--ap-ink)!important;
+  background:linear-gradient(135deg,var(--rb-gold-hi) 0%,var(--rb-gold) 40%,var(--rb-gold-deep) 100%)!important;
+  color:var(--rb-on-gold)!important;
   border-color:rgba(255,236,190,.9)!important;
   text-shadow:0 1px 0 rgba(255,255,255,.28)!important;
 }
