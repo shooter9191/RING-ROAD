@@ -1,0 +1,184 @@
+/* 手机收尾层：最后加载，只修小屏触控、排版和安全区，不改 A/B 视觉语言。 */
+@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+  .screen { min-height: 100vh; min-height: 100dvh; }
+
+  /* 触控下限：不可点的小装饰除外，所有可操作按钮、折叠条、选择框至少 44px */
+  button, .btn, summary, select, [role="button"] { min-height: 44px; touch-action: manipulation; }
+  button.btn-sm, a.btn-sm { min-height: 44px; padding-top: 6px; padding-bottom: 6px; }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  textarea { min-height: 92px; }
+
+  /* 提示条改到底部，不再盖住标题栏里的战绩/操作 */
+  .toast-root {
+    top: auto;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    left: 12px;
+    right: 12px;
+    transform: none;
+  }
+  .toast { text-align: center; }
+  body:has(#screen-game.is-active) .toast-root { bottom: calc(122px + env(safe-area-inset-bottom)); }
+
+  /* 弹层与输入框：防 iOS 聚焦放大，max-height 跟动态视口走 */
+  .modal-root {
+    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+      max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .modal-root:has(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { align-items: start; }
+  .modal {
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 18px 16px 16px;
+    border-radius: 10px;
+    overscroll-behavior: contain;
+  }
+  .modal .modal-actions { flex-wrap: wrap; gap: 8px; }
+  .modal .modal-actions .btn { flex: 1 1 120px; min-height: 44px; }
+
+  /* 顶栏和安全区 */
+  .appbar { padding-top: env(safe-area-inset-top); }
+  #screen-title .cover-nav { padding-top: calc(10px + env(safe-area-inset-top)); }
+  #screen-title .mode-entry { min-height: 76px; }
+  #screen-title .mode-entry-kicker { font-size: 10px; }
+  #screen-title .mode-entry-note {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 11px;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #screen-title .cover-foot { padding-bottom: calc(env(safe-area-inset-bottom) + 4px); }
+
+  /* 纸面页：信息文字加深，底部给浏览器工具栏/安全区留白 */
+  #screen-social .soc-page,
+  #screen-stats .stats-page,
+  #screen-result .result { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  #screen-social .soc-guide-list p,
+  #screen-social .soc-next,
+  #screen-social .soc-marketline { color: #3f3a2d; font-size: 12.5px; line-height: 1.7; }
+  #screen-social .soc-guide summary { color: #10262b; font-size: 13.5px; }
+  #screen-stats .stats-page .st-row span:not(.st-name)::before { font-size: 10.5px !important; color: #4a402f !important; }
+  /* 统计页主视觉的竖排红签留出文字宽度，避免压住战绩 */
+  #screen-stats .stats-page .st-hero { padding-left: 46px !important; }
+
+  /* 社媒页签：四个页签等分一行，不再把“谣言”挤到第二排 */
+  #screen-social .media-tabs { display: flex; flex-wrap: nowrap; }
+  #screen-social .media-tabs button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 6px 2px 9px;
+    font-size: 13px;
+    letter-spacing: .04em;
+    white-space: nowrap;
+  }
+  #screen-social .media-nav > button { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
+  #screen-social .soc-picker-trigger { min-height: 44px; }
+  #screen-social .media-boost .nb { white-space: nowrap; }
+
+  #screen-result .res-actions .btn { min-height: 44px; }
+  #screen-lineup .lk-chip,
+  #screen-lineup .bench-chip { min-height: 44px; }
+  #screen-lineup .tbtn { min-width: 44px; min-height: 44px; }
+  #screen-team .ts-sec .chip { min-height: 44px; }
+}
+
+@media (max-width: 760px) {
+  /* 比赛控制区：倍速键和操作键全部可点，控制条换行后仍不遮内容 */
+  #screen-game .gamewrap { padding-bottom: calc(126px + env(safe-area-inset-bottom)); }
+  #screen-game .scoreboard {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "us them" "scores scores" "q q";
+    gap: 4px 8px;
+    padding: 9px 12px 8px;
+  }
+  #screen-game .sb-team.us { grid-area: us; order: 0; justify-content: flex-start; padding: 0; }
+  #screen-game .sb-team.them { grid-area: them; order: 0; justify-content: flex-start; flex-direction: row-reverse; text-align: right; padding: 0; }
+  #screen-game .sb-team b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #screen-game .sb-badge { width: 26px; height: 26px; }
+  #screen-game .sb-badge span { font-size: 9px; }
+  #screen-game .sb-scores {
+    grid-area: scores;
+    grid-template-columns: minmax(0, 1fr) 86px minmax(0, 1fr);
+    min-width: 0;
+    width: 100%;
+  }
+  #screen-game .sb-us, #screen-game .sb-them { font-size: 42px; line-height: .9; }
+  #screen-game .sb-mid { flex-direction: row; gap: 8px; min-height: 40px; padding: 3px 8px; }
+  #screen-game .sb-clock { font-size: 21px; }
+  #screen-game .qstrip {
+    grid-area: q;
+    margin-top: 0;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  #screen-game .qstrip span { min-height: 22px; padding: 2px 7px; font-size: 11px; white-space: nowrap; }
+
+  #screen-game .cp-ctl { padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); gap: 6px; }
+  #screen-game .cp-speed { height: 44px; min-height: 44px; flex: 0 0 auto; }
+  #screen-game .cp-speed button { height: 44px; min-height: 44px; min-width: 44px; line-height: 44px; padding: 0 10px; font-size: 11px; }
+  #screen-game .cp-btn { min-height: 44px; padding: 0 10px; flex: 1 1 auto; font-size: 11.5px; }
+  #screen-game .feed-toggle { min-height: 44px; }
+  #screen-game .feed { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  #screen-game .cp-bench { flex-wrap: wrap; }
+  #screen-game .bench-pill { min-height: 32px; }
+
+  #gamePanel { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  #gamePanel .panel-card {
+    max-height: calc(100vh - 70px);
+    max-height: calc(100dvh - 70px - env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
+  }
+  #gamePanel .pc-actions { flex-wrap: wrap; gap: 6px; }
+  #gamePanel .pc-actions .btn,
+  #gamePanel .clutch-actions .btn { min-height: 44px; }
+  #gamePanel .clutch-shooters { gap: 6px; }
+  #gamePanel .cs-chip { min-height: 44px; }
+  #gamePanel .focus-chip { min-height: 40px; }
+  .hl-actions button { min-height: 44px; }
+
+  #screen-season .se-side .se-market-btn { min-height: 44px; }
+  #screen-season .scout-five .sf-pos {
+    display: inline-flex;
+    align-items: center;
+    min-height: 20px;
+    padding: 0 5px;
+    line-height: 1.2;
+    border: 1px solid rgba(143, 44, 28, .35);
+  }
+}
+
+/* 矮屏标题：先保模式卡和按钮，再收封面留白与底部滚动条 */
+@media (max-width: 820px) and (max-height: 700px) {
+  #screen-title .cover-copy { padding-top: clamp(96px, 24svh, 180px); }
+  #screen-title .cover-foot { display: none; }
+  #screen-title .mode-entry { min-height: 64px; padding: 8px 10px; }
+}
+
+/* 横屏手机：宽度超过 760 时仍要保证控制键可点，但不把整页强行改成竖屏布局 */
+@media (max-height: 520px) and (pointer: coarse) {
+  #screen-title .cover-copy { padding-top: 72px; }
+  #screen-title .cover-foot { display: none; }
+  #screen-game .cp-speed { height: 44px; min-height: 44px; }
+  #screen-game .cp-speed button { height: 44px; min-height: 44px; min-width: 44px; line-height: 44px; }
+  #screen-game .cp-btn { min-height: 44px; }
+  #screen-game .feed-toggle { min-height: 44px; }
+  #screen-game .gamewrap { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+  body:has(#screen-game.is-active) .toast-root { bottom: calc(16px + env(safe-area-inset-bottom)); }
+}
+
+@media (max-width: 820px) and (hover: hover) and (pointer: fine) {
+  /* 少数带 hover 的小设备保留按下反馈即可 */
+  button:active, .btn:active { opacity: .88; }
+}
