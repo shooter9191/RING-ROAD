@@ -19,6 +19,12 @@ export function appBar(run, { step = '', right = [], onExit, exit } = {}) {
   const pal = paletteOf(run);
   badge.style.setProperty('--team', pal.primary);
   badge.style.setProperty('--team2', pal.secondary);
+  // 队徽字母按底色亮度选深/白字，避免蓝底深字看不清
+  const hex = String(pal.primary || '').replace('#', '');
+  const lum = /^[0-9a-f]{6}$/i.test(hex)
+    ? (0.2126 * parseInt(hex.slice(0, 2), 16) + 0.7152 * parseInt(hex.slice(2, 4), 16) + 0.0722 * parseInt(hex.slice(4, 6), 16)) / 255
+    : 0;
+  badge.style.setProperty('--team-ink', lum > 0.62 ? '#14100a' : '#ffffff');
   badge.append(el('span', { text: run.team.abbr }));
 
   const brand = el('div.appbar-brand');
