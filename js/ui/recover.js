@@ -1,6 +1,6 @@
 // 本地成绩补传：如果某个王朝在本地还有完整数据（当前存档的 legacy，或者历史记录里带 legacy 的），
 // 但没成功上传过，就把它们找出来重新提交。修签名 bug 之前打出的王朝全靠这个捞回来。
-import { loadState, loadRecords } from '../state.js';
+import { listSaveSlots, loadRecords, saveState } from '../state.js';
 import { submitScore, submitChallenge } from './online.js';
 import { teamLabel, loadNick } from './player.js';
 import { isRankedRun } from '../data/challenges.js';
@@ -8,17 +8,19 @@ import { isRankedRun } from '../data/challenges.js';
 /** 本地所有「已完成但没确认上传」的王朝 */
 export function pendingDynasties() {
   const out = [];
-  // 1) 当前存档：刚打完还没上传的
+  // 1) 所有槽位：刚打完还没上传的，切过档也不能漏
   try {
-    const save = loadState();
-    if (save && save.legacy && !save.legacySubmitted && isRankedRun(save)) {
-      out.push({
-        from: 'save',
-        name: teamLabel(save) || `${save.team?.city || ''}${save.team?.name || ''}`,
-        seed: save.seed,
-        legacy: save.legacy,
-        bestSeason: save.bestSeason || null,
-      });
+    for (const entry of listSaveSlots()) {
+      const save = entry.run;
+      if (save && save.legacy && !save.legacySubmitted && isRankedRun(save)) {
+        out.push({
+          from: 'save', slotId: entry.id,
+          name: teamLabel(save) || `${save.team?.city || ''}${save.team?.name || ''}`,
+          seed: save.seed,
+          legacy: save.legacy,
+          bestSeason: save.bestSeason || null,
+        });
+      }
     }
   } catch (e) { /* 忽略 */ }
   // 2) 本地历史记录：存了完整 legacy 且没上传标记的
@@ -72,11 +74,11 @@ export async function reupload(row) {
 export function markUploaded(p) {
   try {
     if (p.from === 'save') {
-      const save = loadState();
-      if (save && save.legacy && !save.legacySubmitted) {
-        save.legacySubmitted = true;
-        localStorage.setItem('r2r.save', JSON.stringify(save));
-      }
+      const entry = listSaveSlots().find((e) => e.id === p.slotId || e.run.seed === p.seed);
+      const save = entry?.run;
+      if (!save || !save.legacy || save.legacySubmitted) return;
+      save.legacySubmitted = true;
+      saveState(save, { activate: false });
       return;
     }
     const raw = localStorage.getItem('r2r.records');

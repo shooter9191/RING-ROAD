@@ -955,12 +955,12 @@
   height: 48px;
   flex: none;
   overflow: hidden;
-  background: var(--rb-gold, #d99b37);
-  border: 1px solid rgba(247, 186, 70, .55);
+  background: #16282d;
+  border: 1px solid rgba(244, 232, 207, .28);
   border-radius: 0;
 }
 
-.pc-portrait img { width: 100%; height: 100%; object-fit: contain; object-position: center bottom; mix-blend-mode: multiply; filter: sepia(.45) contrast(1.04); }
+.pc-portrait img { width: 100%; height: 100%; object-fit: contain; object-position: center bottom; }
 .pc-meta { min-width: 0; }
 .pc-meta b { display: block; color: var(--rb-ivory); font: 750 17px/1.25 var(--rb-sans, "Noto Sans SC", sans-serif); letter-spacing: .02em; }
 .pc-meta span { display: block; margin-top: 3px; color: var(--rb-gold); font: 600 10px/1.4 var(--rb-num, "Barlow Condensed", "Noto Sans SC", sans-serif); letter-spacing: .06em; }

@@ -49,6 +49,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 .appbar .team-badge{border-radius:3px!important;border:1px solid rgba(255,225,154,.45)!important;box-shadow:0 4px 14px -6px #000!important}
 .appbar .appbar-brand b{font-weight:800;color:var(--rb-ivory)}
 .appbar .appbar-brand span{font-family:var(--rb-num);letter-spacing:.16em;color:var(--rb-faint)}
+.appbar .team-badge span{color:var(--team-ink,#fff)!important;text-shadow:0 1px 3px rgba(0,0,0,.45)}
 .appbar .capbar-top b{font-family:var(--rb-num);color:var(--rb-gold-hi);font-size:20px;line-height:1;letter-spacing:.02em}
 .appbar .capbar-top{font-size:10px;letter-spacing:.08em;color:var(--rb-muted);font-family:var(--rb-sans)}
 .appbar .capbar-track{height:4px!important;border-radius:0;background:rgba(244,232,207,.12)}

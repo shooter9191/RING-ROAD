@@ -17,6 +17,8 @@ export const ROSTER_SIZE = 8;
 export const MIN_PRICE = 4;
 export const SAVE_KEY = 'r2r.save';
 export const RECORD_KEY = 'r2r.records';
+export const SAVE_SLOT_LIMIT = 6;
+export const SAVE_SLOT_IDS = Array.from({ length: SAVE_SLOT_LIMIT }, (_, i) => `s${i + 1}`);
 
 /* ------------------------------------------------------------------ 选秀签位 */
 
@@ -390,31 +392,134 @@ export function finalizeRegular(run) {
 
 /* ------------------------------------------------------------------ 存档 */
 
-export function saveState(run) {
+// 同一份存档键存放多槽信封；旧单档 v1 在首次读取时就地迁入 s1。
+function validRun(s) {
+  return !!s && s.v === 1 && Array.isArray(s.roster) && typeof s.seed === 'number'
+    && Number.isFinite(s.seed) && !!s.team && !!s.season && !!s.lineup;
+}
+
+function emptySaves() {
+  return { v: 2, activeId: null, slots: [] };
+}
+
+function readSaves() {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(run));
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return emptySaves();
+    const data = JSON.parse(raw);
+    if (data?.v === 2 && Array.isArray(data.slots)) {
+      const kept = [];
+      for (const e of data.slots) {
+        if (!e || !SAVE_SLOT_IDS.includes(e.id) || !validRun(e.run)) continue;
+        if (kept.some((x) => x.id === e.id)) continue;
+        e.run.slotId = e.id;
+        e.updatedAt = Number.isFinite(e.updatedAt) ? e.updatedAt : 0;
+        kept.push(e);
+      }
+      kept.sort((a, b) => SAVE_SLOT_IDS.indexOf(a.id) - SAVE_SLOT_IDS.indexOf(b.id));
+      data.slots = kept;
+      if (!kept.some((e) => e.id === data.activeId)) {
+        data.activeId = [...kept].sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id || null;
+      }
+      return data;
+    }
+    if (!validRun(data)) return emptySaves();
+    repairInitialContracts(data);
+    data.slotId = 's1';
+    const migrated = { v: 2, activeId: 's1', slots: [{ id: 's1', updatedAt: Date.now(), run: data }] };
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(migrated)); } catch (e) { /* 写满也先让玩家进旧档 */ }
+    return migrated;
+  } catch (e) {
+    return emptySaves();
+  }
+}
+
+/** 为新局预留槽位：优先第一个空槽；显式指定覆盖时沿用所选槽。 */
+export function reserveSaveSlot(run, { replaceSlot = null } = {}) {
+  const data = readSaves();
+  const id = replaceSlot && SAVE_SLOT_IDS.includes(replaceSlot)
+    ? replaceSlot
+    : SAVE_SLOT_IDS.find((x) => !data.slots.some((e) => e.id === x));
+  if (!id) return null;
+  run.slotId = id;
+  return id;
+}
+
+/** 只读槽位列表（固定槽号顺序，附当前激活标记）。 */
+export function listSaveSlots() {
+  const data = readSaves();
+  return data.slots.map((e) => ({ ...e, active: e.id === data.activeId, run: e.run }));
+}
+
+/** 存档写回该 run 所属的槽；游标切换不会串档。 */
+export function saveState(run, { activate = true } = {}) {
+  if (!run || typeof run !== 'object') return false;
+  try {
+    const data = readSaves();
+    const id = SAVE_SLOT_IDS.includes(run.slotId) ? run.slotId
+      : data.activeId || SAVE_SLOT_IDS.find((x) => !data.slots.some((e) => e.id === x)) || 's1';
+    const at = data.slots.findIndex((e) => e.id === id);
+    const entry = { id, updatedAt: Date.now(), run };
+    if (at >= 0) data.slots[at] = entry;
+    else data.slots.push(entry);
+    data.slots.sort((a, b) => SAVE_SLOT_IDS.indexOf(a.id) - SAVE_SLOT_IDS.indexOf(b.id));
+    if (activate || !data.activeId) data.activeId = id;
+    run.slotId = id;
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
     return true;
   } catch (e) {
     return false;
   }
 }
 
-/** 读档：版本与结构不对就直接丢掉，免得旧档把新代码带崩 */
+/** 读取当前槽；v1 单档会先迁移到 v2 信封。 */
 export function loadState() {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return null;
-    const s = JSON.parse(raw);
-    if (!s || s.v !== 1) return null;
-    if (!Array.isArray(s.roster)) return null;
-    if (typeof s.seed !== 'number' || !Number.isFinite(s.seed)) return null;
-    if (!s.team || !s.season || !s.lineup) return null;
-    if (repairInitialContracts(s)) {
-      try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* 下次正常存档再写入 */ }
+    const data = readSaves();
+    const entry = data.slots.find((e) => e.id === data.activeId) || data.slots[0];
+    if (!entry) return null;
+    entry.run.slotId = entry.id;
+    if (repairInitialContracts(entry.run)) {
+      try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* 下次正常存档再写入 */ }
     }
-    return s;
+    return entry.run;
   } catch (e) {
     return null;
+  }
+}
+
+/** 切换当前槽并返回该档。 */
+export function activateSaveSlot(id) {
+  try {
+    const data = readSaves();
+    const entry = data.slots.find((e) => e.id === id);
+    if (!entry) return null;
+    if (data.activeId !== id) {
+      data.activeId = id;
+      entry.updatedAt = Date.now();
+      entry.run.slotId = id;
+      localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    }
+    return entry.run;
+  } catch (e) {
+    return null;
+  }
+}
+
+/** 删除单个槽；删除的是当前槽时，自动切到最近保存的剩余槽。 */
+export function deleteSaveSlot(id) {
+  try {
+    const data = readSaves();
+    const at = data.slots.findIndex((e) => e.id === id);
+    if (at < 0) return false;
+    data.slots.splice(at, 1);
+    if (data.activeId === id) {
+      data.activeId = [...data.slots].sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id || null;
+    }
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    return true;
+  } catch (e) {
+    return false;
   }
 }
 

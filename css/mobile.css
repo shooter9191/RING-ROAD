@@ -230,3 +230,12 @@
   border-color: rgba(16, 38, 43, .38);
   background: rgba(16, 38, 43, .06);
 }
+
+/* 阵容卡/社媒聚焦排版修复：旧定位未重置导致标签被拉伸 */
+#screen-lineup .sc-pos{right:auto;width:auto}
+#screen-lineup .sc-face{height:136px;padding-top:16px;box-sizing:border-box}
+#screen-lineup .sc-face > img{object-position:top center}
+#screen-social .media-photo > span{bottom:auto;border-radius:999px;padding:2px 10px}
+@media (max-width:820px){
+  #screen-lineup .sc-face{height:112px;padding-top:14px}
+}

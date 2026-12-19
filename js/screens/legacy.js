@@ -1,7 +1,7 @@
 // 王朝结算：15 季（或自己收尾）之后，把穹顶上的球衣换算成分数，可以传排行榜。
 import { el, toast } from '../ui/dom.js';
 import { money } from '../ui/chrome.js';
-import { saveState, loadState, pushRecord, newRun } from '../state.js';
+import { saveState, loadState, reserveSaveSlot, pushRecord, newRun } from '../state.js';
 import { confirmNewRun } from '../ui/cover.js';
 import { endDynasty, DYNASTY_MAX_SEASONS } from '../dynasty.js';
 import { isRankedRun, applyChallenge, CHALLENGE_BY_ID } from '../data/challenges.js';
@@ -152,13 +152,16 @@ function paint(host, app) {
   // 结尾
   const bar = el('div.lg-bar');
   const again = el('button.btn.btn-outline', { text: '再开一段王朝' });
-  again.onclick = () => confirmNewRun(() => {
+  again.onclick = () => confirmNewRun((o = {}) => {
     archive(run);
-    app.state = newRun({ mode: run.mode || 'blind' });
-    applyChallenge(app.state, CHALLENGE_BY_ID.standard);
-    app.state.phase = 'team';
-    saveState(app.state);
+    const next = newRun({ mode: run.mode || 'blind' });
+    applyChallenge(next, CHALLENGE_BY_ID.standard);
+    next.phase = 'team';
+    if (!reserveSaveSlot(next, { replaceSlot: o.replaceSlot })) { toast('6 个存档位都满了，请先选一档覆盖', 'bad'); return false; }
+    if (!saveState(next)) { toast('无法保存新局，请检查浏览器存储', 'bad'); return false; }
+    app.state = next;
     app.go('team');
+    return true;
   });
   const hall = el('button.btn.btn-outline', { text: '挑战别人的王朝' });
   hall.onclick = () => { archive(run); app.go('challenge'); };
@@ -226,5 +229,5 @@ function archive(run) {
     bestSeason: run.bestSeason || null,
     uploaded: !!run.legacySubmitted,
   });
-  saveState(run);
+  saveState(run, { activate: false });
 }

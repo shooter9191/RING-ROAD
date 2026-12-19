@@ -5,7 +5,7 @@ import { confirmNewRun } from '../ui/cover.js';
 import { goalPanel, trainingModal } from '../ui/season-goals.js';
 import { goalProgress } from '../sim/season-goals.js';
 import { teamProfile, overallOf, posLabel } from '../sim/ratings.js';
-import { loadState, saveState, pushRecord, newRun, CAP } from '../state.js';
+import { loadState, saveState, reserveSaveSlot, pushRecord, newRun, CAP } from '../state.js';
 import { runOffseason } from '../dynasty.js';
 import { buildShareCard, shareCard } from '../ui/share-card.js';
 import { checkAchievements, loadUnlocked, ACHIEVEMENTS } from '../data/achievements.js';
@@ -312,20 +312,26 @@ export function render(host, app) {
   }
 
   const again = el('button.btn.btn-outline', { text: '重开一局' });
-  again.onclick = () => confirmNewRun(() => {
-    archive(run, champion);
+  again.onclick = () => {
     // 每日 / 每周 / 挑战赛的种子是固定的，回标题重新入口，别用随机种子顶掉
     if (fixedChallenge) {
+      archive(run, champion);
       app.state = null;
       app.go('title');
       return;
     }
-    app.state = newRun({ mode: run.mode || 'blind' });
-    applyChallenge(app.state, CHALLENGE_BY_ID.standard);
-    app.state.phase = 'team';
-    saveState(app.state);
-    app.go('team');
-  });
+    confirmNewRun((o = {}) => {
+      const next = newRun({ mode: run.mode || 'blind' });
+      applyChallenge(next, CHALLENGE_BY_ID.standard);
+      next.phase = 'team';
+      if (!reserveSaveSlot(next, { replaceSlot: o.replaceSlot })) { toast('6 个存档位都满了，请先选一档覆盖', 'bad'); return false; }
+      if (!saveState(next)) { toast('无法保存新局，请检查浏览器存储', 'bad'); return false; }
+      archive(run, champion);
+      app.state = next;
+      app.go('team');
+      return true;
+    });
+  };
   const share = el('button.btn.btn-outline', { text: '复制战绩' });
   share.onclick = async () => {
     const w = run.season.record.w;
@@ -445,5 +451,6 @@ function archive(run, champion) {
     challenge: run.challenge && run.challenge.id !== 'standard' ? run.challenge.name : null,
     season: run.seasonNo || 1,
   });
-  saveState(run);
+  // 归档旧局不抢回当前槽：重开一局时新档已是激活档。
+  saveState(run, { activate: false });
 }
