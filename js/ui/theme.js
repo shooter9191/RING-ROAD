@@ -57,6 +57,11 @@ function setVars(main, light, dim) {
   // 主色上的文字：亮色底用深字，暗色底用白字
   root.style.setProperty('--accent-ink', lum(main) > 0.42 ? '#14100a' : '#0d0f12');
   root.style.setProperty('--accent-glow', rgba(main, 0.5));
+  // 夜场主题的主按钮/标题斜杠读 --rb-gold 系列，一并接管，否则按钮仍是金色。
+  root.style.setProperty('--rb-gold', main);
+  root.style.setProperty('--rb-gold-hi', light);
+  root.style.setProperty('--rb-gold-deep', mix(main, 0, 0.25));
+  root.style.setProperty('--rb-on-gold', lum(main) > 0.42 ? '#14100a' : '#ffffff');
   root.dataset.teamTheme = main === GOLD.main ? 'gold' : 'team';
 }
 
@@ -74,8 +79,8 @@ export function applyTeamTheme(run) {
     const main = normalize(primary);
     root.style.setProperty('--rb-team', main);
     root.style.setProperty('--rb-team-soft', rgba(main, 0.16));
-    // 夜场主题：球队色只做身份点缀，主操作与联赛强调色始终用金。
-    applyGoldTheme();
+    // 队色接管：按钮、数据条、选中态、进度条等强调色随主队颜色走。
+    setVars(main, mix(main, 255, 0.35), rgba(main, 0.16));
     root.dataset.teamAccent = main === GOLD.main ? 'gold' : 'team';
   } catch (e) {
     document.documentElement.style.removeProperty('--rb-team');
