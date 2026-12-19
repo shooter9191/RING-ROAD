@@ -11,7 +11,7 @@ let jerseySeq = 0;
 export function jerseySvg(num) {
   const id = 'j' + (++jerseySeq);
   const label = num === null || num === undefined || num === '' ? '?' : String(num);
-  const fs = label.length >= 3 ? 27 : label.length === 2 ? 38 : 50;
+  const fs = label.length >= 3 ? 21 : label.length === 2 ? 38 : 50;
   const body = 'M48 4 C53 26 67 26 72 4 L98 14 C100 36 94 56 90 64 C89 68 88 70 88 72 L90 124 C76 132 44 132 30 124 L32 72 C32 70 31 68 30 64 C26 56 20 36 22 14 Z';
   return `
 <svg class="jersey" viewBox="10 0 100 132" aria-hidden="true">
@@ -36,7 +36,7 @@ export function jerseySvg(num) {
   <path d="M88 72 L90 124 M32 72 L30 124" stroke="var(--team2,rgba(255,255,255,.35))" stroke-width="1.6"/>
   <path d="M35 78 L33 118 M85 78 L87 118" stroke="rgba(255,255,255,.22)" stroke-width=".9"/>
   <rect x="46" y="5" width="28" height="5.5" rx="1.8" fill="rgba(0,0,0,.32)"/>
-  <text class="num" x="60" y="${label.length >= 3 ? 96 : 98}" text-anchor="middle"
+  <text class="num" x="60" y="${label.length >= 3 ? 94 : 98}" text-anchor="middle"${label.length >= 3 ? ' textLength="48" lengthAdjust="spacingAndGlyphs"' : ''}
         style="font-size:${fs}px" fill="#f7f3e9" opacity=".95"
         stroke="rgba(0,0,0,.28)" stroke-width=".8" paint-order="stroke">${label}</text>
 </svg>`;

@@ -663,7 +663,14 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
     const tempoMod = (game.clutch?.tempo || 1)
       * (OFF_TEMPO[game.tactics[side]?.off] || 1)
       * (DEF_TEMPO[game.tactics[other]?.def] || 1);
-    game.clock -= secPer * (0.82 + r() * 0.36) * tempoMod;
+    const clockDelta = secPer * (0.82 + r() * 0.36) * tempoMod;
+    // 出场秒数先按每回合 14 秒记的，这里校正成时钟实际扣掉的秒数（最后一回合不超节末），
+    // 免得快节奏下首发出场时间超过 48 分钟。
+    const playedSec = Math.min(clockDelta, Math.max(0, game.clock));
+    for (const side2 of ['us', 'them']) {
+      for (const pid of game.onCourt[side2]) game.box[pid].sec += playedSec - 14;
+    }
+    game.clock -= clockDelta;
     // 文字播报会筛掉投失和罚球，终场镜头必须在筛选之前单独记下；
     // 不限定最后两分钟，保证每场都能回放最后一球。
     if (ev.kind === 'orb') {

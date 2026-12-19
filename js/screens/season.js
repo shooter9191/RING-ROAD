@@ -555,6 +555,8 @@ function newsCard(run, news) {
   return sec;
 }
 
+const newsFlashShown = new Set();
+
 /** 只有特别重大的比赛才弹号外；每场只弹一次。 */
 function maybeNewsFlash(run) {
   if (typeof document !== 'undefined' && document.getElementById('modalRoot')?.classList.contains('is-open')) return;
@@ -562,7 +564,8 @@ function maybeNewsFlash(run) {
   if (!news || !news.big?.length) return;
   const seen = Array.isArray(run.newsSeen) ? run.newsSeen : [];
   const key = `${run.seasonNo || 1}:${news.entry?.no || 'x'}:${news.big.map((b) => b.kind).join(',')}`;
-  if (seen.includes(key)) return;
+  if (seen.includes(key) || newsFlashShown.has(key)) return;
+  newsFlashShown.add(key);
   seen.push(key);
   run.newsSeen = seen.slice(-80);
   saveState(run);

@@ -368,7 +368,7 @@ function updateBoard(c) {
     g.quarters.forEach((q, i) => {
       qs.append(el('span', { html: `<em>Q${i + 1}</em>${q.us}<i>-</i>${q.them}` }));
     });
-    if (g.stage !== 'final') {
+    if (g.stage !== 'final' && g.quarters.length < g.q) {
       const label = g.q > 4 ? 'OT' + (g.q - 4) : 'Q' + g.q;
       qs.append(el('span.now', { html: `<em>${label}</em>${g.cur.us}<i>-</i>${g.cur.them}` }));
     }
@@ -796,6 +796,10 @@ function showBanner(c, banner) {
 function pumpBanner(c) {
   const next = (c.bannerQ || []).shift();
   if (!next || !c.bannerEl || !alive(c)) { c.bannerBusy = false; return; }
+  // 排队期间比分可能已经变了：反超/被反超/追平的横幅过期就不播，免得落后时还挂着「反超」
+  const lead = c.game.score.us - c.game.score.them;
+  if ((next.text === '反超！' && lead <= 0) || (next.text === '被反超' && lead >= 0)
+    || (next.text === '被追平' && lead !== 0)) { pumpBanner(c); return; }
   c.bannerBusy = true;
   c.bannerEl.textContent = next.text;
   c.bannerEl.className = `cp-banner is-${next.cls}`;
