@@ -2012,6 +2012,9 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
   color:#f8ecd2;background:#b23926;border:1px solid #8f2c1c;box-shadow:1px 1px 0 rgba(16,38,43,.35);transform:rotate(3deg);
 }
 #screen-changelog .cl-sub{font-family:var(--rb-sans);font-size:13.5px;line-height:1.8;letter-spacing:.02em;color:#5d5645;margin:0;max-width:62ch}
+#screen-changelog .cl-now{display:flex;align-items:baseline;gap:8px;margin:10px 0 0;font-family:var(--rb-sans);font-size:12px;letter-spacing:.08em;color:#5d5645}
+#screen-changelog .cl-now b{font-family:var(--rb-num);font-size:16px;font-weight:700;letter-spacing:.04em;color:#8f2c1c;border-bottom:2px solid #b23926;padding:0 2px 1px}
+#screen-changelog .cl-ver{font-family:var(--rb-num);font-size:10.5px;font-weight:600;letter-spacing:.06em;line-height:1.5;color:#10262b;border:1px solid rgba(16,38,43,.32);background:rgba(16,38,43,.06);padding:1px 6px;white-space:nowrap}
 #screen-changelog .cl-list{display:flex;flex-direction:column;gap:9px;margin-top:20px}
 #screen-changelog .cl-entry{
   position:relative;overflow:hidden;border:1px solid rgba(16,38,43,.3);border-left:3px solid rgba(16,38,43,.35);border-radius:2px;

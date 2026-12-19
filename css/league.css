@@ -471,6 +471,7 @@
 .cl .cl-piece+.cl-piece{border-top:1px solid var(--line)}
 .cl-piece-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .cl-piece-no{font:500 9px var(--f-mono);letter-spacing:.08em;color:var(--dim2)}
+.cl-ver{font:600 9px var(--f-mono);letter-spacing:.06em;line-height:1.5;color:var(--dim);border:1px solid var(--line);padding:1px 6px;white-space:nowrap}
 .cl-piece-head h3{margin:0;font-size:14px;font-weight:600;line-height:1.5;color:var(--text);overflow-wrap:anywhere}
 .cl .cl-day-body .cl-piece-brief{margin:6px 0 10px;font-size:12.5px;line-height:1.75;color:#b8c7dc;max-width:82ch}
 .cl .cl-day-body .cl-details{padding:0}

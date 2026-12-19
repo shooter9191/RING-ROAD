@@ -37,6 +37,7 @@ import * as almanacScreen from './screens/almanac.js';
 import * as socialScreen from './screens/social.js';
 import { ensureBracket } from './screens/bracket.js';
 import { Sfx } from './ui/audio.js';
+import { APP_VERSION } from './data/version.js';
 
 const SCREENS = {
   team: teamScreen,
@@ -534,6 +535,8 @@ function wireTitle() {
 
 function boot() {
   refreshCover();
+  const verEl = document.getElementById('appVersion');
+  if (verEl) verEl.textContent = `v${APP_VERSION}`;
   renderTicker();
   renderRecover();
   wireTitle();
