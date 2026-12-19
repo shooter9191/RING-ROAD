@@ -11,9 +11,10 @@ for (const g of groups) {
 }
 for (const g of groups) assert.ok(g.items.every((u) => u.date === g.date && u.title && u.summary && Array.isArray(u.details)), g.date + ' 当天字段完整');
 const today = groups[0];
-assert.equal(today.date, '2026-12-19');
-assert.ok(today.items.length >= 2);
-const split = groupUpdatesByDay([UPDATES[0], UPDATES[1], { ...UPDATES[0], title: '插到后面仍归今天' }]);
-assert.equal(split.length, 1, '同日更新即使不相邻也归到同一张卡');
-assert.equal(split[0].items.length, 3);
+assert.equal(today.date, '2026-12-20');
+assert.ok(today.items.length >= 1);
+const later = { ...UPDATES[0], title: '插到后面仍归今天' };
+const split = groupUpdatesByDay([UPDATES[0], UPDATES[1], later]);
+assert.equal(split.length, 2, '同日更新即使不相邻也归到同一张卡');
+assert.deepEqual(split[0].items.map((u) => u.title), [UPDATES[0].title, later.title]);
 console.log(`✓ 更新日志按天合并：${groups.length} 天 / ${UPDATES.length} 条；${today.date} 当天 ${today.items.length} 条`);
