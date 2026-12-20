@@ -667,7 +667,7 @@ function simPossessionCore(game, side, r) {
     }
     const rebounder = weightedPick(r, def, def.map((p) => p.r.reb * profileOf(p).reb));
     game.box[rebounder.id].drb++;
-    let text = `${shooter.cn} ${isThree ? '三分不中' : '投篮不中'}，${rebounder.cn} 保护篮板`;
+    let text = sigFired ? `${sigFired.line}，可惜没进，${rebounder.cn} 保护篮板` : `${shooter.cn} ${isThree ? '三分不中' : '投篮不中'}，${rebounder.cn} 保护篮板`;
     let blocker = null;
     if (!isThree && sigFired?.key !== 'skyhook' && r() < 0.22) {
       blocker = weightedPick(r, def, def.map((p) => Math.pow(p.r.def / 60, 2) * profileOf(p).blk));
@@ -678,7 +678,7 @@ function simPossessionCore(game, side, r) {
     }
     return {
       kind: 'miss', side, attempt: isThree ? 3 : 2, by: shooter.id, rebounder: rebounder.id, text,
-      blocked: !!blocker, blocker: blocker ? blocker.id : null, blockerName: blocker ? blocker.cn : '',
+      blocked: !!blocker, blocker: blocker ? blocker.id : null, blockerName: blocker ? blocker.cn : '', sig: sigFired?.name || null,
     };
   }
   return last || { kind: 'miss', side, text: '篮板混战，球权易手' };
