@@ -7,6 +7,7 @@
 // 所以站立 → 跑动 → 运球 → 起跳投篮 → 扣篮 → 落地是连续过渡的，不会一帧一个造型硬切。
 // 最后一球回放用同一个渲染器画近景，和全场是同一套小人。
 import { hashStr } from './hash.js';
+import { uniformPainter } from './uniform-paint.js';
 import { el } from './dom.js';
 import { appearanceId, lookOf } from '../data/player-looks.js';
 import { VIRTUAL_ATLAS } from '../data/virtual-face.js';
@@ -1563,7 +1564,9 @@ function tones(color) {
   return swatches.get(color);
 }
 
-function drawUniform(g, rec, j, b, sty, look, dir) {
+export const kitPainter = uniformPainter({ strokePoly, fillPoly, oval, lum, DIGITS, shade });
+const { paintLeg, paintTop } = kitPainter;
+function drawUniform(g, rec, j, b, sty, look, dir, scale) {
   const id = rec.p ? appearanceId(rec.p) : rec.id;
   const face = faces[id];
   const flesh = tones(face ? face[5] : SKIN[look.skin || 0]);
@@ -1621,13 +1624,14 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
   }
 
   function shorts(k) {
-    const r = b.legW * .92;
+    const r = b.legW * (rec.uniform?.width ?? .92);
     along(j['hp'+k], j['kn'+k], d => {
-      const h = d * .72;
+      const h = d * (rec.uniform?.length ?? .72);
       const sign = k === 'L' ? -1 : 1;
       g.scale(sign,1);
       poly([[-r,-3],[r,-4],[r+1,h-1],[-r,h+1]],kit[1],1.2);
       poly([[-r,-3],[r-1,-3],[r,h-2],[-r+3,h],[0,h-8],[-r+2,h-6]],kit[2]);
+      if (rec.uniform) return paintLeg(g, rec.uniform, r, h);
       poly([[r-3,-2],[r-1,-2],[r,h-2],[r-2,h-2]],edge);
       poly([[-r,h-1],[r+1,h-3],[r+1,h-1],[-r,h+1]],edge);
       poly([[1,1],[r-4,0],[r-4,7]],kit[3]);
@@ -1700,21 +1704,22 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
   poly([[-w+3,-5],[-w+4,-12],[-top+2,-28],[-6,-31],[0,-26],[6,-31],[top-2,-29],
     [top-2,-21],[w-4,-9],[w-2,-6],[2,-4],[5,-8],[-4,-5]],kit[2]);
   poly([[-top+2,-28],[-7,-30],[-5,-26],[-top+4,-22]],kit[3]);
-  line([[-6,-31],[0,-26],[6,-31]],edge,1.65);
-  for (const sign of [-1,1]) {
-    line([[sign*(top-1),-29],[sign*(top-2),-23],[sign*(w-2),-19]],edge,1.55);
-    line([[sign*(w-1),-17],[sign*(w-2),-10],[sign*(w-1),-5]],kit[0],1.75);
-  }
-  line([[-w+1,-4],[0,-3],[w-1,-4]],kit[0],1.5);
-  g.scale(dir,1);
-  const paintChest = () => {
+  if (rec.uniform) {
+    paintTop(g, rec.uniform, top, w, rec.num, dir, scale);
+  } else {
+    line([[-6,-31],[0,-26],[6,-31]],edge,1.65);
+    for (const sign of [-1,1]) {
+      line([[sign*(top-1),-29],[sign*(top-2),-23],[sign*(w-2),-19]],edge,1.55);
+      line([[sign*(w-1),-17],[sign*(w-2),-10],[sign*(w-1),-5]],kit[0],1.75);
+    }
+    line([[-w+1,-4],[0,-3],[w-1,-4]],kit[0],1.5);
+    g.scale(dir,1);
     g.fillStyle = edge;
     g.fillRect(-7,-24,3,1.5);
     g.fillRect(5,-24,2,2);
     drawDigits(g,rec.num,0,-14,kit[0],2);
     drawDigits(g,rec.num,0,-15,edge,2);
-  };
-  paintChest();
+  }
   g.restore();
 
   const [x,y] = j.head;
@@ -1789,7 +1794,7 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   g.scale(dir * s * b.ws * turn * stretch, s * b.hs);
   g.lineCap = 'round';
   g.lineJoin = 'round';
-  drawUniform(g, rec, j, b, sty, look, dir);
+  drawUniform(g, rec, j, b, sty, look, dir, s);
   g.restore();
   if (opt.alpha != null) g.globalAlpha = baseAlpha;
 
@@ -2292,6 +2297,7 @@ export function createPixelCourt(host, opts = {}) {
       rec.style = styleOf(rec.look);
       rec.body = bodyOf(rec.look);
       rec.color = side === 'us' ? state.colors.us : state.colors.them;
+      rec.uniform = state.uniforms?.[side];
       rec.dark = shade(rec.color, -0.42);
     }
     for (const [key, rec] of state.players) {
@@ -2924,13 +2930,15 @@ export function createPixelCourt(host, opts = {}) {
     };
   }
 
-  function setColors(us, them, label, themAlt) {
+  function setColors(us, them, label, themAlt, uniforms) {
+    state.uniforms = uniforms;
     let opp = them || '#3d6fb5';
     if (colorDist(us, opp) < 70 && themAlt && colorDist(us, themAlt) > colorDist(us, opp) + 20) opp = themAlt;
     if (colorDist(us, opp) < 35) opp = '#e9e6dc';
-    state.colors.us = us || '#f2b23c';
-    state.colors.them = opp;
+    state.colors.us = uniforms?.us.base || us || '#f2b23c';
+    state.colors.them = uniforms?.them.base || opp;
     for (const rec of state.players.values()) {
+      rec.uniform = uniforms?.[rec.side];
       rec.color = rec.side === 'us' ? state.colors.us : state.colors.them;
       rec.dark = shade(rec.color, -0.42);
     }
@@ -4299,7 +4307,7 @@ function drawCinematicCourt(g, v, now, flash, kick, hype) {
 export function playClutchShot({
   player, portrait, defender, side, made, blocked = false, points = 2, label = '绝杀',
   usAbbr = 'MAM', themAbbr = 'OPP', usScore = 0, themScore = 0,
-  color = '#f2b23c', dark, oppColor = '#3d6fb5', oppDark,
+  color = '#f2b23c', dark, oppColor = '#3d6fb5', oppDark, uniform, oppUniform,
   clock = 99, duration = 6300,
 } = {}) {
   return new Promise((resolve) => {
@@ -4391,13 +4399,13 @@ export function playClutchShot({
     });
     const shooter = mk({
       p: player, id: player ? player.id : 'shooter', num: player ? player.num : 0,
-      color: shooterColor, dark: dark || shade(shooterColor, -0.42),
+      color: shooterColor, dark: dark || shade(shooterColor, -0.42), uniform,
       look: shooterLook, style: styleOf(shooterLook), body: bodyOf(shooterLook),
       x: 118, y: 244, dir: 1, phase: 0.15,
     });
     const def = mk({
       p: defender, id: 'defender', num: defender ? defender.num : 0,
-      color: defenderColor, dark: oppDark || shade(defenderColor, -0.42),
+      color: defenderColor, dark: oppDark || shade(defenderColor, -0.42), uniform: oppUniform,
       look: defLook, style: styleOf(defLook), body: bodyOf(defLook),
       x: 232, y: 250, dir: -1, phase: 0.55, defending: true,
     });

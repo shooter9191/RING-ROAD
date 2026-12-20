@@ -4,6 +4,7 @@ import { el } from './dom.js';
 import { createPixelCourt } from './court-pixel.js';
 import { Sfx } from './audio.js';
 import { paletteOf } from '../data/chain-rewards.js';
+import { matchUniforms } from '../data/uniforms.js';
 
 export function pickHighlights(g) {
   // 快速模拟现在会留下整场完整回合（含投篮不中、罚球、失误和 seq），
@@ -99,11 +100,12 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
 
   const court = createPixelCourt(courtHost, { highlight: true, tall: window.matchMedia('(max-width: 680px)').matches });
   court.setPace(3.0);
-  const color = paletteOf(run).primary;
-  court.setColors(color, team?.color || '#888', usAbbr, team?.color2);
+  const uniforms = matchUniforms(run, paletteOf(run), team, g.home);
+  const color = uniforms.us.base;
+  court.setColors(color, uniforms.them.base, usAbbr, team?.color2, uniforms);
   court.setCenter?.({
     home: !!g.home,
-    us: { abbr: usAbbr, name: `${run.team?.city || ''}${run.team?.name || ''}`, color },
+    us: { abbr: usAbbr, name: `${run.team?.city || ''}${run.team?.name || ''}`, color: paletteOf(run).primary },
     them: { abbr: (team && team.abbr) || 'OPP', name: (team && team.name) || '对手', color: (team && team.color) || '#888' },
   });
   const onCourt = (side) => {

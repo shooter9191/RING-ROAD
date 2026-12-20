@@ -127,6 +127,8 @@ export const PALETTES = [
   { id: 'wine', name: '酒红', primary: '#7a1f3d', secondary: '#e8d3a2' },
   { id: 'forest', name: '森林', primary: '#1d5c3a', secondary: '#cfd8c7' },
   { id: 'neon', name: '霓虹', primary: '#e0367a', secondary: '#2a1b3d' },
+  { id: 'gold-violet', name: '金紫', primary: '#ffbd28', secondary: '#552583' },
+  { id: 'gold-blue', name: '金蓝', primary: '#ffcb31', secondary: '#164797' },
 ];
 // 每支传奇队的首发/轮换名单（用于对手的数据统计，让「乔丹 34 分」这种行真的出现）
 const FIVES = {

@@ -322,7 +322,15 @@ body[data-screen=team],body[data-screen=system],body[data-screen=lineup],body[da
   border-style:solid!important;z-index:1;
 }
 #screen-team .ts-circle::after{inset:36px;border:1px solid rgba(244,232,207,.08)}
-#screen-team .ts-jersey{z-index:2;transform:rotate(-4deg);filter:drop-shadow(0 22px 20px rgba(1,8,12,.62)) drop-shadow(0 0 22px rgba(255,225,154,.16))}
+#screen-team .ts-stage .ts-jersey{position:absolute;inset:9% 0;z-index:2;margin:auto;height:82%;width:auto;aspect-ratio:1;transform:none;filter:none}
+#screen-team .ts-jersey canvas{width:100%!important;height:100%!important;display:block}
+#screen-team .ts-cuts{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+#screen-team .ts-sec .ts-cuts .chip{display:flex;align-items:center;flex-direction:column;gap:4px;padding:8px 0;min-width:0;font-size:12px}
+#screen-team .ts-cuts canvas{height:74px!important;width:74px!important;max-width:none}
+#screen-team .ts-sec .ts-cuts .chip.is-on{color:var(--rb-on-gold,#211605)!important;transition:none}
+@media(max-width:1100px){
+  #screen-team .ts-cuts{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 #screen-team .ts-info{gap:16px;margin-top:16px}
 #screen-team .ts-badge{
   width:68px;height:68px;border-radius:3px;border:1px solid rgba(255,225,154,.4);
