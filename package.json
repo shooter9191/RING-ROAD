@@ -1,6 +1,6 @@
 {
   "name": "ring-road",
-  "version": "0.29.0",
+  "version": "0.29.1",
   "private": true,
   "type": "module",
   "description": "冠军之路 · Road to the Ring — Bloor Draft NBA 王朝经理",
@@ -11,7 +11,7 @@
     "dev": "node tools/serve.mjs",
     "calibrate": "node tools/calibrate.mjs",
     "build": "node tools/build-dist.mjs",
-    "test": "node tools/check-fixes.mjs && node tools/usage-check.mjs && node tools/tactics-check.mjs && node tools/league-check.mjs 8 && node tools/draft-room-check.mjs && node tools/season-goals-check.mjs && node tools/theme-check.mjs && node tools/almanac-check.mjs && node tools/uniform-check.mjs && node tools/court-motion-check.mjs && node tools/signature-batch3-check.mjs && node tools/face-check.mjs && node tools/portrait-check.mjs && node tools/social-check.mjs && node tools/coach-salary-check.mjs && node tools/clutch-ui-check.mjs && node tools/modes-check.mjs && node tools/system-balance-check.mjs && node tools/market-check.mjs && node tools/dual-position-check.mjs && node tools/trade-assistant-check.mjs && node tools/save-slots-check.mjs && node tools/title-mobile-check.mjs && node tools/changelog-check.mjs && node tools/chain-check.mjs && node tools/online-check.mjs && node tools/editions-check.mjs && node tools/version-check.mjs",
+    "test": "node tools/check-fixes.mjs && node tools/usage-check.mjs && node tools/tactics-check.mjs && node tools/league-check.mjs 8 && node tools/draft-room-check.mjs && node tools/season-goals-check.mjs && node tools/theme-check.mjs && node tools/almanac-check.mjs && node tools/uniform-check.mjs && node tools/court-motion-check.mjs && node tools/signature-batch3-check.mjs && node tools/face-check.mjs && node tools/portrait-check.mjs && node tools/social-check.mjs && node tools/coach-salary-check.mjs && node tools/clutch-ui-check.mjs && node tools/modes-check.mjs && node tools/system-balance-check.mjs && node tools/market-check.mjs && node tools/dual-position-check.mjs && node tools/trade-assistant-check.mjs && node tools/save-slots-check.mjs && node tools/save-export-check.mjs && node tools/title-mobile-check.mjs && node tools/changelog-check.mjs && node tools/chain-check.mjs && node tools/online-check.mjs && node tools/editions-check.mjs && node tools/version-check.mjs",
     "check:online": "node tools/online-live-check.mjs",
     "check:release": "node tools/release.mjs check",
     "release:sync": "node tools/release.mjs sync",
