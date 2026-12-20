@@ -531,14 +531,15 @@ function playCourtEvents(c, evs, quick = false) {
     c.court.cutTo(cue.side);
     c.cut = false;
   }
-  if (cue.kind === 'ft') {
+  if (cue.kind === 'ft' && !cue.sig) {
     c.court.shoot({
       side: cue.side, by: cue.by, ft: true, endPeriod, linked,
       made: (cue.pts || 0) > 0, pts: Math.max(1, cue.pts || 1),
     });
   } else {
     const shot = cue.kind === 'to' ? null : {
-      side: cue.side, by: cue.by, made: cue.kind === 'make',
+      side: cue.side, by: cue.by, made: cue.kind === 'make' || (cue.kind === 'ft' && cue.pts > 0),
+      ft: cue.kind === 'ft',
       rebounder: cue.rebounder, offensiveBoard: cue.offensiveBoard, endPeriod, linked,
       pts: cue.pts || cue.attempt || 2,
       blocked: !!cue.blocked || /盖掉/.test(cue.text || ''),

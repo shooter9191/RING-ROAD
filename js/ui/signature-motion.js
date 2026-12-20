@@ -1,5 +1,5 @@
 // 只读回合的招牌名。起步点以篮筐为原点，纵深沿进攻方向镜像。
-import { SIGNATURES } from '../data/signatures.js';
+import { SIGNATURES, signatureOf } from '../data/signatures.js';
 
 const keys = new Map(Object.values(SIGNATURES).map(s => [s.name, s.key]));
 export const motionKey = name => keys.get(name);
@@ -30,12 +30,46 @@ const finishes = {
   chase_block: { depth: 75, drift: 52, kind: 'layup', ms: 1170 },
   kawhi_lock:  { drift: -10 },
   russell_wall: { depth: 62 },
+  wilt_hundred: { depth: 48, drift: 24, kind: 'layup', ms: 1000, rise: 6 },
+  bird_talk: { depth: 192, lane: 43, ms: 1840, rise: 60 },
+  drj_glide: { depth: 92, lane: 0, drift: 78, kind: 'dunk', ms: 2100 },
+  west_logo: { ms: 730, rise: 83 },
+  mailman_roll: { depth: 110, drift: 94, kind: 'dunk', ms: 1530 },
+  moses_putback: { depth: 38, drift: 18, kind: 'layup', ms: 1870, rise: 12 },
+  barkley_coast: { depth: 338, drift: 308, kind: 'layup', ms: 2640 },
+  admiral_block: { depth: 56, ms: 1060 },
+  giannis_euro: { depth: 266, drift: 246, kind: 'layup', ms: 2260 },
+  nash_wind: { depth: 145, drift: 90, kind: 'layup', ms: 1550, rise: 44 },
+  isiah_smile: { depth: 122, drift: 97, kind: 'layup', ms: 1670 },
+  mchale_fridge: { depth: 61, drift: 33, ms: 1950, rise: 29 },
+  ewing_mid: { depth: 114, lane: 36, ms: 1170, rise: 42 },
+  cp3_mismatch: { depth: 175, drift: 80, ms: 1780, rise: 38 },
 };
+
+// 引擎的助攻人和施招人可能不同。按场上身份找发起人，保留事件指定的终结人。
+export function signaturePass(key, team, shot) {
+  if (!['oscar_engine','stockton_pnr','kidd_outlet','barkley_coast','nash_wind','mailman_roll'].includes(key)) return;
+  const owner = team.find(p => signatureOf(p)?.key === key);
+  if (!owner) return;
+  const mate = team.find(p => p.id === shot.passerId && p !== owner) || team.find(p => p !== owner);
+  if (key === 'mailman_roll') return mate && { from: mate.id, to: owner.id };
+  if (owner.id !== shot.by) return { from: owner.id, to: shot.by };
+  // 基德或奥斯卡自己终结时，长传或分球后再接回传。
+  if (mate && (key === 'kidd_outlet' || key === 'oscar_engine')) return { from: owner.id, to: mate.id };
+}
 
 export function stageFinish(o, hoop, shooter) {
   const key = motionKey(o.sig);
-  const f = finishes[key];
+  let f = finishes[key];
   o.motion = key;
+  if (o.teamFinish) {
+    // 快攻分球后，三分回合仍在外线接投。
+    f = o.pts === 3 ? { depth: 188, lane: 55, ms: 770 }
+      : { depth: 58, drift: 35, kind: 'layup', ms: 980 };
+  } else if (o.pts === 3 && (key === 'barkley_coast' || key === 'nash_wind')) {
+    f = { ...f, kind: 'jump', depth: key === 'barkley_coast' ? 338 : 241,
+      drift: key === 'barkley_coast' ? 146 : 49, rise: 58 };
+  }
   if (!f) return;
   o.finishMotion = f;
   const depth = f.depth ?? (o.pts === 3 ? 212 : 119);
@@ -52,16 +86,37 @@ const ramp = (t, a, b) => {
 
 // t 从收球到离手。离手后保持落点，避免人物滑回起跳处。
 export function moveFinisher(shot, r, t) {
-  const { motion: key, att, origin, drift } = shot;
+  const { att, origin, drift } = shot;
+  const key = shot.teamFinish ? null : shot.motion;
   const cut = key === 'stepback' || key === 'crossover';
-  const u = cut ? ramp(t, 0.08, 0.64) : ramp(t, 0.13, 1);
+  let u = cut ? ramp(t, 0.08, 0.64) : ramp(t, 0.13, 1);
   let lane = 0;
   if (key === 'eurostep') lane = 25 * Math.sin(2 * Math.PI * u);
   if (key === 'wade_step') lane = 32 * Math.sin(Math.PI * u) - 12 * u;
   if (key === 'crossover') lane = 16 * Math.sin(Math.PI * u) - 28 * u;
   if (key === 'dreamshake' || key === 'yao_spin') lane = 16 * Math.sin(Math.PI * u);
+  if (key === 'drj_glide') u = ramp(t, 0.18, 1);
+  if (key === 'mailman_roll') lane = -29 * Math.sin(Math.PI * u);
+  if (key === 'nash_wind' || key === 'cp3_mismatch') {
+    u = key === 'nash_wind' ? t : ramp(t, 0, 0.68);
+    lane = 36 * Math.sin(Math.PI * u);
+  }
+  if (key === 'mchale_fridge') { u = ramp(t, 0.38, 0.9); lane = -23 * u; }
+  if (key === 'giannis_euro') { u = t; lane = 34 * Math.sin(Math.PI * 2 * t); }
+  if (key === 'isiah_smile') lane = -20 * Math.sin(Math.PI * 2 * u);
+  if (key === 'barkley_coast') { u = t; lane = 23 * Math.sin(Math.PI * t); }
   r.tx = r.x = origin[0] + att * drift * u;
   r.ty = r.y = origin[1] + lane;
+}
+
+// 前置动作占用收球阶段，离手和落地仍对齐原骨架的时间点。
+const gatherDelay = { bird_talk: 0.25, moses_putback: 0.31, mchale_fridge: 0.23,
+  barkley_coast: 0.36, giannis_euro: 0.33, isiah_smile: 0.27, cp3_mismatch: 0.24 };
+
+export function finishProgress(key, k, release) {
+  if (key === 'drj_glide' && k < release) return 0.55 * ramp(k, 0, 0.27) + 0.09 * ramp(k, 0.49, release);
+  const wait = gatherDelay[key];
+  return wait && k < release ? release * ramp(k, wait, release) : k;
 }
 
 // 在原有投篮、上篮、扣篮骨架上叠加招牌动作。k 是起跳至落地的动画进度。
@@ -69,6 +124,84 @@ export function styleFinish(p, key, k) {
   const air = ramp(k, 0.18, 0.44) * (1 - ramp(k, 0.64, 0.92));
   const fake = Math.sin(2 * Math.PI * ramp(k, 0, 0.38));
   switch (key) {
+    case 'wilt_hundred':
+      p.jump += 21 * air;
+      p.handR = [13 + 9 * air, -60 - 48 * air];
+      p.handL = [-37, -66];
+      break;
+    case 'bird_talk':
+      if (k < 0.25) {
+        p.headDx = 5;
+        p.handL = [29, -72];
+        p.lean = 0.12;
+      }
+      break;
+    case 'west_logo':
+      p.jump += 11 * air;
+      p.lean += 0.32 * air;
+      p.handR[1] -= 9 * air;
+      p.footL[0] -= 19 * air;
+      break;
+    case 'drj_glide':
+      p.footL[0] -= 31 * air;
+      p.footR[0] += 20 * air;
+      p.handL = [-43, -70];
+      p.handR[0] += 15 * air;
+      break;
+    case 'mailman_roll':
+      p.lean += 0.28 * fake;
+      p.handL = [28 - 59 * air, -69];
+      p.footL[0] -= 17 * air;
+      break;
+    case 'moses_putback':
+    case 'mchale_fridge': {
+      const board = key === 'moses_putback';
+      const first = Math.sin(Math.PI * ramp(k, 0, board ? 0.31 : 0.23));
+      p.jump += first * (board ? 57 : 21);
+      p.handL[1] -= 52 * first;
+      p.handR[1] -= 52 * first;
+      p.lean -= board ? 0 : 0.38 * fake;
+      p.footR[0] += board ? 0 : 15 * air;
+      break;
+    }
+    case 'barkley_coast':
+    case 'giannis_euro':
+    case 'isiah_smile': {
+      const coast = key === 'barkley_coast';
+      const low = key === 'isiah_smile';
+      const step = ramp(k, 0, coast ? 0.37 : low ? 0.29 : 0.43);
+      const stride = Math.sin(step * Math.PI * (coast ? 6 : 3));
+      p.footL[0] -= 26 * stride;
+      p.footR[0] += 26 * stride;
+      p.footL[1] -= Math.max(0, stride) * 17;
+      p.footR[1] += Math.min(0, stride) * 17;
+      if (step < 1) {
+        p.lean = coast ? -0.33 : low ? 0.45 : 0.25;
+        p.hipX = coast ? 12 : 0;
+        p.hipY += low ? 14 : 5;
+        p.handL = [-29, -41];
+        p.handR = [27, -45];
+        p.ballHand = false;
+        p.ball = [coast ? 24 : 27 * Math.cos(2 * Math.PI * step),
+          -43 + 36 * Math.abs(Math.sin(Math.PI * step * (coast ? 3 : 2)))];
+      }
+      break;
+    }
+    case 'nash_wind':
+      p.footL = [-13 - 19 * air, -4 - 22 * air];
+      p.handR = [21, -57 - 50 * air];
+      p.lean += 0.14 * air;
+      break;
+    case 'ewing_mid':
+      p.jump += 14 * air;
+      p.handL[1] -= 9 * air;
+      p.footR[0] += 6 * air;
+      break;
+    case 'cp3_mismatch':
+      p.lean += 0.39 * fake;
+      p.footR[0] += 16 * Math.max(0, -fake);
+      p.jump += 7 * air;
+      break;
     case 'oneleg':
       p.lean -= 0.36 * air;
       p.footR = [10 + 19 * air, -4 - 26 * air];

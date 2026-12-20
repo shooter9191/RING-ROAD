@@ -8,6 +8,7 @@ import { teamProfile } from '../js/sim/ratings.js';
 import { LEGEND_TEAMS } from '../js/data/league.js';
 import { PLAY_BOOK } from '../js/ui/playbook.js';
 import { POOL } from '../js/data/players.js';
+import { SIGNATURES } from '../js/data/signatures.js';
 import { lookOf } from '../js/data/player-looks.js';
 import { hasPhoto } from '../js/ui/photo.js';
 import {
@@ -146,6 +147,78 @@ for (const side of ['us', 'them']) {
   }
 }
 console.log('✓ 招牌技事件、镜像出手、打板和飞身救球');
+
+// 第三批：回合导演实际跑到落地。按球路、步幅和姿态检查，不能只有横幅。
+for (const id of ['p002','p048','p004','p026','p003','p051','p027','p077','p052',
+  'p076','p130','p053','p106','p050','p078','p057','p054','p133']) {
+  const { name: sig, key } = SIGNATURES[id];
+  const { state, tick, player, directSeq } = court(30);
+  const pass = ['p004','p053','p078'].includes(id);
+  const steal = id === 'p077', block = id === 'p076';
+  const owner = player(steal || block ? 'b3' : pass ? 'a3' : 'a1');
+  owner.p.personId = id;
+  const seq = { side: 'us', handler: 'a1', shooter: 'a1', sig, endPeriod: true,
+    stealerId: steal ? 'b3' : null, steps: steal ? [{ type: 'to', by: 'a1' }] : [] };
+  directSeq(seq, steal ? null : { side: 'us', by: 'a1', pts: ['p048','p003'].includes(id) ? 3 : 2,
+    sig, made: !block, blocked: block, sigDefender: block ? 'b3' : null, endPeriod: true }, { quick: true });
+  let shown = false, jumps = 0, up = false, low = 360, high = 0, screened = false;
+  for (let i = 0; i < 450; i++) {
+    tick();
+    const s = state.shot, p = owner.pose, b = state.ball;
+    const pick = state.director?.passPending;
+    if (pick?.to.screening && Math.hypot(pick.to.x - pick.from.x, pick.to.y - pick.from.y) < 45) screened = true;
+    if (b) assert.ok(Number.isFinite(b.x + b.y), sig);
+    if (s && !s.from) {
+      low = Math.min(low, owner.y);
+      high = Math.max(high, owner.y);
+      if (!up && p.jump > 14) jumps++;
+      up = p.jump > 14;
+    }
+    if (state.pass?.motion === key && state.pass.from === owner) {
+      if (id === 'p053') shown ||= state.pass.t > 0.4 && b.groundY - b.y < 10;
+      if (id === 'p078') shown ||= state.pass.to.x - owner.x > 260 && b.y < 100;
+      if (id === 'p004') shown ||= p.lookAway && p.hipX > 4;
+    }
+    if (steal) shown ||= state.ballHolder === owner.id && owner.x < 320;
+    if (block) shown ||= state.loose?.reaction?.actor === owner && p.handR[1] < -73;
+    if (id === 'p054') shown ||= state.loose?.reaction?.actor === owner;
+    if (s?.from) {
+      assert.equal(s.by, 'a1', sig + '保留出手人');
+      if (id === 'p002') shown ||= s.rise < 10 && !s.glass;
+      if (id === 'p048') shown ||= s.releaseAt - owner.shootStart > 760;
+      if (id === 'p026') shown ||= s.kind === 'dunk' && Math.abs(s.origin[0] - 492) < 8 && owner.x > 555;
+      if (id === 'p003') shown ||= s.rise > 70;
+      if (id === 'p051') shown ||= s.kind === 'dunk' && owner.x - s.origin[0] > 68;
+      if (id === 'p027') shown ||= jumps === 2;
+      if (id === 'p052') shown ||= s.origin[0] < 320 && owner.x > 520;
+      if (id === 'p130') shown ||= high - low > 46 && owner.x - s.origin[0] > 200;
+      if (id === 'p106') shown ||= s.rise > 35 && p.footL[1] < -17;
+      if (id === 'p050') shown ||= high - low > 28;
+      if (id === 'p057') shown ||= jumps === 2 && high - low > 12;
+      if (id === 'p133') shown ||= s.kind === 'jump' && high - low > 27 && owner.x < 510;
+    }
+    if (!state.director && !s && !state.transition && !state.loose && !state.queue.length) break;
+  }
+  assert.ok(shown, sig + '专属动作');
+  if (id === 'p053' || id === 'p051') assert.ok(screened, sig + '传球前先掩护');
+  assert.ok(!state.director && !state.shot && !state.transition && !state.loose && !state.queue.length, sig + '收尾');
+}
+// 犯规回合的第一段只演动作，罚球才显示原本的得分结果。
+{
+  const { state, tick, directSeq } = court(30);
+  const sig = SIGNATURES.p026.name;
+  directSeq({ side: 'them', handler: 'b2', shooter: 'b2', steps: [], sig },
+    { side: 'them', by: 'b2', sig, ft: true, pts: 1, made: true, endPeriod: true }, { quick: true });
+  const shots = new Set();
+  for (let i = 0; i < 300; i++) {
+    tick();
+    if (state.shot) shots.add(state.shot);
+  }
+  assert.deepEqual([...shots].map(s => [s.kind, !!s.foul, s.made, s.by]),
+    [['dunk', true, false, 'b2'], ['jump', false, true, 'b2']]);
+  assert.equal([...shots][1].pts, 1);
+}
+console.log('✓ 第三批 18 种招牌技逐条完成');
 
 for (const sig of ['不看人传球', '约老师', '手套', '追梦指挥', '摇手指', '大本钟', '追身大帽']) {
   const { directSeq, tick, state, player, cancelPlay } = court(30);
