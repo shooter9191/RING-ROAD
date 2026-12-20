@@ -1,7 +1,7 @@
 // 球员图鉴：202 张卡全貌，按位置 / 年代筛。看得到谁强、谁有标签、谁已经被你带过。
 import { el, hash } from '../ui/dom.js';
 import { appBar, sectionTitle } from '../ui/chrome.js';
-import { PERSON_EDITIONS, editionsOf, personIdOf, editionShort } from '../data/player-editions.js';
+import { PERSON_EDITIONS, editionsOf, personIdOf, editionShort, editionStatLine, archiveEditionLabel } from '../data/player-editions.js';
 import { playerFace } from '../ui/photo.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { overallOf, posLabel, positionsOf } from '../sim/ratings.js';
@@ -94,7 +94,7 @@ export function render(host, app, { from, origin } = {}) {
         const eds = el('div.cx-editions');
         for (const v of versions) {
           eds.append(el('span.cx-edition' + (editionShort(v) ? '' : '.is-base') + (count(v.id) > 0 ? '.is-lit' : ''), {
-            text: editionShort(v) || '经典',
+            text: archiveEditionLabel(v),
           }));
         }
         card.append(eds);
@@ -209,7 +209,7 @@ function teamColor(abbr) {
 }
 
 function fmtStat(v) {
-  return v ? String(v) : '—';
+  return Number.isFinite(v) ? String(v) : '—';
 }
 
 function openPlayer(rows, index, count, rosterIds) {
@@ -259,19 +259,20 @@ function openPlayer(rows, index, count, rosterIds) {
     }
     if (vi < 0 || vi >= versions.length) vi = 0;
     const p = versions[vi];
+    const statLine = editionStatLine(p);
     const personN = versions.reduce((sum, v) => sum + count(v.id), 0);
     const n = personN;
     const chainStages = [...new Set(versions.flatMap((v) => chainUsedPlayers(loadChain())[v.id] || []))];
     const frame = frameOf(n);
     const lit = n > 0;
-    const color = teamColor((p.teams && p.teams[0]) || 'NBA');
+    const color = teamColor((statLine.teams || p.teams)?.[0] || 'NBA');
     panel.style.setProperty('--pd-team', color);
     panel.setAttribute('aria-label', `${p.cn} 球员详情`);
 
     panel.innerHTML = '';
 
     const hero = el('div.pd-hero');
-    hero.append(el('div.pd-num', { text: String(p.num ?? 0).padStart(2, '0') }));
+    hero.append(el('div.pd-num', { text: String(statLine.number ?? p.num ?? 0).padStart(2, '0') }));
     const photo = PLAYER_PHOTOS[p.id] || PLAYER_PHOTOS[personIdOf(p)];
     if (photo) {
       const img = el('img.pd-photo', { src: photo, alt: `${p.cn} 球员照片` });
@@ -289,7 +290,7 @@ function openPlayer(rows, index, count, rosterIds) {
       versions.forEach((v, vIdx) => {
         const tab = el('button.pd-era-tab' + (vIdx === vi ? '.is-on' : ''), {
           type: 'button', role: 'tab', 'aria-selected': String(vIdx === vi),
-          text: `${editionShort(v) || '经典'}${rosterIds.has(v.id) ? ' · 阵中' : ''}`,
+          text: `${archiveEditionLabel(v)}${rosterIds.has(v.id) ? ' · 阵中' : ''}`,
         });
         tab.onclick = () => { vi = vIdx; paint(); };
         tabs.append(tab);
@@ -301,9 +302,12 @@ function openPlayer(rows, index, count, rosterIds) {
 
     const chips = el('div.pd-chips');
     chips.append(el('span.pd-chip.is-pos', { text: posLabel(p) }));
-    if (editionShort(p)) chips.append(el('span.pd-chip.is-era', { text: p.edition.season ? `${p.edition.season} · ${editionShort(p)}` : editionShort(p) }));
-    chips.append(el('span.pd-chip', { text: p.era_cn || ERA_LABEL[p.era] || p.era }));
-    for (const t of (p.teams || []).slice(0, 4)) chips.append(el('span.pd-chip', { text: t }));
+    if (statLine.source) {
+      chips.append(el('span.pd-chip.is-era', { text: `${statLine.season} · ${statLine.league} · ${statLine.age} 岁` }));
+      for (const t of statLine.teams) chips.append(el('span.pd-chip', { text: t }));
+    } else {
+      chips.append(el('span.pd-chip.is-era', { text: archiveEditionLabel(p) }));
+    }
     const inTeam = versions.filter((v) => rosterIds.has(v.id));
     if (inTeam.some((v) => v.id === p.id)) chips.append(el('span.pd-chip.is-team', { text: '在你队里' }));
     else if (inTeam.length) chips.append(el('span.pd-chip.is-team', { text: `队里已有：${editionShort(inTeam[0]) || '经典'}` }));
@@ -337,16 +341,24 @@ function openPlayer(rows, index, count, rosterIds) {
       row.append(el('b.pd-rating-num', { text: String(p.r[key] ?? '—') }));
       ratings.append(row);
     }
-    main.append(el('h3.pd-h', { text: '能力雷达' }), ratings);
+    main.append(el('h3.pd-h', { text: '游戏能力雷达' }), ratings);
 
     const statGrid = el('div.pd-stats');
     for (const [key, label] of STAT_LABELS) {
       const cell = el('div.pd-stat');
       cell.append(el('span', { text: label }));
-      cell.append(el('b', { text: fmtStat(p.stats?.[key]) }));
+      cell.append(el('b', { text: fmtStat(statLine.stats?.[key]) }));
       statGrid.append(cell);
     }
-    main.append(el('h3.pd-h', { text: '巅峰场均' }), statGrid);
+    main.append(el('h3.pd-h', { text: statLine.label }), statGrid);
+    if (statLine.source) {
+      const hasMissing = Object.values(statLine.stats).some((v) => v == null);
+      const note = el('p.pd-blurb', { text: hasMissing ? '— 表示该赛季未统计。' : '' });
+      note.append(' ', el('a', { text: '历史数据来源', href: statLine.source, target: '_blank', rel: 'noopener noreferrer' }));
+      main.append(note);
+    } else {
+      main.append(el('p.pd-blurb', { text: '没有可确认的生涯末季记录；这些数字仅是游戏推演。' }));
+    }
 
     const honors = el('div.pd-honors');
     for (const [label, value] of [['总冠军', p.rings], ['MVP', p.mvps], ['全明星', p.allstars]]) {
@@ -355,7 +367,7 @@ function openPlayer(rows, index, count, rosterIds) {
       cell.append(el('span', { text: label }));
       honors.append(cell);
     }
-    main.append(el('h3.pd-h', { text: '荣誉' }), honors);
+    main.append(el('h3.pd-h', { text: '生涯荣誉' }), honors);
 
     const side = el('div.pd-side');
     const stage = el('div.pd-stage');
@@ -373,10 +385,11 @@ function openPlayer(rows, index, count, rosterIds) {
     stageFoot.append(stageBtn);
     stage.append(stageHead, stageCanvas, stageFoot);
     side.append(stage);
-    side.append(el('h3.pd-h', { text: '生涯' }));
-    side.append(el('p.pd-blurb', { text: p.blurb }));
     const era = p.edition;
-    if (era && (era.intro || (era.highlights && era.highlights.length))) {
+    if (!era?.estimated && p.blurb && !era.intro) {
+      side.append(el('h3.pd-h', { text: '生涯' }), el('p.pd-blurb', { text: p.blurb }));
+    }
+    if (!era?.estimated && (era?.tagline || era?.highlights?.length)) {
       side.append(el('h3.pd-h', { text: era.label || '时期档案' }));
       if (era.tagline) side.append(el('p.pd-era-tagline', { text: era.tagline }));
       if (era.intro) side.append(el('p.pd-blurb.pd-era-intro', { text: era.intro }));
