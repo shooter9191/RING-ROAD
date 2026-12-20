@@ -432,6 +432,8 @@ function chemistryAdj(list) {
   return (score - 3) * 0.002 - Math.max(0, ballDominant - 2) * 0.006;
 }
 function sigUsed(game, p) { return game.sigCount?.[p.id] || 0; }
+// 招牌技持续效果按总球权计时（posCount 每节清零，不能拿来算跨节持续）
+const sigTick = (game) => (game.possession?.us || 0) + (game.possession?.them || 0);
 function sigFire(game, p, cap = 2) {
   if (sigUsed(game, p) >= cap) return false;
   (game.sigCount ||= {})[p.id] = sigUsed(game, p) + 1;
@@ -501,9 +503,10 @@ function simPossessionCore(game, side, r, replay) {
   // 组织/默契：少失误、多助攻、出手质量略好（体系效果的落点）
   const bPlay = game.bonus?.[side]?.play || 0;
   const bChem = game.bonus?.[side]?.chem || 0;
-  const glove = def.find((p) => ['glove','draymond_cmd'].includes(signatureOf(p)?.key));
+  const glove = def.find((p) => ['glove','draymond_cmd','pippen_lock'].includes(signatureOf(p)?.key));
+  const gloveKey = glove && signatureOf(glove).key;
   const toProb = clamp(
-    0.11 + (glove && (tacDef === 'press' || signatureOf(glove).key === 'draymond_cmd') ? 0.025 : 0) + (tacDef === 'press' ? 0.034 : 0) - (tacOff === 'iso' ? 0.018 : 0) + (tacOff === 'fast' ? 0.016 : 0)
+    0.11 + (glove && (tacDef === 'press' || gloveKey === 'draymond_cmd' || gloveKey === 'pippen_lock') ? (gloveKey === 'pippen_lock' ? 0.02 : 0.025) : 0) + (tacDef === 'press' ? 0.034 : 0) - (tacOff === 'iso' ? 0.018 : 0) + (tacOff === 'fast' ? 0.016 : 0)
       - bPlay * 0.0015 - bChem * 0.0008,
     0.055, 0.19,
   );
@@ -513,6 +516,11 @@ function simPossessionCore(game, side, r, replay) {
     const stealer = weightedPick(r, def, def.map((p) => Math.pow(p.r.def / 60, 2) * profileOf(p).stl));
     game.box[stealer.id].stl++;
     const gloveSig = glove && stealer.id === glove.id && sigFire(game, glove);
+    // 蝙蝠侠领防抢断后直接推快攻：下一回合小幅加成（不再重复报招牌技）
+    if (gloveSig && gloveKey === 'pippen_lock') {
+      (game.sigFastBuff ||= {})[other] = { amt: 0.03, until: sigTick(game) + 3 };
+      game.momentum = clamp(game.momentum + (other === 'us' ? 0.3 : -0.3), -1, 1);
+    }
     return { kind: 'to', side, by: culprit.id, stealerId: stealer.id, sig: gloveSig ? signatureOf(glove).name : null,
       text: gloveSig ? signatureOf(glove).line : `${culprit.cn} 失误，${stealer.cn} 抢断` };
   }
@@ -520,9 +528,12 @@ function simPossessionCore(game, side, r, replay) {
   // 前场篮板后还能再出手一次
   let attemptNo = 0;
   let last = null;
+  let putbackBy = null; // 摩西·马龙摘下前场板，下一投就是他的补篮
   while (attemptNo < 2) {
     attemptNo++;
-    const shooter = weightedPick(r, off, usageWeights(game, side));
+    const shooter = putbackBy && off.includes(putbackBy) ? putbackBy : weightedPick(r, off, usageWeights(game, side));
+    const isPutback = shooter === putbackBy;
+    putbackBy = null;
     const st = game.state[shooter.id];
 
     let threeProb = 0.3;
@@ -541,7 +552,7 @@ function simPossessionCore(game, side, r, replay) {
     if (side === 'us') threeProb += game.oppPlanMods?.themThree || 0;
     if ((game.wagUntil?.[side] || 0) > (game.posCount || 0)) threeProb += 0.10;
     threeProb = clamp(threeProb, 0.08, 0.82);
-    const isThree = r() < threeProb;
+    const isThree = !isPutback && r() < threeProb;
 
     const base = isThree ? 0.356 : 0.512;
     // 三分大队真的更会投三分：这让「收缩护框」对付射手队时变成赌博
@@ -573,9 +584,50 @@ function simPossessionCore(game, side, r, replay) {
     if (defSigPlayer && shooter.r.off > 88 && (signatureOf(defSigPlayer).key === 'kawhi_lock' || game.q >= 4) && sigFire(game, defSigPlayer)) {
       makeProb -= 0.05; defSig = signatureOf(defSigPlayer);
     }
+    // 第三批·非出手型：三双引擎的团队加成、长传/飞猪的快攻加成、组织者喂球。
+    // 助攻型同队叠加封顶：团队加成 + 单次喂球加成合计不超过 6 个百分点，
+    // 且一个回合只报一个招牌技（pendingSig 在场时出手型不再叠触发）。
+    let pendingSig = null;
+    let sigAndOne = 0;
+    const tick = sigTick(game);
+    const teamBuff = game.sigTeamBuff?.[side];
+    const buffAmt = teamBuff && tick < teamBuff.until ? teamBuff.amt : 0;
+    if (buffAmt) makeProb += buffAmt;
+    if (attemptNo === 1) {
+      const fastBuff = game.sigFastBuff?.[side];
+      if (fastBuff) { delete game.sigFastBuff[side]; if (tick <= fastBuff.until) makeProb += fastBuff.amt; }
+      const fast = game.sigFast?.[side];
+      if (fast) {
+        delete game.sigFast[side];
+        const fp = off.find((p) => p.id === fast.playerId);
+        if (fp && tick <= fast.until && r() < 0.6 && sigFire(game, fp)) {
+          makeProb += fast.key === 'barkley_coast' && shooter.id === fp.id ? 0.08 : 0.06;
+          if (fast.key === 'barkley_coast') game.momentum = clamp(game.momentum + (side === 'us' ? 0.4 : -0.4), -1, 1);
+          pendingSig = signatureOf(fp);
+        }
+      }
+    }
+    if (!pendingSig) {
+      const oscar = off.find((p) => signatureOf(p)?.key === 'oscar_engine');
+      const ob = oscar && game.box[oscar.id];
+      const oscarReady = ob && [ob.pts >= 15, ob.orb + ob.drb >= 6, ob.ast >= 6].filter(Boolean).length >= 2;
+      const stockton = off.find((p) => signatureOf(p)?.key === 'stockton_pnr' && p.id !== shooter.id);
+      const nashMate = off.find((p) => signatureOf(p)?.key === 'nash_wind' && p.id !== shooter.id);
+      if (oscarReady && r() < 0.15 && sigFire(game, oscar)) {
+        (game.sigTeamBuff ||= {})[side] = { amt: Math.min(0.015, buffAmt + 0.01), until: tick + 14 };
+        makeProb += Math.max(0, 0.05 - buffAmt) * 0.3;
+        pendingSig = signatureOf(oscar);
+      } else if (stockton && tacOff === 'balanced' && r() < 0.1 && sigFire(game, stockton)) {
+        makeProb += Math.max(0, 0.05 - buffAmt);
+        pendingSig = signatureOf(stockton);
+      } else if (nashMate && (tacOff === 'balanced' || tacOff === 'fast') && r() < 0.1 && sigFire(game, nashMate)) {
+        makeProb += Math.max(0, 0.05 - buffAmt);
+        pendingSig = signatureOf(nashMate);
+      }
+    }
     const sig = signatureOf(shooter);
     let sigFired = null;
-    if (sig) {
+    if (sig && !pendingSig) {
       const late = game.q >= 4 && game.clock <= 24 && Math.abs(game.score.us - game.score.them) <= 3;
       const millerTime = game.q >= 4 && game.clock <= 60 && game.score[side] < game.score[other];
       if (sig.key === 'skyhook' && !isThree && r() < 0.25 && sigFire(game, shooter)) { makeProb += 0.10; sigFired = sig; }
@@ -596,6 +648,19 @@ function simPossessionCore(game, side, r, replay) {
       else if (sig.key === 'logo_shot' && isThree && r() < 0.12 && sigFire(game, shooter)) { makeProb += 0.11; sigFired = sig; }
       else if (sig.key === 'ray_three' && isThree && r() < 0.25 && sigFire(game, shooter)) { makeProb += 0.08; sigFired = sig; }
       else if (sig.key === 'kg_roar' && !isThree && r() < 0.15 && sigFire(game, shooter)) { makeProb += 0.06; game.momentum = clamp(game.momentum + (side === 'us' ? 0.5 : -0.5), -1, 1); sigFired = sig; }
+      // 第三批·出手型：张伯伦/伯德/欧文是最贵一档，触发率比前两批低一档
+      else if (sig.key === 'wilt_hundred' && !isThree && r() < 0.08 && sigFire(game, shooter)) { makeProb += 0.04; sigAndOne = 0.35; sigFired = sig; }
+      else if (sig.key === 'bird_talk' && isThree && game.q >= 4 && game.score[side] <= game.score[other] && sigFire(game, shooter, 1)) { makeProb += 0.1; sigFired = sig; }
+      else if (sig.key === 'west_logo' && late && sigFire(game, shooter, 1)) { makeProb += 0.13; sigFired = sig; }
+      else if (sig.key === 'drj_glide' && !isThree && tacOff === 'fast' && r() < 0.15 && sigFire(game, shooter)) { makeProb += 0.08; sigAndOne = 0.25; game.momentum = clamp(game.momentum + (side === 'us' ? 0.5 : -0.5), -1, 1); sigFired = sig; }
+      else if (sig.key === 'mailman_roll' && !isThree && (tacOff === 'balanced' || tacOff === 'paint') && r() < 0.1 && sigFire(game, shooter)) { makeProb += 0.05; sigFired = sig; }
+      else if (sig.key === 'moses_putback' && isPutback && sigFire(game, shooter)) { makeProb += 0.1; sigFired = sig; }
+      else if (sig.key === 'giannis_euro' && !isThree && tacOff === 'fast' && r() < 0.2 && sigFire(game, shooter)) { makeProb += 0.07; sigAndOne = 0.35; sigFired = sig; }
+      else if (sig.key === 'nash_wind' && (tacOff === 'balanced' || tacOff === 'fast') && r() < 0.18 && sigFire(game, shooter)) { makeProb += 0.07; sigFired = sig; }
+      else if (sig.key === 'isiah_smile' && !isThree && tacOff === 'iso' && r() < 0.22 && sigFire(game, shooter)) { makeProb += 0.07 + (tacDef === 'double' ? 0.035 : 0); sigFired = sig; }
+      else if (sig.key === 'mchale_fridge' && !isThree && (tacOff === 'paint' || tacOff === 'balanced') && r() < 0.2 && sigFire(game, shooter)) { makeProb += 0.08; sigFired = sig; }
+      else if (sig.key === 'ewing_mid' && !isThree && r() < 0.18 && sigFire(game, shooter)) { makeProb += 0.07; sigFired = sig; }
+      else if (sig.key === 'cp3_mismatch' && !isThree && tacOff === 'balanced' && r() < (tacDef === 'switch' ? 0.35 : 0.06) && sigFire(game, shooter)) { makeProb += 0.09; sigFired = sig; }
     }
     makeProb = clamp(makeProb * Math.pow(tacticMod, 0.55), 0.16, 0.82);
 
@@ -613,7 +678,7 @@ function simPossessionCore(game, side, r, replay) {
       const pts = isThree ? 3 : 2;
       // 命中之后只有「and-1」这一种罚球，几率小；「2+2」的四分打基本不存在
       const powerSig = ['powerdunk','wade_step'].includes(signatureOf(shooter)?.key) && !isThree && r() < 0.3 && sigFire(game, shooter);
-      const andOne = !isThree && r() < (powerSig ? 0.5 : 0.06);
+      const andOne = !isThree && r() < (powerSig ? 0.5 : sigAndOne || 0.06);
       game.box[shooter.id].fgm++;
       if (isThree) game.box[shooter.id].tpm++;
       game.score[side] += pts;
@@ -622,7 +687,7 @@ function simPossessionCore(game, side, r, replay) {
       st.hot = clamp(st.hot + 0.25, -1, 1);
       game.state[shooter.id].form = clamp(st.form + 0.02, 0, 1);
 
-      let text = sigFired ? sigFired.line : powerSig ? signatureOf(shooter).line : `${shooter.cn} ${isThree ? '三分命中' : '拿下两分'}`;
+      let text = sigFired ? sigFired.line : pendingSig ? `${pendingSig.line}，${shooter.cn} 把球放进` : powerSig ? signatureOf(shooter).line : `${shooter.cn} ${isThree ? '三分命中' : '拿下两分'}`;
       let passerId = null; let passSigName = null;
       const assistChance = clamp(0.58 + bPlay * 0.008 + bChem * 0.004, 0.35, 0.85);
       if (r() < assistChance) {
@@ -630,7 +695,7 @@ function simPossessionCore(game, side, r, replay) {
         if (others.length) {
           const passer = weightedPick(r, others, others.map((p) => Math.max(1, p.r.play - 55) * profileOf(p).ast));
           game.box[passer.id].ast++;
-          const passSig = ['magic_pass','jokic_hub'].includes(signatureOf(passer)?.key) && sigFire(game, passer);
+          const passSig = !pendingSig && ['magic_pass','jokic_hub'].includes(signatureOf(passer)?.key) && sigFire(game, passer);
           if (passSig) passSigName = signatureOf(passer).name;
           text = passSig ? signatureOf(passer).line : text + `（${passer.cn} 助攻）`;
           passerId = passer.id;
@@ -647,7 +712,7 @@ function simPossessionCore(game, side, r, replay) {
         text += '，加罚';
       }
       if (isThree) st.hot = clamp(st.hot + 0.2, -1, 1);
-      return { kind: 'make', side, pts, andOne, by: shooter.id, passerId, sig: passSigName || (sigFired || (powerSig ? signatureOf(shooter) : null))?.name || null, text };
+      return { kind: 'make', side, pts, andOne, by: shooter.id, passerId, sig: pendingSig?.name || passSigName || (sigFired || (powerSig ? signatureOf(shooter) : null))?.name || null, text };
     }
 
     game.state[shooter.id].form = clamp(st.form - 0.008, 0, 1);
@@ -662,7 +727,9 @@ function simPossessionCore(game, side, r, replay) {
       game.box[shooter.id].pts += made;
       game.score[side] += made;
       game.cur[side] += made;
-      return { kind: 'ft', side, pts: made, by: shooter.id, text: `${shooter.cn} 投篮被犯规，两罚 ${made === 2 ? '全中' : made === 1 ? '一中' : '不中'}` };
+      const ftSig = sigFired || pendingSig;
+      return { kind: 'ft', side, pts: made, by: shooter.id, sig: ftSig?.name || null,
+        text: `${ftSig ? ftSig.line + '，' : ''}${shooter.cn} 投篮被犯规，两罚 ${made === 2 ? '全中' : made === 1 ? '一中' : '不中'}` };
     }
 
     // 篮板：体系篮板加成影响前场篮板概率（我方 +，对面 -）
@@ -671,6 +738,7 @@ function simPossessionCore(game, side, r, replay) {
     if (r() < orbProb) {
       const rebounder = weightedPick(r, off, off.map((p) => p.r.reb * profileOf(p).reb));
       game.box[rebounder.id].orb++;
+      if (signatureOf(rebounder)?.key === 'moses_putback' && sigUsed(game, rebounder) < 2) putbackBy = rebounder;
       last = { kind: 'orb', side, by: rebounder.id, shotBy: shooter.id, attempt: isThree ? 3 : 2,
         text: `${shooter.cn} 投失，${rebounder.cn} 摘下前场篮板` };
       continue;
@@ -685,20 +753,25 @@ function simPossessionCore(game, side, r, replay) {
     }
     const rebounder = weightedPick(r, def, def.map((p) => p.r.reb * profileOf(p).reb));
     game.box[rebounder.id].drb++;
-    let text = defSig ? `${defSig.line}，${shooter.cn} 出手不中` : sigFired ? `${sigFired.line}，可惜没进，${rebounder.cn} 保护篮板` : `${shooter.cn} ${isThree ? '三分不中' : '投篮不中'}，${rebounder.cn} 保护篮板`;
+    const rebKey = signatureOf(rebounder)?.key;
+    if ((rebKey === 'barkley_coast' || rebKey === 'kidd_outlet') && sigUsed(game, rebounder) < 2) {
+      (game.sigFast ||= {})[other] = { key: rebKey, playerId: rebounder.id, until: sigTick(game) + 3 };
+    }
+    let text = defSig ? `${defSig.line}，${shooter.cn} 出手不中` : (sigFired || pendingSig) ? `${(sigFired || pendingSig).line}，可惜没进，${rebounder.cn} 保护篮板` : `${shooter.cn} ${isThree ? '三分不中' : '投篮不中'}，${rebounder.cn} 保护篮板`;
     let blocker = null, blockSig = null;
-    if (!isThree && sigFired?.key !== 'skyhook' && r() < 0.22) {
+    const admiral = def.some((p) => signatureOf(p)?.key === 'admiral_block');
+    if (!isThree && sigFired?.key !== 'skyhook' && r() < (admiral && ['C', 'PF'].includes(shooter.pos) ? 0.3 : 0.22)) {
       blocker = weightedPick(r, def, def.map((p) => Math.pow(p.r.def / 60, 2) * profileOf(p).blk));
       game.box[blocker.id].blk++;
-      const wag = ['fingerwag','bigben','chase_block'].includes(signatureOf(blocker)?.key) && sigFire(game, blocker);
-      if (wag) (game.wagUntil ||= {})[side] = (game.posCount || 0) + 3;
+      const wag = ['fingerwag','bigben','chase_block','admiral_block'].includes(signatureOf(blocker)?.key) && sigFire(game, blocker);
+      if (wag && signatureOf(blocker).key !== 'admiral_block') (game.wagUntil ||= {})[side] = (game.posCount || 0) + 3;
       if (wag) blockSig = signatureOf(blocker);
       text = blockSig ? blockSig.line : `${shooter.cn} 出手被 ${blocker.cn} 盖掉`;
     }
     return {
       kind: 'miss', side, attempt: isThree ? 3 : 2, by: shooter.id, rebounder: rebounder.id, text,
       blocked: !!blocker, blocker: blocker ? blocker.id : null, blockerName: blocker ? blocker.cn : '',
-      sig: blockSig?.name || defSig?.name || sigFired?.name || null,
+      sig: blockSig?.name || defSig?.name || sigFired?.name || pendingSig?.name || null,
       sigDefender: blockSig ? blocker.id : defSig ? defSigPlayer.id : null,
     };
   }
