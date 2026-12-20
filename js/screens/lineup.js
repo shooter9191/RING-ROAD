@@ -318,15 +318,32 @@ function bottomBar(run, profile, host, app) {
       ? '回到常规赛 <svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5l9 7-9 7z" fill="currentColor"/></svg>'
       : '出征常规赛 <svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5l9 7-9 7z" fill="currentColor"/></svg>',
   });
-  btn.onclick = () => {
-    const starters = run.lineup.starters.filter(Boolean);
-    if (starters.length < 5) { toast('首发还没排满五人', 'bad'); return; }
+  const startSeason = () => {
     run.revealDone = true;
     seedContracts(run);
     if (!seasonStarted) buildSchedule(run);
     run.phase = 'season';
     saveState(run);
     app.go('season');
+  };
+  btn.onclick = () => {
+    const starters = run.lineup.starters.filter(Boolean);
+    if (starters.length < 5) { toast('首发还没排满五人', 'bad'); return; }
+    // 首次出征时训练点没花完先提醒：不分配球队会弱一些，但不强制，玩家明确跳过就放行
+    const leftPoints = seasonStarted ? 0
+      : Math.max(0, (run.trainingPoints || 6) - Object.values(run.training || {}).reduce((a, b) => a + b, 0));
+    if (leftPoints > 0) {
+      modal({
+        title: '训练点还没分配完',
+        body: `训练营还有 ${leftPoints} 点没分配。进攻、防守、体能、默契每点都能让球队强一点，不分配就开打，球队会弱一些。`,
+        actions: [
+          { label: '去分配', kind: 'btn-primary' },
+          { label: '就这样开始', kind: 'btn-outline', onClick: startSeason },
+        ],
+      });
+      return;
+    }
+    startSeason();
   };
   bar.append(btn);
   return bar;

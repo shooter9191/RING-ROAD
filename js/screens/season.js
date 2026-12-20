@@ -163,6 +163,9 @@ function storyCard(run, host, app) {
   return sec;
 }
 
+// 侦察面板展开状态独立保存：选目标/切换部署都会整页重绘，不能把已展开的面板收起来
+const scoutOpen = { key: '', open: false };
+
 function nextCard(run, profile, game, host, app, idx) {
   const team = findTeam(game.oppId);
   const card = el('div.next-game');
@@ -221,7 +224,11 @@ function nextCard(run, profile, game, host, app, idx) {
     card.append(line);
   }
 
-  const scout = el('details.match-scout', { open: !!game.plan });
+  const scoutKey = `${run.seasonNo || 1}:${idx}`;
+  const scout = el('details.match-scout', {
+    open: scoutOpen.key === scoutKey ? scoutOpen.open : !!game.plan,
+  });
+  scout.addEventListener('toggle', () => { scoutOpen.key = scoutKey; scoutOpen.open = scout.open; });
   scout.append(el('summary', { text: '赛前侦察与部署' + (game.plan ? ' · 已部署' : '') }),
     scoutPanel(run, team, game, report, profile, host, app));
   card.append(scout);
@@ -537,6 +544,11 @@ function standings(run, profile) {
       if (!n) continue;
       const item = el('button.se-news-item');
       item.append(el('b', { text: `第 ${entry.no || '—'} 场` }), document.createTextNode(n.lead));
+      item.onclick = () => modal({
+        title: `第 ${entry.no || '—'} 场 · 赛后快讯`,
+        body: newsCard(run, n),
+        actions: [{ label: '知道了', kind: 'btn-primary' }],
+      });
       box.append(item);
     }
     side.append(box);

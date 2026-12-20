@@ -866,6 +866,8 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
   background:rgba(250,244,230,.44) !important;color:#10262b;box-shadow:3px 4px 0 rgba(16,38,43,.1);text-align:left;
 }
 #screen-stats .stats-page .st-scores{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;padding:12px 6px;align-items:center}
+/* 仪表卡里的战绩卡也要给竖排红签留位：上面的 padding 简写把左内边距压回 16px，数字会被红签压住 */
+#screen-stats .stats-page .st-dash .st-hero{padding-left:58px}
 #screen-stats .stats-page .st-hero .st-k,
 #screen-stats .stats-page .st-scores .st-k,
 #screen-stats .stats-page .st-trend .st-k,
@@ -2279,11 +2281,12 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
 #screen-season .season .sg-pick b{font-family:var(--rb-serif);font-weight:800;font-size:14px;letter-spacing:.04em;line-height:1.4;color:#10262b !important}
 #screen-season .season .sg-pick span{font-family:var(--rb-sans);font-size:11.5px;line-height:1.55;color:#5d5645 !important}
 #screen-season .season .sg-pick em{font-family:var(--rb-num);font-weight:800;font-size:19px;line-height:1;letter-spacing:.02em;color:#a3341f !important}
+#screen-season .season .sg-title span{color:#a3341f !important}
 #screen-season .season .sg-pick:hover{border-color:#10262b !important;background:rgba(255,250,240,.9) !important;color:#10262b !important;box-shadow:2px 2px 0 rgba(16,38,43,.22) !important;transform:translateY(-1px)}
 #screen-season .season .sg-pick[aria-pressed="true"],#screen-season .season .sg-pick.is-on{border-color:#b23926 !important;background:rgba(178,57,38,.08) !important;color:#10262b !important;box-shadow:inset 3px 0 0 #b23926,2px 2px 0 rgba(178,57,38,.25) !important}
 #screen-season .season .sg-pick[aria-pressed="true"] b,#screen-season .season .sg-pick.is-on b{color:#10262b !important}
 #screen-season .season .sg-pick[aria-pressed="true"] em,#screen-season .season .sg-pick.is-on em{color:#a3341f !important}
-#screen-season .season .sg-track i{font-family:var(--rb-num);font-size:12px;font-weight:600;line-height:24px;border-radius:0;background:rgba(16,38,43,.055);color:#6d6049}
+#screen-season .season .sg-track i{font-family:var(--rb-num);font-size:12px;font-weight:700;line-height:24px;border-radius:0;background:rgba(16,38,43,.055);color:#4c4636}
 #screen-season .season .sg-track .hit{background:rgba(47,106,82,.14);color:#245a45}
 #screen-season .season .sg-track .miss{background:rgba(178,57,38,.12);color:#8f2c1c}
 #screen-season .season .sg-training select,#screen-season .season .sg-options button{font-family:var(--rb-sans);color:#10262b;background:#fffaf0;border:1px solid #10262b;border-radius:1px}
@@ -2344,6 +2347,7 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
   border-color:#b23926 !important;background:rgba(178,57,38,.08) !important;box-shadow:inset 3px 0 0 #b23926,2px 2px 0 rgba(178,57,38,.22) !important;
 }
 #screen-season .scout .plan.is-on .plan-top b,#screen-season .scout .plan[aria-pressed="true"] .plan-top b{color:#8f2c1c !important}
+#screen-season .scout .plan-active{margin-top:9px;font-family:var(--rb-sans);font-size:12px;font-weight:700;line-height:1.6;color:#8f2c1c !important}
 
 /* ---- 8.4 终场技术统计 .game .panel-card.final ---- */
 #screen-game #gamePanel .panel-card.final{
