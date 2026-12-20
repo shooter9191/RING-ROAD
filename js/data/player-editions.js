@@ -37,6 +37,19 @@ function calcOverall(r) {
   return Math.round((0.30 * r.off + 0.24 * r.def + 0.13 * r.play + 0.11 * r.reb + 0.10 * r.phys + 0.12 * r.clutch) * 10) / 10;
 }
 
+// 与 js/sim/ratings.js 的 salaryOf 同口径（ratings 反过来 import 本文件，不能循环引用，故在此镜像一份，改阶梯时两处同步）。
+function formulaSalary(r, honors) {
+  const o = 0.30 * r.off + 0.24 * r.def + 0.13 * r.play + 0.11 * r.reb + 0.10 * r.phys + 0.12 * r.clutch;
+  const tiers = [
+    [93, 30], [90, 25], [87, 21], [84, 17], [81, 13.5], [78, 10.5],
+    [75, 8], [72, 6], [69, 4.5], [0, 3.5],
+  ];
+  let base = 3.5;
+  for (const [min, v] of tiers) if (o >= min) { base = v; break; }
+  const bonus = Math.min(2.5, (honors.mvps || 0) * 0.7) + Math.min(1.5, (honors.rings || 0) * 0.25) + Math.min(0.8, (honors.allstars || 0) * 0.03);
+  return Math.round((base + bonus) * 2) / 2;
+}
+
 // 只有手写版本的球员在这里填时期资料；其余球员自动获得一个「经典」默认版本。
 const BASE_META = {
   p099: {
@@ -231,6 +244,8 @@ const ALT_SPECS = [
 
 const BASE_BY_ID = Object.fromEntries(POOL.map((p) => [p.id, p]));
 
+// 经典卡有意不填 age：王朝入队年龄走 youngAgeOf（24 岁封顶）、交易市场走 marketAgeOf，
+// 填入真实巅峰年龄会改变衰退/退役节奏；真实年龄只在 EDITION_HISTORY 里供图鉴展示。
 function defaultEdition(p) {
   return {
     id: p.id, personId: p.id, label: '经典', short: '经典', season: p.peak || '',
@@ -303,13 +318,13 @@ const EDITION_RATING_OVERRIDES = {
   "p028-rookie": { off: 77, def: 88, play: 77, reb: 94, phys: 67, clutch: 75 }, // 新秀护框及篮板
   "p040-rookie": { off: 84, def: 54, play: 66, reb: 54, phys: 72, clutch: 72 }, // 新秀主力得分手，改副攻
   "p047-rookie": { off: 89, def: 79, play: 95, reb: 82, phys: 96, clutch: 87 },
-  "p047-veteran": { off: 89, def: 85, play: 99, reb: 86, phys: 88, clutch: 99 }, // 暮年保留组织，不调位置
+  "p047-veteran": { off: 89, def: 85, play: 99, reb: 83, phys: 88, clutch: 99 }, // 暮年保留组织，不调位置；篮板不高于本人巅峰 83
   "p049-rookie": { off: 83, def: 92, play: 70, reb: 94, phys: 90, clutch: 78 }, // 新秀最佳防守二阵与护框
   "p054-rookie": { off: 81, def: 87, play: 63, reb: 89, phys: 88, clutch: 73 }, // 新秀内线防守
   "p076-rookie": { off: 89, def: 92, play: 69, reb: 95, phys: 92, clutch: 77 },
   "p081-rookie": { off: 79, def: 91, play: 57, reb: 90, phys: 83, clutch: 71 }, // 护框与篮板
   "p082-rookie": { off: 70, def: 97, play: 60, reb: 95, phys: 90, clutch: 65 }, // 新秀场均 3 帽，护框与篮板
-  "p083-rookie": { off: 76, def: 83, play: 77, reb: 83, phys: 81, clutch: 63 }, // 新秀策应与护框
+  "p083-rookie": { off: 76, def: 79, play: 77, reb: 83, phys: 81, clutch: 63 }, // 新秀策应与护框；防守不高于本人巅峰 79
   "p088-rookie": { off: 83, def: 69, play: 69, reb: 56, phys: 83, clutch: 77 }, // 新秀得分手，改副攻
   "p096-rookie": { off: 67, def: 64, play: 90, reb: 61, phys: 79, clutch: 69 }, // 组织而非蓝领
   "p101-rookie": { off: 90, def: 95, play: 77, reb: 96, phys: 94, clutch: 85 },
@@ -338,10 +353,27 @@ function generatedCard(base, kind, team, age) {
     : { ppg: 0.8, rpg: 0.9, apg: 0.9, spg: 0.85, bpg: 0.85 };
   const stats = {};
   for (const key of Object.keys(factor)) stats[key] = scaleStat(base.stats?.[key] || 0, factor[key]);
-  // 盲选身价沿用原档位与出卡分布；常规球市估价仍读取实战能力。
+  // 有真实赛季数据的，模拟场均向真实值靠拢取中点（六维不动）：暮年 ×0.8 对真实末季太宽容，
+  // 引擎出手倾向直接读场均得分，虚高会让暮年卡抢出手像巅峰期；新秀端同理补回出手倾向。
+  // 未统计项（null）保留推演值；中点不高于本人巅峰场均，守住推演卡低于巅峰的规矩。
+  const history = EDITION_HISTORY[id];
+  if (history) {
+    const real = history[5];
+    ['ppg', 'rpg', 'apg', 'spg', 'bpg'].forEach((key, i) => {
+      if (typeof real[i] === 'number') {
+        stats[key] = Math.min(base.stats?.[key] || 0, Math.round(((stats[key] + real[i]) / 2) * 10) / 10);
+      }
+    });
+  }
+  // 卡面年龄用真实该季年龄（数据现成在 EDITION_HISTORY），没有的维持公式年龄。
+  const cardAge = typeof history?.[3] === 'number' ? history[3] : age;
   const originalOverall = calcOverall(r);
   Object.assign(r, EDITION_RATING_OVERRIDES[id]);
   const overall = calcOverall(r);
+  // 盲选身价沿用原档位与出卡分布，但名气溢价封顶：不超过按能力定价的公式价 +4M，
+  // 免得超巨新秀/暮年卡花巅峰的钱买八折的货；常规球市估价仍读取实战能力。
+  const proportionalSalary = Math.max(1, Math.round(base.salary * (originalOverall / (base.overall || originalOverall)) * 2) / 2);
+  const salary = Math.min(proportionalSalary, formulaSalary(r, base) + 4);
   const label = rookie ? '新秀时期（推演）' : '暮年时期（推演）';
   const short = rookie ? '新秀（推演）' : '暮年（推演）';
   const where = team || '原球队';
@@ -360,17 +392,17 @@ function generatedCard(base, kind, team, age) {
     personEra: base.era,
     teams: team ? [team] : [],
     num: base.num,
-    age,
+    age: cardAge,
     peak: '',
     stats,
     r,
     traits: [...(base.traits || [])],
     blurb: intro,
-    salary: Math.max(1, Math.round(base.salary * (originalOverall / (base.overall || originalOverall)) * 2) / 2),
+    salary,
     overall,
     edition: {
       id, personId: base.id, kind, estimated: true,
-      label, short, season: '', age, team, num: base.num,
+      label, short, season: '', age: cardAge, team, num: base.num,
       tagline, intro, highlights,
     },
   };

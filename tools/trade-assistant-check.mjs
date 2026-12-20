@@ -65,7 +65,8 @@ console.log('交易助手：锚定我方球员与选秀签');
 {
   const r = fixture();
   const low = r.roster.slice().sort((a, b) => playerTradeValue(a) - playerTradeValue(b))[0];
-  const anchored = recommendTrades(r, { position: 'PF', minOverall: 80, outIds: [low.id] });
+  // 时期卡真实年龄/身价修正后，80 档目标单换即可配平；锚定场景抬到 84 档，保留自动补资产覆盖。
+  const anchored = recommendTrades(r, { position: 'PF', minOverall: 84, outIds: [low.id] });
   assert.ok(anchored.length >= 1 && anchored.length <= 3);
   for (const plan of anchored) {
     assert.ok(plan.outIds.includes(low.id), '已选球员固定在每个方案');
