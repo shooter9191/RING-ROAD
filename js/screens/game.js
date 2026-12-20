@@ -513,7 +513,7 @@ function pushFeed(c, evs) {
   for (const e of evs) {
     if (!e || !e.text) continue;
     const stamp = e.q ? `<span class="ft">${e.q > 4 ? `OT${e.q - 4}` : `Q${e.q}`} ${clockText(e.clock || 0)}</span>` : '';
-    feed.prepend(el('div.feed-line', { html: `${stamp}${colorize(e)}` }));
+    feed.prepend(el(`div.feed-line${e.sig ? '.is-sig' : ''}`, { html: `${stamp}${e.sig ? `<span class="sig-tag">招牌技</span>` : ''}${colorize(e)}` }));
   }
   while (feed.children.length > 9) feed.lastElementChild.remove();
 }
@@ -756,6 +756,8 @@ function bigPlay(c, evs, before, mile) {
   const run = g.run || { us: 0, them: 0 };
   const lead = g.score.us - g.score.them;
   const tight = g.q >= 4 && Math.abs(lead) <= 6;
+  const sigEv = [...evs].reverse().find((e) => e && e.sig);
+  if (sigEv) return { text: `招牌技 · ${sigEv.sig}！`, cls: sigEv.side };
   if (before.lead <= 0 && lead > 0) return { text: '反超！', cls: 'us' };
   if (before.lead > 0 && lead <= 0) return { text: lead === 0 ? '被追平' : '被反超', cls: 'them' };
   if (run.us >= 8 && before.runUs < 8) return { text: `我们打出一波 ${run.us}-0`, cls: 'us' };
