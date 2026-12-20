@@ -55,6 +55,33 @@ for (const p of generated) {
 }
 console.log(`✓ 全部球员时期卡：202 人 × 3 张，含 ${generated.length} 张推演卡`);
 
+// 图鉴史实只来自按赛季查得的历史记录，不覆盖模拟数据。
+const { editionStatLine } = await import('../js/data/player-editions.js');
+const line = (id) => editionStatLine(ALL_PLAYERS.find((p) => p.id === id));
+const records = ALL_PLAYERS.map(editionStatLine);
+assert.equal(records.filter((v) => v.source).length, 532);
+for (const [id, editions] of Object.entries(PERSON_EDITIONS)) {
+  assert.ok(editionStatLine(editions[0]).source, id + ' 经典卡缺代表赛季来源');
+}
+assert.deepEqual(line('p025-rookie').stats, { ppg: 28.8, rpg: 14.5, apg: 4.1, spg: null, bpg: null });
+assert.equal(line('p025-rookie').season, '1969-70');
+assert.deepEqual(line('p025-rookie').teams, ['MIL']);
+assert.equal(ALL_PLAYERS.find((p) => p.id === 'p025-rookie').stats.ppg, 16.2);
+assert.equal(line('p026').league, 'ABA');
+assert.equal(line('p026').season, '1975-76');
+assert.equal(line('p191').label, '赛季场均（合计）');
+assert.deepEqual(new Set(line('p191').teams), new Set(['SAC', 'SAS']));
+assert.equal(line('p128-veteran').label, '模拟场均');
+assert.equal(line('p128-veteran').source, undefined);
+assert.equal(line('p133-veteran').season, '2025-26');
+assert.deepEqual(line('p133-veteran').teams, ['LAC']);
+assert.equal(line('p200').stats.ppg, 21);
+assert.equal(line('p100-lakers09').stats.bpg, 0.5);
+assert.equal(line('p075-magic95').stats.spg, 0.9);
+assert.equal(line('p128-warriors17').stats.spg, 1.1);
+assert.ok(!editionsOf('p074')[0].edition.highlights.some((s) => s.includes('最佳防守球员')));
+console.log('✓ 全员赛季史实覆盖、ABA、转队合计、未记录项与模拟值边界');
+
 // 选秀：同一次选秀和已选名单里不出现同一个人的两个版本。
 let picks = 0;
 for (const seed of [11, 22, 33, 44, 55, 66, 77, 88]) {
