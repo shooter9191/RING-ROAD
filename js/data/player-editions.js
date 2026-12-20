@@ -1,6 +1,7 @@
 // 球员时期版本：同一名球员的不同年代/球队版本。
 // 基础数据仍在 players.js（POOL 保持 202 人的原始池）；这里只追加版本卡与时期文案。
 import { POOL } from './players.js';
+import { EDITION_HISTORY } from './edition-history.js';
 
 /** 卡片的球员身份：版本卡指向基础球员 id，普通卡就是自己。 */
 export function personIdOf(p) {
@@ -41,7 +42,7 @@ const BASE_META = {
   p099: {
     label: '骑士一期', short: '骑士 09', season: '2008-09', age: 24, team: 'CLE',
     tagline: '把天赋带到联盟第一。',
-    intro: '23 岁的勒布朗第一次拿到常规赛 MVP，把骑士带到 66 胜 16 负的队史最佳战绩。飞起来像要把篮筐拆下来，跳投还带着点生涩，但整支球队的每个回合都从他手里出发。',
+    intro: '24 岁的勒布朗第一次拿到常规赛 MVP，把骑士带到 66 胜 16 负的队史最佳战绩。飞起来像要把篮筐拆下来，跳投还带着点生涩，但整支球队的每个回合都从他手里出发。',
     highlights: [
       '2008-09 常规赛 MVP（生涯第 1 座）',
       '场均 28.4 分 7.6 篮板 7.2 助攻 1.7 抢断 1.1 盖帽',
@@ -51,11 +52,11 @@ const BASE_META = {
   },
   p074: {
     label: '公牛初潮', short: '公牛 89', season: '1988-89', age: 26, team: 'CHI',
-    tagline: '28 岁的乔丹，还在用身体写前传。',
+    tagline: '26 岁的乔丹，还在用身体写前传。',
     intro: '1988-89 赛季的乔丹是防守球员里的得分王：场均 32.5 分 8 助攻 2.9 抢断，季后赛对骑士投出那记“The Shot”。此时的他离六冠还很远，但第一步已经快到没人敢退半步。',
     highlights: [
       '1988-89 场均 32.5 分 8.0 篮板 8.0 助攻 2.9 抢断',
-      '最佳防守球员 + 得分王 + 一阵一防',
+      '得分王 + 一阵一防',
       '季后赛首轮 G5 压哨绝杀骑士（The Shot）',
       '还没拿到第一枚戒指，个人能力已到顶点',
     ],
@@ -66,15 +67,15 @@ const BASE_META = {
     intro: '2005-06 赛季的科比场均 35.4 分，对猛龙单场 81 分、对小牛三节 62 分。湖人阵容并不豪华，但每个夜晚都能看见他用后仰、突破和三分把球队拽回比赛。',
     highlights: [
       '2005-06 得分王（场均 35.4 分）',
-      '2006 年 1 月 22 日对猛龙砍下 81 分（历史第二）',
+      '2006 年 1 月 22 日对猛龙砍下 81 分（当时历史第二）',
       '对小牛三节 62 分，比对方全队高 1 分',
-      '季后赛首轮与太阳大战七场，留下双绝杀',
+      '首轮对太阳 G4，常规时间追平、加时压哨绝杀',
     ],
   },
   p075: {
     label: '紫金巅峰', short: '湖人 00', season: '1999-00', age: 28, team: 'LAL',
     tagline: '篮筐以下，归他管。',
-    intro: '1999-00 赛季的奥尼尔包揽 MVP、全明星 MVP 和总决赛 MVP，湖人开启三连冠。他的打法没有秘密——接球、转身、把人和球一起按进篮筐，但全联盟还是没人拦得住。',
+    intro: '1999-00 赛季的奥尼尔拿下常规赛和总决赛 MVP，并与邓肯共享全明星 MVP，湖人开启三连冠。他的打法没有秘密——接球、转身、把人和球一起按进篮筐，但全联盟还是没人拦得住。',
     highlights: [
       '1999-00 常规赛 MVP + 总决赛 MVP',
       '场均 29.7 分 13.6 篮板 3.0 盖帽，命中率 57.4%',
@@ -100,7 +101,7 @@ const BASE_META = {
     highlights: [
       '2013-14 常规赛 MVP + 得分王',
       '场均 32.0 分 7.4 篮板 5.5 助攻',
-      '连续 41 场得分 25+，历史第三长',
+      '当季连续 41 场得分 25+',
       '雷霆 59 胜 23 负，西部第二',
     ],
   },
@@ -115,12 +116,12 @@ const ALT_SPECS = [
     traits: ['全能锋线', '攻防一体'],
     blurb: '迈阿密的两连冠核心，能顶中锋、能持球推进，投篮效率来到生涯巅峰。',
     tagline: '从天赋，到答案。',
-    intro: '2012-13 赛季的勒布朗不再只是靠身体冲筐：56.1% 的命中率、40.6% 的三分，加上从一号位防到五号位的换防，他把“全能”变成了实打实的冠军。',
+    intro: '2012-13 赛季的勒布朗不再只是靠身体冲筐：56.5% 的命中率、40.6% 的三分，加上从一号位防到五号位的换防，他把“全能”变成了实打实的冠军。',
     highlights: [
       '2012-13 常规赛 MVP（生涯第 4 座）',
       '2012、2013 两连冠 + 两连 FMVP',
       '总决赛 G7 中投与三分收割马刺',
-      '常规赛 56.1% 命中率、40.6% 三分',
+      '常规赛 56.5% 命中率、40.6% 三分',
     ],
     salary: 34.5,
   },
@@ -203,9 +204,9 @@ const ALT_SPECS = [
     intro: '2021-22 赛季开始前，没人把勇士放进争冠名单。库里用场均 25.5 分和一轮又一轮无球跑动把球队拖进总决赛，并在第六场拿下生涯第一座 FMVP。',
     highlights: [
       '2021-22 总冠军 + 个人首座 FMVP',
-      '总决赛场均 31.2 分 5.0 篮板 5.0 助攻',
+      '总决赛场均 31.2 分 6.0 篮板 5.0 助攻',
       '2021-22 常规赛 25.5 分 6.3 助攻',
-      '从附加赛出局到再夺冠军，隔了 3 年',
+      '前一年附加赛出局，次年夺冠',
     ],
     salary: 33,
   },
@@ -381,6 +382,25 @@ const BY_PERSON = HAND_CARDS.reduce((map, card) => {
   map[card.personId].push(card);
   return map;
 }, {});
+// 史实只用于图鉴，不覆盖参与比赛、选秀和存档的时期卡字段。
+export function editionStatLine(p) {
+  const record = EDITION_HISTORY[p.id];
+  if (!record) return { label: '模拟场均', stats: p.stats };
+  const [id, season, league, age, teams, [ppg, rpg, apg, spg, bpg]] = record;
+  return {
+    label: teams.length > 1 ? '赛季场均（合计）' : '赛季场均',
+    season, league, age, teams, stats: { ppg, rpg, apg, spg, bpg },
+    number: p.id === 'p100' ? 8 : undefined,
+    source: `https://www.basketball-reference.com/players/${id[0]}/${id}.html`,
+  };
+}
+
+export function archiveEditionLabel(p) {
+  if (EDITION_HISTORY[p.id] && p.edition?.kind === 'rookie') return '新秀赛季';
+  if (EDITION_HISTORY[p.id] && p.edition?.kind === 'veteran') return '生涯末季';
+  return editionShort(p) || '经典';
+}
+
 const GENERATED_CARDS = [];
 for (const p of POOL) {
   const existing = BY_PERSON[p.id] || [];
