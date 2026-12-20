@@ -48,7 +48,7 @@ for (const p of generated) {
   assert.equal(p.peak, '');
   assert.equal(p.edition.season, '');
   assert.ok(p.edition.short.includes('推演'));
-  assert.ok(p.age >= 19 && p.age <= 40);
+  assert.ok(p.age >= 18 && p.age <= 45, `${p.id} 年龄应在真实新秀/末季范围内`);
   for (const key of ['ppg', 'rpg', 'apg', 'spg', 'bpg']) {
     assert.ok((p.stats?.[key] || 0) <= (b.stats?.[key] || 0), `${p.id} ${key} 不应高于基础卡`);
   }
@@ -66,7 +66,7 @@ for (const [id, editions] of Object.entries(PERSON_EDITIONS)) {
 assert.deepEqual(line('p025-rookie').stats, { ppg: 28.8, rpg: 14.5, apg: 4.1, spg: null, bpg: null });
 assert.equal(line('p025-rookie').season, '1969-70');
 assert.deepEqual(line('p025-rookie').teams, ['MIL']);
-assert.equal(ALL_PLAYERS.find((p) => p.id === 'p025-rookie').stats.ppg, 16.2);
+assert.equal(ALL_PLAYERS.find((p) => p.id === 'p025-rookie').stats.ppg, 22.5, '模拟场均与真实新秀季取中点');
 assert.equal(line('p026').league, 'ABA');
 assert.equal(line('p026').season, '1975-76');
 assert.equal(line('p191').label, '赛季场均（合计）');
@@ -82,14 +82,14 @@ assert.equal(line('p128-warriors17').stats.spg, 1.1);
 assert.ok(!editionsOf('p074')[0].edition.highlights.some((s) => s.includes('最佳防守球员')));
 console.log('✓ 全员赛季史实覆盖、ABA、转队合计、未记录项与模拟值边界');
 
-// 五张真人卡只校准比赛六维；盲选身价仍沿用原价。
+// 五张真人卡校准比赛六维；盲选身价名气溢价封顶公式价 +4M。
 const { overallOf } = await import('../js/sim/ratings.js');
 for (const [id, attack, defense, rebound, overall, salary] of [
   ['p025-rookie', 94, 91, 96, 90.2, 31],
-  ['p101-rookie', 90, 95, 96, 90, 30],
-  ['p076-rookie', 89, 92, 95, 86.6, 23.5],
-  ['p047-rookie', 89, 79, 82, 87.1, 30.5],
-  ['p025-veteran', 87, 87, 86, 84.7, 31.5],
+  ['p101-rookie', 90, 95, 96, 90, 28],
+  ['p076-rookie', 89, 92, 95, 86.6, 22.5],
+  ['p047-rookie', 89, 79, 82, 87.1, 28.5],
+  ['p025-veteran', 87, 87, 86, 84.7, 25.5],
 ]) {
   const p = ALL_PLAYERS.find((card) => card.id === id);
   assert.deepEqual([p.r.off, p.r.def, p.r.reb], [attack, defense, rebound], id);
@@ -104,25 +104,25 @@ console.log('✓ 五张真人时期卡的总评与盲选身价边界');
 const { attackRoleOf } = await import('../js/sim/roles.js');
 for (const [id, ratings, overall, salary, role] of [
   ['p096-rookie', [67, 64, 90, 61, 79, 69], 70.1, 5.5, 'creator'],
-  ['p081-rookie', [79, 91, 57, 90, 83, 71], 79.7, 15.5, 'big'],
-  ['p184-rookie', [75, 89, 62, 87, 84, 66], 77.8, 15, 'stretch'],
-  ['p004-rookie', [88, 79, 95, 78, 92, 85], 85.7, 28, 'creator'],
-  ['p002-rookie', [92, 88, 73, 97, 96, 79], 88, 30.5, 'star'],
-  ['p004-veteran', [89, 80, 96, 76, 82, 95], 86.3, 29, 'creator'],
-  ['p012-rookie', [69, 83, 72, 98, 90, 76], 78.9, 19.5, 'big'],
+  ['p081-rookie', [79, 91, 57, 90, 83, 71], 79.7, 15, 'big'],
+  ['p184-rookie', [75, 89, 62, 87, 84, 66], 77.8, 12, 'stretch'],
+  ['p004-rookie', [88, 79, 95, 78, 92, 85], 85.7, 22.5, 'creator'],
+  ['p002-rookie', [92, 88, 73, 97, 96, 79], 88, 28.5, 'star'],
+  ['p004-veteran', [89, 80, 96, 76, 82, 95], 86.3, 22.5, 'creator'],
+  ['p012-rookie', [69, 83, 72, 98, 90, 76], 78.9, 15.5, 'big'],
   ['p023-veteran', [82, 65, 66, 68, 71, 79], 72.8, 10, 'second'],
-  ['p028-rookie', [77, 88, 77, 94, 67, 75], 80.3, 20, 'big'],
+  ['p028-rookie', [77, 88, 77, 94, 67, 75], 80.3, 16, 'big'],
   ['p040-rookie', [84, 54, 66, 54, 72, 72], 68.5, 7, 'second'],
-  ['p047-veteran', [89, 85, 99, 86, 88, 99], 90.1, 32, 'creator'],
-  ['p049-rookie', [83, 92, 70, 94, 90, 78], 84.8, 28, 'big'],
-  ['p054-rookie', [81, 87, 63, 89, 88, 73], 80.7, 19, 'big'],
-  ['p082-rookie', [70, 97, 60, 95, 90, 65], 79.3, 15.5, 'big'],
-  ['p083-rookie', [76, 83, 77, 83, 81, 63], 77.5, 12, 'big'],
+  ['p047-veteran', [89, 85, 99, 83, 88, 99], 89.8, 28.5, 'creator'],
+  ['p049-rookie', [83, 92, 70, 94, 90, 78], 84.8, 22.5, 'big'],
+  ['p054-rookie', [81, 87, 63, 89, 88, 73], 80.7, 15, 'big'],
+  ['p082-rookie', [70, 97, 60, 95, 90, 65], 79.3, 14.5, 'big'],
+  ['p083-rookie', [76, 79, 77, 83, 81, 63], 76.6, 12, 'big'],
   ['p088-rookie', [83, 69, 69, 56, 83, 77], 74.1, 10, 'second'],
-  ['p101-veteran', [84, 94, 78, 92, 80, 89], 86.7, 30.5, 'big'],
-  ['p133-rookie', [85, 80, 97, 62, 84, 85], 82.7, 20, 'creator'],
-  ['p137-rookie', [82, 90, 65, 88, 74, 69], 80, 19, 'big'],
-  ['p156-rookie', [83, 56, 63, 76, 87, 62], 71, 9, 'big'],
+  ['p101-veteran', [84, 94, 78, 92, 80, 89], 86.7, 24, 'big'],
+  ['p133-rookie', [85, 80, 97, 62, 84, 85], 82.7, 18, 'creator'],
+  ['p137-rookie', [82, 90, 65, 88, 74, 69], 80, 15.5, 'big'],
+  ['p156-rookie', [83, 56, 63, 76, 87, 62], 71, 8.5, 'big'],
   ['p180-rookie', [82, 61, 66, 62, 79, 63], 70.1, 7, 'second'],
   ['p188-rookie', [71, 87, 58, 81, 75, 64], 73.8, 10, 'stretch'],
   ['p194-rookie', [82, 56, 61, 52, 89, 64], 68.3, 5.5, 'second'],
@@ -202,4 +202,22 @@ socialRun.social = { followers: 10000000, feed: [], rumorReplies: {} };
 const stars = marketStarFreeAgents(socialRun, []);
 assert.ok(stars.every((p) => personIdOf(p) !== 'p099'), '球市不能出现队内同人版本');
 console.log('✓ 球星来投按人去重');
+// 三处生成公式（v0.29.4）：身价溢价封顶、模拟场均取中点、卡面年龄用真实年龄。
+{
+  const { salaryOf } = await import('../js/sim/ratings.js');
+  const { EDITION_HISTORY } = await import('../js/data/edition-history.js');
+  for (const p of generated) {
+    assert.ok(p.salary - salaryOf(p) <= 4.01, `${p.id} 名气溢价不应超过公式价 +4M`);
+    const h = EDITION_HISTORY[p.id];
+    if (h) assert.equal(p.age, h[3], `${p.id} 卡面年龄应为真实该季年龄`);
+    const b = baseById[p.personId];
+    for (const key of Object.keys(p.r)) {
+      assert.ok(p.r[key] <= b.r[key], `${p.id} ${key} 不应高于本人巅峰`);
+    }
+  }
+  assert.equal(ALL_PLAYERS.find((p) => p.id === 'p002-veteran').stats.ppg, 26.8, '张伯伦暮年模拟场均取中点');
+  assert.equal(ALL_PLAYERS.find((p) => p.id === 'p094-rookie').age, 31, '萨博尼斯新秀卡真实年龄 31 岁');
+  assert.equal(ALL_PLAYERS.find((p) => p.id === 'p048-rookie').salary, 20.5, '伯德新秀身价封顶公式价 +4M');
+}
+console.log('✓ 推演卡身价封顶、模拟场均中点与真实年龄');
 console.log('时期版本检查全部通过');
