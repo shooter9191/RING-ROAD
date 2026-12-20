@@ -2,7 +2,7 @@
 import { $, $$, el, toast, modal, closeModal } from './ui/dom.js';
 import { refreshCover, editManager, confirmNewRun, requireNick } from './ui/cover.js';
 import { ALL_PLAYERS } from './data/player-editions.js';
-import { newRun, loadState, saveState, clearSave, reserveSaveSlot, activateSaveSlot, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, CAP, ROSTER_SIZE } from './state.js';
+import { newRun, loadState, saveState, clearSave, reserveSaveSlot, activateSaveSlot, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, CAP, ROSTER_SIZE, listSaveSlots, loadRecords } from './state.js';
 import { CHALLENGES, CHALLENGE_BY_ID, applyChallenge, dailyChallenge, weeklyChallenge, loadCleared, isUnlocked } from './data/challenges.js';
 import { runOffseason, endDynasty, seedContracts } from './dynasty.js';
 import { loadBoard, fetchDaily } from './ui/online.js';
@@ -39,6 +39,8 @@ import * as socialScreen from './screens/social.js';
 import { ensureBracket } from './screens/bracket.js';
 import { Sfx } from './ui/audio.js';
 import { APP_VERSION } from './data/version.js';
+import { loadUnlocked } from './data/achievements.js';
+import { collectKits } from './data/kit-collection.js';
 
 const SCREENS = {
   team: teamScreen,
@@ -101,6 +103,10 @@ export const App = {
     applyChainLook(name !== 'title');
     if (name === 'title') { refreshCover(); renderRecover(); }
     const mod = SCREENS[name];
+    if (this.state && ['season', 'lineup', 'bracket'].includes(name)) {
+      const { fresh, stored } = collectKits([this.state]);
+      if (fresh.length && stored) toast('球衣入柜 · ' + fresh.map(k => k.name).join('、'), 'good');
+    }
     if (mod && mod.render) mod.render(target, this, payload || {});
     window.scrollTo({ top: 0, behavior: 'instant' });
   },
@@ -547,6 +553,7 @@ function wireTitle() {
 }
 
 function boot() {
+  collectKits(listSaveSlots().map(slot => slot.run), loadRecords(), loadUnlocked());
   refreshCover();
   const verEl = document.getElementById('appVersion');
   if (verEl) verEl.textContent = `v${APP_VERSION}`;

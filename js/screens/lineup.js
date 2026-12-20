@@ -2,6 +2,7 @@
 import { el, toast, modal, closeModal } from '../ui/dom.js';
 import { lighten, darken } from '../ui/cards.js';
 import { createPlayerStage } from '../ui/court-pixel.js';
+import { kitButton } from '../ui/kit-editor.js';
 import { faceIndex } from '../data/virtual-face.js';
 import { playerFace, setSpriteColor } from '../ui/photo.js';
 import { appBar, money, statBar, sectionTitle } from '../ui/chrome.js';
@@ -53,7 +54,9 @@ function mainColumn(run, profile, host, app) {
 
   // 首发
   const s1 = el('section.lu-sec');
-  s1.append(sectionTitle('首发五人', '点位置格换人。每人能打两个位置，放到双位置之外会打折。'));
+  const startersTitle = sectionTitle('首发五人', '点位置格换人。每人能打两个位置，放到双位置之外会打折。');
+  startersTitle.append(kitButton(run));
+  s1.append(startersTitle);
   const starters = el('div.starters');
   POS_ORDER.forEach((slot, i) => {
     const pid = run.lineup.starters[i];

@@ -14,6 +14,7 @@ import { marketSummary } from '../sim/social.js';
 import { currentSeries, recordPlayoffGame, advanceRound } from './bracket.js';
 import { Sfx } from '../ui/audio.js';
 import { paletteOf } from '../data/chain-rewards.js';
+import { matchUniforms } from '../data/uniforms.js';
 import { createPixelCourt } from '../ui/court-pixel.js';
 import { playerFace } from '../ui/photo.js';
 import { replayFinalShot, shotLabel } from '../ui/final-shot.js';
@@ -322,7 +323,6 @@ function paintShell(c) {
   cpHead.append(ctl);
 
   const legend = el('div.cp-legend');
-  legend.style.setProperty('--us', paletteOf(run).primary);
   legend.innerHTML = '<span class="u"><i></i>我们</span><span class="t"><i></i>对手</span>';
   cpHead.append(legend);
   const courtHost = el('div');
@@ -334,7 +334,9 @@ function paintShell(c) {
     tall: window.matchMedia('(max-width: 680px)').matches,
     onDunk: side => showBanner(c, { text: side === 'us' ? '暴扣！' : '对手暴扣', cls: side }),
   });
-  c.court.setColors(paletteOf(run).primary, team.color || '#888', run.team.abbr, team.color2);
+  const uniforms = matchUniforms(run, paletteOf(run), team, sched.home);
+  c.court.setColors(uniforms.us.base, uniforms.them.base, run.team.abbr, team.color2, uniforms);
+  legend.style.setProperty('--us', uniforms.us.base);
   legend.style.setProperty('--them', c.court.state.colors.them);
   // 中圈队标：主场放我方，客场放对手
   c.court.setCenter?.({

@@ -1,6 +1,8 @@
 // 建队：城市 / 队名 / 配色，进盲选之前先把这支球队变成"你的"。
 import { el } from '../ui/dom.js';
-import { jerseySvg, lighten, darken } from '../ui/cards.js';
+import { CUTS, playerUniform } from '../data/uniforms.js';
+import { fittingView } from '../ui/kit-preview.js';
+import { kitButton } from '../ui/kit-editor.js';
 import { applyTeamTheme } from '../ui/theme.js';
 import { CITIES, NICKNAMES, PALETTES } from '../data/league.js';
 import { saveState, CAP, ROSTER_SIZE } from '../state.js';
@@ -17,7 +19,7 @@ export function render(host, app) {
   const head = el('div.ts-head');
   head.append(el('p.eyebrow', { html: '<i></i>01 / 03　创建球队' }));
   head.append(el('h1', { text: '给这支队一个名字' }));
-  head.append(el('p.sub', { text: `工资帽 $${run.baseCap || CAP}M，${ROSTER_SIZE} 个签约席位。选好主场、队名和球衣配色。` }));
+  head.append(el('p.sub', { text: `工资帽 $${run.baseCap || CAP}M，${ROSTER_SIZE} 个签约席位。选好主场、队名和球衣。` }));
   const back = el('button.btn.btn-ghost', { text: '← 返回首页' });
   back.onclick = () => { saveState(run); app.go('title'); };
   head.prepend(back);
@@ -31,7 +33,9 @@ export function render(host, app) {
   stage.append(el('div.ts-glow'));
   const jerseyWrap = el('div.ts-jersey');
   preview.append(stage);
-  stage.append(jerseyWrap);
+  const view = {};
+  const fitting = fittingView(jerseyWrap, view);
+  stage.append(jerseyWrap, fitting.bar);
 
   const info = el('div.ts-info');
   const badge = el('div.ts-badge');
@@ -71,7 +75,7 @@ export function render(host, app) {
   form.append(nameSec);
 
   const colorSec = el('section.ts-sec');
-  colorSec.append(el('h3', { text: '配色' }));
+  colorSec.append(el('h3', { text: '球队配色' }));
   const colorRow = el('div.palettes');
   for (const p of PALETTES) {
     const b = el('button.palette');
@@ -79,7 +83,16 @@ export function render(host, app) {
     b.style.setProperty('--b', p.secondary);
     b.append(el('i'));
     b.append(el('span', { text: p.name }));
-    b.onclick = () => { run.team.palette = p; dropActiveSkin(); sync(); };
+    b.onclick = () => {
+      run.team.palette = p;
+      if (run.team.homeKit) {
+        delete run.team.homeKit.special;
+        delete run.team.homeKit.base;
+        delete run.team.homeKit.trim;
+      }
+      dropActiveSkin();
+      sync();
+    };
     b.dataset.id = p.id;
     colorRow.append(b);
   }
@@ -87,6 +100,23 @@ export function render(host, app) {
   const skinNote = el('p.palette-skin-note', { hidden: true });
   colorSec.append(skinNote);
   form.append(colorSec);
+
+  const kitSec = el('section.ts-sec');
+  const cuts = el('div.ts-cuts');
+  const kitHeading = el('div.kit-heading', {}, [el('h3', { text: '主场球衣' }), kitButton(run, sync, view)]);
+  const kitNote = el('p.ts-note');
+  kitSec.append(kitHeading, cuts, kitNote);
+  for (const [id, name] of CUTS) {
+    const btn = el('button.chip', { text: name });
+    btn.dataset.cut = id;
+    btn.onclick = () => {
+      if (run.team.homeKit) delete run.team.homeKit.special;
+      run.team.uniform = id;
+      sync();
+    };
+    cuts.append(btn);
+  }
+  form.append(kitSec);
 
   // 赛程长度：标准局固定 15 季；短赛程（自选/挑战/每日/每周）写清这局打多久、怎么算成功
   const shortMode = run.shortMode === true || !!run.period;
@@ -129,13 +159,18 @@ export function render(host, app) {
     applyTeamTheme(run);
     stage.dataset.abbr = t.abbr;
     // 预览
-    jerseyWrap.innerHTML = '';
-    jerseyWrap.style.setProperty('--team', pal.primary);
-    jerseyWrap.style.setProperty('--team-lt', lighten(pal.primary, 0.35));
-    jerseyWrap.style.setProperty('--team-dk', darken(pal.primary, 0.45));
-    jerseyWrap.style.setProperty('--team2', pal.secondary);
-    const jw = el('div', { html: jerseySvg(t.abbr) });
-    jerseyWrap.append(jw.firstElementChild);
+    const uniform = playerUniform(t, pal);
+    kitNote.textContent = uniform.special ? '主场正在穿特别版。选择普通版型或更换球队配色会换回自定义。'
+      : (t.awayKit ? '客场已单独设计。' : '客场跟随主场，可在「定制球衣」里单独设计。')
+      + (t.homeKit?.base || t.homeKit?.trim ? '更换球队配色会重设主场底色和滚边。' : '');
+    fitting.update(uniform);
+    for (const btn of cuts.children) {
+      const id = btn.dataset.cut;
+      const active = !uniform.special && uniform.id === id;
+      btn.classList.toggle('is-on', active);
+      btn.setAttribute('aria-pressed', String(active));
+      fitting.sample(btn, playerUniform({ ...t, uniform: id, homeKit: { ...t.homeKit, special: null } }, pal));
+    }
     const circle = el('div.ts-circle');
     circle.style.borderColor = pal.secondary + '44';
     stage.querySelector('.ts-circle')?.remove();

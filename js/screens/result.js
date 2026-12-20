@@ -24,6 +24,8 @@ import {
   recordChainResult, loadChain, CHAIN_REWARDS,
 } from '../data/chain-rewards.js';
 import { openChampionPaper } from '../ui/chain-paper.js';
+import { collectKits, SPECIAL_KITS } from '../data/kit-collection.js';
+import { openEditor } from '../ui/kit-editor.js';
 import { PLAN_BY_ID } from '../data/scouting.js';
 import { planImpactText } from '../sim/settle-game.js';
 import { OFF_TACTICS, DEF_TACTICS } from '../sim/engine.js';
@@ -180,6 +182,13 @@ export function render(host, app) {
     fans.append(el('b', { text: (socialGain.gain > 0 ? '+' : '−') + fmtFans(Math.abs(socialGain.gain)) }));
   }
   wrap.append(fans);
+  const kits = collectKits([run]);
+  const cabinet = el('button.kr-result', { type: 'button' });
+  const names = kits.fresh.map(k => k.name).join('、');
+  cabinet.append(el('b', { text: names && kits.stored ? '新球衣入柜 · ' + names : '特别版球衣 · ' + kits.have.size + '/' + SPECIAL_KITS.length }),
+    el('span', { text:'查看收藏 ›' }));
+  cabinet.onclick = () => openEditor(run, null, true);
+  wrap.append(cabinet);
   if (chainEvents) {
     const rewards = chainResultBlock(chainEvents, app);
     if (newBadge) rewards.querySelector('p').append(' 点亮徽章「' + badge.name + '」。');
