@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import { Sfx } from '../js/ui/audio.js';
 import { createPlay, separatePlayers, spreadTargets } from '../js/ui/court-play.js';
-import { makeOpponent, teamFromSnapshot } from '../js/sim/engine.js';
+import { createGame, makeOpponent, simulateFull, teamFromSnapshot } from '../js/sim/engine.js';
+import { newRun, autoLineup } from '../js/state.js';
+import { teamProfile } from '../js/sim/ratings.js';
+import { LEGEND_TEAMS } from '../js/data/league.js';
 import { PLAY_BOOK } from '../js/ui/playbook.js';
 import { POOL } from '../js/data/players.js';
 import { lookOf } from '../js/data/player-looks.js';
@@ -103,6 +106,75 @@ for (const side of ['us', 'them']) {
   assert.equal(new Set(POOL.map(p => lookOf(p).style.jaw)).size, 3, '小人有三种下颌轮廓');
 }
 console.log('✓ 扣篮音效、罚球线与对手身份');
+
+{
+  const seen = new Set();
+  for (let seed = 1; seed <= 12; seed++) {
+    const run = newRun({ seed });
+    run.roster = ['p127','p074','p099','p062','p025','p082','p047','p114'].map(id => ({ ...POOL.find(p => p.id === id) }));
+    autoLineup(run);
+    const opponent = makeOpponent(LEGEND_TEAMS[seed % LEGEND_TEAMS.length], POOL, seed * 19);
+    const game = simulateFull(createGame({ run, profile: teamProfile(run), opponent, seed }));
+    for (const e of game.highlightEvents) {
+      if (e.sig === '平行救球') assert.equal(e.offensiveBoard, 'p062');
+      if (e.sig) seen.add(e.sig);
+    }
+  }
+  for (const name of ['平行救球', '追身大帽', '超远三分', '天勾']) assert.ok(seen.has(name), name + '进入转播');
+}
+
+for (const side of ['us', 'them']) {
+  const by = side === 'us' ? 'a0' : 'b0';
+  const saver = side === 'us' ? 'a3' : 'b3';
+  for (const sig of ['平行救球', '超远三分', 'Logo Shot', '打板中投', '金鸡独立', '死亡之扣', '霸王步']) {
+    const { shoot, tick, state, player } = court(30);
+    const save = sig === '平行救球';
+    const deep = ['超远三分', 'Logo Shot'].includes(sig);
+    shoot({ side, by, sig, pts: deep ? 3 : 2, made: !save, offensiveBoard: save ? saver : null });
+    let shown = false;
+    for (let i = 0; i < 360; i++) {
+      tick();
+      if (state.ball) assert.ok(Number.isFinite(state.ball.x + state.ball.y), sig);
+      if (save) shown ||= Math.abs(player(saver).pose.rot) > 1.4 && state.ball?.groundY > 336;
+      else if (deep) shown ||= state.shot?.from && Math.abs(state.shot.from[0] - 320) < 42 && state.shot.rise > 70;
+      else if (sig === '打板中投') shown ||= state.shot?.kind === 'jump' && Math.abs(state.ball?.x - 320) > 270;
+      else if (sig === '金鸡独立') shown ||= player(by).pose.lean < -0.22 && player(by).pose.footR[1] < -20;
+      else shown ||= state.shot?.kind === 'dunk' && state.shot.from;
+      if (shown) break;
+    }
+    assert.ok(shown, side + ' ' + sig);
+  }
+}
+console.log('✓ 招牌技事件、镜像出手、打板和飞身救球');
+
+for (const sig of ['不看人传球', '约老师', '手套', '追梦指挥', '摇手指', '大本钟', '追身大帽']) {
+  const { directSeq, tick, state, player, cancelPlay } = court(30);
+  const pass = ['不看人传球', '约老师'].includes(sig);
+  const steal = ['手套', '追梦指挥'].includes(sig);
+  const seq = { side: 'us', handler: 'a0', shooter: 'a1', sig, endPeriod: true,
+    stealerId: steal ? 'b4' : null, steps: steal ? [{ type: 'pass', from: 'a0', to: 'a1' }, { type: 'to', by: 'a1' }] : [] };
+  directSeq(seq, steal ? null : { side: 'us', by: 'a1', pts: 2, made: pass, sig, passerId: pass ? 'a3' : null,
+    blocked: !pass, blocker: 'b4', sigDefender: pass ? null : 'b4', endPeriod: true }, { quick: true });
+  let seen = false;
+  for (let i = 0; i < 360; i++) {
+    tick();
+    if (pass && state.pass?.t > 0.3) {
+      const p = player('a3');
+      assert.equal(state.pass.from, p, '使用实际助攻人');
+      seen ||= sig === '约老师' ? p.pose.handR[1] < -80 : Math.abs(p.pose.headDx) > 3;
+    } else if (steal) seen ||= !!player('b4').steal;
+    else if (sig === '追身大帽') seen ||= state.shot?.from && state.shot.def === player('b4') && state.shot.to[0] > 584;
+    else if (state.loose) {
+      const p = player('b4').pose;
+      seen ||= sig === '摇手指' ? p.finger != null : p.handL[0] < -35 && p.handR[0] > 35;
+    }
+    if (seen) break;
+  }
+  assert.ok(seen, sig + '由事件指定球员完成');
+  cancelPlay();
+  tick();
+  assert.ok(!state.pass && !player('b4').reaction && !player('b4').steal, '跳过后清除招牌动作');
+}
 
 {
   const { state, tick, update, directSeq, player } = court(30);

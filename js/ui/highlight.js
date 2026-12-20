@@ -15,6 +15,7 @@ export function pickHighlights(g) {
 
   const weight = ({ e }) => {
     let n = 0;
+    if (e.sig) n += 10;
     if (e.kind === 'make') n += 4 + (e.pts >= 3 ? 3 : 0);
     if (e.kind === 'ft') n += 1;
     if (e.kind === 'to') n += 2;
@@ -171,8 +172,10 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
       side: e.side,
       by: e.by,
       made: e.kind === 'make' || (e.kind === 'ft' && e.pts > 0),
-      pts: e.pts || (e.kind === 'ft' ? 1 : 2),
-      blocked: /盖掉/.test(e.text || ''),
+      pts: e.pts || e.attempt || (e.kind === 'ft' ? 1 : 2),
+      blocked: !!e.blocked || /盖掉/.test(e.text || ''),
+      sig: e.sig, sigDefender: e.sigDefender, passerId: e.passerId,
+      blocker: e.blocker, offensiveBoard: e.offensiveBoard,
       ft: e.kind === 'ft',
     };
     if (g.rosters && g.rosters.us && g.rosters.them) {
@@ -180,7 +183,8 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
       court.update({ us: fiveAtEvent('us', e), them: fiveAtEvent('them', e), stamina: {} });
     }
     let running = false;
-    if (e.seq) running = court.directSeq(e.seq, shot, { quick: true });
+    if (e.seq && e.stealerId && e.sig) running = court.directSeq({ ...e.seq, sig: e.sig, stealerId: e.stealerId }, shot, { quick: true });
+    else if (e.seq) running = court.directSeq(e.seq, shot, { quick: true });
     if (!running) {
       if (e.kind === 'to') {
         court.setPossession(e.side);
@@ -195,7 +199,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
     const waitDone = () => {
       if (stopped || finished) return;
       const s = court.state || {};
-      const busy = !!(s.director || s.shot || s.pass || (s.queue && s.queue.length));
+      const busy = !!(s.director || s.shot || s.pass || s.loose?.save || s.loose?.reaction || (s.queue && s.queue.length));
       if (busy) { timers.push(setTimeout(waitDone, 80)); return; }
       runPlay(i + 1);
     };
