@@ -24,7 +24,7 @@ function isActiveInPool(run, p) {
   return d <= season && season <= u;
 }
 
-/** 把历史球员变成有市场年龄/合同的可交易对象。85+ 即战力老将，其余是可塑年轻人。 */
+/** 把历史球员变成有市场年龄/合同的可交易对象。明确的新秀和末期卡按时期；其余仍按原市场规则。 */
 export function marketPlayer(run, p) {
   const r = { ...p.r };
   const overall = Math.round(overallOf(r) * 10) / 10;

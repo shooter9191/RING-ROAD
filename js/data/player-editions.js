@@ -290,9 +290,42 @@ function scaleStat(v, factor) {
   return Math.round(v * factor * 10) / 10;
 }
 
+// 真人分时期标定：历史场均用于参考，不直接换算游戏能力。
+const EDITION_RATING_OVERRIDES = {
+  "p002-rookie": { off: 92, def: 88, play: 73, reb: 97, phys: 96, clutch: 79 }, // 新秀 MVP：内线主攻
+  "p004-rookie": { off: 88, def: 79, play: 95, reb: 78, phys: 92, clutch: 85 }, // 保留组织后卫
+  "p004-veteran": { off: 89, def: 80, play: 96, reb: 76, phys: 82, clutch: 95 }, // 暮年主攻改组织，维持总评
+  "p012-rookie": { off: 69, def: 83, play: 72, reb: 98, phys: 90, clutch: 76 }, // 新秀 MVP 的篮板
+  "p023-veteran": { off: 82, def: 65, play: 66, reb: 68, phys: 71, clutch: 79 }, // 末年仍有 19.2 分，改副攻
+  "p025-rookie": { off: 94, def: 91, play: 76, reb: 96, phys: 96, clutch: 84 },
+  "p025-veteran": { off: 87, def: 87, play: 75, reb: 86, phys: 77, clutch: 90 },
+  "p028-rookie": { off: 77, def: 88, play: 77, reb: 94, phys: 67, clutch: 75 }, // 新秀护框及篮板
+  "p040-rookie": { off: 84, def: 54, play: 66, reb: 54, phys: 72, clutch: 72 }, // 新秀主力得分手，改副攻
+  "p047-rookie": { off: 89, def: 79, play: 95, reb: 82, phys: 96, clutch: 87 },
+  "p047-veteran": { off: 89, def: 85, play: 99, reb: 86, phys: 88, clutch: 99 }, // 暮年保留组织，不调位置
+  "p049-rookie": { off: 83, def: 92, play: 70, reb: 94, phys: 90, clutch: 78 }, // 新秀最佳防守二阵与护框
+  "p054-rookie": { off: 81, def: 87, play: 63, reb: 89, phys: 88, clutch: 73 }, // 新秀内线防守
+  "p076-rookie": { off: 89, def: 92, play: 69, reb: 95, phys: 92, clutch: 77 },
+  "p081-rookie": { off: 79, def: 91, play: 57, reb: 90, phys: 83, clutch: 71 }, // 护框与篮板
+  "p082-rookie": { off: 70, def: 97, play: 60, reb: 95, phys: 90, clutch: 65 }, // 新秀场均 3 帽，护框与篮板
+  "p083-rookie": { off: 76, def: 83, play: 77, reb: 83, phys: 81, clutch: 63 }, // 新秀策应与护框
+  "p088-rookie": { off: 83, def: 69, play: 69, reb: 56, phys: 83, clutch: 77 }, // 新秀得分手，改副攻
+  "p096-rookie": { off: 67, def: 64, play: 90, reb: 61, phys: 79, clutch: 69 }, // 组织而非蓝领
+  "p101-rookie": { off: 90, def: 95, play: 77, reb: 96, phys: 94, clutch: 85 },
+  "p101-veteran": { off: 84, def: 94, play: 78, reb: 92, phys: 80, clutch: 89 }, // 暮年从进攻与体能转移到防守
+  "p133-rookie": { off: 85, def: 80, play: 97, reb: 62, phys: 84, clutch: 85 }, // 新秀组织，保留身价档
+  "p137-rookie": { off: 82, def: 90, play: 65, reb: 88, phys: 74, clutch: 69 }, // 新秀短样本仅补护框
+  "p156-rookie": { off: 83, def: 56, play: 63, reb: 76, phys: 87, clutch: 62 }, // 短样本只补内线终结
+  "p180-rookie": { off: 82, def: 61, play: 66, reb: 62, phys: 79, clutch: 63 }, // 新秀主力得分手，改副攻
+  "p184-rookie": { off: 75, def: 89, play: 62, reb: 87, phys: 84, clutch: 66 }, // 护框，保留空间型角色
+  "p188-rookie": { off: 71, def: 87, play: 58, reb: 81, phys: 75, clutch: 64 }, // 空间型中锋补护框
+  "p194-rookie": { off: 82, def: 56, play: 61, reb: 52, phys: 89, clutch: 64 }, // 新秀主力得分手，改副攻
+};
+
 // 其余球员补齐新秀/暮年两张推演卡；巅峰卡仍是现有基础卡或手写时期卡。
 function generatedCard(base, kind, team, age) {
   const rookie = kind === 'rookie';
+  const id = `${base.id}-${rookie ? 'rookie' : 'veteran'}`;
   const jitter = (hashOf(`${base.id}-${kind}`) % 5) - 2;
   const d = rookie
     ? { off: 10, def: 12, play: 9, reb: 4, phys: 2, clutch: 12 }
@@ -304,6 +337,9 @@ function generatedCard(base, kind, team, age) {
     : { ppg: 0.8, rpg: 0.9, apg: 0.9, spg: 0.85, bpg: 0.85 };
   const stats = {};
   for (const key of Object.keys(factor)) stats[key] = scaleStat(base.stats?.[key] || 0, factor[key]);
+  // 盲选身价沿用原档位与出卡分布；常规球市估价仍读取实战能力。
+  const originalOverall = calcOverall(r);
+  Object.assign(r, EDITION_RATING_OVERRIDES[id]);
   const overall = calcOverall(r);
   const label = rookie ? '新秀时期（推演）' : '暮年时期（推演）';
   const short = rookie ? '新秀（推演）' : '暮年（推演）';
@@ -316,7 +352,6 @@ function generatedCard(base, kind, team, age) {
     rookie ? `生涯首站：${where}` : `生涯末站：${where}`,
     '能力/数据按年龄曲线推演，非逐季实测',
   ];
-  const id = `${base.id}-${rookie ? 'rookie' : 'veteran'}`;
   return {
     ...base,
     id,
@@ -330,7 +365,7 @@ function generatedCard(base, kind, team, age) {
     r,
     traits: [...(base.traits || [])],
     blurb: intro,
-    salary: Math.max(1, Math.round(base.salary * (overall / (base.overall || overall)) * 2) / 2),
+    salary: Math.max(1, Math.round(base.salary * (originalOverall / (base.overall || originalOverall)) * 2) / 2),
     overall,
     edition: {
       id, personId: base.id, kind, estimated: true,

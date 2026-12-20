@@ -65,16 +65,23 @@ export function youngAgeOf(p) {
   return Math.max(18, Math.min(24, base));
 }
 
-/** 交易市场的即战力老将：85+ 才启用，年龄固定由球员身份决定，刷新市场不会变。 */
+/** 交易市场的老将年龄由卡牌身份决定，刷新市场不会改变。 */
 export function veteranAgeOf(p) {
   return 30 + (hashStr(`${p.id || p.en || p.cn}:veteran`) % 4);
 }
 
 export function isVeteranTarget(p) {
+  if (p.edition?.kind === 'rookie') return false;
+  if (p.edition?.kind === 'veteran') return true;
+  // 基础卡与没有明确阶段标记的手写版本保持原规则。
   return (p.overall ?? overallOf(p.r)) >= 85;
 }
 
 export function marketAgeOf(p) {
+  if (p.edition?.kind === 'rookie') {
+    const age = p.edition.age;
+    return Number.isFinite(age) ? Math.max(18, Math.min(24, Math.round(age))) : 20;
+  }
   return isVeteranTarget(p) ? veteranAgeOf(p) : youngAgeOf(p);
 }
 
