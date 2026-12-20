@@ -1,6 +1,9 @@
 // 多存档槽：查看、切换、删除；满槽开新局时也在这里选要覆盖的旧档。
 import { el, modal, closeModal, toast } from './dom.js';
-import { listSaveSlots, deleteSaveSlot, SAVE_SLOT_IDS, SAVE_SLOT_LIMIT } from '../state.js';
+import {
+  listSaveSlots, deleteSaveSlot, SAVE_SLOT_IDS, SAVE_SLOT_LIMIT,
+  exportSaveData, parseSaveExport, importSaveData,
+} from '../state.js';
 import { runKind, runLabel } from '../data/challenges.js';
 import { paletteOf } from '../data/chain-rewards.js';
 
@@ -94,6 +97,61 @@ export function openSaveSlots(opts = {}) {
     });
   };
 
+  const doExport = () => {
+    const data = exportSaveData();
+    const occupied = data.slots.filter((s) => s.run).length;
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const name = `ring-road-saves-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const a = el('a', { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast(occupied ? `已导出 ${occupied} 个存档，收好这个文件就能换设备恢复` : '已导出（当前没有存档，文件里是 6 个空槽）');
+  };
+
+  const askImport = (parsed) => {
+    const when = parsed.exportedAt ? `文件导出于 ${parsed.exportedAt.slice(0, 10)}。` : '';
+    modal({
+      title: '导入存档？',
+      body: el('p', {
+        text: `${when}文件里有 ${parsed.imported} 个存档。导入会整体替换当前全部 ${SAVE_SLOT_LIMIT} 个槽位`
+          + (parsed.overwritten ? `，现在的 ${parsed.overwritten} 个存档会被覆盖或清空，` : '，')
+          + '确认后不能撤销。建议先导出一份当前存档再导入。',
+      }),
+      actions: [
+        { label: '先不导入', onClick: () => setTimeout(() => openSaveSlots(opts), 0) },
+        {
+          label: '确认导入', kind: 'btn-outline saves-danger',
+          onClick: () => {
+            const res = importSaveData(parsed.payload);
+            if (res.ok) { toast(`已导入 ${res.imported} 个存档`); onChanged?.(); }
+            else toast(res.error || '导入失败，现有存档没有动', 'bad');
+            setTimeout(() => openSaveSlots(opts), 0);
+          },
+        },
+      ],
+    });
+  };
+
+  const pickImportFile = () => {
+    const input = el('input', { type: 'file', accept: '.json,application/json', class: 'saves-file-input', 'aria-hidden': 'true', tabindex: '-1' });
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      input.remove();
+      if (!file) return;
+      let text;
+      try { text = await file.text(); } catch (e) { toast('读不到这个文件，现有存档没有动', 'bad'); return; }
+      const parsed = parseSaveExport(text);
+      if (!parsed.ok) { toast(parsed.error, 'bad'); return; }
+      askImport(parsed);
+    };
+    document.body.append(input);
+    input.click();
+  };
+
   const paint = () => {
     const entries = listSaveSlots();
     const byId = new Map(entries.map((e) => [e.id, e]));
@@ -152,7 +210,14 @@ export function openSaveSlots(opts = {}) {
       grid.append(card);
     });
     body.append(grid);
-    if (!replaceMode) body.append(el('p.saves-footnote', { text: '每次行动都会自动保存。当前存档左上角标有金印；切换槽位不会丢失原进度。' }));
+    if (!replaceMode) {
+      const exportBtn = el('button', { type: 'button', class: 'slot-btn saves-transfer-btn', text: '导出存档' });
+      exportBtn.onclick = doExport;
+      const importBtn = el('button', { type: 'button', class: 'slot-btn saves-transfer-btn', text: '导入存档' });
+      importBtn.onclick = pickImportFile;
+      body.append(el('div.saves-transfer', {}, [exportBtn, importBtn]));
+      body.append(el('p.saves-footnote', { text: '每次行动都会自动保存。当前存档左上角标有金印；切换槽位不会丢失原进度。导出会把全部 6 个槽打包成一个文件，换手机或清缓存前先导出备份，之后用导入恢复。' }));
+    }
   };
 
   paint();

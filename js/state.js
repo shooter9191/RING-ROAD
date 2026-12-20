@@ -527,6 +527,123 @@ export function clearSave() {
   try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }
 }
 
+/* ---------------------------------------------------------- 存档导出/导入 */
+
+// 导出文件格式：全部 6 槽打包（空槽 run 为 null 如实记录），带简单校验和防文件损坏。
+export const SAVE_EXPORT_FORMAT = 'ring-road-saves';
+export const SAVE_EXPORT_FORMAT_VERSION = 1;
+
+function saveChecksum(activeId, slots) {
+  const text = JSON.stringify({ activeId, slots });
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+/** 把当前全部 6 个槽打包成可下载的导出对象（深拷贝，改它不影响存档）。 */
+export function exportSaveData() {
+  const data = readSaves();
+  const byId = new Map(data.slots.map((e) => [e.id, e]));
+  const slots = SAVE_SLOT_IDS.map((id) => {
+    const entry = byId.get(id);
+    return entry
+      ? { id, updatedAt: entry.updatedAt || 0, run: JSON.parse(JSON.stringify(entry.run)) }
+      : { id, updatedAt: null, run: null };
+  });
+  const activeId = slots.some((s) => s.id === data.activeId && s.run) ? data.activeId : null;
+  return {
+    format: SAVE_EXPORT_FORMAT,
+    formatVersion: SAVE_EXPORT_FORMAT_VERSION,
+    exportedAt: new Date().toISOString(),
+    activeId,
+    slots,
+    checksum: saveChecksum(activeId, slots),
+  };
+}
+
+/**
+ * 只校验不写入：解析导出文件文本，返回 { ok, error?, payload?, imported, overwritten }。
+ * 任一槽结构不对就整份拒绝，绝不部分导入。校验口径与读档共用 validRun。
+ */
+export function parseSaveExport(text) {
+  let data;
+  try { data = JSON.parse(text); } catch (e) { return { ok: false, error: '文件不是有效的 JSON，导入已取消，现有存档没有动。' }; }
+  if (!data || typeof data !== 'object' || data.format !== SAVE_EXPORT_FORMAT) {
+    return { ok: false, error: '这不是《冠军之路》的存档文件，导入已取消，现有存档没有动。' };
+  }
+  if (data.formatVersion !== SAVE_EXPORT_FORMAT_VERSION) {
+    return { ok: false, error: '存档文件版本对不上（可能来自更新的游戏版本），导入已取消，现有存档没有动。' };
+  }
+  if (!Array.isArray(data.slots) || data.slots.length > SAVE_SLOT_LIMIT) {
+    return { ok: false, error: '存档文件里的槽位数据不完整，导入已取消，现有存档没有动。' };
+  }
+  const seen = new Set();
+  const slots = [];
+  for (const s of data.slots) {
+    if (!s || typeof s !== 'object' || !SAVE_SLOT_IDS.includes(s.id) || seen.has(s.id)) {
+      return { ok: false, error: '存档文件里的槽位编号不对，导入已取消，现有存档没有动。' };
+    }
+    seen.add(s.id);
+    if (s.run === null || s.run === undefined) {
+      slots.push({ id: s.id, updatedAt: null, run: null });
+      continue;
+    }
+    if (!validRun(s.run)) {
+      return { ok: false, error: `存档文件里 ${s.id} 槽的数据损坏，导入已取消，现有存档没有动。` };
+    }
+    const run = JSON.parse(JSON.stringify(s.run));
+    run.slotId = s.id;
+    slots.push({ id: s.id, updatedAt: Number.isFinite(s.updatedAt) ? s.updatedAt : 0, run });
+  }
+  // 缺失的槽按空槽处理，补齐 6 槽再验校验和（导出文件恒为 6 槽）。
+  for (const id of SAVE_SLOT_IDS) {
+    if (!seen.has(id)) slots.push({ id, updatedAt: null, run: null });
+  }
+  slots.sort((a, b) => SAVE_SLOT_IDS.indexOf(a.id) - SAVE_SLOT_IDS.indexOf(b.id));
+  const occupied = slots.filter((s) => s.run);
+  const activeId = occupied.some((s) => s.id === data.activeId) ? data.activeId : (occupied[0]?.id || null);
+  if (typeof data.checksum !== 'string' || data.checksum !== saveChecksum(data.activeId ?? null, data.slots.length === SAVE_SLOT_LIMIT
+    ? SAVE_SLOT_IDS.map((id) => data.slots.find((s) => s.id === id))
+    : slots)) {
+    return { ok: false, error: '存档文件校验和对不上，文件可能损坏或被改过，导入已取消，现有存档没有动。' };
+  }
+  const current = readSaves();
+  return {
+    ok: true,
+    exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : '',
+    imported: occupied.length,
+    overwritten: current.slots.length,
+    payload: { activeId, slots: occupied.map((s) => ({ id: s.id, updatedAt: s.updatedAt || 0, run: s.run })) },
+  };
+}
+
+/** 写入 parseSaveExport 校验通过的 payload，整体替换 6 槽；写失败时原存档保持不变。 */
+export function importSaveData(payload) {
+  if (!payload || !Array.isArray(payload.slots)) return { ok: false, error: '没有可导入的存档数据。' };
+  for (const s of payload.slots) {
+    if (!s || !SAVE_SLOT_IDS.includes(s.id) || !validRun(s.run)) {
+      return { ok: false, error: '存档数据校验没通过，导入已取消，现有存档没有动。' };
+    }
+  }
+  const slots = payload.slots
+    .map((s) => {
+      const run = JSON.parse(JSON.stringify(s.run));
+      run.slotId = s.id;
+      return { id: s.id, updatedAt: Number.isFinite(s.updatedAt) ? s.updatedAt : Date.now(), run };
+    })
+    .sort((a, b) => SAVE_SLOT_IDS.indexOf(a.id) - SAVE_SLOT_IDS.indexOf(b.id));
+  const activeId = slots.some((s) => s.id === payload.activeId) ? payload.activeId : (slots[0]?.id || null);
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 2, activeId, slots }));
+  } catch (e) {
+    return { ok: false, error: '写入失败，请检查浏览器存储空间，现有存档没有动。' };
+  }
+  return { ok: true, imported: slots.length, activeId };
+}
+
 /* ------------------------------------------------------------------ 数据统计 */
 
 const STAT_FIELDS = ['pts', 'reb', 'ast', 'stl', 'blk', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'sec'];
