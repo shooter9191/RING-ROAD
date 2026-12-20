@@ -19,3 +19,25 @@ export const SIGNATURES = {
 };
 
 export const signatureOf = (p) => (p && SIGNATURES[p.personId || p.id]) || null;
+
+// 第二批（凑满 30 个招牌技）
+Object.assign(SIGNATURES, {
+  p128: { key: 'kd_pullup', name: '无解干拔', line: '杜兰特无解干拔，包夹也罩不住' },
+  p132: { key: 'stepback', name: '后撤步', line: '哈登后撤步三分，防守人只能目送' },
+  p145: { key: 'kyrie_layup', name: '滞空拉杆', line: '欧文滞空拉杆，空中换手上篮' },
+  p104: { key: 'wade_step', name: '迷踪步', line: '韦德迷踪步突破，杀进内线造杀伤' },
+  p115: { key: 'eurostep', name: '蛇形突破', line: '吉诺比利蛇形突破，欧洲步过人' },
+  p107: { key: 'tmac_streak', name: '干拔连珠', line: '麦迪干拔连珠，手热得发烫' },
+  p119: { key: 'carter_dunk', name: '死亡之扣', line: '卡特死亡之扣，全场沸腾' },
+  p118: { key: 'yao_spin', name: '上海舞步', line: '姚明上海舞步，低位转身勾手' },
+  p139: { key: 'logo_shot', name: 'Logo Shot', line: '利拉德 Logo Shot，超远距离出手' },
+  p109: { key: 'ray_three', name: '君子剑', line: '雷·阿伦君子剑，接球三分出手' },
+  p131: { key: 'kawhi_lock', name: '死亡缠绕', line: '伦纳德死亡缠绕，核心被锁死了' },
+  p099: { key: 'chase_block', name: '追身大帽', line: '詹姆斯追身大帽，把球钉在篮板上' },
+  p001: { key: 'russell_wall', name: '指环王', line: '拉塞尔坐镇禁区，第四节谁也别想进来' },
+  p114: { key: 'bigben', name: '大本钟', line: '大本钟敲响，禁区是禁飞区' },
+  p102: { key: 'kg_roar', name: '狼王怒吼', line: '加内特狼王怒吼，全队气势拉满' },
+  p143: { key: 'draymond_cmd', name: '追梦指挥', line: '追梦指挥防守轮转，球被断了' },
+  p047: { key: 'magic_pass', name: '不看人传球', line: '魔术师不看人传球，队友轻松得分' },
+  p129: { key: 'jokic_hub', name: '约老师', line: '约老师高位策应，传球像手术刀' },
+});
