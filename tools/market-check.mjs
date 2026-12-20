@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { POOL } from '../js/data/players.js';
+import { ALL_BY_ID } from '../js/data/player-editions.js';
 import { newRun, buildSchedule, autoLineup, simulateStandings } from '../js/state.js';
 import { seedContracts, runOffseason, signPlayer, startNextSeason } from '../js/dynasty.js';
 import { makeFreeAgents, makeRookieClass } from '../js/data/rookies.js';
@@ -11,7 +12,7 @@ import {
   ensureTrades, spendTrade, tradesLeft, tradeLimitReached, TRADE_LIMIT, repairInitialContracts,
 } from '../js/sim/market.js';
 import {
-  ensureLeagueRosters, buildOffers, evaluateTrade, executeTrade, ownedPicks, AI_MARKUP,
+  ensureLeagueRosters, buildOffers, evaluateTrade, executeTrade, ownedPicks, marketPlayer, AI_MARKUP,
 } from '../js/sim/trade-market.js';
 import {
   ensurePickAssets, draftOrder, initDraftState, advanceDraft, userDraftSlot, userPicksLeft, recordDraftPick,
@@ -59,14 +60,38 @@ console.log('年龄与成长');
   autoLineup(seed); buildSchedule(seed); seedContracts(seed);
   assert.ok(seed.roster.every((p) => p.age <= 24), '盲选得到的年轻人封顶 24 岁');
   assert.ok(seed.roster.some((p) => p.age === 24) && seed.roster.some((p) => p.age < 24), '高能力接近上限，低能力更年轻');
+  const robinson = ALL_BY_ID['p076-rookie'];
+  const kareem = ALL_BY_ID['p025-veteran'];
+  for (const p of [robinson, kareem, ALL_BY_ID['p004-rookie']]) {
+    const age = marketAgeOf(p);
+    const kind = p.edition.kind;
+    assert.ok(kind === 'rookie' ? age >= 18 && age <= 24 : age >= 30 && age <= 33,
+      `${p.id} 的交易年龄应由时期确定，实际为 ${age}`);
+    for (const overall of [74, 84.9, 85, 95]) {
+      assert.equal(marketAgeOf({ ...p, overall }), age, `${p.id} 不随总评跨档跳年龄`);
+    }
+    const offered = marketPlayer(seed, p);
+    assert.equal(offered.age, age, '实际交易名单使用相同的年龄');
+    assert.equal(offered.contract, kind === 'rookie' ? 3 : 2);
+  }
+  const savedMarketPlayer = { ...marketPlayer(seed, robinson), age: 27 };
+  const savedRosterPlayer = { ...robinson, r: { ...robinson.r }, age: 28, price: 10, contract: 2 };
+  const savedRun = newRun({ seed: 39 });
+  savedRun.roster = [savedRosterPlayer];
+  seedContracts(savedRun);
+  const savedRosters = ensureLeagueRosters(savedRun);
+  Object.values(savedRosters)[0].push(savedMarketPlayer);
+  assert.equal(savedRun.roster[0].age, 28, '已签入的旧档球员年龄不重算');
+  assert.ok(Object.values(ensureLeagueRosters(savedRun)).flat().some((p) => p === savedMarketPlayer && p.age === 27),
+    '旧档已存在的对手名单不按新规则重算年龄');
   const rosters = ensureLeagueRosters(seed);
   const listed = Object.values(rosters).flat();
-  assert.ok(listed.every((p) => p.age <= 24 || (p.overall >= 85 && p.age >= 30)));
+  assert.ok(listed.every((p) => p.age <= 24 || (p.age >= 30 && (p.edition?.kind === 'veteran' || (p.edition?.kind !== 'rookie' && p.overall >= 85)))));
   assert.ok(listed.some((p) => p.overall >= 85 && p.age >= 30), '交易核心里有三十多岁即战力');
   assert.ok(listed.filter((p) => p.age <= 24).every((p) => marketAgeOf(p) === p.age));
-  const vet = listed.find((p) => p.overall >= 85);
+  const vet = listed.find((p) => p.overall >= 85 && !p.edition?.kind);
   assert.equal(marketAgeOf(vet), veteranAgeOf(vet));
-  console.log('  ✓ 盲选/新秀/自由市场 ≤24 岁；低能力更年轻；85+ 交易老将 30–33 岁');
+  console.log('  ✓ 盲选/新秀/自由市场 ≤24 岁；低能力更年轻；有时期标签按时期；未标记的 85+ 交易老将仍 30–33 岁');
 }
 
 console.log('盲选合同与第二季续约');

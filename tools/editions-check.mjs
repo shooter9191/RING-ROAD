@@ -55,6 +55,60 @@ for (const p of generated) {
 }
 console.log(`✓ 全部球员时期卡：202 人 × 3 张，含 ${generated.length} 张推演卡`);
 
+// 五张真人卡只校准比赛六维；盲选身价仍沿用原价。
+const { overallOf } = await import('../js/sim/ratings.js');
+for (const [id, attack, defense, rebound, overall, salary] of [
+  ['p025-rookie', 94, 91, 96, 90.2, 31],
+  ['p101-rookie', 90, 95, 96, 90, 30],
+  ['p076-rookie', 89, 92, 95, 86.6, 23.5],
+  ['p047-rookie', 89, 79, 82, 87.1, 30.5],
+  ['p025-veteran', 87, 87, 86, 84.7, 31.5],
+]) {
+  const p = ALL_PLAYERS.find((card) => card.id === id);
+  assert.deepEqual([p.r.off, p.r.def, p.r.reb], [attack, defense, rebound], id);
+  assert.equal(p.overall, overall);
+  assert.equal(Math.round(overallOf(p.r) * 10) / 10, overall);
+  assert.equal(p.salary, salary);
+}
+assert.equal(ALL_PLAYERS.find((p) => p.id === 'p100-rookie').overall, 85.3);
+console.log('✓ 五张真人时期卡的总评与盲选身价边界');
+
+// 核对新增调校的六维、实际角色和盲选价格。
+const { attackRoleOf } = await import('../js/sim/roles.js');
+for (const [id, ratings, overall, salary, role] of [
+  ['p096-rookie', [67, 64, 90, 61, 79, 69], 70.1, 5.5, 'creator'],
+  ['p081-rookie', [79, 91, 57, 90, 83, 71], 79.7, 15.5, 'big'],
+  ['p184-rookie', [75, 89, 62, 87, 84, 66], 77.8, 15, 'stretch'],
+  ['p004-rookie', [88, 79, 95, 78, 92, 85], 85.7, 28, 'creator'],
+  ['p002-rookie', [92, 88, 73, 97, 96, 79], 88, 30.5, 'star'],
+  ['p004-veteran', [89, 80, 96, 76, 82, 95], 86.3, 29, 'creator'],
+  ['p012-rookie', [69, 83, 72, 98, 90, 76], 78.9, 19.5, 'big'],
+  ['p023-veteran', [82, 65, 66, 68, 71, 79], 72.8, 10, 'second'],
+  ['p028-rookie', [77, 88, 77, 94, 67, 75], 80.3, 20, 'big'],
+  ['p040-rookie', [84, 54, 66, 54, 72, 72], 68.5, 7, 'second'],
+  ['p047-veteran', [89, 85, 99, 86, 88, 99], 90.1, 32, 'creator'],
+  ['p049-rookie', [83, 92, 70, 94, 90, 78], 84.8, 28, 'big'],
+  ['p054-rookie', [81, 87, 63, 89, 88, 73], 80.7, 19, 'big'],
+  ['p082-rookie', [70, 97, 60, 95, 90, 65], 79.3, 15.5, 'big'],
+  ['p083-rookie', [76, 83, 77, 83, 81, 63], 77.5, 12, 'big'],
+  ['p088-rookie', [83, 69, 69, 56, 83, 77], 74.1, 10, 'second'],
+  ['p101-veteran', [84, 94, 78, 92, 80, 89], 86.7, 30.5, 'big'],
+  ['p133-rookie', [85, 80, 97, 62, 84, 85], 82.7, 20, 'creator'],
+  ['p137-rookie', [82, 90, 65, 88, 74, 69], 80, 19, 'big'],
+  ['p156-rookie', [83, 56, 63, 76, 87, 62], 71, 9, 'big'],
+  ['p180-rookie', [82, 61, 66, 62, 79, 63], 70.1, 7, 'second'],
+  ['p188-rookie', [71, 87, 58, 81, 75, 64], 73.8, 10, 'stretch'],
+  ['p194-rookie', [82, 56, 61, 52, 89, 64], 68.3, 5.5, 'second'],
+]) {
+  const p = ALL_PLAYERS.find((card) => card.id === id);
+  assert.deepEqual(['off', 'def', 'play', 'reb', 'phys', 'clutch'].map((key) => p.r[key]), ratings, id);
+  assert.equal(p.overall, overall, id);
+  assert.equal(Math.round(overallOf(p.r) * 10) / 10, overall, id);
+  assert.equal(p.salary, salary, id);
+  assert.equal(attackRoleOf(p).key, role, id);
+}
+console.log('✓ 新增时期卡调校的角色与盲选身价');
+
 // 选秀：同一次选秀和已选名单里不出现同一个人的两个版本。
 let picks = 0;
 for (const seed of [11, 22, 33, 44, 55, 66, 77, 88]) {
