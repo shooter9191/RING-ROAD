@@ -11,7 +11,7 @@ for (const g of groups) {
 }
 for (const g of groups) assert.ok(g.items.every((u) => u.date === g.date && u.title && u.summary && Array.isArray(u.details)), g.date + ' 当天字段完整');
 const today = groups[0];
-assert.equal(today.date, '2026-12-20');
+assert.equal(today.date, '2026-12-21');
 assert.ok(today.items.length >= 1);
 const later = { ...UPDATES[0], title: '插到后面仍归今天' };
 const otherDay = { ...UPDATES[0], date: '2000-01-01', title: '另一天' };

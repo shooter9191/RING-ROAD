@@ -41,3 +41,26 @@ Object.assign(SIGNATURES, {
   p047: { key: 'magic_pass', name: '不看人传球', line: '魔术师不看人传球，队友轻松得分' },
   p129: { key: 'jokic_hub', name: '约老师', line: '约老师高位策应，传球像手术刀' },
 });
+
+// 第三批（补最强一批：张伯伦/伯德/奥斯卡/欧文/韦斯特/马龙等 18 人；
+// 像素演出待 GPT 接手，本批先上数值、触发与横幅/战报文字）
+Object.assign(SIGNATURES, {
+  p002: { key: 'wilt_hundred', name: '百分先生', line: '张伯伦低位碾进去，百分先生还要加罚' },
+  p048: { key: 'bird_talk', name: '大鸟垃圾话', line: '伯德先喷一句垃圾话，再把三分投进' },
+  p004: { key: 'oscar_engine', name: '三双引擎', line: '奥斯卡三双引擎轰起来，全队都跟着顺' },
+  p026: { key: 'drj_glide', name: '博士滑翔', line: '欧文罚球线起跳，博士滑翔扣篮' },
+  p003: { key: 'west_logo', name: 'Logo 先生', line: 'Logo 先生韦斯特，压哨球就是为他准备的' },
+  p051: { key: 'mailman_roll', name: '邮差挡拆', line: '邮差挡拆顺下，铁肘开路单手扣' },
+  p027: { key: 'moses_putback', name: '二次进攻之王', line: '摩西·马龙连跳补篮，二次进攻之王' },
+  p077: { key: 'pippen_lock', name: '蝙蝠侠领防', line: '皮蓬蝙蝠侠领防，长臂一掏就断' },
+  p052: { key: 'barkley_coast', name: '飞猪快攻', line: '巴克利抢板自己推，飞猪快攻过半场' },
+  p076: { key: 'admiral_block', name: '海军上将', line: '罗宾逊正面大帽，海军上将镇守禁区' },
+  p130: { key: 'giannis_euro', name: '希腊怪兽', line: '字母哥欧洲步杀进来，希腊怪兽还要加罚' },
+  p053: { key: 'stockton_pnr', name: '挡拆手术刀', line: '斯托克顿击地穿人缝，挡拆手术刀' },
+  p106: { key: 'nash_wind', name: '风之子', line: '纳什绕挡拆不减速，风之子单脚抛投' },
+  p050: { key: 'isiah_smile', name: '微笑刺客', line: '托马斯低重心变向，微笑刺客杀进内线' },
+  p078: { key: 'kidd_outlet', name: '长传快攻', line: '基德四分卫长传，队友直接上篮' },
+  p057: { key: 'mchale_fridge', name: '低位冰箱', line: '麦克海尔上下步晃起防守，低位冰箱' },
+  p054: { key: 'ewing_mid', name: '大猩猩中投', line: '尤因面框中投，大猩猩落地怒吼' },
+  p133: { key: 'cp3_mismatch', name: '小打大', line: '保罗小打大，绕掩护急停中投' },
+});
