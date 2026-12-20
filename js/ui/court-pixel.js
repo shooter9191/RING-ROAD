@@ -12,6 +12,7 @@ import { appearanceId, lookOf } from '../data/player-looks.js';
 import { VIRTUAL_ATLAS } from '../data/virtual-face.js';
 import { FACE_ATLAS } from '../data/face-atlas.js';
 import { Sfx } from './audio.js';
+import { motionKey, stageFinish, moveFinisher, styleFinish } from './signature-motion.js';
 import { createPlay, spacing, spreadTargets, separatePlayers, startBreak } from './court-play.js';
 import { DRIBBLE_MOVES, moveFinalHand, moveHandAt, sampleDribbleMove, pickDribbleMove, signatureMoveFor } from './dribble-moves.js';
 
@@ -769,6 +770,15 @@ function poseExchange(rec, now, ph, sw) {
   pose.handL = [x - 6, y + 1];
   pose.handR = [x + 6, y + 1];
   pose.ball = [x, y];
+  if (rec.exchange.motion === 'magic_pass') {
+    pose.headDx = -side * 6;
+    pose.lookAway = side > 0;
+    pose.handL = [-side * 23, -49];
+    pose.handR = pose.ball = [side * (8 + 21 * reach), -55];
+  } else if (rec.exchange.motion === 'jokic_hub') {
+    pose.handL = [-28, -60];
+    pose.handR = pose.ball = [side * (10 + 15 * reach), -99 + reach * 9];
+  }
   return pose;
 }
 
@@ -776,7 +786,7 @@ function passFrame(pass, now) {
   const { from, to } = pass;
   const t = clamp01((now - pass.t0) / pass.dur);
   const side = pass.side;
-  from.exchange = { side, reach: smooth(0.11, 0.3, t) * (1 - smooth(0.45, 0.9, t)) };
+  from.exchange = { side, motion: pass.motion, reach: smooth(0.11, 0.3, t) * (1 - smooth(0.45, 0.9, t)) };
   to.exchange = { side: -side, reach: smooth(0.15, 0.84, t) };
   pass.t = t;
 }
@@ -795,7 +805,7 @@ function passBall(pass) {
   const p = pass.release;
   const [tx, ty] = to.ball || [to.x, to.y - 40];
   const k = (t - 0.3) / 0.7;
-  const arc = Math.min(16, Math.hypot(tx - p.x, ty - p.y) * 0.08);
+  const arc = pass.motion === 'magic_pass' ? 2 : pass.motion === 'jokic_hub' ? 21 : Math.min(16, Math.hypot(tx - p.x, ty - p.y) * 0.08);
   return {
     x: p.x + (tx - p.x) * k,
     y: p.y + (ty - p.y) * k - 4 * arc * k * (1 - k),
@@ -823,11 +833,27 @@ function targetPose(rec, now) {
   const ph = rec.phase || 0;
   const sw = rec.body ? rec.body.shoulderW : 12.5;
   if (rec.customPose) return rec.customPose;
+  if (rec.dive) return spec({
+    rot: rec.dir * rec.dive * Math.PI / 2, hipY: -48,
+    handR: [5, -38], handL: [-12, -33], footL: [-10, -4], footR: [7, -6],
+  });
+  if (rec.reaction) {
+    const wave = Math.sin((now - rec.reaction.t0) / 60);
+    if (rec.reaction.key === 'fingerwag') return spec({ handR: [22 + 7 * wave, -18], finger: wave });
+    if (rec.reaction.key === 'bigben') return spec({ handL: [-45, -7], handR: [45, -7], lean: -0.12 });
+    return spec({ handR: [13 + 14 * wave, 9], handL: [-30, 16], lean: -0.18, headDy: -3 });
+  }
   if (rec.clutchDance) return poseClutchDance(rec, now, ph, sw);
   if (rec.shooting) {
     const k = rec.forceShootK != null
       ? rec.forceShootK
       : (now - rec.shootStart) / (rec.shootDur || SHOT_ANIM);
+    if (rec.finishKey) {
+      const key = rec.finishKey;
+      const p = rec.dunk ? poseDunk(k, rec.dunkJump) : rec.layup ? poseLayup(k)
+        : poseShoot(k, key === 'yao_spin' ? 'skyhook' : key, key === 'fadeaway');
+      return styleFinish(p, key, k);
+    }
     if (rec.dunk) return poseDunk(k, rec.dunkJump);
     if (rec.layup) return poseLayup(k);
     return poseShoot(k, rec.look && rec.look.signature, !!rec.heroShot);
@@ -843,10 +869,19 @@ function targetPose(rec, now) {
   }
   if (rec.steal) {
     const k = (now - rec.steal.t0) / (rec.steal.dur || 520);
-    if (k < 1) return poseSteal(k);
+    if (rec.steal.motion === 'draymond_cmd' && k < 0.4) return spec({ handL: [-44, -6], handR: [32, -22] });
+    if (k < 1) return poseSteal(rec.steal.motion ? smooth(0.32, 0.94, k) : k);
     rec.steal = null;
   }
   if (rec.contesting) {
+    const t = (now - rec.contestStart) / rec.contestDur;
+    if (rec.guardKey && t >= 0) {
+      const p = poseContest(t, rec.block, true);
+      if (rec.guardKey === 'russell_wall') { p.handL = [-31, -101]; p.handR = [31, -101]; }
+      if (rec.guardKey === 'kawhi_lock') { p.handL = [-26, -86]; p.handR = [35, -88]; p.lean = 0.24; }
+      if (rec.guardKey === 'chase_block') { p.jump *= 1.65; p.lean = 0.3; }
+      return p;
+    }
     const k = rec.forceContestK != null
       ? rec.forceContestK
       : (now - rec.contestStart) / (rec.contestDur || 820);
@@ -1699,11 +1734,19 @@ function drawUniform(g, rec, j, b, sty, look, dir) {
       drawHeadAcc(g,x,y,r,look,kit[2],kit[1],1,1);
     }
   };
+  if (foot.lookAway) { g.save(); g.translate(x * 2, 0); g.scale(-1, 1); }
   drawFrontHead();
+  if (foot.lookAway) g.restore();
+  if (rec.reaction?.key === 'kg_roar') oval(g, x, y + 5, 2.3, 1.8, ink);
   if (runningLayers) arm(layers.outer);
   else {
     arm('R');
     arm('L');
+    if (foot.finger != null) {
+      const tip = [j.haR[0] + 6 * foot.finger, j.haR[1] - 12];
+      line([j.haR, tip], ink, 5);
+      line([j.haR, tip], flesh[2], 3);
+    }
   }
 }
 
@@ -1717,6 +1760,7 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   const s = s0 * z;                                // 骨骼单位 → 设备像素
   const cx = rec.x * z + view.ox;
   const cy = rec.y * z + view.oy;
+  const liftOff = rec.dive ? rec.dive * 19 : 0;
 
   if (!opt.freeze || !rec.pose) {
     const target = targetPose(rec, now);
@@ -1738,10 +1782,11 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   const baseAlpha = g.globalAlpha;
   if (opt.alpha != null) g.globalAlpha = baseAlpha * opt.alpha;
   g.save();
-  g.translate(cx, cy);
+  g.translate(cx, cy - liftOff * z);
   if (sp.rot) g.rotate(sp.rot);
   const stretch = Math.max(0.88, Math.min(1.16, Number(opt.stretchX) || 1));
-  g.scale(dir * s * b.ws * Math.max(0.88, Math.min(1, Number(sp.turnScale) || 1)) * stretch, s * b.hs);
+  const turn = Math.max(rec.shooting && rec.finishKey ? 0.62 : 0.88, Math.min(1, Number(sp.turnScale) || 1));
+  g.scale(dir * s * b.ws * turn * stretch, s * b.hs);
   g.lineCap = 'round';
   g.lineJoin = 'round';
   drawUniform(g, rec, j, b, sty, look, dir);
@@ -1752,7 +1797,9 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   if (sp.ball) {
     if (sp.ballHand) {
       // 举在手上：直接取解出来的手关节（已经算进起跳高度），别用姿势里的相对坐标
-      rec.ball = [rec.x + (j.haR[0] - 1) * s0 * b.ws * dir, rec.y + (j.haR[1] - 4) * s0 * b.hs];
+      const w = sp.leftHand || 0;
+      rec.ball = [rec.x + (j.haR[0] + w * (j.haL[0] - j.haR[0]) - 1) * s0 * b.ws * dir * turn,
+        rec.y + (j.haR[1] + w * (j.haL[1] - j.haR[1]) - 4) * s0 * b.hs];
     } else {
       rec.ball = [rec.x + sp.ball[0] * s0 * b.ws * dir, rec.y + sp.ball[1] * s0 * b.hs];
     }
@@ -1767,6 +1814,16 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
     rec.ball = null;
   }
   const face = faces[rec.p ? appearanceId(rec.p) : rec.id];
+  if (rec.dive) {
+    const hand = ([x, y]) => [
+      rec.x + s0 * (dir * b.ws * x * Math.cos(sp.rot) - b.hs * y * Math.sin(sp.rot)),
+      rec.y - liftOff + s0 * (dir * b.ws * x * Math.sin(sp.rot) + b.hs * y * Math.cos(sp.rot)),
+    ];
+    rec.saveHand = hand(j.haR);
+    rec.headTop = hand(j.head);
+    rec.headTop[1] -= 12;
+    return;
+  }
   const lift = face?.img?.naturalWidth ? (face[6] ?? 10) - U.headR : HAIR_LIFT[sty.hair] || 2.2;
   rec.headTop = [
     rec.x + j.head[0] * s0 * b.ws * dir,
@@ -2164,6 +2221,7 @@ export function createPixelCourt(host, opts = {}) {
   const VH = tall ? 480 : H;               // 画面高度（世界坐标不变，只是取景更紧）
   const ZOOM = tall ? 1.5 : 1.3;
   const CAMY = 164;
+  const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   const canvas = el('canvas.court-pixel' + (tall ? '.is-tall' : ''), { width: W * RS, height: VH * RS });
   const wrap = el('div.court-pixel-wrap');
   const tagLayer = el('div.court-pixel-tags');
@@ -2298,7 +2356,10 @@ export function createPixelCourt(host, opts = {}) {
     for (const o of state.queue) o._prep = false;
     const list = side === 'us' ? state.us : state.them;
     state.ballHolder = list[0] ? list[0].id : null;
-    for (const r of state.players.values()) r.drama = null;
+    for (const r of state.players.values()) {
+      r.drama = r.reaction = r.steal = null;
+      r.dive = 0;
+    }
     retarget();
   }
 
@@ -2468,7 +2529,7 @@ export function createPixelCourt(host, opts = {}) {
         const b = state.ball;
         const dir = state.attackRight ? 1 : -1;
         state.loose = { x: b.x, y: b.y, vx: dir * 40, vy: -18, floorY: b.groundY - 4, t0: now };
-        changeEnds('to', null, d.seq.linked);
+        changeEnds('to', d.seq.sig ? d.seq.stealerId : null, d.seq.linked);
       }
       return;
     }
@@ -2478,6 +2539,14 @@ export function createPixelCourt(host, opts = {}) {
     d.curBeat = beat;
     d.passPending = null;
     d.play.target(beat);
+    if (beat.motion) {
+      const passer = state.players.get(`${side}:${beat.from}`);
+      passer.tx = passer.x;
+      passer.ty = passer.y;
+      const receiver = state.players.get(`${side}:${beat.to}`);
+      receiver.tx = W / 2 + (state.attackRight ? 1 : -1) * (beat.motion === 'ray_three' ? 72 : 200);
+      receiver.ty = 214;
+    }
     d.beatMax = beatEstimateMs(d, beat);
     if (d.quick) d.beatMax = Math.min(d.beatMax, 1050);
     const tagText = beat.tag || {
@@ -2499,7 +2568,7 @@ export function createPixelCourt(host, opts = {}) {
       const from = state.players.get(`${side}:${beat.from}`);
       const to = state.players.get(`${side}:${beat.to}`);
       if (!from || !to || from === to) { d.until = now; return; }
-      if (!beat.frame) {
+      if (!beat.frame && !beat.motion) {
         const dist = Math.hypot(to.x - from.x, to.y - from.y);
         state.pass = {
           from, to, start: state.ball, side: (to.x < from.x ? -1 : 1) * (state.attackRight ? 1 : -1),
@@ -2521,7 +2590,11 @@ export function createPixelCourt(host, opts = {}) {
       return;
     } else if (beat.type === 'to') {
       state.ballHolder = beat.by;
-      showTurnover(d.seq.side, beat.by, now);
+      const thief = d.seq.sig && state.players.get(`${side === 'us' ? 'them' : 'us'}:${d.seq.stealerId}`);
+      if (thief) {
+        d.thief = thief;
+        thief.steal = { motion: motionKey(d.seq.sig), t0: now, dur: 1150 / beatTempo() };
+      } else showTurnover(d.seq.side, beat.by, now);
     } else if (state.ballHolder == null) {
       state.ballHolder = d.seq.handler;
     }
@@ -2530,6 +2603,7 @@ export function createPixelCourt(host, opts = {}) {
     const rawBeatMax = beat.type === 'to' ? DIRECTOR_MS.to : (beat.frame ? d.beatMax : BEAT_MAX_MS);
     const beatMax = d.quick ? Math.min(rawBeatMax, 1200) : rawBeatMax;
     d.until = now + (state.pass?.dur ?? (beat.type === 'to' ? DIRECTOR_MS.to : beatMax) / tempo);
+    if (d.thief) d.until = now + d.thief.steal.dur;
     if (beat.type === 'screen') {
       const big = state.players.get(`${side}:${beat.by}`);
       const gap = Math.hypot(big.tx - big.x, big.ty - big.y);
@@ -2547,6 +2621,7 @@ export function createPixelCourt(host, opts = {}) {
     d.passPending = null;
     const dist = Math.hypot(to.x - from.x, to.y - from.y);
     state.pass = {
+      motion: beat.motion,
       from, to, start: state.ball, side: (to.x < from.x ? -1 : 1) * (state.attackRight ? 1 : -1),
       t0: now, dur: Math.max(DIRECTOR_MS.pass, 250 + dist * 4) / beatTempo(),
     };
@@ -2574,7 +2649,18 @@ export function createPixelCourt(host, opts = {}) {
     state.loose = null;
     state.pass = null;
     const hoop = HOOPS[state.attackRight ? 'right' : 'left'];
+    const motion = motionKey(shot?.sig);
+    const assist = motion === 'magic_pass' || motion === 'jokic_hub';
+    const passer = assist ? shot.passerId : motion === 'ray_three'
+      ? (seq.handler !== shot.by ? seq.handler : state[seq.side].find(p => p.id !== shot.by)?.id) : null;
+    const specialPass = passer && state.players.has(`${seq.side}:${passer}`);
+    const shortShot = seqOpts.quick && motion && !specialPass;
+    if (specialPass || shortShot) seq = { ...seq, handler: specialPass ? passer : shot.by };
     const play = createPlay(seq, shot, [...state.players.values()], hoop, state.shotNo % 2 ? -1 : 1);
+    if (specialPass) {
+      play.steps = [{ type: 'pass', from: passer, to: shot.by, motion }];
+      play.label = '';
+    } else if (shortShot) play.steps = [];
     // 连续反击时，推进者和战术发起人不一致就先传球。
     const lead = seq.linked && state.players.get(`${seq.side}:${state.ballHolder}`);
     if (lead && lead.id !== seq.handler) {
@@ -2606,6 +2692,25 @@ export function createPixelCourt(host, opts = {}) {
     const now = courtTime;
     const speed = playerRunSpeed(state.pace || 1) * (opts.highlight ? 1.7 : 1);
     const holder = state.players.get(`${seq.side}:${seq.handler}`);
+    if (specialPass) {
+      holder.tx = hoop.x - (state.attackRight ? 1 : -1) * (motion === 'jokic_hub' ? 99 : 157);
+      holder.ty = 144;
+    }
+    // 快进已切镜，直接从战术站位起播，避免十人挤在中圈追球。
+    if (seqOpts.quick && (motion || seq.sig)) {
+      if (shortShot) {
+        const setup = { sig: shot.sig, pts: shot.pts, att: state.attackRight ? 1 : -1 };
+        stageFinish(setup, hoop, holder);
+        if (setup.spot) [holder.tx, holder.ty] = setup.spot;
+      }
+      play.defend(seq.handler);
+      for (const r of state.players.values()) {
+        r.x = r.tx; r.y = r.ty;
+        r.vx = r.vy = 0;
+        r.pose = r.control = null;
+        r.shooting = r.contesting = false;
+      }
+    }
     const waitDist = holder ? Math.hypot(holder.tx - holder.x, holder.ty - holder.y) : 0;
     state.director.until = now + (seqOpts.quick ? 260 : Math.max(800, (waitDist / speed) * 1000 + 800));
     const readTag = { double: '夹击', zone: '联防', press: '紧逼', switch: '换防' }[seq.def];
@@ -2682,6 +2787,7 @@ export function createPixelCourt(host, opts = {}) {
       const chance = d < 80 ? 64 : d < 100 ? 42 : 24;
       o.kind = o.made && o.roll < chance + (sig === 'power' ? 16 : 0) ? 'dunk' : 'layup';
     }
+    if (o.sig) stageFinish(o, hoop, shooter);
     if (o.kind !== 'jump') o.quick = false;
     // 离出手点最近的防守人去贴防
     let best = null; let bd = 1e9;
@@ -2690,6 +2796,7 @@ export function createPixelCourt(host, opts = {}) {
       const dd = Math.hypot(rec.x - o.spot[0], rec.y - o.spot[1]);
       if (dd < bd) { bd = dd; best = rec; }
     }
+    if (o.sigDefender || (o.sig && o.blocker)) best = state.players.get(`${defSide}:${o.sigDefender || o.blocker}`) || best;
     o.def = best ? `${defSide}:${best.id}` : null;
     // 快攻落后的防守人从身后追，不穿过上篮人去篮筐另一侧。
     o.trailing = best && (best.x - shooter.x) * att < 8;
@@ -2704,7 +2811,9 @@ export function createPixelCourt(host, opts = {}) {
     const hoop = HOOPS[o.hoop];
     const att = o.att;
     const d = Math.hypot(hoop.x - o.spot[0], hoop.y - o.spot[1]) || 1;
-    if (o.kind === 'dunk') {
+    if (o.finishMotion) {
+      [shooter.tx, shooter.ty] = o.spot;
+    } else if (o.kind === 'dunk') {
       shooter.tx = hoop.x - att * 16; shooter.ty = hoop.y + 4;
     } else if (o.kind === 'layup') {
       const k = Math.max(0, 1 - 22 / d);
@@ -2717,7 +2826,9 @@ export function createPixelCourt(host, opts = {}) {
     if (o.ft) { shooter.gather = true; return; }
     const def = o.def && state.players.get(o.def);
     if (def) {
-      if (o.kind === 'dunk') { def.tx = hoop.x + att * 14; def.ty = hoop.y + 18; }
+      if (o.motion === 'chase_block') { def.tx = shooter.tx - att * 34; def.ty = shooter.ty + 10; }
+      else if (o.motion === 'kawhi_lock') { def.tx = shooter.tx + att * 20; def.ty = shooter.ty + 5; }
+      else if (o.kind === 'dunk') { def.tx = hoop.x + att * 14; def.ty = hoop.y + 18; }
       else if (o.kind === 'layup') {
         def.tx = o.trailing ? shooter.tx - att * 28 : hoop.x + att * 7;
         def.ty = hoop.y + (shooter.ty > hoop.y ? -12 : 14);
@@ -2750,7 +2861,8 @@ export function createPixelCourt(host, opts = {}) {
     shooter.ty = shooter.y;
     shooter.shootStart = now;
     const animDur = kind === 'dunk' ? DUNK_ANIM : kind === 'layup' ? LAYUP_ANIM : o.quick ? 780 : SHOT_ANIM;
-    shooter.shootDur = animDur / pace;
+    shooter.finishKey = o.finishMotion ? o.motion : null;
+    shooter.shootDur = (o.finishMotion?.ms || animDur) / pace;
     shooter.dir = att;
     // 扣篮要跳多高才够得到筐：按身高算，矮个子跳得更高
     shooter.dunkJump = Math.max(40, (RIM_H + 4) / (SPRITE * shooter.body.hs) - 97);
@@ -2768,16 +2880,19 @@ export function createPixelCourt(host, opts = {}) {
         board.burst = true;
       }
     }
-    if (def && (o.blocked || Math.hypot(def.x - shooter.x, def.y - shooter.y) < 54)) {
+    if (def && (o.blocked || o.finishMotion || Math.hypot(def.x - shooter.x, def.y - shooter.y) < 54)) {
       def.contesting = true;
-      def.block = !!o.blocked && kind === 'jump';
+      def.guardKey = o.sigDefender && o.motion;
+      def.block = !!o.blocked && (kind === 'jump' || !!o.finishMotion);
       def.contestStart = now + (kind === 'dunk' ? 430 : 140) / pace;
       def.contestDur = 860 / pace;
       def.dir = -att;
     }
     // 5v5 读防小剧场：按这一回合的战术脚本给防守人一个反应；只影响演出，不改结果。
     const nearDef = def && Math.hypot(def.x - shooter.x, def.y - shooter.y) < 84;
-    const drama = def && nearDef && !o.ft && !o.blocked ? pickLiveDrama(o.seq || {}, false, kind) : null;
+    const drama = def && nearDef && !o.ft && !o.blocked ? (o.motion === 'crossover' ? { reaction: 'stumble', text: '晃开' }
+      : o.motion === 'dreamshake' ? { reaction: 'bite', text: '吃晃' }
+      : o.finishMotion ? null : pickLiveDrama(o.seq || {}, false, kind)) : null;
     if (drama) {
       def.drama = { reaction: drama.reaction, t0: now, dur: drama.reaction === 'bite' ? 1150 : 1100 };
       state.popups.push({
@@ -2789,17 +2904,20 @@ export function createPixelCourt(host, opts = {}) {
     const to = [hoop.x, hoop.y - RIM_H];
     const dist = Math.hypot(to[0] - shooter.x, to[1] - (shooter.y - 80));
     const release = shooter.shootDur * (kind === 'dunk' ? DUNK_RELEASE : kind === 'layup' ? LAYUP_RELEASE : SHOT_RELEASE);
+    if (def?.guardKey && def.contesting) def.contestStart = now + release - 190 / pace;
     state.shot = {
+      motion: o.motion, origin: [shooter.x, shooter.y], drift: o.finishMotion?.drift,
       key: o.key, side: o.side, by: shooter.id, made: !!o.made, pts: o.pts || 2, hoop: o.hoop, to, kind, att,
       rebounder: o.rebounder, offensiveBoard: o.offensiveBoard, endPeriod: o.endPeriod, linked: o.linked,
       releaseAt: now + release,
       dur: (kind === 'dunk' ? 90 : kind === 'layup' ? 430 : 400 + dist * 1.15) / pace,
-      rise: kind === 'jump' ? 24 + dist * 0.11 + ((o.pts || 2) >= 3 ? 8 : 0) : 10,
+      rise: o.finishMotion?.rise ?? (kind === 'jump' ? 24 + dist * 0.11 + ((o.pts || 2) >= 3 ? 8 : 0) : 10),
       arc: 0,                             // 出手那一帧按实际出手点再算
       groundY: kind === 'dunk' ? hoop.y + 4 : shooter.y,
-      glass: kind === 'layup' ? [hoop.x + att * 10, hoop.y - RIM_H - 9] : null,
+      glass: o.motion === 'bankshot' ? [hoop.x + att * 13, hoop.y - RIM_H - 15]
+        : kind === 'layup' ? [hoop.x + att * 10, hoop.y - RIM_H - 9] : null,
       far: shooter.y < 165,
-      blocked: !!o.blocked && kind === 'jump', def,
+      blocked: !!o.blocked && (kind === 'jump' || !!o.finishMotion), def,
       blocker: o.blocker || null,
       quick: !!o.quick,
       from: null,                         // 出手那一帧才记
@@ -2868,6 +2986,10 @@ export function createPixelCourt(host, opts = {}) {
     const ox = view.ox;
     const oy = view.oy;
     const compact = cw < 520;          // 手机竖屏：除了正在持球 / 出手的人，其余只留号码
+    // 招牌动作期间只留主角名牌，出手时放到脚下，给球路和手势腾出空间。
+    const focus = state.loose?.save?.r || state.loose?.reaction?.actor || state.director?.thief
+      || (state.pass?.motion && state.pass.from)
+      || (state.shot?.motion && (state.shot.def?.guardKey ? state.shot.def : state.players.get(state.shot.key)));
     const placed = [];
     const list = [...state.players.values()].sort((a, b) => a.y - b.y);
     const alive = new Set();
@@ -2883,7 +3005,8 @@ export function createPixelCourt(host, opts = {}) {
       }
       // 三档名字牌：持球 / 出手 / 刚进球的人给全名，其余给「号码 + 姓氏」，手机上其余只留号码。
       // 标签比人还大的话，谁也看不清场上的动作。
-      const hot = rec.hasBall || rec.shooting || rec.contesting || rec.gather
+      if (focus && rec !== focus) { tag.style.display = 'none'; continue; }
+      const hot = rec === focus || rec.hasBall || rec.shooting || rec.contesting || rec.gather
         || (state.shot && state.shot.key === key) || (rec.hotUntil || 0) > now;
       const mode = hot ? 'full' : (compact ? 'num' : 'short');
       const label = mode === 'full' ? labelOf(rec) : mode === 'short' ? shortLabel(rec) : '';
@@ -2902,7 +3025,9 @@ export function createPixelCourt(host, opts = {}) {
       const head = rec.headTop;
       if (!head || (mode !== 'num' && !label)) { tag.style.display = 'none'; continue; }
       const ax = ((head[0] * z + ox) / W) * vw + vx;
-      const ay = ((head[1] * z + oy) / VH) * vh + vy - 3;
+      const ay = focus && !state.loose?.save
+        ? ((rec.y * z + oy) / VH) * vh + vy + 23
+        : ((head[1] * z + oy) / VH) * vh + vy - 3;
       if (ax < -40 || ax > cw + 40 || ay < 0 || ay > ch + 30) { tag.style.display = 'none'; continue; }
       if (!tag._w) {
         tag.style.display = 'flex';
@@ -3060,6 +3185,39 @@ export function createPixelCourt(host, opts = {}) {
     return holder;
   }
 
+  // 长篮板飞向近侧边线。追到起跳点后，脚、手和篮球共用一条时间轴。
+  function diveForBall(save, now) {
+    const { r, att, start } = save;
+    const t = save.t = clamp01((now - save.t0) / save.dur);
+    const run = smooth(0, 0.4, t);
+    const fly = smooth(0.36, 0.62, t);
+    const up = smooth(0.76, 1, t);
+    r.dir = att;
+    r.dive = fly * (1 - up);
+    r.tx = r.x = start[0] + (W / 2 + att * 112 - start[0]) * run + att * 48 * fly;
+    r.ty = r.y = start[1] + (284 - start[1]) * run + 74 * fly - 43 * up;
+    r.vx = r.vy = 0;
+  }
+
+  function savedBall(save) {
+    const { r, to, t, rim } = save;
+    const u = Math.min(1, t / 0.62);
+    if (u < 1) {
+      const [x, y] = r.saveHand || rim;
+      // 先飞向边线，最后几帧吸到旋转后的掌心。
+      const follow = smooth(0.48, 0.62, t);
+      const tx = W / 2 + save.att * 216;
+      return { x: rim[0] + (tx - rim[0]) * u + (x - tx) * follow,
+        y: rim[1] + (325 - rim[1]) * u * u + (y - 325) * follow,
+        groundY: 190 + 158 * u };
+    }
+    if (!save.release || t < 0.71) save.release = r.saveHand || rim;
+    const [x, y] = save.release;
+    const v = clamp01((t - 0.71) / 0.29);
+    return { x: x + (to.x - x) * v, y: y + (to.y - 39 - y) * v - 150 * v * (1 - v),
+      groundY: 354 + (to.y - 354) * v, spin: 6 * v };
+  }
+
   function tick(now) {
     if (!canvas.isConnected) return;
     // RAF 在 30/60/120 Hz 屏幕上间隔不同。切回后台标签时不补一大步。
@@ -3112,7 +3270,9 @@ export function createPixelCourt(host, opts = {}) {
       const sh = state.players.get(o.key);
       const left = sh ? Math.hypot(sh.x - sh.tx, sh.y - sh.ty) : 0;
       const waitLimit = o.quick ? 420 : 2400;
-      if (left < 7 || now - o._t0 > waitLimit) { state.queue.shift(); startShot(o); }
+      const guard = o.finishMotion && o.motion !== 'ray_three' && state.players.get(o.def);
+      const ready = !guard || Math.hypot(guard.tx - guard.x, guard.ty - guard.y) < 14;
+      if ((left < 7 && ready) || now - o._t0 > waitLimit) { state.queue.shift(); startShot(o); }
     }
 
     const ballHolderRec = refreshOnBall(now);
@@ -3123,6 +3283,12 @@ export function createPixelCourt(host, opts = {}) {
       ? state.players.get(`${state.attackRight ? 'us' : 'them'}:${state.ballHolder}`)
       : null;
     if (state.director) state.director.play.defend(state.pass?.to.id || state.ballHolder);
+    const thief = state.director?.thief;
+    if (thief && holderNow) {
+      thief.tx = holderNow.x + att * 20;
+      thief.ty = holderNow.y + 5;
+      thief.burst = true;
+    }
     spacing(actors, holderNow);
     if (!state.shot) spreadTargets(actors, holderNow, 28);
     for (const rec of actors) {
@@ -3159,6 +3325,9 @@ export function createPixelCourt(host, opts = {}) {
         if (sprint) speed *= 1.38;
         else if (rec.burst) speed *= 1.28;
         if (rec.gather || rec.rebStart) speed *= 1.18;
+        const prep = state.queue[0];
+        if (prep?.finishMotion && (rec.gather || state.players.get(prep.def) === rec)) speed *= 2.4;
+        if (rec === thief) speed *= 3;
       }
       const ease = Math.min(1, 0.45 + dist / 67);
       const wantV = dist > 0.01 ? speed * ease / dist : 0;
@@ -3235,6 +3404,19 @@ export function createPixelCourt(host, opts = {}) {
     separatePlayers(actors, {
       protected: [holderNow, state.pass?.to, state.pass?.from].filter(Boolean),
     });
+    const movingShot = state.shot;
+    if (state.loose?.save) diveForBall(state.loose.save, now);
+    if (movingShot?.drift) {
+      const r = state.players.get(movingShot.key);
+      const t = clamp01((now - r.shootStart) / (movingShot.releaseAt - r.shootStart));
+      moveFinisher(movingShot, r, t);
+      if (movingShot.motion === 'chase_block' && movingShot.def) {
+        const d = movingShot.def;
+        d.dir = att;
+        d.tx = d.x = r.x + att * (-34 + 48 * smooth(0, 1, t));
+        d.ty = d.y = r.y + 9;
+      }
+    }
     if (!state.transition && !state.loose && holderNow) {
       const minX = state.attackRight ? 326 : 34;
       const maxX = state.attackRight ? 606 : 314;
@@ -3308,10 +3490,12 @@ export function createPixelCourt(host, opts = {}) {
     }
     const sh = state.shot;
     if (sh) {
+      if (sh.motion === 'deepthree' || sh.motion === 'logo_shot') { camYT = 133; zoomT = 1.1; }
       if (sh.kind === 'dunk') { camXT = sh.att > 0 ? 500 : 140; zoomT = ZOOM + 0.2; }
       else if (sh.far) camYT = CAMY - 13;
     }
     if (live) { zoomT += 0.06; camYT -= 5; }
+    if (state.loose?.save) { camYT = 218; zoomT = tall ? 1.5 : 1.13; }
     if (sh?.kind === 'jump') {
       // 远侧出手要给弧线让出上沿，同时留住近侧等篮板的球员。
       const near = Math.max(...actors.map(r => r.y));
@@ -3379,7 +3563,8 @@ export function createPixelCourt(host, opts = {}) {
           if (shot.blocked) {
             // 被盖：球飞到封盖人手上就被扇出去
             const d = shot.def;
-            if (d) shot.to = [d.x - shot.att * 8, d.y - 94];
+            if (shot.motion === 'chase_block') shot.to = shot.glass;
+            else if (d) shot.to = [d.x - shot.att * 8, d.y - 94];
             shot.dur = Math.min(shot.dur, 240 / pace);
           }
           // 出手点定下来再算弧线：最高点至少高出「出手点 / 筐」里更高的那个 rise，并且不出画面
@@ -3390,18 +3575,20 @@ export function createPixelCourt(host, opts = {}) {
         }
         const tt = Math.min(1, (now - shot.t0) / shot.dur);
         const hoop = HOOPS[shot.hoop];
-        if (shot.kind === 'layup' && shot.glass && !shot.blocked) {
+        if (shot.glass && !shot.blocked) {
           // 上篮：先擦板，再落进筐
           const gl = shot.glass;
-          if (tt < 0.56) {
-            const u = tt / 0.56;
+          const bank = shot.motion === 'bankshot';
+          const hit = bank ? 0.76 : 0.56;
+          if (tt < hit) {
+            const u = tt / hit;
             ball = {
               x: shot.from[0] + (gl[0] - shot.from[0]) * u,
-              y: shot.from[1] + (gl[1] - shot.from[1]) * u - 4 * 9 * u * (1 - u),
+              y: shot.from[1] + (gl[1] - shot.from[1]) * u - 4 * (bank ? shot.arc : 9) * u * (1 - u),
               spin: tt * 6, groundY: shot.groundY + (hoop.y - shot.groundY) * tt,
             };
           } else {
-            const u = (tt - 0.56) / 0.44;
+            const u = (tt - hit) / (1 - hit);
             ball = {
               x: gl[0] + (shot.to[0] - gl[0]) * u,
               y: gl[1] + (shot.to[1] - gl[1]) * u,
@@ -3446,10 +3633,13 @@ export function createPixelCourt(host, opts = {}) {
               const gain = shot.side === 'us' ? 0.8 : 0.62;
               if (dunk) {
                 Sfx.dunk(gain);
-                opts.onDunk?.(shot.side);
+                if (!shot.motion) opts.onDunk?.(shot.side);
               } else Sfx.swish(gain);
               if (dunk || shot.pts >= 3) Sfx.crowd?.(shot.side === 'us' ? 0.6 : 0.42, 1.3);
-              if (dunk) { state.shake = 1; state.rimKick = 1; state.flash = 0.55; }
+              if (dunk) {
+                state.shake = shot.motion && reduced?.matches ? 0 : shot.motion === 'carter_dunk' ? 1.65 : 1;
+                state.rimKick = 1; state.flash = 0.55;
+              }
               if (shooter) shooter.hotUntil = now + 1500;      // 刚进球的人，名字牌多留一会儿
               state.popups.push({
                 text: dunk ? '扣篮' : `+${shot.pts}`, x: shot.to[0], y: shot.to[1] - (dunk ? 26 : 16), t0: now,
@@ -3459,7 +3649,7 @@ export function createPixelCourt(host, opts = {}) {
               Sfx.clank?.(0.6);
               state.rimKick = Math.max(state.rimKick, 0.45);
               // 集锦没有完整回合，仍由就近球员争抢。
-              if (opts.highlight || shot.endPeriod || state.queue.length) {
+              if (shot.motion !== 'save' && (opts.highlight || shot.endPeriod || state.queue.length)) {
                 const chase = actors.filter(r => r !== shooter)
                   .sort((a, b) => Math.hypot(a.x - hoop.x, a.y - hoop.y) - Math.hypot(b.x - hoop.x, b.y - hoop.y));
                 if (chase.length) {
@@ -3472,12 +3662,31 @@ export function createPixelCourt(host, opts = {}) {
             }
           }
           state.shot = null;
-          if (!opts.highlight && !shot.endPeriod && !state.queue.length) {
-            const board = shot.offensiveBoard && state.players.get(`${shot.side}:${shot.offensiveBoard}`);
+          const board = shot.offensiveBoard && state.players.get(`${shot.side}:${shot.offensiveBoard}`);
+          const celebrate = shot.made && shot.motion === 'kg_roar' ? shooter
+            : shot.blocked && ['fingerwag', 'bigben'].includes(shot.motion) ? shot.def : null;
+          const transition = !opts.highlight && !shot.endPeriod && !state.queue.length;
+          if (board && shot.motion === 'save') {
+            const to = actors.find(r => r.side === shot.side && r !== board);
+            board.shooting = false;
+            board.hotUntil = now + 1800 / pace;
+            state.loose.save = { r: board, att, to, start: [board.x, board.y], rim: shot.to, t0: now, dur: 1800 / pace };
+          } else if (celebrate) {
+            celebrate.reaction = { key: shot.motion, t0: now };
+            state.loose.reaction = { actor: celebrate, shot, transition };
+          } else if (transition) {
             if (board) state.transition = { pickup: board, guard: board, kind: 'orb', phase: 'recover', endClip: shot.linked };
             else changeEnds(shot.made ? 'make' : 'miss', shot.rebounder, shot.linked);
           }
         }
+      }
+    } else if (state.loose?.save) {
+      const save = state.loose.save;
+      ball = savedBall(save);
+      if (save.t >= 1) {
+        state.ballHolder = save.to.id;
+        save.to.control = { time: now, dur: 145, start: [ball.x, ball.y] };
+        state.loose = null;
       }
     } else if (state.loose) {
       const L = state.loose;
@@ -3496,6 +3705,11 @@ export function createPixelCourt(host, opts = {}) {
         else { L.vy = 0; L.vx *= 0.9; }
       }
       ball = { x: L.x, y: L.y, spin: (now / 80) % 6.283, groundY: L.floorY + 4 };
+      if (L.reaction && now - L.t0 > 780 / pace) {
+        const { actor, shot, transition } = L.reaction;
+        actor.reaction = L.reaction = null;
+        if (transition) changeEnds(shot.made ? 'make' : 'miss', shot.rebounder, shot.linked);
+      }
       if (!state.transition && now - L.t0 > 900 / pace) {
         state.loose = null;
         const off = state.attackRight ? state.us : state.them;
@@ -3503,6 +3717,11 @@ export function createPixelCourt(host, opts = {}) {
       }
     } else if (holder && holder.ball) {
       ball = { x: holder.ball[0], y: holder.ball[1], groundY: holder.y, spin: holder.bounce * 3.8 * holder.dir };
+      if (thief?.steal) {
+        const u = smooth(0.48, 0.82, (now - thief.steal.t0) / thief.steal.dur);
+        ball.x += (thief.x - att * 9 - ball.x) * u;
+        ball.y += (thief.y - 40 - ball.y) * u;
+      }
     }
 
     state.ball = ball ? { x: ball.x, y: ball.y, groundY: ball.groundY } : null;

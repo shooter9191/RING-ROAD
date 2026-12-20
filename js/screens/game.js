@@ -519,12 +519,12 @@ function pushFeed(c, evs) {
 }
 
 /** 把这一段里最后一次出手放进球场队列；没有出手但有失误就把球权换过去 */
-function playCourtEvents(c, evs) {
+function playCourtEvents(c, evs, quick = false) {
   if (!c.court) return false;
   const cue = [...evs].reverse().find((e) => e && e.by && ['make', 'miss', 'ft', 'to'].includes(e.kind));
   if (!cue) return false;
-  const endPeriod = cue.clock === 0;
-  const linked = c.animUsed % 2 === 1;
+  const endPeriod = quick || cue.clock === 0;
+  const linked = !quick && c.animUsed % 2 === 1;
   if (c.cut) {
     c.court.cutTo(cue.side);
     c.cut = false;
@@ -541,10 +541,12 @@ function playCourtEvents(c, evs) {
       pts: cue.pts || cue.attempt || 2,
       blocked: !!cue.blocked || /盖掉/.test(cue.text || ''),
       blocker: cue.blocker || null,
+      sig: cue.sig, sigDefender: cue.sigDefender, passerId: cue.passerId,
     };
     // 5v5 回合导演：先演完传球/挡拆/空切，再把球交给出球人。
     // 一段里有多球时只演最后一球，比分已经算好了，画面不再回头补旧球。
-    if (!(cue.seq && c.court.directSeq && c.court.directSeq({ ...cue.seq, endPeriod, linked }, shot))) {
+    const seq = { ...cue.seq, endPeriod, linked, sig: cue.sig, stealerId: cue.stealerId };
+    if (!(cue.seq && c.court.directSeq && c.court.directSeq(seq, shot, { quick }))) {
       if (cue.kind === 'to') {
         c.court.setPossession(cue.side === 'us' ? 'them' : 'us');
         c.court.turnover?.(cue.side, cue.by);
@@ -615,12 +617,16 @@ function showHandler(c, s) {
 }
 
 /** 等球场把当前回合演完；玩家暂停/跳过/退出时立刻收手 */
-async function waitCourt(c, report) {
+async function waitCourt(c, report, cue) {
   let stage, since, phase;
   while (alive(c) && courtBusy(c)) {
     if (c.paused) { await sleep(40); continue; }
     // 慢速换边、掩护再回传可能超过 15 秒。只在同一动作卡住时兜底。
     const s = c.court.state;
+    if (cue?.sig && (s.loose?.save || s.director?.thief || s.pass?.motion || (s.shot && !cue.offensiveBoard))) {
+      showBanner(c, signatureBanner(cue));
+      cue = null;
+    }
     if (report && (s.loose || s.transition)) { report(); report = null; }
     const changed = phase !== s.transition?.phase;
     if (changed) {
@@ -653,17 +659,23 @@ async function stepPossession(c, { stopAtClutch = true } = {}) {
   c.ptsBefore = pointsOf(g);
   const evs = simulate(g, { maxPossessions: 1, stopAtClutch });
   const shown = g.courtEvents && g.courtEvents.length ? g.courtEvents : evs;
-  const animated = playCourtEvents(c, g.courtEvents || evs);
+  // 救球和二次进攻共用一次球权，先播救球，再揭晓下一投。
+  const save = shown.length > 1 && shown[0].offensiveBoard && shown[0].sig ? shown[0] : null;
+  if (save) {
+    playCourtEvents(c, [save], true);
+    if (!(await waitCourt(c, () => pushFeed(c, [save]), save))) return false;
+  }
+  const animated = !(c.skip || c.wantTimeout) && playCourtEvents(c, g.courtEvents || evs);
   // 引擎可能在该球之后自动换人，先用这次进攻的原阵容开演。
   updateLineups(c);
   // 模拟先结算，转播等球落筐或失误发生后再揭晓结果。
   if (!(await waitCourt(c, () => {
     updateBoard(c);
-    pushFeed(c, evs);
-    const banner = bigPlay(c, shown, before, scoreMilestone(c));
+    pushFeed(c, save ? evs.filter(e => e.kind !== 'orb' || !e.sig) : evs);
+    const banner = bigPlay(c, save ? shown.slice(1) : shown, before, scoreMilestone(c));
     if (banner) showBanner(c, banner);
     if (!c.skipped) playSounds(c, evs, before, animated);
-  }))) return false;
+  }, shown.at(-1)))) return false;
   if (!(await wait(c, speedOf(c).gap))) return false;
   return true;
 }
@@ -686,7 +698,7 @@ function animSlotTarget(c, g, slot) {
   return Math.max(0, span * [0.75, 0.5, 0.25][slot / 2]);
 }
 
-/** 把一段时间快进到 target（或本节结束/关键三分钟），只更新比分和战报，不演走位。 */
+/** 自动快进只保留招牌技短镜头；手动跳过仍立即结束。 */
 async function fastForwardTo(c, target, stopAtClutch) {
   const g = c.game;
   if (!alive(c) || g.stage !== 'playing' || g.clock <= 0) return false;
@@ -698,10 +710,27 @@ async function fastForwardTo(c, target, stopAtClutch) {
   c.ptsBefore = pointsOf(g);
   const evs = simulate(g, { untilClock: target, stopAtClutch });
   const shown = g.courtEvents && g.courtEvents.length ? g.courtEvents : evs;
+  let followSave = false;
+  const replayed = new Set();
+  for (const cue of shown) {
+    if (c.skip || c.skipped || c.wantTimeout) break;
+    if ((!cue.sig && !followSave) || !cue.onCourt) continue;
+    followSave = !!(cue.sig && cue.offensiveBoard);
+    const five = side => g.rosters[side].filter(p => cue.onCourt[side].includes(p.id));
+    c.court.update({ us: five('us'), them: five('them') });
+    c.cut = true;
+    playCourtEvents(c, [cue], true);
+    if (!(await waitCourt(c, () => {
+      if (cue.sig) {
+        pushFeed(c, [cue]);
+        replayed.add(cue.clock);
+      }
+    }, cue))) return false;
+  }
   c.cut = true;
   updateBoard(c);
   updateLineups(c);
-  pushFeed(c, evs);
+  pushFeed(c, evs.filter(e => !e.sig || !replayed.has(Math.max(0, e.clock))));
   const banner = bigPlay(c, shown, before, scoreMilestone(c));
   if (banner) showBanner(c, banner);
   if (!c.skipped) playSounds(c, evs, before);
@@ -750,14 +779,18 @@ async function advanceQuarter(c, { stopAtClutch = true } = {}) {
   await fastForwardTo(c, null, stopAtClutch);
 }
 
+function signatureBanner(e) {
+  const defense = e.sigDefender || e.stealerId;
+  return { text: `招牌技 · ${e.sig}！`, sig: true, cls: defense ? (e.side === 'us' ? 'them' : 'us') : e.side };
+}
+
 /** 这一段有没有值得拉横幅的事：反超 / 被反超 / 一波流 / 得分里程碑 / 关键三分 / 抢断 / 压哨 */
 function bigPlay(c, evs, before, mile) {
   const g = c.game;
   const run = g.run || { us: 0, them: 0 };
   const lead = g.score.us - g.score.them;
   const tight = g.q >= 4 && Math.abs(lead) <= 6;
-  const sigEv = [...evs].reverse().find((e) => e && e.sig);
-  if (sigEv) return { text: `招牌技 · ${sigEv.sig}！`, cls: sigEv.side };
+  if (evs.some(e => e?.sig)) return null; // waitCourt 已按实际动作时机播出。
   if (before.lead <= 0 && lead > 0) return { text: '反超！', cls: 'us' };
   if (before.lead > 0 && lead <= 0) return { text: lead === 0 ? '被追平' : '被反超', cls: 'them' };
   if (run.us >= 8 && before.runUs < 8) return { text: `我们打出一波 ${run.us}-0`, cls: 'us' };
@@ -824,6 +857,11 @@ function scoreMilestone(c) {
 function showBanner(c, banner) {
   if (!c.bannerEl || !alive(c)) return;
   c.bannerQ = c.bannerQ || [];
+  if (banner.sig) {
+    clearTimeout(c.bannerTimer);
+    c.bannerQ.length = 0;
+    c.bannerBusy = false;
+  }
   if (c.bannerQ.length >= 3) c.bannerQ.shift();
   c.bannerQ.push(banner);
   if (!c.bannerBusy) pumpBanner(c);
@@ -838,7 +876,7 @@ function pumpBanner(c) {
     || (next.text === '被追平' && lead !== 0)) { pumpBanner(c); return; }
   c.bannerBusy = true;
   c.bannerEl.textContent = next.text;
-  c.bannerEl.className = `cp-banner is-${next.cls}`;
+  c.bannerEl.className = `cp-banner is-${next.cls}${next.sig ? ' is-sig' : ''}`;
   void c.bannerEl.offsetWidth;                 // 重启动画
   c.bannerEl.classList.add('is-show');
   clearTimeout(c.bannerTimer);
@@ -939,7 +977,7 @@ function showTimeout(c) {
 }
 
 function colorize(e) {
-  const cls = e.side === 'us' ? 'us' : 'them';
+  const cls = e.sig ? signatureBanner(e).cls : e.side === 'us' ? 'us' : 'them';
   const pts = e.pts ? `<b>+${e.pts}</b>` : '';
   return `<i class="${cls}"></i>${e.text}${pts}`;
 }

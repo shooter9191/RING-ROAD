@@ -459,9 +459,9 @@ function isClutchTime(game) {
 
 /* ---------------------------------------------------------------- 单次球权 */
 
-function simPossession(game, side, r) {
+function simPossession(game, side, r, replay) {
   const before = tacticSnapshot(game, side);
-  const ev = simPossessionCore(game, side, r);
+  const ev = simPossessionCore(game, side, r, replay);
   if (ev) {
     recordTacticPossession(game, side, before);
     ev.seq = possessionSequence(game, side, ev);
@@ -469,7 +469,7 @@ function simPossession(game, side, r) {
   return ev;
 }
 
-function simPossessionCore(game, side, r) {
+function simPossessionCore(game, side, r, replay) {
   const other = side === 'us' ? 'them' : 'us';
   const off = onCourtOf(game, side);
   const def = onCourtOf(game, other);
@@ -680,22 +680,26 @@ function simPossessionCore(game, side, r) {
       game.box[saver.id].orb++;
       last = { kind: 'orb', side, by: saver.id, shotBy: shooter.id, attempt: isThree ? 3 : 2, sig: '平行救球',
         text: signatureOf(saver).line };
+      replay.save = last; // 下一投会覆盖 last，转播仍需保留这次救球。
       continue;
     }
     const rebounder = weightedPick(r, def, def.map((p) => p.r.reb * profileOf(p).reb));
     game.box[rebounder.id].drb++;
     let text = defSig ? `${defSig.line}，${shooter.cn} 出手不中` : sigFired ? `${sigFired.line}，可惜没进，${rebounder.cn} 保护篮板` : `${shooter.cn} ${isThree ? '三分不中' : '投篮不中'}，${rebounder.cn} 保护篮板`;
-    let blocker = null;
+    let blocker = null, blockSig = null;
     if (!isThree && sigFired?.key !== 'skyhook' && r() < 0.22) {
       blocker = weightedPick(r, def, def.map((p) => Math.pow(p.r.def / 60, 2) * profileOf(p).blk));
       game.box[blocker.id].blk++;
       const wag = ['fingerwag','bigben','chase_block'].includes(signatureOf(blocker)?.key) && sigFire(game, blocker);
       if (wag) (game.wagUntil ||= {})[side] = (game.posCount || 0) + 3;
-      text = wag ? signatureOf(blocker).line : `${shooter.cn} 出手被 ${blocker.cn} 盖掉`;
+      if (wag) blockSig = signatureOf(blocker);
+      text = blockSig ? blockSig.line : `${shooter.cn} 出手被 ${blocker.cn} 盖掉`;
     }
     return {
       kind: 'miss', side, attempt: isThree ? 3 : 2, by: shooter.id, rebounder: rebounder.id, text,
-      blocked: !!blocker, blocker: blocker ? blocker.id : null, blockerName: blocker ? blocker.cn : '', sig: defSig?.name || sigFired?.name || null,
+      blocked: !!blocker, blocker: blocker ? blocker.id : null, blockerName: blocker ? blocker.cn : '',
+      sig: blockSig?.name || defSig?.name || sigFired?.name || null,
+      sigDefender: blockSig ? blocker.id : defSig ? defSigPlayer.id : null,
     };
   }
   return last || { kind: 'miss', side, text: '篮板混战，球权易手' };
@@ -817,7 +821,8 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
       ^ Math.round(game.clock * 7) ^ ((game.posCount || 0) * 104729)) >>> 0);
     const side = nextSide(game);
     const beforeShot = game.score[side];
-    const ev = simPossession(game, side, r);
+    const replay = {};
+    const ev = simPossession(game, side, r, replay);
     if (!ev) break;
     const other = side === 'us' ? 'them' : 'us';
     // 关键两分钟：选「强攻篮下」会把节奏拖慢，「抢三分」会把节奏拉快
@@ -845,10 +850,17 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
       game.lastAttempt = { ...ev, q: game.q, clock: Math.max(0, game.clock), score };
     }
     // 临场画面要看每个回合，不只是文字播报里留下的进球和失误。
-    if (ev.kind === 'orb') {
-      // 连续两次抢到前板时，模拟器在第二次篮板处收尾，仍要演出这一攻。
-      const attempt = { ...ev, kind: 'miss', by: ev.shotBy, offensiveBoard: ev.by };
+    // 救球先于二次出手；连续前板也要保留最后一次投失。
+    const showBoard = board => {
+      const attempt = { ...board, kind: 'miss', by: board.shotBy, offensiveBoard: board.by };
       courtEvents.push({ ...attempt, seq: possessionSequence(game, side, attempt), onCourt: onCourtNow(), clock: Math.max(0, game.clock), q: game.q });
+    };
+    if (replay.save) {
+      showBoard(replay.save);
+      emit(replay.save);
+    }
+    if (ev.kind === 'orb') {
+      showBoard(ev);
     } else if (['make', 'miss', 'ft', 'to'].includes(ev.kind)) {
       courtEvents.push({ ...ev, onCourt: onCourtNow(), clock: Math.max(0, game.clock), q: game.q });
     }
@@ -871,7 +883,7 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
       emit(ev);
     } else {
       game.run[side] = 0;
-      if (ev.kind === 'to') emit(ev);
+      if (ev.kind === 'to' || ev.sig) emit(ev);
     }
 
     if (stopAtClutch && game.q === 4 && !game.clutchStarted && game.clock <= 180 && Math.abs(game.score.us - game.score.them) <= 9) {
