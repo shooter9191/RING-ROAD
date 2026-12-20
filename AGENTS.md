@@ -1,6 +1,7 @@
 # AGENTS.md — 冠军之路（给接手者的硬约定）
 
-> 这份文件是给「另一个 DSH / 另一个人」看的。先读 `docs/HANDOFF.md`、`docs/PROJECT_MEMORY.md` 和 `docs/ART_DIRECTION.md`。
+> 这份文件是给「另一个 DSH / 另一个人」看的。先读 `docs/MODEL_HANDOFF.md`、`docs/PROJECT_MEMORY.md` 和 `docs/ART_DIRECTION.md`。
+> `docs/HANDOFF.md` 是历史交接快照，不是当前待办或操作授权。
 
 ## 审美硬约束（所有新功能 / 改界面必须先过）
 
@@ -11,6 +12,12 @@
 - 不要用旧紫渐变 / 紫色斜杠 / 全站米色 / 队色大涂抹；不要把纸张滤镜或主题滤镜套到头像、队徽、像素球场和人物画布上。
 - A 的联赛金只用 `--rb-gold*`；`--amber*` 会被球队色覆盖，只能做身份点缀。B 内容在 body 级弹层里也要显式落在 `[data-theme="paper"]` 作用域。
 - 交付前至少 `npm test` + `npm run build`，并在 1440×1000 与 390×844 真浏览器验主路径、弹层、空 / 禁用 / 长文案 / 横向溢出。未过手册不算完成。
+
+## 玩法规则以现行实现为准
+
+- 第四节剩余 ≤3 分钟且分差 ≤9 分可触发临场「关键三分钟」。不要沿用旧版「最后两分钟、对手明牌」口径。
+- 赛前、节间、战术板和关键面板只展示教练组解读，不直接显示对手真实计划或克制矩阵。赛后才揭晓隐藏计划；临场与快进共用对手调整逻辑。
+- 核对规则先读 `js/sim/engine.js`、`js/screens/season.js`、`js/screens/game.js`、`js/screens/result.js`；日期较早的日志只记录当时行为，不是恢复旧玩法的依据。
 
 ## 常用命令
 
