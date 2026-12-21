@@ -275,7 +275,7 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
       };
       game.box[p.id] = {
         pts: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0,
-        orb: 0, drb: 0, ast: 0, stl: 0, blk: 0, to: 0, sec: 0,
+        orb: 0, drb: 0, ast: 0, stl: 0, blk: 0, to: 0, pf: 0, sec: 0,
         side,
       };
     }
@@ -466,6 +466,17 @@ function simPossession(game, side, r, replay) {
   const before = tacticSnapshot(game, side);
   const ev = simPossessionCore(game, side, r, replay);
   if (ev) {
+    // 结算后、换人前记一次犯规。只作展示，不再抽签，不参与轮换。
+    if (ev.kind === 'ft' || ev.andOne) {
+      const offense = onCourtOf(game, side);
+      const defense = onCourtOf(game, side === 'us' ? 'them' : 'us');
+      const slot = offense.findIndex(p => p.id === ev.by);
+      const fouler = defense.find(p => p.pos === offense[slot]?.pos) || defense[slot] || defense[0];
+      ev.foulerId = fouler.id;
+      ev.text += `（${fouler.cn} 犯规）`;
+      const row = game.box[fouler.id];
+      row.pf = (row.pf || 0) + 1;
+    }
     recordTacticPossession(game, side, before);
     ev.seq = possessionSequence(game, side, ev);
   }
@@ -934,7 +945,7 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
       for (const pid of game.onCourt[side2]) game.box[pid].sec += playedSec - 14;
     }
     game.clock -= clockDelta;
-    // 文字播报会筛掉投失和罚球，终场镜头必须在筛选之前单独记下；
+    // 文字播报会筛掉普通投失，终场镜头必须在筛选之前单独记下；
     // 不限定最后两分钟，保证每场都能回放最后一球。
     if (ev.kind === 'orb') {
       game.lastAttempt = {
@@ -980,7 +991,7 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
       emit(ev);
     } else {
       game.run[side] = 0;
-      if (ev.kind === 'to' || ev.sig) emit(ev);
+      if (ev.kind === 'to' || ev.kind === 'ft' || ev.sig) emit(ev);
     }
 
     if (stopAtClutch && game.q === 4 && !game.clutchStarted && game.clock <= 180 && Math.abs(game.score.us - game.score.them) <= 9) {

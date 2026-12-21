@@ -57,6 +57,16 @@ function sample(count, rotate) {
     autoLineup(run);
     const opponent = makeOpponent(LEGEND_TEAMS[i % LEGEND_TEAMS.length], POOL, seed * 19);
     const g = simulateFull(createGame({ run, profile: teamProfile(run), opponent, home: i % 2 === 0, seed }));
+    const fouls = g.highlightEvents.filter(e => e.kind === 'ft' || e.andOne);
+    const counts = new Map();
+    for (const e of fouls) {
+      const defense = e.side === 'us' ? 'them' : 'us';
+      assert.ok(e.onCourt[defense].includes(e.foulerId), '犯规人必须在本回合防守阵容里');
+      counts.set(e.foulerId, (counts.get(e.foulerId) || 0) + 1);
+    }
+    for (const [id, b] of Object.entries(g.box)) assert.equal(b.pf, counts.get(id) || 0);
+    assert.equal(fouls.reduce((n, e) => n + (e.andOne ? 1 : 2), 0),
+      Object.values(g.box).reduce((n, b) => n + b.fta, 0), '两罚只记一次犯规');
     us += g.score.us;
     them += g.score.them;
     wins += Number(g.score.us > g.score.them);
