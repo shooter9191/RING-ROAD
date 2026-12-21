@@ -5,7 +5,7 @@ import { ALL_PLAYERS, personIdOf, playerName } from '../data/player-editions.js'
 import { hashStr } from '../ui/hash.js';
 import { overallOf, salaryOf } from './ratings.js';
 import { personalityOf } from '../data/personalities.js';
-import { tradeLimitReached, youngAgeOf } from './market.js';
+import { tradeLimitReached, entryAgeOf } from './market.js';
 
 export const SOCIAL_BASE_FOLLOWERS = 40000;
 export const SHORT_MODE_FOLLOWERS = 90000; // 单赛季 / 每日 / 每周：起步就接近地区劲旅，短局也吃得到球市效果
@@ -751,7 +751,7 @@ export function marketStarFreeAgents(run, fa = []) {
     r: { ...p.r },
     salary: Math.round(salaryOf(p) * 2) / 2,
     overall: round1(overallOf(p.r)),
-    age: youngAgeOf(p),
+    age: entryAgeOf(p),
     fa: true,
     marketStar: true,
     marketNote: `${tier.name}：愿意听报价`,

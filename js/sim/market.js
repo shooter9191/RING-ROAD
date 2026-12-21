@@ -85,6 +85,43 @@ export function marketAgeOf(p) {
   return isVeteranTarget(p) ? veteranAgeOf(p) : youngAgeOf(p);
 }
 
+/**
+ * 入队/入市赋龄（盲选、种子合同、自由市场新登场、大球市球星）：
+ * 时期卡按时期算——暮年卡 30–33 岁（与交易市场同口径，不用卡面 35–40 岁免得入队即退役），
+ * 新秀卡用卡面年龄夹 18–24；经典卡与手写无 kind 的版本保持 youngAgeOf 原样，
+ * 不跟着 marketAgeOf 把 85+ 经典卡抬到 30 多岁（衰退/退役节奏不变）。不消耗随机数。
+ */
+export function entryAgeOf(p) {
+  if (p.edition?.kind === 'veteran') return veteranAgeOf(p);
+  if (p.edition?.kind === 'rookie') {
+    const age = p.edition.age;
+    return Number.isFinite(age) ? Math.max(18, Math.min(24, Math.round(age))) : youngAgeOf(p);
+  }
+  return youngAgeOf(p);
+}
+
+/**
+ * 存量存档迁移：旧版本把暮年推演卡按年轻人赋龄入队（22 岁还涨球）。
+ * 只修名单与休赛期自由市场里 age<30 的暮年卡（kind 标记或 -veteran 后缀），
+ * 修正为 veteranAgeOf；经典/新秀卡与合同一概不动。幂等：修完 ≥30 不再触发。
+ */
+export function repairVeteranAges(run) {
+  if (!run || typeof run !== 'object') return false;
+  let changed = false;
+  const lists = [run.roster, run.offseason?.fa];
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const p of list) {
+      const veteran = p?.edition?.kind === 'veteran' || String(p?.id || '').endsWith('-veteran');
+      if (veteran && typeof p.age === 'number' && p.age < 30) {
+        p.age = veteranAgeOf(p);
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
 /** 还能涨球的赛季数（到 27 岁为止；26–27 岁只剩小幅成长）。 */
 export function growthYears(age) {
   return Math.max(0, GROWTH_END_AGE - (Number(age) || 0));

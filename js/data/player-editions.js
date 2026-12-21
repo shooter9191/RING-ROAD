@@ -21,10 +21,10 @@ export function editionShort(p) {
   return short === '经典' ? '' : short;
 }
 
-/** 文本场合的名字：时期卡带「时期」，默认/经典卡保持原名。 */
+/** 文本场合的名字：时期卡带「时期」，默认/经典卡保持原名。short 自带括号（如「暮年（推演）」）时内层改「·」防双层括号。 */
 export function playerName(p) {
   const e = editionShort(p);
-  return e ? `${p.cn}（${e}）` : (p?.cn || '');
+  return e ? `${p.cn}（${e.replace(/（/g, '·').replace(/）/g, '')}）` : (p?.cn || '');
 }
 
 /** 阵营里是否已经有这个人的其他版本（同一球馆默认一人一卡）。 */

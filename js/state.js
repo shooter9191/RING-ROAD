@@ -11,7 +11,7 @@ import { personIdOf } from './data/player-editions.js';
 import { paletteOf } from './data/chain-rewards.js';
 import { KIT_KEY, earnedKits, kitArchive, validKitArchive } from './data/kit-collection.js';
 import { simulateLeague, formSummary } from './sim/league-life.js';
-import { youngAgeOf, repairInitialContracts } from './sim/market.js';
+import { entryAgeOf, repairInitialContracts, repairVeteranAges } from './sim/market.js';
 
 export const CAP = 140;
 export const ROSTER_SIZE = 8;
@@ -159,9 +159,11 @@ export function dealHand(run, pool) {
   const slot = slotAt(idx);
   const role = slotRole(run, idx);
   const r = rng((run.seed ^ ((idx + 1) * 2654435761) ^ 0x9e3779b9) >>> 0);
-  // 挑战模式会过滤选秀池（年代 / 无超巨）；已经退役的人也不会再被发到手上
+  // 挑战模式会过滤选秀池（年代 / 无超巨）；已经退役的人也不会再被发到手上。
+  // 开局盲选只出巅峰期（经典/手写巅峰）与新秀期卡，暮年推演卡不进盲选池
+  // （交易市场、自由市场照常出现）；手写卡无 kind 标记且都是巅峰版本，保留。
   const gone = new Set(run.retiredIds || []);
-  const usable = filterPool(run, pool).filter((p) => !gone.has(p.id));
+  const usable = filterPool(run, pool).filter((p) => !gone.has(p.id) && p.edition?.kind !== 'veteran');
   // 同一球馆默认一人一卡：同一个人已经有版本在队里，就不再发他的其他时期。
   const rosterPersons = new Set(run.roster.map(personIdOf));
   const handPersons = new Set(run.draft.hand.map((c) => {
@@ -243,7 +245,7 @@ export function pickCard(run, pool, i) {
     slotIndex: idx,
     role: slotRole(run, idx),
     pickRound: idx + 1,
-    age: youngAgeOf(p),
+    age: entryAgeOf(p),
     // 王朝字段一开始就得齐全，否则非冠军年 teamTitles 一直是 undefined（存档还会丢字段）
     teamSeasons: 0,
     teamPts: 0,
@@ -414,6 +416,7 @@ function readSaves() {
         if (!e || !SAVE_SLOT_IDS.includes(e.id) || !validRun(e.run)) continue;
         if (kept.some((x) => x.id === e.id)) continue;
         e.run.slotId = e.id;
+        repairVeteranAges(e.run); // 旧版年轻暮年卡就地修正，幂等
         e.updatedAt = Number.isFinite(e.updatedAt) ? e.updatedAt : 0;
         kept.push(e);
       }
@@ -426,6 +429,7 @@ function readSaves() {
     }
     if (!validRun(data)) return emptySaves();
     repairInitialContracts(data);
+    repairVeteranAges(data);
     data.slotId = 's1';
     const migrated = { v: 2, activeId: 's1', slots: [{ id: 's1', updatedAt: Date.now(), run: data }] };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(migrated)); } catch (e) { /* 写满也先让玩家进旧档 */ }
@@ -480,7 +484,7 @@ export function loadState() {
     const entry = data.slots.find((e) => e.id === data.activeId) || data.slots[0];
     if (!entry) return null;
     entry.run.slotId = entry.id;
-    if (repairInitialContracts(entry.run)) {
+    if (repairInitialContracts(entry.run) || repairVeteranAges(entry.run)) {
       try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* 下次正常存档再写入 */ }
     }
     return entry.run;

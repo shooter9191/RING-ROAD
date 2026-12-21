@@ -14,7 +14,7 @@ import { ensureDraftClasses } from './sim/draft-classes.js';
 import { rookieRightsOf, setRookieRights, realRookieFreeAgents, realRookiesOwnedBy, canSignRealRookie, developRealRookie, developTrackedRookies, lockedRealRookiePersons } from './sim/real-rookie-draft.js';
 import { buildSchedule } from './state.js';
 import { advanceSocialSeason, marketStarFreeAgents, capLimit, marketDiscount } from './sim/social.js';
-import { youngAgeOf, ensureTrades } from './sim/market.js';
+import { entryAgeOf, ensureTrades } from './sim/market.js';
 import { ensurePickAssets, recordDraftPick, initDraftState, userDraftSlot, finishDraftWithRealRookies } from './sim/draft-assets.js';
 
 const BASE_CAP = 140;
@@ -432,7 +432,7 @@ export function seedContracts(run) {
     const needAge = typeof p.age !== 'number';
     const needContract = typeof p.contract !== 'number';
     if (needAge || needContract) p.r = { ...p.r }; // 别改到球员池里的原对象
-    if (needAge) p.age = youngAgeOf(p); // 盲选来的年轻人：24 岁封顶，能力越低起点越年轻
+    if (needAge) p.age = entryAgeOf(p); // 时期卡按时期赋龄；经典卡仍 24 岁封顶、能力越低越年轻
     // 年龄和合同必须各自补齐：盲选时已定年龄，合同仍要在这里发（先发 2–4 年）。
     if (needContract) p.contract = 2 + Math.floor(r() * 3);
     if (needAge || needContract) p.overall = Math.round(overallOf(p.r) * 10) / 10;
@@ -602,7 +602,7 @@ export function runOffseason(run) {
       r: { ...p.r },
       salary: Math.round(salaryOf(p) * 10) / 10,
       overall: Math.round(overallOf(p.r) * 10) / 10,
-      age: youngAgeOf(p),
+      age: entryAgeOf(p),
       fa: true,
       freshEntrant: true,
     });

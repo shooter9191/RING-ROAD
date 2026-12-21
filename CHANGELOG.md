@@ -2,6 +2,13 @@
 
 > **写给后续更新者**：每次改动都在下面加一节；同时到 `js/data/changelog.js` 的 `UPDATES` 顶部加一条记录，并同步更新版本号（`js/data/version.js` 的 `APP_VERSION`、`package.json` 的 `version`）。版本规则：第一条从 `0.1.0` 起；大改（新玩法 / 新模式、长期新系统、画面或引擎大换代、重大规则或内容包）升第二位并清零第三位，其余新功能、页面、动画、数值调整和修复只升第三位。拿不准按小改算。提交前跑 `npm test` 和 `npm run build`，`npm test` 会检查版本连续性和三处同步。完整规则见 `AGENTS.md`「更新日志与版本号」。
 
+## 2026-12-22 暮年卡年龄与盲选池修复（v0.29.13）
+
+- 新增时期感知入队赋龄 `entryAgeOf`（js/sim/market.js）：暮年推演卡入队 30–33 岁（与交易市场 `veteranAgeOf` 同口径，不用卡面 35–40 岁）、新秀卡用卡面年龄夹 18–24、经典/手写无 kind 卡保持 `youngAgeOf` 原样（不跟 `marketAgeOf` 抬 85+ 经典卡，衰退/退役节奏不变）。盲选入队（state.pickCard）、种子合同（dynasty.seedContracts）、自由市场新登场（dynasty freshPicks）、大球市球星（social.marketStarFreeAgents）四处改用新 helper；交易成交与买断原本走 `marketAgeOf` 已是老将口径，交易页年龄显示兜底同步改 `entryAgeOf`；虚拟新秀/自由球员（rookies.js）不动。赋龄不消耗随机数。
+- 存量迁移 `repairVeteranAges`：读档时（readSaves 全部槽位 + v1 迁移 + loadState 落盘）把名单与休赛期自由市场里 age<30 的暮年卡（kind 标记或 -veteran 后缀）修正为 `veteranAgeOf`，幂等，经典/新秀卡与合同不动。
+- 开局盲选池过滤 `edition.kind==='veteran'`（state.dealHand，盲选/自选共用发牌）：只出巅峰期（经典/手写巅峰）与新秀期。手写卡无 kind 且均为巅峰版本（湖人 06 科比 27 岁单核、公牛 96 乔丹、湖人 20 詹姆斯等）保留；交易市场、自由市场、选秀暮年卡照常。过滤后盲选池 407 张（新秀 198 + 经典/手写 209），各签位核心档 ≥22 张。
+- `playerName` 双层括号修复：short 自带括号时内层改「·」（「暮年·推演」），`editionShort` 标签 chip 显示不变，手写 short（如「骑士 09」）不变。
+
 ## 2026-12-22 常规赛按节点快进与成交预演（v0.29.12）
 
 - 标准王朝赛季页新增快进：模拟到交易窗口或常规赛结束，逐场走原快速模拟结算并逐场存档，不播集锦；新伤、未选的支线抉择、首次开放的交易窗口和季末都会停，有伤兵时不能启动，不会自动开打季后赛。移植自旧分支 dot-dynasty-quality，支线停点为整合时收紧（旧实现会略过未选支线）。

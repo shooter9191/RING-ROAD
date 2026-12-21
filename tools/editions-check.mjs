@@ -5,7 +5,7 @@ import {
   ALL_PLAYERS, PERSON_EDITIONS, editionsOf, personIdOf, playerName, editionShort,
 } from '../js/data/player-editions.js';
 import { personalityOf } from '../js/data/personalities.js';
-import { newRun, dealHand, pickCard, ROSTER_SIZE } from '../js/state.js';
+import { newRun, dealHand, pickCard, ROSTER_SIZE, BANDS, DRAFT_SLOTS, posMatches } from '../js/state.js';
 import { draftBudget } from '../js/sim/draft-budget.js';
 import { SYSTEMS } from '../js/data/systems.js';
 import { signPlayer } from '../js/dynasty.js';
@@ -32,10 +32,37 @@ for (const group of Object.values(PERSON_EDITIONS)) {
   }
   for (const p of group.slice(1)) {
     assert.ok(editionShort(p));
-    assert.ok(playerName(p).includes(`（${editionShort(p)}）`));
+    assert.ok(playerName(p).startsWith(`${p.cn}（`), `${p.id} 名字带时期`);
+    assert.ok(!playerName(p).includes('（（') && !playerName(p).includes('））'), `${p.id} 名字无双层括号：${playerName(p)}`);
   }
 }
 console.log('✓ 时期版本分组、名字与性格稳定');
+// 双层括号：推演卡内层改「·」，手写 short 与标签 chip 不变。
+{
+  const vet = ALL_PLAYERS.find((p) => p.edition?.kind === 'veteran');
+  const rook = ALL_PLAYERS.find((p) => p.edition?.kind === 'rookie');
+  assert.ok(playerName(vet).endsWith('（暮年·推演）'), playerName(vet));
+  assert.ok(playerName(rook).endsWith('（新秀·推演）'), playerName(rook));
+  assert.equal(editionShort(vet), '暮年（推演）', '标签 chip 显示不变');
+  const hand = ALL_PLAYERS.find((p) => p.id === 'p099');
+  assert.equal(playerName(hand), `${hand.cn}（骑士 09）`, '手写时期名不变');
+  assert.ok(ALL_PLAYERS.every((p) => !playerName(p).includes('（（') && !playerName(p).includes('））')), '全池名字无双层括号');
+  console.log('✓ playerName 无双层括号，手写时期名与标签不变');
+}
+// 盲选池：只出巅峰期与新秀期，暮年推演卡不进池；各签位档位不空。
+{
+  const blindPool = ALL_PLAYERS.filter((p) => p.edition?.kind !== 'veteran');
+  assert.equal(blindPool.length, 407, '盲选池 407 张');
+  assert.equal(blindPool.filter((p) => p.edition?.kind === 'rookie').length, 198, '新秀推演卡保留可抽');
+  for (const slot of DRAFT_SLOTS) {
+    const avail = blindPool.filter((p) => posMatches(p, slot.pos));
+    for (const [role, [lo, hi]] of Object.entries(BANDS)) {
+      assert.ok(avail.filter((p) => p.salary >= lo && p.salary < hi).length >= 6,
+        `${slot.label} ${role} 档过滤后仍有足够卡`);
+    }
+  }
+  console.log('✓ 盲选池无暮年卡（407 张），各签位三档均不空');
+}
 
 // 全部球员补齐新秀/暮年推演卡：数值低于本人基础卡，卡面明确标注推演，不伪造赛季。
 const generated = ALL_PLAYERS.filter((p) => p.edition?.estimated);
@@ -145,6 +172,8 @@ for (const seed of [11, 22, 33, 44, 55, 66, 77, 88]) {
   for (let step = 0; step < ROSTER_SIZE; step++) {
     const hand = run.draft.hand.length ? run.draft.hand : dealHand(run, ALL_PLAYERS);
     assert.ok(hand.length > 0);
+    assert.ok(hand.every((card) => ALL_PLAYERS.find((x) => x.id === card.pid)?.edition?.kind !== 'veteran'),
+      '盲选手牌抽不到暮年卡');
     const persons = hand.map((card) => personIdOf(ALL_PLAYERS.find((x) => x.id === card.pid)));
     assert.equal(new Set(persons).size, persons.length, '手牌里不能有同人两版');
     let pick = -1;
@@ -156,6 +185,8 @@ for (const seed of [11, 22, 33, 44, 55, 66, 77, 88]) {
     picks++;
   }
   assert.equal(new Set(run.roster.map(personIdOf)).size, run.roster.length);
+  assert.ok(run.roster.every((p) => p.edition?.kind !== 'veteran'), '盲选入队无暮年卡');
+  assert.ok(run.roster.every((p) => p.age >= 18 && p.age <= 24), '盲选入队年龄 18–24');
 }
 console.log(`✓ 选秀同人限制（${picks} 次选人）`);
 
@@ -201,6 +232,8 @@ socialRun.roster = [{ ...lbj, price: 30, salary: 30 }];
 socialRun.social = { followers: 10000000, feed: [], rumorReplies: {} };
 const stars = marketStarFreeAgents(socialRun, []);
 assert.ok(stars.every((p) => personIdOf(p) !== 'p099'), '球市不能出现队内同人版本');
+assert.ok(stars.every((p) => p.edition?.kind !== 'veteran' || (p.age >= 30 && p.age <= 33)),
+  '大球市暮年球星按老将年龄入市');
 console.log('✓ 球星来投按人去重');
 // 三处生成公式（v0.29.4）：身价溢价封顶、模拟场均取中点、卡面年龄用真实年龄。
 {

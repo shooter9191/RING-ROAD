@@ -12,7 +12,7 @@ import { playerFace } from '../ui/photo.js';
 import { tradeDiscount } from '../sim/social.js';
 import {
   ensureTrades, tradesLeft, tradeLimitReached, spendTrade, growthLabel, needLabel,
-  playerTradeValue, pickTradeValue, marketAgeOf, youngAgeOf, recommendedSlot, TRADE_LIMIT,
+  playerTradeValue, pickTradeValue, marketAgeOf, entryAgeOf, recommendedSlot, TRADE_LIMIT,
 } from '../sim/market.js';
 import {
   buildOffers, offerPlayers, offerPicks, applyRumorDiscount, evaluateTrade, executeTrade, tradeLineupPreview,
@@ -42,7 +42,7 @@ export function offerPlayer(o) {
   return o.getPlayers?.[0] || null;
 }
 
-const ageOf = (p) => (typeof p.age === 'number' ? p.age : youngAgeOf(p));
+const ageOf = (p) => (typeof p.age === 'number' ? p.age : entryAgeOf(p));
 const ovrOf = (p) => Math.round((p.overall ?? overallOf(p.r)) * 10) / 10;
 
 export function render(host, app) {

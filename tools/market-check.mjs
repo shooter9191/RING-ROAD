@@ -2,13 +2,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { POOL } from '../js/data/players.js';
-import { ALL_BY_ID } from '../js/data/player-editions.js';
+import { ALL_BY_ID, ALL_PLAYERS } from '../js/data/player-editions.js';
 import { newRun, buildSchedule, autoLineup, simulateStandings } from '../js/state.js';
 import { seedContracts, runOffseason, signPlayer, startNextSeason } from '../js/dynasty.js';
 import { makeFreeAgents, makeRookieClass } from '../js/data/rookies.js';
 import { fitFactor, lineupAssessment, overallOf } from '../js/sim/ratings.js';
 import {
-  youngAgeOf, veteranAgeOf, marketAgeOf, growthYears, playerTradeValue, pickTradeValue,
+  youngAgeOf, veteranAgeOf, marketAgeOf, entryAgeOf, repairVeteranAges, growthYears, playerTradeValue, pickTradeValue,
   ensureTrades, spendTrade, tradesLeft, tradeLimitReached, TRADE_LIMIT, repairInitialContracts,
 } from '../js/sim/market.js';
 import {
@@ -92,6 +92,45 @@ console.log('年龄与成长');
   const vet = listed.find((p) => p.overall >= 85 && !p.edition?.kind);
   assert.equal(marketAgeOf(vet), veteranAgeOf(vet));
   console.log('  ✓ 盲选/新秀/自由市场 ≤24 岁；低能力更年轻；有时期标签按时期；未标记的 85+ 交易老将仍 30–33 岁');
+  // 入队赋龄 entryAgeOf：暮年 30–33 不涨球、新秀 18–24、经典/手写逐人与 youngAgeOf 一致。
+  for (const p of ALL_PLAYERS) {
+    const age = entryAgeOf(p);
+    if (p.edition?.kind === 'veteran') {
+      assert.equal(age, veteranAgeOf(p), `${p.id} 暮年入队年龄`);
+      assert.ok(age >= 30 && age <= 33 && growthYears(age) === 0, `${p.id} 暮年入队不涨球`);
+    } else if (p.edition?.kind === 'rookie') {
+      assert.ok(age >= 18 && age <= 24, `${p.id} 新秀入队年龄 ${age}`);
+    } else {
+      assert.equal(age, youngAgeOf(p), `${p.id} 经典/手写入队年龄与旧口径逐人一致`);
+    }
+  }
+  // seedContracts 给无年龄的暮年/新秀/经典卡赋龄。
+  const seedAge = newRun({ seed: 21 });
+  seedAge.roster = [ALL_BY_ID['p025-veteran'], ALL_BY_ID['p076-rookie'], ALL_BY_ID['p099']]
+    .map((p) => ({ ...p, r: { ...p.r }, price: p.salary }));
+  for (const p of seedAge.roster) delete p.age;
+  autoLineup(seedAge); buildSchedule(seedAge); seedContracts(seedAge);
+  assert.ok(seedAge.roster[0].age >= 30 && seedAge.roster[0].age <= 33, '种子合同暮年卡老将年龄');
+  assert.ok(seedAge.roster[1].age >= 18 && seedAge.roster[1].age <= 24, '种子合同新秀卡年轻年龄');
+  assert.equal(seedAge.roster[2].age, youngAgeOf(ALL_BY_ID['p099']), '种子合同经典卡年龄不变');
+  // 存量迁移：年轻暮年卡修正且幂等，经典/新秀/合同不动，自由市场一并修。
+  const legacy = newRun({ seed: 22 });
+  legacy.roster = [
+    { ...ALL_BY_ID['p025-veteran'], age: 22, contract: 2, price: 20 },
+    { ...ALL_BY_ID['p099'], age: 22, contract: 3, price: 25 },
+    { ...ALL_BY_ID['p076-rookie'], age: 21, contract: 3, price: 10 },
+    { id: 'p001-veteran', cn: '无标记旧暮年', age: 23, contract: 1, price: 5 },
+  ];
+  legacy.offseason = { fa: [{ ...ALL_BY_ID['p004-veteran'], age: 21 }] };
+  assert.equal(repairVeteranAges(legacy), true, '年轻暮年卡被修正');
+  assert.equal(legacy.roster[0].age, veteranAgeOf(ALL_BY_ID['p025-veteran']));
+  assert.equal(legacy.roster[0].contract, 2, '迁移不动合同');
+  assert.equal(legacy.roster[1].age, 22, '迁移不动经典卡');
+  assert.equal(legacy.roster[2].age, 21, '迁移不动新秀卡');
+  assert.ok(legacy.roster[3].age >= 30 && legacy.roster[3].age <= 33, '无 kind 旧档暮年卡按后缀修正');
+  assert.ok(legacy.offseason.fa[0].age >= 30, '自由市场年轻暮年卡一并修正');
+  assert.equal(repairVeteranAges(legacy), false, '迁移幂等，第二次不改');
+  console.log('  ✓ entryAgeOf 时期赋龄、经典逐人不变、存量年轻暮年卡迁移幂等');
 }
 
 console.log('盲选合同与第二季续约');
