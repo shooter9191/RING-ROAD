@@ -17,7 +17,7 @@ const fmt1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
 const pct = (v) => `${Math.round(v * 100)}%`;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-export function render(host, app, { from } = {}) {
+export function render(host, app, { from, tab, anchor, onBack, backLabel } = {}) {
   const run = from === 'title' ? null : app.state;
   host.innerHTML = '';
   const wrap = el('div.stats-page');
@@ -26,7 +26,7 @@ export function render(host, app, { from } = {}) {
   if (run) {
     host.append(appBar(run, {
       step: run.seasonNo ? `第 ${run.seasonNo} 季 · 数据馆` : '数据馆',
-      right: [{ label: '返回', onClick: () => backTo(app, run) }],
+      right: [{ label: backLabel || '返回', onClick: typeof onBack === 'function' ? onBack : () => backTo(app, run) }],
       onExit: () => { saveState(run); app.go('title'); },
     }));
   }
@@ -46,9 +46,16 @@ export function render(host, app, { from } = {}) {
       ].filter(Boolean),
       荣誉: () => [hallOfFame(), achievements(), badges()],
     };
-    wrap.append(...reportTabs('数据馆栏目', pages));
+    wrap.append(...reportTabs('数据馆栏目', pages, tab));
   }
   host.append(wrap);
+  if (typeof anchor === 'string' && /^stats-(player-averages|opponent-leaders|history-\d+)$/.test(anchor)) requestAnimationFrame(() => {
+    const target = host.querySelector(`#${anchor}`);
+    if (!target?.isConnected || app.screen !== 'stats') return;
+    target.setAttribute('tabindex', '-1');
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'start' });
+  });
 }
 
 /** 数据馆的「返回」：按当前阶段回到该回的地方 */
@@ -257,7 +264,12 @@ function dynastyHistory(run) {
       jerseys,
     ];
   });
-  sec.append(table(['赛季', '常规赛', '种子', '季后赛', '纸面', '场均得失', '荣誉', '球衣'], rows, 'st-history'));
+  const history = table(['赛季', '常规赛', '种子', '季后赛', '纸面', '场均得失', '荣誉', '球衣'], rows, 'st-history');
+  history.querySelectorAll('.st-row:not(.st-head)').forEach((row, i) => {
+    const season = run.history[i]?.seasonNo;
+    if (Number.isInteger(season)) row.id = `stats-history-${season}`;
+  });
+  sec.append(history);
 
   // 每季的得分王，满足收集癖
   const keyCols = run.history.map((h) => {
@@ -287,7 +299,7 @@ function dynastyHistory(run) {
 
 function playerTable(run) {
   const rows = playerAverages(run);
-  const sec = el('section.st-sec');
+  const sec = el('section.st-sec', { id: 'stats-player-averages' });
   const title = el('div.st-title');
   title.append(el('h2', { text: '本队球员' }));
   title.append(el('span', { text: '赛季场均（常规赛 + 季后赛）' }));
@@ -322,7 +334,7 @@ function playerTable(run) {
 
 function leagueBoard(run) {
   const rows = leagueLeaders(run, 10);
-  const sec = el('section.st-sec');
+  const sec = el('section.st-sec', { id: 'stats-opponent-leaders' });
   const title = el('div.st-title');
   title.append(el('h2', { text: '对手得分榜' }));
   title.append(el('span', { text: '你打过的对手里，累计得分前 10（常规赛每个对手只碰一次）' }));
