@@ -1,4 +1,5 @@
 // 交易市场：全季三笔额度，AI 问价 + 玩家自建多球员/选秀签打包报价。
+import { rookieRightsOf, setRookieRights } from '../sim/real-rookie-draft.js';
 import { el, toast } from '../ui/dom.js';
 import { appBar, money, sectionTitle } from '../ui/chrome.js';
 import { seasonTeams } from '../data/teams.js';
@@ -525,7 +526,7 @@ function buyoutSection(run, onChange) {
   const r = rngBuyout(run);
   const debut = run.league?.debut || {};
   const season = run.seasonNo || 1;
-  const pool = ALL_PLAYERS.filter((p) => !(run.retiredIds || []).includes(p.id) && !(run.retiredIds || []).includes(personIdOf(p))
+  const pool = ALL_PLAYERS.filter((p) => !rookieRightsOf(run, p) && !(run.retiredIds || []).includes(p.id) && !(run.retiredIds || []).includes(personIdOf(p))
     && (debut[personIdOf(p)] ?? 1) <= season
     && !run.roster.some((x) => personIdOf(x) === personIdOf(p))
     && (p.salary ?? 0) <= run.cap + 8);
@@ -557,6 +558,7 @@ function buyoutSection(run, onChange) {
         age, contract: age >= 30 ? 2 : 3, teamSeasons: 0, teamPts: 0, teamTitles: 0,
         peakOvr: overallOf(p.r), slotIndex: null, slot: p.pos, role: null,
       };
+      setRookieRights(run, weakest, 'fa');
       run.roster = run.roster.map((x) => (x.id === weakest.id ? incoming : x));
       run.lineup.starters = run.lineup.starters.map((id) => (id === weakest.id ? p.id : id));
       run.lineup.bench = run.lineup.bench.map((id) => (id === weakest.id ? p.id : id));

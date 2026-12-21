@@ -393,7 +393,7 @@ function actionCard(run, info, host, app) {
     // 连点两下别把同一场算两次
     if (quick.disabled) return;
     quick.disabled = true;
-    const opp = makeOpponent(oppTeam, activePool(run), (run.seed ^ (run.bracket.round * 8191 + info.gameNo * 131)) >>> 0);
+    const opp = makeOpponent(oppTeam, activePool(run, oppTeam.id), (run.seed ^ (run.bracket.round * 8191 + info.gameNo * 131)) >>> 0);
     const g = createGame({ run, profile, opponent: opp, home: info.home, seed: (run.seed + info.gameNo * 977) >>> 0 });
     simulateFull(g);
     const won = winner(g) === 'us';

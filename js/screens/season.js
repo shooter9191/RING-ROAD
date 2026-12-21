@@ -195,7 +195,7 @@ function nextCard(run, profile, game, host, app, idx) {
   body.append(us, vs, them);
   card.append(body);
 
-  const opp = makeOpponent(team, activePool(run), oppSeed(run, idx));
+  const opp = makeOpponent(team, activePool(run, team.id), oppSeed(run, idx));
   const report = scoutReport(team, opp.players, profile);
   const note = el('p.ng-note', { text: team.blurb });
   const star = report.stars[0]?.p;
@@ -406,7 +406,7 @@ function quickSim(run, team, game) {
   if (game.result || game !== run.season.games[idx]) return { g: null, text: '请按赛程顺序进行比赛' };
   prepareGameLineup(run);
   const useProfile = teamProfile(run);
-  const opp = makeOpponent(team, activePool(run), oppSeed(run, idx));
+  const opp = makeOpponent(team, activePool(run, team.id), oppSeed(run, idx));
   const plan = PLAN_BY_ID[game.plan] || null;
   const g = createGame({ run, profile: useProfile, opponent: opp, home: game.home, seed: (run.seed + idx * 31) >>> 0, plan, fatigue: game.b2b ? 0.12 : 0 });
   simulateFull(g);
