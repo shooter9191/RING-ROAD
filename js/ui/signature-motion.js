@@ -25,11 +25,6 @@ const finishes = {
   carter_dunk: { depth: 102, drift: 87, kind: 'dunk', ms: 1260 },
   powerdunk:   { depth: 42, drift: 27, kind: 'dunk', ms: 1150 },
   kg_roar:     { depth: 92 },
-  fingerwag:   { depth: 56 },
-  bigben:      { depth: 58 },
-  chase_block: { depth: 75, drift: 52, kind: 'layup', ms: 1170 },
-  kawhi_lock:  { drift: -10 },
-  russell_wall: { depth: 62 },
   wilt_hundred: { depth: 48, drift: 24, kind: 'layup', ms: 1000, rise: 6 },
   bird_talk: { depth: 192, lane: 43, ms: 1840, rise: 60 },
   drj_glide: { depth: 92, lane: 0, drift: 78, kind: 'dunk', ms: 2100 },
@@ -37,7 +32,6 @@ const finishes = {
   mailman_roll: { depth: 110, drift: 94, kind: 'dunk', ms: 1530 },
   moses_putback: { depth: 38, drift: 18, kind: 'layup', ms: 1870, rise: 12 },
   barkley_coast: { depth: 338, drift: 308, kind: 'layup', ms: 2640 },
-  admiral_block: { depth: 56, ms: 1060 },
   giannis_euro: { depth: 266, drift: 246, kind: 'layup', ms: 2260 },
   nash_wind: { depth: 145, drift: 90, kind: 'layup', ms: 1550, rise: 44 },
   isiah_smile: { depth: 122, drift: 97, kind: 'layup', ms: 1670 },
@@ -52,8 +46,6 @@ const finishes = {
   tatum_pullup: { ms: 1320, rise: 47 },
   sga_snake: { depth: 188, drift: 100, ms: 2110, rise: 35 },
   embiid_post: { depth: 87, drift: 34, ms: 2210, rise: 32 },
-  howard_beast: { depth: 58, ms: 1140 },
-  wemby_block: { ms: 1260 },
   butler_hard: { drift: 22, lane: 72, ms: 2520, rise: 39 },
   ad_lob: { depth: 97, drift: 81, kind: 'dunk', ms: 1960 },
 };
@@ -74,9 +66,7 @@ export function stageFinish(o, hoop, shooter) {
   const key = motionKey(o.sig);
   let f = finishes[key];
   o.motion = key;
-  if (key === 'butler_hard' && o.sigDefender) {
-    f = { ms: 1320 };
-  } else if (o.teamFinish) {
+  if (o.teamFinish) {
     // 快攻分球后，三分回合仍在外线接投。
     f = o.pts === 3 ? { depth: 188, lane: 55, ms: 770 }
       : { depth: 58, drift: 35, kind: 'layup', ms: 980 };
@@ -89,7 +79,7 @@ export function stageFinish(o, hoop, shooter) {
   const depth = f.depth ?? (o.pts === 3 ? 212 : 119);
   const lane = f.lane ?? (depth >= 230 ? 0 : f.kind ? 6 : 24);
   // 救球时身体横躺，留出靠镜头一侧的空地。
-  const near = (key === 'butler_hard' && !o.sigDefender) || key === 'embiid_post' || key === 'sga_snake';
+  const near = key === 'butler_hard' || key === 'embiid_post' || key === 'sga_snake';
   o.spot = [hoop.x - o.att * depth, hoop.y + (near || shooter.y >= hoop.y ? lane : -lane)];
   o.kind = f.kind || 'jump';
   o.quick = false;
@@ -395,11 +385,6 @@ export function styleFinish(p, key, k) {
       p.handL = [4, p.handR[1]];
       p.lean += 0.23 * air;
       p.footR[0] += 18 * air;
-      break;
-    case 'kawhi_lock':
-      p.lean -= 0.48 * air;
-      p.handR[0] -= 19 * air;
-      p.jump *= 0.55;
       break;
   }
   return p;
