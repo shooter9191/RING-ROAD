@@ -163,6 +163,7 @@ export function render(host, app) {
     kitNote.textContent = uniform.special ? '主场正在穿特别版。选择普通版型或更换球队配色会换回自定义。'
       : (t.awayKit ? '客场已单独设计。' : '客场跟随主场，可在「定制球衣」里单独设计。')
       + (t.homeKit?.base || t.homeKit?.trim ? '更换球队配色会重设主场底色和滚边。' : '');
+    if (t.wearReserve && t.reserveKit) kitNote.textContent = '比赛已启用备用款，可在「定制球衣」恢复主客场。' + kitNote.textContent;
     fitting.update(uniform);
     for (const btn of cuts.children) {
       const id = btn.dataset.cut;

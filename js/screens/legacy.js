@@ -55,6 +55,7 @@ function paint(host, app) {
   sec.append(el('h2', { text: '穹顶' }));
   if (L.rafters.length) sec.append(el('p.lg-sec-hint', { text: '点一下旗帜，看这件球衣的来历' }));
   sec.append(raftersScene(L.rafters, {
+    run,
     color: primary,
     color2: secondary,
     empty: '这段王朝没有球衣退役。下次多打几年，把传奇留在穹顶上。',

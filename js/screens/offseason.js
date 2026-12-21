@@ -3,6 +3,8 @@ import { hashStr } from '../ui/hash.js';
 import { el, toast, rng, clamp, modal } from '../ui/dom.js';
 import { appBar, money, sectionTitle } from '../ui/chrome.js';
 import { playerFace } from '../ui/photo.js';
+import { kitThumbnail } from '../ui/kit-preview.js';
+import { retiredUniform } from '../data/uniforms.js';
 import { overallOf, teamProfile, posLabel } from '../sim/ratings.js';
 import { saveState, ROSTER_SIZE } from '../state.js';
 import { buildOffers, applyRumorDiscount, tradeCard, tradeWorkspace, acceptOffer } from './trade.js';
@@ -91,7 +93,7 @@ function paint(host, app) {
   wrap.append(body(run, off, host, app));
   host.append(wrap);
   host.append(footer(run, off, host, app));
-  if (honors.length) honorsCeremony(host, honors);
+  if (honors.length) honorsCeremony(host, honors, run);
 }
 
 function head(run) {
@@ -151,7 +153,7 @@ function summaryStep(run, off) {
     const rafters = el('div.rafters-banner');
     for (const j of off.honored) {
       const card = el('div.rafters-card');
-      card.append(playerFace(j, { cls: 'review-face', num: false }));
+      card.append(kitThumbnail(retiredUniform(j,run),j.num,128));
       card.append(el('span.rb-num', { text: `#${j.num}` }));
       const txt = el('div.rb-text');
       txt.append(el('b', { text: j.cn }));
@@ -750,7 +752,7 @@ function footer(run, off, host, app) {
 }
 
 /* ---------- 穹顶典礼 ---------- */
-function honorsCeremony(host, list) {
+function honorsCeremony(host, list, run) {
   const ov = el('div.hc');
   ov.setAttribute('role', 'dialog');
   ov.setAttribute('aria-modal', 'true');
@@ -763,7 +765,8 @@ function honorsCeremony(host, list) {
   for (const j of list) {
     const card = el('div.hc-card');
     const art = el('div.hc-art');
-    art.append(playerFace(j, { cls: 'honor-face', num: false, lazy: false }));
+    const uniform = retiredUniform(j,run);
+    art.append(playerFace(j, { cls:'honor-face', num:false, lazy:false, uniform }),kitThumbnail(uniform,j.num));
     card.append(art);
     card.append(el('span.hc-num', { text: `#${j.num}` }));
     card.append(el('b.hc-name', { text: j.cn }));

@@ -109,7 +109,7 @@ export function openSaveSlots(opts = {}) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    toast(occupied ? `已导出 ${occupied} 个存档，收好这个文件就能换设备恢复` : '已导出（当前没有存档，文件里是 6 个空槽）');
+    toast(`已导出 ${occupied} 个存档和 ${data.kits.length} 条球衣收藏`);
   };
 
   const askImport = (parsed) => {
@@ -119,7 +119,7 @@ export function openSaveSlots(opts = {}) {
       body: el('p', {
         text: `${when}文件里有 ${parsed.imported} 个存档。导入会整体替换当前全部 ${SAVE_SLOT_LIMIT} 个槽位`
           + (parsed.overwritten ? `，现在的 ${parsed.overwritten} 个存档会被覆盖或清空，` : '，')
-          + '确认后不能撤销。建议先导出一份当前存档再导入。',
+          + '确认后不能撤销。球衣星标和特别版解锁记录会与本机收藏合并。建议先导出当前存档。',
       }),
       actions: [
         { label: '先不导入', onClick: () => setTimeout(() => openSaveSlots(opts), 0) },
@@ -216,7 +216,7 @@ export function openSaveSlots(opts = {}) {
       const importBtn = el('button', { type: 'button', class: 'slot-btn saves-transfer-btn', text: '导入存档' });
       importBtn.onclick = pickImportFile;
       body.append(el('div.saves-transfer', {}, [exportBtn, importBtn]));
-      body.append(el('p.saves-footnote', { text: '每次行动都会自动保存。当前存档左上角标有金印；切换槽位不会丢失原进度。导出会把全部 6 个槽打包成一个文件，换手机或清缓存前先导出备份，之后用导入恢复。' }));
+      body.append(el('p.saves-footnote', { text: '每次行动都会自动保存。当前存档左上角标有金印。导出会打包全部 6 个槽、球衣设计、历史款星标和特别版解锁记录。换手机或清缓存前先导出备份。' }));
     }
   };
 

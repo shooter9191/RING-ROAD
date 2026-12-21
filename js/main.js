@@ -103,7 +103,7 @@ export const App = {
     applyChainLook(name !== 'title');
     if (name === 'title') { refreshCover(); renderRecover(); }
     const mod = SCREENS[name];
-    if (this.state && ['season', 'lineup', 'bracket'].includes(name)) {
+    if (this.state && ['season', 'lineup', 'bracket', 'offseason', 'legacy', 'codex'].includes(name)) {
       const { fresh, stored } = collectKits([this.state]);
       if (fresh.length && stored) toast('球衣入柜 · ' + fresh.map(k => k.name).join('、'), 'good');
     }
@@ -583,6 +583,10 @@ function boot() {
   if (soundBtn) {
     soundBtn.setAttribute('aria-pressed', String(Sfx.isEnabled()));
     soundBtn.textContent = '音效 · ' + (Sfx.isEnabled() ? '开' : '关');
+  }
+  if (q.get('gallery') === 'kits') {
+    App.go('codex', { from:'title', view:'kits' });
+    return;
   }
   if (q.get('dev') === '1') {
     if (!startRun(q.get('mode') === 'free' ? 'free' : 'blind', q.get('challenge') || 'standard')) return;

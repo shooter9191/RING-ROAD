@@ -5,6 +5,8 @@ import { SYSTEM_BY_ID } from '../data/systems.js';
 import { ROLE_CN } from '../state.js';
 import { portraitSource, renderPortrait } from './photo.js';
 import { playerSprite } from './court-pixel.js';
+import { kitThumbnail } from './kit-preview.js';
+import { retiredUniform } from '../data/uniforms.js';
 import { capLimit } from '../sim/social.js';
 import { paletteOf, loadChain, activeTitle } from '../data/chain-rewards.js';
 import { loadNick } from './player.js';
@@ -294,7 +296,6 @@ export async function buildDynastyCard(run, full = false) {
   c.width = W;
   c.height = Math.max(H, 600 + rows * rowH);
   const g = c.getContext('2d');
-  const primary = paletteOf(run).primary || '#194778';
   const gold = NIGHT.gold;
   const text = (s, x, y, size, color = NIGHT.ivory, max = 980, font = FONT) => {
     g.font = `900 ${size}px ${font}`;
@@ -357,15 +358,18 @@ export async function buildDynastyCard(run, full = false) {
     g.strokeStyle = gold; g.lineWidth = 5; g.stroke(); g.clip();
     const img = photos.get(j.id);
     const sw = Math.min(img.width, img.height);
-    g.drawImage(img, (img.width - sw) / 2, 0, sw, sw, -142, 2, 284, 284);
+    const kit = retiredUniform(j,run);
+    g.drawImage(img, (img.width - sw) / 2, 0, sw, sw, -154, 46, 182, 182);
     const cloth = g.createLinearGradient(0, 148, 0, 357);
     cloth.addColorStop(0, 'transparent');
-    cloth.addColorStop(.57, primary);
+    cloth.addColorStop(.32, kit.base);
+    cloth.addColorStop(.52, NIGHT.edge);
     cloth.addColorStop(1, '#04161d');
     g.fillStyle = cloth;
     g.fillRect(-148, 148, 296, 252);
     g.shadowColor = '#020d12'; g.shadowBlur = 8;
-    text(j.num, 0, 258, 93, gold, 240, NUM);
+    g.drawImage(kitThumbnail(kit,j.num),-25,40,183,183);
+    text('#' + j.num, 0, 258, 70, gold, 240, NUM);
     text(j.cn, 0, 315, 26, NIGHT.ivory, 268, SERIF);
     text(`${j.seasons} 季 · ${j.titles} 冠`, 0, 353, 20, NIGHT.pale, 192);
     g.restore();

@@ -11,6 +11,7 @@ import { goalProgress } from '../sim/season-goals.js';
 import { goalPanel } from '../ui/season-goals.js';
 import { maybeFirstLossPrompt, seasonSocialHint } from '../ui/social-guide.js';
 import { paletteOf } from '../data/chain-rewards.js';
+import { guideButton } from '../ui/kit-guide.js';
 import { PLANS, PLAN_BY_ID, scoutReport, coachRead, coachStaffForTier, opponentPlanFor } from '../data/scouting.js';
 import { attackRoleOf } from '../sim/roles.js';
 import {
@@ -173,7 +174,7 @@ function nextCard(run, profile, game, host, app, idx) {
 
   const head = el('div.ng-head');
   head.append(el('span.ng-round', { text: `第 ${run.season.idx + 1} / ${run.season.games.length} 场` }));
-  head.append(el('span.ng-venue', { text: '赛前对阵' }));
+  head.append(guideButton({ run, team, home:game.home }));
   if (game.b2b) head.append(el('span.ng-b2b', { text: '背靠背 · 体力 -12%' }));
   card.append(head);
 
@@ -563,7 +564,7 @@ function newsCard(run, news) {
   head.append(el('span', { text: '赛后头条' }));
   const e = news.entry || {};
   const star = e.top && run.roster.find(p => p.id === e.top.id);
-  if (star) sec.append(playerFace(star, { cls: 'pn-face', num: true, lazy: false }));
+  if (star) sec.append(playerFace(star, { cls: 'pn-face', num: true, lazy: false, run }));
   head.append(el('em', { text: `第 ${e.no || '—'} 场 · ${e.home ? '主场' : '客场'} vs ${e.oppName || '对手'}` }));
   sec.append(head);
   sec.append(el('h3', { text: news.lead }));

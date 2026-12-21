@@ -2,7 +2,8 @@ import {readFileSync,writeFileSync,readdirSync} from 'node:fs';
 import {posix} from 'node:path';
 import assert from 'node:assert/strict';
 const dir='dist/';
-const read=f=>readFileSync(dir+f,'utf8');
+// 单文件预览自行内嵌脚本和样式，使用未插入网络缓存版本号的入口。
+const read=f=>readFileSync(f==='index.html' ? f : dir+f,'utf8');
 const media=f=>{const mime={woff2:'font/woff2',jpg:'image/jpeg',mp3:'audio/mpeg',wav:'audio/wav',png:'image/png',webp:'image/webp'}[f.split('.').pop()];assert.ok(mime,f);return 'data:'+mime+';base64,'+readFileSync(dir+f).toString('base64');};
 const files=d=>Object.fromEntries(readdirSync(dir+'assets/'+d).map(f=>[f.split('.')[0],media('assets/'+d+'/'+f)]));
 const imports={};

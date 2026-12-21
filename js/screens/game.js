@@ -615,7 +615,7 @@ function showHandler(c, s) {
   const color = s.colors[side];
   c.handler.style.setProperty('--team', color);
   c.handler.innerHTML = '';
-  c.handler.append(playerFace(p, { cls: 'handler-chip', num: false, lazy: false, color }),
+  c.handler.append(playerFace(p, { cls: 'handler-chip', num: false, lazy: false, color, uniform:s.uniforms?.[side] }),
     el('b', { text: p.cn }));
 }
 
@@ -1284,7 +1284,7 @@ function showClutch(c) {
   for (const p of onCourt) {
     const chip = el('button.cs-chip');
     chip.dataset.id = p.id;
-    chip.append(playerFace(p, { cls: 'cs-face-chip', num: false, color: paletteOf(c.run).primary }));
+    chip.append(playerFace(p, { cls: 'cs-face-chip', num: false, uniform:c.court.state.uniforms.us }));
     chip.append(el('b', { text: p.cn }));
     chip.append(el('span', { text: `关键 ${Math.round(p.r.clutch)} · 火力 ${Math.round(p.r.off)}` }));
     chip.onclick = () => { shooterId = p.id; paintShooters(); };
@@ -1529,7 +1529,7 @@ async function showFinal(c) {
     const potg = el('div.potg');
     const face = playerFace(mvp.p, {
       cls: 'potg-face', num: false, lazy: false,
-      color: mvp.side === 'us' ? paletteOf(c.run).primary : (c.team.color || '#888'),
+      uniform: c.court.state.uniforms[mvp.side],
     });
     potg.append(face);
     const info = el('div.potg-info');
@@ -1561,7 +1561,7 @@ async function showFinal(c) {
     for (const { p, b } of boxRows(g, side)) {
       const row = el('div.bs-row');
       const name = el('span.bs-name', { title: p.cn });
-      name.append(playerFace(p, { cls: 'bs-chip', num: false, color: side === 'us' ? paletteOf(c.run).primary : c.team.color }),
+      name.append(playerFace(p, { cls: 'bs-chip', num: false, uniform:c.court.state.uniforms[side] }),
         el('b', { text: p.cn }));
       row.append(name);
       row.append(el('span', { text: String(b.pts) }));

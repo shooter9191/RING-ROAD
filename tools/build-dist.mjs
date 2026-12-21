@@ -1,6 +1,7 @@
 // 打包发布目录：只带运行时需要的文件，不带 tools / data / docs。
 // 用法：node tools/build-dist.mjs
-import { cpSync, rmSync, mkdirSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { cpSync, rmSync, mkdirSync, existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -56,11 +57,21 @@ function checkRef(file, ref) {
   }
 }
 
+// 入口和依赖分别缓存。给每个模块独立标记内容版本，防止新页面载入旧图鉴。
+const imports = {};
+function versioned(path) {
+  const hash = createHash('sha256').update(readFileSync(join(DIST,path))).digest('hex').slice(0,12);
+  return path + '?v=' + hash;
+}
 function checkDir(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) { checkDir(path); continue; }
     if (!/\.(css|js)$/.test(entry.name)) continue;
+    if (entry.name.endsWith('.js')) {
+      const key = './' + relative(DIST,path).replaceAll('\\','/');
+      imports[key] = versioned(key);
+    }
     if (statSync(path).size < 120) {
       console.error(`✗ ${relative(DIST, path)} 几乎是空文件（${statSync(path).size} 字节）`);
       broken++;
@@ -80,6 +91,13 @@ if (broken) {
   console.error(`\n构建护栏拦下 ${broken} 个问题，已中止——请检查上面列出的文件。`);
   process.exit(1);
 }
+
+const entry = readFileSync(html,'utf8')
+  .replace(/href="(css\/[^"]+\.css)"/g, (_,file) => 'href="' + versioned(file) + '"')
+  .replace('<script type="module" src="js/main.js"></script>',
+    '<script type="importmap">' + JSON.stringify({imports}) + '</script>\n' +
+    '<script type="module" src="' + versioned('js/main.js') + '"></script>');
+writeFileSync(html,entry);
 
 function size(dir) {
   let total = 0;

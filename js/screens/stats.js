@@ -75,7 +75,7 @@ function openingRoster(run) {
   for (const p of run.roster) {
     const starter = run.lineup.starters.includes(p.id);
     list.append(el('div.market-player', {}, [
-      playerFace(p, { cls: 'market-face', num: false }),
+      playerFace(p, { cls: 'market-face', num: false, run }),
       el('div.market-bio', {}, [el('b', { text: p.cn }),
         el('span', { text: (starter ? '首发' : '替补') + ' · ' + posLabel(p) + '  #' + p.num })]),
       el('div.market-rating', {}, [el('b', { text: Math.round(overallOf(p.r)) })]),
@@ -228,7 +228,7 @@ function raftersSection(run) {
   scoreLine.innerHTML = `王朝总分 <b>${run.retiredJerseys.reduce((s, j) => s + (j.score || 0), 0)}</b>　<span>（已挂球衣的队史评分之和，第 ${DYNASTY_MAX_SEASONS} 季或提前收尾时结算）</span>`;
   sec.append(scoreLine);
   const pal = paletteOf(run);
-  sec.append(raftersScene(run.retiredJerseys, { color: pal.primary || '#f2b23c', color2: pal.secondary || '#1b1f27' }));
+  sec.append(raftersScene(run.retiredJerseys, { run, color: pal.primary || '#f2b23c', color2: pal.secondary || '#1b1f27' }));
   return sec;
 }
 
@@ -300,7 +300,7 @@ function playerTable(run) {
 
   const data = rows.map((r) => {
     const name = el('span.st-name');
-    name.append(playerFace(r.p, { cls: 'stat-face', num: false }), el('i', { text: posLabel(r.p) }));
+    name.append(playerFace(r.p, { cls: 'stat-face', num: false, run }), el('i', { text: posLabel(r.p) }));
     name.append(document.createTextNode(r.p.cn));
     const h = r.p.honors || {};
     const honors = [

@@ -3,15 +3,16 @@ import { el, toast, modal, closeModal } from '../ui/dom.js';
 import { lighten, darken } from '../ui/cards.js';
 import { createPlayerStage } from '../ui/court-pixel.js';
 import { kitButton } from '../ui/kit-editor.js';
+import { homeUniform } from '../data/uniforms.js';
+import { kitThumbnail } from '../ui/kit-preview.js';
 import { faceIndex } from '../data/virtual-face.js';
-import { playerFace, setSpriteColor } from '../ui/photo.js';
+import { playerFace } from '../ui/photo.js';
 import { appBar, money, statBar, sectionTitle } from '../ui/chrome.js';
 import { POS_ORDER, POS_CN, teamProfile, fitFactor, posLabel, positionsOf } from '../sim/ratings.js';
 import { autoLineup, saveState, buildSchedule } from '../state.js';
 import { seedContracts } from '../dynasty.js';
 import { Sfx } from '../ui/audio.js';
 import { personalityOf, personalityPair } from '../data/personalities.js';
-import { paletteOf } from '../data/chain-rewards.js';
 import { salaryWillingness } from '../sim/social.js';
 import { attackRoleOf } from '../sim/roles.js';
 import { editionShort, editionOf } from '../data/player-editions.js';
@@ -24,8 +25,6 @@ export function render(host, app) {
   if (run.phase === 'draft') { app.go('draft'); return; }
   if (!run.lineup.starters.length) autoLineup(run);
   pickSlot = null;
-  // 没照片的球员用比赛里的像素小人当头像，球衣颜色跟场上保持一致
-  setSpriteColor(paletteOf(run).primary);
 
   host.innerHTML = '';
   paint(host, app);
@@ -51,17 +50,18 @@ function paint(host, app) {
 
 function mainColumn(run, profile, host, app) {
   const col = el('div.lu-main');
+  const uniform = homeUniform(run);
 
   // 首发
   const s1 = el('section.lu-sec');
   const startersTitle = sectionTitle('首发五人', '点位置格换人。每人能打两个位置，放到双位置之外会打折。');
-  startersTitle.append(kitButton(run));
+  startersTitle.append(kitButton(run, () => paint(host,app)));
   s1.append(startersTitle);
   const starters = el('div.starters');
   POS_ORDER.forEach((slot, i) => {
     const pid = run.lineup.starters[i];
     const p = run.roster.find((x) => x.id === pid);
-    starters.append(slotCard(run, slot, p, i, host, app));
+    starters.append(slotCard(run, slot, p, i, host, app, uniform));
   });
   s1.append(starters);
 
@@ -98,7 +98,7 @@ function mainColumn(run, profile, host, app) {
     if (!p) continue;
     const chip = el('button.bench-chip' + (p.locked ? '.is-locked' : '') + (p.injury ? '.is-injured' : ''));
     chip.style.setProperty('--team', posColor(p.pos));
-    chip.append(playerFace(p, { cls: 'chip-face', num: false }));
+    chip.append(playerFace(p, { cls: 'chip-face', num: false, uniform }));
     chip.append(el('span', { text: posLabel(p) }));
     chip.append(el('b', { text: p.cn }));
     if (editionShort(p)) chip.append(el('i.edition-tag', { text: editionShort(p) }));
@@ -191,7 +191,7 @@ function mainColumn(run, profile, host, app) {
   return col;
 }
 
-function slotCard(run, slot, p, i, host, app) {
+function slotCard(run, slot, p, i, host, app, uniform) {
   const card = el('button.slot-card');
   if (!p) {
     card.classList.add('is-empty');
@@ -206,7 +206,8 @@ function slotCard(run, slot, p, i, host, app) {
   card.style.setProperty('--team-dk', darken(posColor(p.pos), 0.4));
   card.style.setProperty('--team2', lighten(posColor(p.pos), 0.75));
   card.append(el('span.sc-pos', { text: slot }));
-  const jw = playerFace(p, { cls: 'sc-face', lazy: false });
+  const jw = playerFace(p, { cls: 'sc-face', lazy: false, uniform });
+  jw.append(kitThumbnail(uniform,p.num,128));
   card.append(jw);
   card.append(el('b', { text: p.cn }));
   if (editionShort(p)) card.append(el('span.edition-tag', { text: editionShort(p) }));
@@ -352,6 +353,7 @@ function bottomBar(run, profile, host, app) {
 /* ---------- 揭晓 ---------- */
 function reveal(host, app) {
   const run = app.state;
+  const uniform = homeUniform(run);
   const ov = el('div.reveal');
   const inner = el('div.reveal-inner');
   inner.append(el('p.eyebrow', { html: '<i></i>选秀揭晓' }));
@@ -369,7 +371,9 @@ function reveal(host, app) {
     card.style.setProperty('--team-dk', darken(posColor(p.pos), 0.4));
     card.style.setProperty('--team2', lighten(posColor(p.pos), 0.75));
     card.append(el('div.rc-back', { html: '<b>?</b><span>点击揭晓</span>' }));
-    card.append(playerFace(p, { cls: 'rc-face', num: false, lazy: false }));
+    const face = playerFace(p, { cls:'rc-face', num:false, lazy:false, uniform });
+    face.append(kitThumbnail(uniform,p.num,128));
+    card.append(face);
     card.append(el('span.rc-slot', { text: `第 ${i + 1} 签` }));
     card.append(el('span.rc-pos', { text: posLabel(p) }));
     card.append(el('b', { text: p.cn }));
@@ -466,20 +470,21 @@ function reveal(host, app) {
 
 function playerDetail(p, run) {
   const box = el('div.pdetail');
+  const uniform = homeUniform(run);
   const virtual = faceIndex(p) != null;
   let stage, canvas, shoot;
   const head = el('div.pd-head');
-  head.append(playerFace(p, { cls: 'pd-face', num: false }));
+  head.append(playerFace(p, { cls: 'pd-face', num: false, uniform }));
   head.append(el('span.pd-pos', { text: posLabel(p) }));
   const t = el('div');
   t.append(el('b', { text: p.cn }));
   if (editionShort(p)) t.append(el('span.edition-tag.pd-edition-tag', { text: editionShort(p) }));
   t.append(el('span', { text: virtual ? `#${p.num} · ${p.age} 岁 · 效力第 ${(p.teamSeasons || 0) + 1} 季` : `${p.en}${p.peak ? ` · 巅峰 ${p.peak}` : ''}` }));
-  head.append(t);
+  head.append(t,kitThumbnail(uniform,p.num));
   box.append(head);
   if (virtual) {
     const preview = el('div.pd-stage');
-    preview.style.setProperty('--pd-team', paletteOf(run).primary);
+    preview.style.setProperty('--pd-team', uniform.base);
     canvas = el('canvas.pd-stage-canvas', { 'aria-label': p.cn + ' 场边运球' });
     shoot = el('button.pd-stage-btn', { text: '试投' });
     preview.append(canvas, el('div.pd-stage-foot', {}, [el('b', { text: '比赛形象' }), shoot]));
@@ -547,7 +552,7 @@ function playerDetail(p, run) {
   }
   modal({ title: '球员档案', body: box, actions: [{ label: '关闭', kind: 'btn-primary' }], onClose: () => stage?.destroy() });
   if (canvas) {
-    stage = createPlayerStage(canvas, p, { color: paletteOf(run).primary });
+    stage = createPlayerStage(canvas, p, { uniform });
     canvas.onclick = shoot.onclick = stage.shoot;
   }
 }

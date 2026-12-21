@@ -36,7 +36,7 @@ export async function replayFinalShot(game, run, team) {
   try {
     return await playClutchShot({
       player, defender, side, made: kind === 'make', blocked: shot.blocked || /盖掉/.test(shot.text || ''),
-      portrait: playerFace(player, { cls: 'pc-portrait', num: false, lazy: false, color: colors[side] }),
+      portrait: playerFace(player, { cls: 'pc-portrait', num: false, lazy: false, uniform:uniforms[side] }),
       points: shot.pts || shot.attempt || 2,
       label: shotLabel(shot, game.score),
       usAbbr: run.team?.abbr || 'MAM', themAbbr: team?.abbr || (game.oppName || 'OPP').slice(0, 3),

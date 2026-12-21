@@ -1,6 +1,7 @@
 // 结算：夺冠或者出局，都收尾一次。
 import { el, toast, modal } from '../ui/dom.js';
 import { playerFace } from '../ui/photo.js';
+import { homeUniform } from '../data/uniforms.js';
 import { confirmNewRun } from '../ui/cover.js';
 import { goalPanel, trainingModal } from '../ui/season-goals.js';
 import { goalProgress } from '../sim/season-goals.js';
@@ -143,7 +144,7 @@ export function render(host, app) {
     el('h1', { text: title }), el('p.series-score', { text: result }));
   if (best) {
     const star = el('div.result-star');
-    star.append(el('strong', { text: '#' + best.num }), playerFace(best, { cls: 'star-face', num: false, lazy: false }),
+    star.append(el('strong', { text: '#' + best.num }), playerFace(best, { cls: 'star-face', num: false, lazy: false, uniform:homeUniform(run) }),
       el('b', { text: best.cn }), el('small', { text: '队内最高 · 综合 ' + Math.round(overallOf(best.r)) }));
     hero.append(star);
   }
@@ -256,7 +257,7 @@ export function render(host, app) {
   const row = el('div.res-cards');
   for (const p of run.roster) {
     const c = el('div.res-card');
-    c.append(playerFace(p, { cls: 'result-face', num: false }));
+    c.append(playerFace(p, { cls: 'result-face', num: false, uniform:homeUniform(run) }));
     c.append(el('span', { text: posLabel(p) + '  #' + p.num }));
     c.append(el('b', { text: p.cn }));
     if (editionShort(p)) c.append(el('span.edition-tag', { text: editionShort(p) }));

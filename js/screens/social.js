@@ -328,7 +328,7 @@ function paint(host, app, tab = '动态', selected) {
     story.append(el('div.media-byline', {}, [el('b', { text: run.team.city + '篮球报' }), picker]),
       el('h2', { text: news?.lead || line + '球队如何评价' + playerName(player) + '？' }));
     const art = el('div.media-photo');
-    art.append(playerFace(player, { cls: 'media-player', num: false, lazy: false }),
+    art.append(playerFace(player, { cls: 'media-player', num: false, lazy: false, run }),
       el('strong', { text: '#' + player.num }), el('span', { text: posLabel(player) + '  /  第 ' + seasonNo + ' 季' }));
     story.append(art,
       el('h3', { text: playerName(player) + ' · ' + persona.name }),

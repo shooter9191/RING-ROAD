@@ -3,6 +3,7 @@
 import { el, toast, rng } from '../ui/dom.js';
 import { hashStr } from '../ui/hash.js';
 import { blindCard } from '../ui/cards.js';
+import { homeUniform, scoutUniform } from '../data/uniforms.js';
 import { appBar, money } from '../ui/chrome.js';
 import { ALL_PLAYERS, personIdOf } from '../data/player-editions.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
@@ -150,16 +151,19 @@ function handColumn(run, host, app) {
   main.append(strip);
 
   const hand = el('div.hand');
+  const home = homeUniform(run);
   run.draft.hand.forEach((card, i) => {
     const p = ALL_PLAYERS.find((x) => x.id === card.pid);
     if (!p) return;
+    const color = (free ? POSITION_COLORS[p.pos] : SCOUT_COLORS[card.scout.dim]) || '#586478';
     const node = blindCard({
       price: card.price,
       pos: posLabel(p),
       num: free ? p.num : null,
       name: free ? p.cn : undefined,
       photo: free ? (PLAYER_PHOTOS[personIdOf(p)] || PLAYER_PHOTOS[p.id]) : undefined,
-      team: (free ? POSITION_COLORS[p.pos] : SCOUT_COLORS[card.scout.dim]) || '#586478',
+      team: color,
+      uniform: free ? home : scoutUniform(home,color),
       scout: free ? `综合 <b>${Math.round(overallOf(p.r) * 10) / 10}</b>` : card.scout.html,
       clue: free ? [`#${p.num}`, p.peak, p.edition?.short || '经典'].filter(Boolean).join(' · ') : (card.clueVerified && card.clueTruth ? card.clueTruth : card.clue),
       clueSource: free ? '' : card.clueSource,
@@ -199,7 +203,7 @@ function handColumn(run, host, app) {
   foot.append(el('p.hint', {
     text: free
       ? '点一张牌，以它为基准比较其他报价。'
-      : '球衣颜色对应球探项目。经纪人和社媒的消息可能有假，核实一次消耗一次换牌。',
+      : '球衣按球探项目分色，签满八人揭晓队服和号码。消息可能有假，核实一次消耗一次换牌。',
   }));
   const rr = el('button.btn.btn-outline', { html: `换一批 <span class="sub">剩 ${run.draft.rerolls}</span>` });
   rr.disabled = run.draft.rerolls <= 0;
