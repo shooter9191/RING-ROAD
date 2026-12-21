@@ -118,6 +118,7 @@ export function advanceDraft(run, off = run.offseason) {
     d.log.push({
       pickNo: d.next + 1, pickInRound: (d.next % 16) + 1, round: slot.round,
       orig: slot.orig, owner: slot.owner, playerId: best.id, cn: best.cn, pos: best.pos, overall: best.overall,
+      ...(best.realRookie ? { realRookie: true } : {}),
     });
     off.rookies = pool.filter((p) => p.id !== best.id);
     run.league.picks = (run.league.picks || []).filter((p) => p.id !== slot.assetId);
@@ -145,6 +146,7 @@ export function recordDraftPick(run, player) {
   d.log.push({
     pickNo: d.next + 1, pickInRound: (d.next % 16) + 1, round: slot.round,
     orig: slot.orig, owner: 'me', playerId: player.id, cn: player.cn, pos: player.pos, overall: player.overall,
+    ...(player.realRookie ? { realRookie: true } : {}),
   });
   off.rookies = off.rookies.filter((p) => p.id !== player.id);
   run.league.picks = (run.league.picks || []).filter((p) => p.id !== slot.assetId);
