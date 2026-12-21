@@ -10,6 +10,7 @@ import {
 import { ensurePickAssets } from './draft-assets.js';
 import { isRankedRun } from '../data/challenges.js';
 import { ROSTER_SIZE } from '../state.js';
+import { recordDraftPickTrade } from './draft-followups.js';
 import { tradeDiscount } from './social.js';
 import { maybeRetireJersey, recomputeCap, refreshLineup } from '../dynasty.js';
 import { bumpDex } from '../ui/dex.js';
@@ -345,6 +346,7 @@ export function executeTrade(run, proposal) {
     if (pickOut.has(p.id)) p.owner = teamId;
     if (pickIn.has(p.id)) p.owner = 'me';
   }
+  recordDraftPickTrade(run, teamId, check);
   for (const p of kept) bumpDex(run, p.id);
   const t = ensureTrades(run);
   spendTrade(run, kept.map((p) => p.id), {

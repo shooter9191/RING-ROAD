@@ -17,6 +17,7 @@ import { isRankedRun } from './data/challenges.js';
 import { scheduleRotationContext } from './sim/schedule-rotation.js';
 import { advanceSocialSeason, marketStarFreeAgents, capLimit, marketDiscount } from './sim/social.js';
 import { entryAgeOf, ensureTrades } from './sim/market.js';
+import { settleDraftFollowups } from './sim/draft-followups.js';
 import { ensurePickAssets, recordDraftPick, initDraftState, userDraftSlot, finishDraftWithRealRookies } from './sim/draft-assets.js';
 
 const BASE_CAP = 140;
@@ -811,6 +812,7 @@ export function signPlayer(run, player, { rookie = false, replace = false, overC
 export function startNextSeason(run) {
   if ((run.seasonNo || 1) >= DYNASTY_MAX_SEASONS) return run;
   finishDraftWithRealRookies(run);
+  settleDraftFollowups(run, run.offseason, { leaving: true });
   const rotation = isRankedRun(run) ? scheduleRotationContext(run) : undefined;
   run.seasonNo = (run.seasonNo || 1) + 1;
   // 工资帽每年涨一点，给王朝留出补强空间（有上限，别通胀到没人记得约束）

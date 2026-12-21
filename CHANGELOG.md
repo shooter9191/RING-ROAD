@@ -2,6 +2,14 @@
 
 > **写给后续更新者**：每次改动都在下面加一节；同时到 `js/data/changelog.js` 的 `UPDATES` 顶部加一条记录，并同步更新版本号（`js/data/version.js` 的 `APP_VERSION`、`package.json` 的 `version`）。版本规则：第一条从 `0.1.0` 起；大改（新玩法 / 新模式、长期新系统、画面或引擎大换代、重大规则或内容包）升第二位并清零第三位，其余新功能、页面、动画、数值调整和修复只升第三位。拿不准按小改算。提交前跑 `npm test` 和 `npm run build`，`npm test` 会检查版本连续性和三处同步。完整规则见 `AGENTS.md`「更新日志与版本号」。
 
+## 2026-12-22 选秀后续与社媒数据馆跳转（v0.29.19）
+
+- 合并 Dot 草稿 PR #34（分支 feat-social-draft-followups，基于 v0.29.14）并同步 v0.29.15 赛程覆盖、v0.29.16 交易入口、v0.29.17 对手轮换与 v0.29.18 签位卡，登记 v0.29.19。冲突三处手工合并：dynasty.js 换季同时保留 settleDraftFollowups 与 scheduleRotationContext；trade-market.js 同时保留不等人数交易的 import 与 recordDraftPickTrade、bumpDex 沿用 kept 名单；package.json 测试清单取并集，新增 draft-followups-check 与 social-followup-ui-check。
+- 新增 `js/sim/draft-followups.js` 与 `js/ui/social-followups.js`：社媒「选秀后续」栏目独立存 `run.draftFollowupReports`（上限 24 条），不进 feed、不占手动发帖次数、不涨粉。轻量存档记录 `run.draftFollowupContext`：只在真正渲染选秀风向时记该届公开点名新秀（每届上限 40 人，只存公开字段），只在交易成交时记未来首轮签来源（换来/送出、原属队、交易对手与赛季）；旧档无记录不倒推、不编造，上下文在对应届结算后跨季清理。
+- 后续只读实际结算：乐透揭晓满 4 位（或跳过/跨季）后才报签位落点，选秀完成（或跳过直开新季）后才报新秀去向与签位兑现；换来的签报前 9 顺位落点、送出的本队签只报前 4，普通后段签不刷屏，换来签选中真人新秀仍跟进；同一事件按 id 去重只报一次。风向公开投影 `draftIntel` 剥离内部 playerId，不泄露隐藏成长与最终顺位。
+- 数据馆跳转：战报/风向/后续按记录存在性给出本季球员场均、对手得分榜、队史锚点链接，无记录不显示；返回社媒恢复栏目、展开的战报与滚动位置。
+- 红线：不改引擎数值、选秀/乐透概率与随机序列（后续生成不消耗 rng），未手改 players.js，未动 wrangler.toml/排行榜密钥。
+
 ## 2026-12-22 选秀签位卡与手机报价摘要（v0.29.18）
 
 - 合并 Dot 草稿 PR #33（分支 feat-trade-pick-card-quote-bar，叠在 PR #31 分支 feat-trade-desk-roster 1d0a349 上、共同基线 v0.29.14）并同步 v0.29.15 赛程覆盖、v0.29.16 交易改动与 v0.29.17 对手轮换，登记 v0.29.18。只取 #33 相对 #31 头的独有 diff 落到最新 main，避免重复带入已合并的 #31；trade.js 与 arena-biz.css 在 #31 头与 main 上一致、零冲突，package.json 手工合并：保留 season-rotation-check，新增 trade-pick-card-check 与 trade-quote-bar-check。

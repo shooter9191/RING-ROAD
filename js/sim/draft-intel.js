@@ -35,6 +35,7 @@ function watchProspects(pool, far) {
     if (seen.has(p.pos) && !p.realRookie) continue;
     seen.add(p.pos);
     names.push({
+      playerId: p.id,
       name: p.cn,
       age: p.age,
       position: posLabel(p).split('/').map((pos) => POS_CN[pos] || pos).join(' / '),
@@ -46,7 +47,7 @@ function watchProspects(pool, far) {
   return names;
 }
 
-export function draftIntel(run) {
+export function draftIntelWithIds(run) {
   const current = run?.seasonNo || 1;
   if (!run || !isRankedRun(run) || run.phase === 'legacy' || run.dynastyEnded
     || current >= DYNASTY_MAX_SEASONS) return [];
@@ -66,4 +67,11 @@ export function draftIntel(run) {
     if (forecast.length === 2) break;
   }
   return forecast;
+}
+
+/** 社媒展示用公开投影；内部身份只用于逐人匹配后续，不改变公开风向。 */
+export function draftIntel(run) {
+  return draftIntelWithIds(run).map(({ prospects, ...forecast }) => ({
+    ...forecast, prospects: prospects.map(({ playerId, ...publicFields }) => publicFields),
+  }));
 }

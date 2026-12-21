@@ -2,6 +2,7 @@
 import { rng } from '../ui/dom.js';
 import { seasonTeams, findTeam } from '../data/teams.js';
 import { isRankedRun } from '../data/challenges.js';
+import { settleDraftFollowups } from './draft-followups.js';
 import { pickDraftCandidate, setRookieRights } from './real-rookie-draft.js';
 
 export const DRAFT_YEARS_AHEAD = 2;
@@ -182,6 +183,7 @@ export function advanceDraft(run, off = run.offseason) {
     off.rookies = [];
   }
   off.picksLeft = userPicksLeft({ draft: d });
+  if (d.complete) settleDraftFollowups(run, off);
   return d;
 }
 

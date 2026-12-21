@@ -2660,3 +2660,8 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
   #screen-social .soc-recap-box tr :is(th,td) { border:0; }
   #screen-social .soc-recap-box .soc-recap-mobile-label { display:block;color:var(--rb-ink2,#5d5645);font-size:11px; }
 }
+
+.soc-draft-followups{margin:1rem 0}
+.soc-stat-links{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.65rem}
+.soc-stat-links .btn{max-width:100%;white-space:normal}
+[id^="stats-history-"],#stats-player-averages,#stats-opponent-leaders{scroll-margin-top:5rem}

@@ -1,4 +1,5 @@
 // 休赛期向导：成长 → 续约 → 选秀 → 补位 → 交易 → 开始下一季
+import { settleDraftFollowups } from '../sim/draft-followups.js';
 import { hashStr } from '../ui/hash.js';
 import { el, toast, rng, clamp, modal } from '../ui/dom.js';
 import { appBar, money, sectionTitle } from '../ui/chrome.js';
@@ -125,6 +126,7 @@ function stepBar(run, off, host, app) {
       if (i > STEPS.findIndex((step) => step.id === 'draft')) {
         advanceLotteryNight(off, { skip: true });
         continueLotteryNight(off);
+        settleDraftFollowups(run, off);
       }
       off.step = s.id;
       saveState(run);
@@ -351,8 +353,12 @@ function lotteryStep(run, off, night, host, app) {
       const current = off.draft.lotteryNight;
       const previous = { ...current };
       if (!advanceLotteryNight(off, { skip: skipReveal })) return;
+      const priorReports = run.draftFollowupReports;
+      settleDraftFollowups(run, off);
       if (!saveState(run)) {
         Object.assign(current, previous);
+        if (priorReports === undefined) delete run.draftFollowupReports;
+        else run.draftFollowupReports = priorReports;
         toast('进度未保存，请确认浏览器存储可用再试', 'bad');
         return;
       }
