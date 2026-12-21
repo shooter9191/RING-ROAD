@@ -66,7 +66,7 @@ assert.deepEqual(snapshot(), [['s1', false, 111, '导出一号'], ['s4', true, 2
 // 4. 空槽往返：全空导出再导入，清空现有档且不报错。
 clearSave();
 const emptyText = JSON.stringify(exportSaveData());
-// 0.29.10 导出的六个空槽，旧格式没有 kits。
+// 旧版导出的六个空槽，旧格式没有 kits。
 const old = JSON.parse(emptyText);
 delete old.kits;
 old.formatVersion = 1;
