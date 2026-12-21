@@ -13,6 +13,8 @@ import { makeRookieClass, makeFreeAgents } from './data/rookies.js';
 import { ensureDraftClasses } from './sim/draft-classes.js';
 import { rookieRightsOf, setRookieRights, realRookieFreeAgents, realRookiesOwnedBy, canSignRealRookie, developRealRookie, developTrackedRookies, lockedRealRookiePersons } from './sim/real-rookie-draft.js';
 import { buildSchedule } from './state.js';
+import { isRankedRun } from './data/challenges.js';
+import { scheduleRotationContext } from './sim/schedule-rotation.js';
 import { advanceSocialSeason, marketStarFreeAgents, capLimit, marketDiscount } from './sim/social.js';
 import { entryAgeOf, ensureTrades } from './sim/market.js';
 import { ensurePickAssets, recordDraftPick, initDraftState, userDraftSlot, finishDraftWithRealRookies } from './sim/draft-assets.js';
@@ -809,6 +811,7 @@ export function signPlayer(run, player, { rookie = false, replace = false, overC
 export function startNextSeason(run) {
   if ((run.seasonNo || 1) >= DYNASTY_MAX_SEASONS) return run;
   finishDraftWithRealRookies(run);
+  const rotation = isRankedRun(run) ? scheduleRotationContext(run) : undefined;
   run.seasonNo = (run.seasonNo || 1) + 1;
   // 工资帽每年涨一点，给王朝留出补强空间（有上限，别通胀到没人记得约束）
   // 上季超帽（不管是硬签出来的还是名单本来就超了）：奢侈税从本季工资帽里扣
@@ -831,7 +834,7 @@ export function startNextSeason(run) {
   run.offseason = null;
   run.revealDone = true;
   recomputeCap(run);
-  buildSchedule(run);
+  buildSchedule(run, rotation);
   refreshLineup(run);
   run.phase = 'season';
   ensureDraftClasses(run, DYNASTY_MAX_SEASONS);
