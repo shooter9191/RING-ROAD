@@ -8,6 +8,7 @@ import {
   marketAgeOf, youngAgeOf, TRADE_LIMIT,
 } from './market.js';
 import { ensurePickAssets } from './draft-assets.js';
+import { recordDraftPickTrade } from './draft-followups.js';
 import { tradeDiscount } from './social.js';
 import { maybeRetireJersey, recomputeCap, refreshLineup } from '../dynasty.js';
 import { bumpDex } from '../ui/dex.js';
@@ -291,6 +292,7 @@ export function executeTrade(run, proposal) {
     if (pickOut.has(p.id)) p.owner = teamId;
     if (pickIn.has(p.id)) p.owner = 'me';
   }
+  recordDraftPickTrade(run, teamId, check);
   for (const p of incoming) bumpDex(run, p.id);
   const t = ensureTrades(run);
   spendTrade(run, incoming.map((p) => p.id), {
