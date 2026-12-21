@@ -502,6 +502,8 @@
 }
 #screen-trade .tr-pick i,#screen-offseason .tr-pick i{flex:none;display:block;width:4px;height:12px;border-radius:1px;background:var(--rb-gold-deep)}
 #screen-trade .tr-pick b,#screen-offseason .tr-pick b{flex:1;min-width:0;font:500 11px/1.5 var(--rb-sans);overflow-wrap:anywhere;letter-spacing:.01em}
+#screen-trade .tr-pick-info,#screen-offseason .tr-pick-info{flex:1;min-width:0;display:grid;gap:2px}
+.tr-pick-info small{color:var(--rb-muted);font:500 10.5px/1.45 var(--rb-sans);overflow-wrap:anywhere}
 #screen-trade .tr-pick em,#screen-offseason .tr-pick em{flex:none;font:700 11px/1.4 var(--rb-num);font-style:normal;letter-spacing:.03em;color:var(--rb-faint);font-variant-numeric:tabular-nums}
 #screen-trade .tr-pick:hover,#screen-offseason .tr-pick:hover{border-color:rgba(247,186,70,.5);background:rgba(247,186,70,.05);color:var(--rb-ivory)}
 #screen-trade .tr-pick.is-on,#screen-offseason .tr-pick.is-on{
@@ -1320,3 +1322,22 @@
   #screen-trade .offer:hover,#screen-offseason .offer:hover,#screen-offseason button.market-player:hover,
   #screen-offseason button.draft-card:hover,#screen-offseason .renew-actions .renew-yes:hover:not(:disabled){transform:none}
 }
+
+/* 手机报价摘要随交易桌吸底，不重复提交按钮。 */
+.tr-quote-bar{display:none}
+@media (max-width:760px){
+  :is(#screen-trade,#screen-offseason) .tr-quote-bar{
+    display:flex;position:sticky;bottom:0;z-index:4;gap:8px;justify-content:space-between;align-items:center;
+    min-width:0;margin:8px 0 0;padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));
+    border:1px solid var(--rb-line);border-top-color:var(--rb-gold);border-radius:4px;
+    background:var(--rb-night2);color:var(--rb-ivory);box-shadow:0 -4px 16px rgba(4,22,29,.6);
+  }
+  .tr-quote-report{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere;font:600 11px/1.4 var(--rb-sans)}
+  .tr-quote-report small{font-size:11px;color:var(--rb-muted)}
+  .tr-quote-bar.is-adjust .tr-quote-report small{color:var(--rb-gold-hi)}
+  .tr-quote-bar.is-ready .tr-quote-report small{color:var(--rb-good)}
+  .tr-quote-bar .btn{flex:none;min-height:44px;white-space:nowrap}
+  .tr-quote-target{scroll-margin-block-start:72px}
+  .tr-desk :is(.tr-side-toggle,.tr-asset,.tr-pick,.tr-quote-target button){scroll-margin-block-end:85px}
+}
+.tr-quote-target:focus-visible,.tr-quote-bar .btn:focus-visible{outline:2px solid var(--rb-gold-hi);outline-offset:2px}
