@@ -52,6 +52,10 @@ const finishes = {
   tatum_pullup: { ms: 1320, rise: 47 },
   sga_snake: { depth: 188, drift: 100, ms: 2110, rise: 35 },
   embiid_post: { depth: 87, drift: 34, ms: 2210, rise: 32 },
+  howard_beast: { depth: 58, ms: 1140 },
+  wemby_block: { ms: 1260 },
+  butler_hard: { drift: 22, ms: 2520, rise: 39 },
+  ad_lob: { depth: 97, drift: 81, kind: 'dunk', ms: 1960 },
 };
 
 // 引擎的助攻人和施招人可能不同。按场上身份找发起人，保留事件指定的终结人。
@@ -70,7 +74,9 @@ export function stageFinish(o, hoop, shooter) {
   const key = motionKey(o.sig);
   let f = finishes[key];
   o.motion = key;
-  if (o.teamFinish) {
+  if (key === 'butler_hard' && o.sigDefender) {
+    f = { ms: 1320 };
+  } else if (o.teamFinish) {
     // 快攻分球后，三分回合仍在外线接投。
     f = o.pts === 3 ? { depth: 188, lane: 55, ms: 770 }
       : { depth: 58, drift: 35, kind: 'layup', ms: 980 };
@@ -106,6 +112,10 @@ export function moveFinisher(shot, r, t) {
   if (key === 'drj_glide') u = ramp(t, 0.18, 1);
   if (key === 'drexler_glide') lane = 37 * Math.sin(Math.PI * u);
   if (key === 'gervin_roll') u = ramp(t, 0, 0.56);
+  if (key === 'butler_hard') {
+    u = ramp(t, 0, 0.38);
+    r.dive = ramp(t, 0.04, 0.28) * (1 - ramp(t, 0.38, 0.61));
+  }
   if (key === 'westbrook_rush') { u = t; lane = -15 * ramp(t, 0.52, 0.84); }
   if (key === 'sga_snake') {
     u = ramp(t, 0, 0.72);
@@ -131,7 +141,7 @@ export function moveFinisher(shot, r, t) {
 // 前置动作占用收球阶段，离手和落地仍对齐原骨架的时间点。
 const gatherDelay = { bird_talk: 0.25, moses_putback: 0.31, mchale_fridge: 0.23,
   barkley_coast: 0.36, giannis_euro: 0.33, isiah_smile: 0.27, cp3_mismatch: 0.24,
-  westbrook_rush: 0.3, sga_snake: 0.32, embiid_post: 0.29 };
+  westbrook_rush: 0.3, sga_snake: 0.32, embiid_post: 0.29, butler_hard: 0.32 };
 
 export function finishProgress(key, k, release) {
   if (key === 'gervin_roll' && k < release) return 0.44 * ramp(k, 0, 0.28) + 0.06 * ramp(k, 0.42, release);
@@ -182,6 +192,18 @@ export function styleFinish(p, key, k) {
       p.footR[0] += 20 * air;
       p.footL[0] -= 22 * Math.max(0, fake);
       break;
+    case 'butler_hard':
+      p.hipY += 15 * (1 - ramp(k, 0.29, 0.38));
+      p.footL[0] -= 13 * (1 - ramp(k, 0.3, 0.49));
+      break;
+    case 'ad_lob': {
+      const catchBall = ramp(k, 0.26, 0.47) * (1 - ramp(k, 0.54, 0.7));
+      p.jump += 17 * catchBall;
+      p.handR = [17, -52 - 55 * air];
+      p.handL = [-20 + 29 * catchBall, -54 - 53 * catchBall];
+      p.footR[0] -= 22 * air;
+      break;
+    }
     case 'tatum_pullup':
       p.jump += 31 * air;
       p.handR[1] -= 14 * air;
