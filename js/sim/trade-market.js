@@ -11,6 +11,7 @@ import { ensurePickAssets } from './draft-assets.js';
 import { tradeDiscount } from './social.js';
 import { maybeRetireJersey, recomputeCap, refreshLineup } from '../dynasty.js';
 import { bumpDex } from '../ui/dex.js';
+import { rookieRightsOf, realRookiesOwnedBy, setRookieRights } from './real-rookie-draft.js';
 
 export const AI_MARKUP = 1.05;
 export const MAX_TRADE_PLAYERS = 3;
@@ -18,7 +19,7 @@ export const MAX_TRADE_PICKS = 3;
 
 function isActiveInPool(run, p) {
   const season = run.seasonNo || 1;
-  if ((run.retiredIds || []).includes(p.id)) return false;
+  if ((run.retiredIds || []).includes(p.id) || rookieRightsOf(run, p)) return false;
   const d = run.league?.debut?.[p.id] ?? 1;
   const u = run.league?.until?.[p.id] ?? 50;
   return d <= season && season <= u;
@@ -53,6 +54,16 @@ function addToRosters(rosters, teams, players, r) {
   }
 }
 
+function syncRookieRights(run, rosters) {
+  if (!Object.keys(run.league?.rookieRights || {}).length) return rosters;
+  for (const [teamId, roster] of Object.entries(rosters)) {
+    const ordinary = roster.filter((p) => !rookieRightsOf(run, p));
+    const owned = realRookiesOwnedBy(run, teamId).map((p) => ({ ...p, r: { ...p.r }, market: true }));
+    rosters[teamId] = [...ordinary, ...owned];
+  }
+  return rosters;
+}
+
 /** 懒建/补全 15 支对手的名单；不会把玩家名单里的人复制到对手那边。 */
 export function ensureLeagueRosters(run) {
   const league = run.league || (run.league = {});
@@ -64,7 +75,7 @@ export function ensureLeagueRosters(run) {
     const active = shuffle(r, ALL_PLAYERS.filter((p) => isActiveInPool(run, p) && !taken.has(p.id)));
     league.aiRosters = rosters;
     addToRosters(rosters, teams, active, r);
-    return rosters;
+    return syncRookieRights(run, rosters);
   }
   const rosters = league.aiRosters;
   for (const t of teams) if (!Array.isArray(rosters[t.id])) rosters[t.id] = [];
@@ -75,7 +86,7 @@ export function ensureLeagueRosters(run) {
     const r = rng((run.seed ^ 0x3b9ac9f3 ^ ((run.seasonNo || 1) * 2246822519)) >>> 0);
     addToRosters(rosters, teams, fresh, r);
   }
-  return rosters;
+  return syncRookieRights(run, rosters);
 }
 
 export function marketTeam(run, teamId) {
@@ -91,9 +102,11 @@ export function ownedPicks(run, owner) {
 const sumValue = (players, picks) => players.reduce((s, p) => s + playerTradeValue(p), 0)
   + picks.reduce((s, p) => s + pickTradeValue(p), 0);
 
+const currentTradeSalary = (p) => p.realRookie ? p.price ?? p.salary ?? 0 : p.salary ?? p.price ?? 0;
+
 export function effectiveIncomingSalary(run, players) {
   const d = tradeDiscount(run) || 0;
-  return players.reduce((s, p) => s + (p.salary ?? p.price ?? 0) * (1 - d), 0);
+  return players.reduce((s, p) => s + currentTradeSalary(p) * (1 - d), 0);
 }
 
 export function offerPlayers(run, offer, side) {
@@ -156,7 +169,7 @@ export function buildOffers(run) {
     if (!best) continue;
     usedOut.add(best.out.id); usedIn.add(best.gain.id);
     const discount = tradeDiscount(run) || 0;
-    const inSalary = Math.round(best.gain.salary * (1 - discount) * 10) / 10;
+    const inSalary = Math.round(currentTradeSalary(best.gain) * (1 - discount) * 10) / 10;
     const outSalary = Math.round((best.out.price ?? best.out.salary ?? 0) * 10) / 10;
     offers.push({
       id: 'off' + offers.length, fromId: team.id, fromName: team.name, fromColor: team.color,
@@ -235,10 +248,10 @@ export function executeTrade(run, proposal) {
   const rosters = ensureLeagueRosters(run);
   const discount = tradeDiscount(run) || 0;
   const incoming = check.inPlayers.map((p) => {
-    const price = Math.round((p.salary ?? 0) * (1 - discount) * 10) / 10;
+    const price = Math.round(currentTradeSalary(p) * (1 - discount) * 10) / 10;
     return {
       ...p, r: { ...p.r }, price, traded: true, market: false,
-      contract: 3, teamSeasons: 0, teamPts: 0, teamTitles: 0,
+      contract: p.realRookie ? p.contract : 3, teamSeasons: 0, teamPts: 0, teamTitles: 0,
       peakOvr: overallOf(p.r), slotIndex: null, slot: p.pos, role: null,
     };
   });
@@ -251,6 +264,8 @@ export function executeTrade(run, proposal) {
     ...(rosters[teamId] || []).filter((p) => !inSet.has(p.id)),
     ...check.outPlayers.map((p) => ({ ...p, r: { ...p.r }, price: p.price ?? p.salary ?? 0, market: true })),
   ];
+  for (const p of check.outPlayers) setRookieRights(run, p, teamId);
+  for (const p of incoming) setRookieRights(run, p, 'me');
   const pickOut = new Set(outPickIds), pickIn = new Set(inPickIds);
   for (const p of run.league.picks || []) {
     if (pickOut.has(p.id)) p.owner = teamId;
