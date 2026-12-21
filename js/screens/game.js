@@ -7,6 +7,7 @@ import { teamProfile, posLabel } from '../sim/ratings.js';
 import { saveState, oppSeed } from '../state.js';
 import { activePool, refreshLineup, prepareGameLineup } from '../dynasty.js';
 import { settleGame } from '../sim/settle-game.js';
+import { regularRosterMissing } from '../sim/regular-free-agency.js';
 import { recapTeamTotals } from '../sim/game-recaps.js';
 import { submitRecord } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
@@ -91,6 +92,7 @@ export function render(host, app, payload = {}) {
 
   // 挑战王朝：拿别人的最强阵容打一场表演赛
   if (payload.exhibition) return startExhibition(host, app, run, payload.exhibition);
+  if (!payload.playoff && regularRosterMissing(run)) { app.go('season'); return; }
 
   const gIdx = payload.gameIndex ?? run.season.idx;
   let sched = run.season.games[gIdx];

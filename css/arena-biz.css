@@ -420,12 +420,35 @@
 }
 
 /* 两边资产 */
-#screen-trade .tr-sides,#screen-offseason .tr-sides{display:grid;grid-template-columns:minmax(0,1fr) 36px minmax(0,1fr);gap:12px;align-items:start}
-#screen-trade .tr-swap-mark,#screen-offseason .tr-swap-mark{
-  align-self:center;display:flex;align-items:center;justify-content:center;width:34px;height:34px;margin:0 auto;flex:none;
-  color:var(--rb-gold);font:700 17px/1 var(--rb-sans);border:1px solid rgba(247,186,70,.4);border-radius:50%;background:#041a21;
-  box-shadow:0 0 0 4px rgba(4,22,29,.9),0 0 26px -6px rgba(247,186,70,.55);text-align:center;
+#screen-trade .tr-sides,#screen-offseason .tr-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;align-items:start}
+.tr-sides>.tr-side.out{grid-column:1;grid-row:2}
+.tr-sides>.tr-side.in{grid-column:2;grid-row:2}
+:is(#screen-trade,#screen-offseason) .tr-side-toggle{
+  display:flex;justify-content:space-between;align-items:start;gap:8px;width:100%;min-width:0;min-height:48px;
+  text-align:left;padding:9px 11px;border:1px solid var(--rb-line);border-radius:3px;
+  background:var(--rb-panel);color:var(--rb-ivory);font-family:var(--rb-sans);cursor:pointer;
 }
+:is(#screen-trade,#screen-offseason) .tr-side-toggle[aria-expanded="true"]{border-color:var(--rb-gold);background:var(--rb-panel2)}
+.tr-side-summary{display:grid;gap:3px;min-width:0}
+.tr-side-summary b{font-size:14px}
+.tr-side-summary small{font-size:11px;line-height:1.5;color:var(--rb-muted);overflow-wrap:anywhere}
+.tr-side-caret{font:700 11px/1.6 var(--rb-sans);font-style:normal;color:var(--rb-gold-hi);white-space:nowrap}
+.tr-opponent-chooser{display:grid;grid-template-columns:max-content minmax(0,18rem);gap:10px;align-items:center;margin:8px 0 10px}
+.tr-opponent-chooser>span{font:700 13px var(--rb-sans);color:var(--rb-ivory)}
+.tr-opponent-chooser select{width:100%;min-height:42px;padding:7px 10px;color:var(--rb-ivory);background:var(--rb-panel);border:1px solid var(--rb-line);font:inherit}
+.tr-secondary-links{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0}
+.tr-secondary{margin:13px 0}
+.tr-secondary summary{cursor:pointer;padding:10px 12px;color:var(--rb-gold-hi);border:1px solid var(--rb-line);font:700 13px var(--rb-sans)}
+:is(#screen-trade,#screen-offseason) :is(.tr-side-toggle,.tr-opponent-chooser select,.tr-secondary summary):focus-visible,
+#screen-season .trade-window-entry .btn:focus-visible{outline:2px solid var(--rb-gold-hi);outline-offset:2px}
+#screen-season .trade-window-entry{
+  display:flex;grid-column:1/-1;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;
+  border:1px solid var(--rb-gold);background:var(--rb-panel);color:var(--rb-ivory);min-width:0;border-radius:4px;
+}
+#screen-season .trade-window-entry>div{display:grid;gap:4px;min-width:0}
+#screen-season .trade-window-entry b{font:800 14px/1.4 var(--rb-sans);color:var(--rb-gold-hi)}
+#screen-season .trade-window-entry small{font:500 11px/1.45 var(--rb-sans);color:var(--rb-muted)}
+#screen-season .trade-window-entry .btn{flex:none;min-height:40px;white-space:nowrap}
 #screen-trade .tr-side,#screen-offseason .tr-side{
   min-width:0;margin:0;padding:13px 12px 12px;border:1px solid rgba(247,186,70,.2);border-radius:3px;
   background:linear-gradient(155deg,rgba(10,40,47,.94),rgba(4,24,30,.97));box-shadow:inset 0 1px 0 rgba(255,225,154,.05);
@@ -1204,11 +1227,9 @@
   #screen-trade .tr-ai-apply{width:100%}
   /* 我的 CSS 覆盖旧 @media(max-width:760px) 的交易单列规则：保持单列但换 A 皮肤 */
   #screen-trade .tr-teams,#screen-offseason .tr-teams{flex-wrap:wrap;overflow-x:visible;margin:10px 0 12px}
-  #screen-trade .tr-sides,#screen-offseason .tr-sides{grid-template-columns:minmax(0,1fr);gap:8px}
-  #screen-trade .tr-swap-mark,#screen-offseason .tr-swap-mark{
-    display:flex;width:30px;height:30px;margin:-4px auto;transform:rotate(90deg);font-size:15px;z-index:1;
-    box-shadow:0 0 0 4px rgba(4,22,29,.95),0 0 22px -6px rgba(247,186,70,.55);
-  }
+  #screen-trade .tr-sides,#screen-offseason .tr-sides{gap:8px}
+  :is(#screen-trade,#screen-offseason) .tr-sides>.tr-side{grid-column:1/-1}
+  :is(#screen-trade,#screen-offseason) .tr-side-toggle{padding:8px}
   #screen-trade .tr-side,#screen-offseason .tr-side{padding:12px 10px 11px}
   #screen-trade .tr-asset,#screen-offseason .tr-asset{grid-template-columns:30px 36px minmax(0,1fr) auto;gap:6px;padding:5px 8px 5px 5px}
   #screen-trade .tr-face,#screen-offseason .tr-face{width:36px;height:40px}

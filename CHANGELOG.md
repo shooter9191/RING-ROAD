@@ -2,6 +2,13 @@
 
 > **写给后续更新者**：每次改动都在下面加一节；同时到 `js/data/changelog.js` 的 `UPDATES` 顶部加一条记录，并同步更新版本号（`js/data/version.js` 的 `APP_VERSION`、`package.json` 的 `version`）。版本规则：第一条从 `0.1.0` 起；大改（新玩法 / 新模式、长期新系统、画面或引擎大换代、重大规则或内容包）升第二位并清零第三位，其余新功能、页面、动画、数值调整和修复只升第三位。拿不准按小改算。提交前跑 `npm test` 和 `npm run build`，`npm test` 会检查版本连续性和三处同步。完整规则见 `AGENTS.md`「更新日志与版本号」。
 
+## 2026-12-22 交易入口、筹码折叠与不等人数交易（v0.29.16）
+
+- 合并 Dot 草稿 PR #31（分支 feat-trade-desk-roster，基于 v0.29.14）并同步 v0.29.15 赛程覆盖，登记 v0.29.16。package.json 冲突手工合并：保留 season-rotation-check，新增 trade-discoverability-check 与 uneven-trade-check。
+- 第 5 场后赛季页突出发起交易；交易桌自选球员/签置顶、双方筹码独立折叠（js/ui/trade-workspace-state.js 会话草稿，不入存档），往返选秀风向保留草稿，换队只清对方筹码、跨季/成交清空。
+- 标准王朝允许不等人数交易：超 8 人成交前玩家手选裁员（锁定不可裁、裁员释放工资帽），少于 8 人须经常规赛自由市场补齐（js/sim/regular-free-agency.js，不花交易次数、无帽落选秀兜底）才能继续常规赛/快进；估值、工资帽、交易额度规则不变，AI 问价每组最多一笔不等人数报价且走同一 evaluateTrade。成交预演与成交共用 tradeRoster，含裁员后人数/帽额。
+- 回归：tools/uneven-trade-check.mjs 与 tools/trade-discoverability-check.mjs 纳入 npm test。交易规则影响面：仅标准王朝名单人数约束放宽与补位路径，未改比赛引擎数值/概率/随机序列，未手改 players.js，未动 wrangler.toml/排行榜密钥。
+
 ## 2026-12-22 王朝赛程轮换覆盖（v0.29.15）
 
 - 合并 Dot 分支 feat-dynasty-schedule-rotation（基于 v0.29.14），登记 v0.29.15。只做赛程覆盖，未混入对手轮换（AI 阵容/分钟分配）改动。

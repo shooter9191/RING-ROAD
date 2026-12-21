@@ -24,6 +24,7 @@ const summarize = run => ({
   gate: gateProgress(run),
   overall: teamProfile(run).overall,
   cap: run.cap,
+  count: run.roster.length,
 });
 const strip = s => ({ ...s, slots: s.slots.map(({ slot, player, fit }) => ({ slot, playerId: player?.id || null, fit })) });
 const run = fixture();
