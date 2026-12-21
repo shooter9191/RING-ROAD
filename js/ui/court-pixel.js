@@ -888,6 +888,7 @@ function targetPose(rec, now) {
     if (rec.reaction.key === 'fingerwag') return spec({ handR: [22 + 7 * wave, -18], finger: wave });
     if (rec.reaction.key === 'bigben') return spec({ handL: [-45, -7], handR: [45, -7], lean: -0.12 });
     if (rec.reaction.key === 'admiral_block') return spec({ handR: [7, -15], elbowR: 1, handL: [-14, 26] });
+    if (rec.reaction.key === 'pierce_truth') return spec({ handL: [-43, 2], handR: [43, 2], lean: -0.08, headDy: -3 });
     if (rec.reaction.key === 'ewing_mid') return spec({ hipY: -43, lean: -0.19, headDy: -4,
       handL: [-33, 14], handR: [33, 14], footL: [-19, -3], footR: [19, -3] });
     return spec({ handR: [13 + 14 * wave, 9], handL: [-30, 16], lean: -0.18, headDy: -3 });
@@ -3813,7 +3814,7 @@ export function createPixelCourt(host, opts = {}) {
           }
           state.shot = null;
           const board = shot.offensiveBoard && state.players.get(`${shot.side}:${shot.offensiveBoard}`);
-          const celebrate = shot.made && (shot.motion === 'kg_roar' || shot.motion === 'ewing_mid') ? shooter
+          const celebrate = shot.made && ['kg_roar', 'ewing_mid', 'pierce_truth'].includes(shot.motion) ? shooter
             : shot.blocked && ['fingerwag', 'bigben', 'admiral_block'].includes(shot.motion) ? shot.def : null;
           const transition = !opts.highlight && !shot.endPeriod && !state.queue.length;
           if (board && shot.motion === 'save') {

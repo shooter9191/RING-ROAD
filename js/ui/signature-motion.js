@@ -44,6 +44,10 @@ const finishes = {
   mchale_fridge: { depth: 61, drift: 33, ms: 1950, rise: 29 },
   ewing_mid: { depth: 114, lane: 36, ms: 1170, rise: 42 },
   cp3_mismatch: { depth: 175, drift: 80, ms: 1780, rise: 38 },
+  gervin_roll: { depth: 104, drift: 21, ms: 1800, rise: 34 },
+  nique_dunk: { depth: 116, drift: 100, kind: 'dunk', ms: 2020 },
+  drexler_glide: { depth: 130, drift: 108, kind: 'layup', ms: 2070 },
+  pierce_truth: { drift: -45, ms: 1480, rise: 52 },
 };
 
 // 引擎的助攻人和施招人可能不同。按场上身份找发起人，保留事件指定的终结人。
@@ -88,7 +92,7 @@ const ramp = (t, a, b) => {
 export function moveFinisher(shot, r, t) {
   const { att, origin, drift } = shot;
   const key = shot.teamFinish ? null : shot.motion;
-  const cut = key === 'stepback' || key === 'crossover';
+  const cut = key === 'stepback' || key === 'crossover' || key === 'pierce_truth';
   let u = cut ? ramp(t, 0.08, 0.64) : ramp(t, 0.13, 1);
   let lane = 0;
   if (key === 'eurostep') lane = 25 * Math.sin(2 * Math.PI * u);
@@ -96,6 +100,8 @@ export function moveFinisher(shot, r, t) {
   if (key === 'crossover') lane = 16 * Math.sin(Math.PI * u) - 28 * u;
   if (key === 'dreamshake' || key === 'yao_spin') lane = 16 * Math.sin(Math.PI * u);
   if (key === 'drj_glide') u = ramp(t, 0.18, 1);
+  if (key === 'drexler_glide') lane = 37 * Math.sin(Math.PI * u);
+  if (key === 'gervin_roll') u = ramp(t, 0, 0.56);
   if (key === 'mailman_roll') lane = -29 * Math.sin(Math.PI * u);
   if (key === 'nash_wind' || key === 'cp3_mismatch') {
     u = key === 'nash_wind' ? t : ramp(t, 0, 0.68);
@@ -114,6 +120,8 @@ const gatherDelay = { bird_talk: 0.25, moses_putback: 0.31, mchale_fridge: 0.23,
   barkley_coast: 0.36, giannis_euro: 0.33, isiah_smile: 0.27, cp3_mismatch: 0.24 };
 
 export function finishProgress(key, k, release) {
+  if (key === 'gervin_roll' && k < release) return 0.44 * ramp(k, 0, 0.28) + 0.06 * ramp(k, 0.42, release);
+  if (key === 'drexler_glide' && k < release) return 0.46 * ramp(k, 0, 0.31) + 0.12 * ramp(k, 0.31, release);
   if (key === 'drj_glide' && k < release) return 0.55 * ramp(k, 0, 0.27) + 0.09 * ramp(k, 0.49, release);
   const wait = gatherDelay[key];
   return wait && k < release ? release * ramp(k, wait, release) : k;
@@ -124,6 +132,42 @@ export function styleFinish(p, key, k) {
   const air = ramp(k, 0.18, 0.44) * (1 - ramp(k, 0.64, 0.92));
   const fake = Math.sin(2 * Math.PI * ramp(k, 0, 0.38));
   switch (key) {
+    case 'gervin_roll': {
+      const lift = ramp(k, 0.09, 0.3) * (1 - ramp(k, 0.61, 0.86));
+      p.handR = [30 - 11 * lift, -45 - 58 * lift];
+      p.handL = [-36, -52];
+      p.jump += 17 * lift;
+      if (k > 0.28 && k < 0.62) p.finger = -0.4 + 1.6 * ramp(k, 0.44, 0.53);
+      break;
+    }
+    case 'nique_dunk': {
+      // 手从身前向下绕过髋部，再从背后抡到筐上。
+      const angle = 1.57 * Math.PI * ramp(k, 0.22, 0.6);
+      const turn = Math.sin(Math.PI * ramp(k, 0.25, 0.61));
+      if (k < 0.67) p.handR = [12 + 38 * Math.cos(angle), -68 + 38 * Math.sin(angle)];
+      p.turnScale = 1 - 0.38 * turn;
+      p.lookAway = turn > 0.72;
+      p.motionBlur = turn;
+      p.handL = [-40, -63 + 24 * turn];
+      p.footL[0] -= 28 * air;
+      break;
+    }
+    case 'drexler_glide': {
+      const pull = ramp(k, 0.32, 0.51);
+      p.jump += 26 * air;
+      p.lean -= 0.44 * air;
+      p.handR = [32, -87 + 48 * pull];
+      p.handL = [-28 + 43 * pull, -52 - 54 * ramp(k, 0.42, 0.56)];
+      p.leftHand = pull;
+      p.footL[0] -= 27 * air;
+      p.footR[1] -= 20 * air;
+      break;
+    }
+    case 'pierce_truth':
+      p.lean -= 0.28 * air;
+      p.footR[0] += 20 * air;
+      p.footL[0] -= 22 * Math.max(0, fake);
+      break;
     case 'wilt_hundred':
       p.jump += 21 * air;
       p.handR = [13 + 9 * air, -60 - 48 * air];
