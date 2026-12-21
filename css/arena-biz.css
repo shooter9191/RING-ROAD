@@ -531,6 +531,12 @@
   padding:3px 9px;border:1px solid rgba(255,141,115,.32);border-radius:2px;background:rgba(255,141,115,.08);
   font:600 10.5px/1.5 var(--rb-sans);letter-spacing:.02em;color:#ffc0b0;
 }
+.tr-lineup-preview{min-width:0;display:grid;gap:7px;border-top:1px solid var(--rb-line);padding-top:12px;color:var(--rb-on-dark)}
+.tr-lineup-preview .tr-preview-lineup{border-collapse:collapse;width:100%;table-layout:fixed;text-align:left;font:500 12px/1.5 var(--rb-sans)}
+.tr-preview-lineup :is(th,td){padding:5px 6px;border-bottom:1px solid var(--rb-line2);overflow-wrap:anywhere}
+.tr-preview-lineup :is(th:first-child){width:4.8em}
+.tr-preview-lineup thead th{color:var(--rb-gold-hi)}
+.tr-preview-lineup td small{color:var(--rb-bad)}
 #screen-trade .tr-eval > .btn,#screen-offseason .tr-eval > .btn{
   align-self:flex-start;min-height:44px;padding:0 32px 0 22px;font-size:12.5px;letter-spacing:.1em;
   clip-path:polygon(0 0,100% 0,calc(100% - 10px) 100%,0 100%);
