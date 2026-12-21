@@ -9,10 +9,11 @@ import { CHAMPION_TEAMS } from './data/champions.js';
 import { seasonTeams } from './data/teams.js';
 import { faceIndex } from './data/virtual-face.js';
 import { makeRookieClass, makeFreeAgents } from './data/rookies.js';
+import { addRealRookies, rookieRightsOf, setRookieRights, realRookieFreeAgents, realRookiesOwnedBy, canSignRealRookie, developRealRookie, developTrackedRookies } from './sim/real-rookie-draft.js';
 import { buildSchedule } from './state.js';
 import { advanceSocialSeason, marketStarFreeAgents, capLimit, marketDiscount } from './sim/social.js';
 import { youngAgeOf, ensureTrades } from './sim/market.js';
-import { ensurePickAssets, recordDraftPick, initDraftState } from './sim/draft-assets.js';
+import { ensurePickAssets, recordDraftPick, initDraftState, userDraftSlot, finishDraftWithRealRookies } from './sim/draft-assets.js';
 
 const BASE_CAP = 140;
 const DIMS = ['off', 'def', 'play', 'reb', 'phys', 'clutch'];
@@ -408,8 +409,8 @@ export function isActive(run, p) {
 }
 
 /** 当前赛季在联盟里的真实球员 */
-export function activePool(run) {
-  return ALL_PLAYERS.filter((p) => isActive(run, p));
+export function activePool(run, opponentId) {
+  return [...ALL_PLAYERS.filter((p) => isActive(run, p) && !rookieRightsOf(run, p)), ...realRookiesOwnedBy(run, opponentId)];
 }
 
 /** 这一季新登场的人 */
@@ -517,6 +518,7 @@ export function runOffseason(run) {
     run.savedLineups = list.slice(0, 3);
   }
 
+  developTrackedRookies(run, shouldRetire);
   const aged = [];
   const retired = [];
   const expiring = [];
@@ -544,7 +546,8 @@ export function runOffseason(run) {
     }
     // 上限：天选之子能突破 99（最高 106），普通人封顶 99
     const cap = p.phenom ? Math.min(110, p.ceiling || 102) : 99;
-    for (const k of DIMS) {
+    if (p.realRookie) p.r = developRealRookie(p, p.age, r);
+    else for (const k of DIMS) {
       const grown = p.r[k] + step + (r() - 0.5) * 2.4;
       p.r[k] = clamp(grown, 35, step > 0 ? cap : 99);
     }
@@ -557,6 +560,7 @@ export function runOffseason(run) {
       const jersey = maybeRetireJersey(run, p);
       if (jersey) honored.push(jersey);
       retired.push(p.id);
+      setRookieRights(run, p, 'retired');
       // 退役的人彻底退出联盟：以后不会再出现在交易市场或自由球员池里
       run.retiredIds = run.retiredIds || [];
       if (!run.retiredIds.includes(p.id)) run.retiredIds.push(p.id);
@@ -572,11 +576,12 @@ export function runOffseason(run) {
 
   // 自由球员池：虚拟老将 + 下季刚登场的真实新人（各取一点，让「新人」真的被遇到）
   const nextSeason = (run.seasonNo || 1) + 1;
-  const fa = makeFreeAgents(run, 10);
+  const fa = [...makeFreeAgents(run, 10), ...realRookieFreeAgents(run)];
   const debutMap = run.league.debut;
   const fresh = ALL_PLAYERS.filter((p) => {
     const d = debutMap[p.id] || 1;
     return d === nextSeason
+      && !rookieRightsOf(run, p)
       && !run.roster.some((x) => personIdOf(x) === personIdOf(p))
       && !(run.retiredIds || []).includes(p.id);
   });
@@ -601,6 +606,11 @@ export function runOffseason(run) {
   const marketStars = marketStarFreeAgents(run, fa);
   for (const p of marketStars) fa.push(p);
   fa.sort((a, b) => b.overall - a.overall);
+  const { rookies, added: realRookies } = addRealRookies(run, makeRookieClass(run, 40, fa), DYNASTY_MAX_SEASONS);
+  for (const p of realRookies) setRookieRights(run, p, 'draft');
+  const draftedPersons = new Set(realRookies.map(personIdOf));
+  const availableFa = fa.filter((p) => !draftedPersons.has(personIdOf(p)));
+
 
   // 王朝编年史：每季留一条，数据馆里能一季一季翻
   {
@@ -636,9 +646,9 @@ export function runOffseason(run) {
     expiring,
     honored,
     awards,
-    entrants: freshPicks.map((p) => ({ cn: p.cn, pos: posLabel(p), overall: Math.round(overallOf(p.r)) })),
-    rookies: makeRookieClass(run, 40, fa),
-    fa,
+    entrants: freshPicks.filter((p) => !draftedPersons.has(personIdOf(p))).map((p) => ({ cn: p.cn, pos: posLabel(p), overall: Math.round(overallOf(p.r)) })),
+    rookies,
+    fa: availableFa,
     picksLeft: 0,
     signed: [],
   };
@@ -714,7 +724,10 @@ export function resign(run, pid, years = 3, { overCap = false } = {}) {
 /** 放走：从名单里删掉（够格的话球衣照样挂上去） */
 export function release(run, pid) {
   const p = (run.roster || []).find((x) => x.id === pid);
-  if (p) maybeRetireJersey(run, p);
+  if (p) {
+    maybeRetireJersey(run, p);
+    setRookieRights(run, p, 'fa');
+  }
   run.roster = (run.roster || []).filter((x) => x.id !== pid);
   // 只有在休赛期才有到期名单；赛季中裁人不该崩
   if (run.offseason) run.offseason.expiring = (run.offseason.expiring || []).filter((x) => x !== pid);
@@ -724,6 +737,9 @@ export function release(run, pid) {
 
 /** 选一个新人（新秀或自由球员），签对应合同；名单满了可以挤掉最弱的一个 */
 export function signPlayer(run, player, { rookie = false, replace = false, overCap = false } = {}) {
+  const validPick = rookie && userDraftSlot(run.offseason)?.owner === 'me' &&
+    run.offseason.rookies?.some((p) => p.id === player.id);
+  if (!canSignRealRookie(run, player, validPick)) return { ok: false, msg: '该真人的选秀签约权不在你手中' };
   if (run.roster.some((p) => p.id === player.id)) return { ok: false, msg: '已经在队里了' };
   // 同一支球队默认只留一个时期版本：想换版本，先放走旧版本再签。
   if (run.roster.some((p) => personIdOf(p) === personIdOf(player))) {
@@ -765,6 +781,7 @@ export function signPlayer(run, player, { rookie = false, replace = false, overC
   };
   claimJerseyNumber(run, entry);
   run.roster.push(entry);
+  setRookieRights(run, entry, 'me');
   if (rookie && run.offseason?.draft) recordDraftPick(run, player);
   // 图鉴用：记下你带过哪些人（跨存档计数，带够次数出铜/银/金框）
   run.seenIds = run.seenIds || [];
@@ -791,6 +808,7 @@ export function signPlayer(run, player, { rookie = false, replace = false, overC
 /** 进入下一季：赛季状态全部重置，名单和年龄带过去 */
 export function startNextSeason(run) {
   if ((run.seasonNo || 1) >= DYNASTY_MAX_SEASONS) return run;
+  finishDraftWithRealRookies(run);
   run.seasonNo = (run.seasonNo || 1) + 1;
   // 工资帽每年涨一点，给王朝留出补强空间（有上限，别通胀到没人记得约束）
   // 上季超帽（不管是硬签出来的还是名单本来就超了）：奢侈税从本季工资帽里扣
