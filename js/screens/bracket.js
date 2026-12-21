@@ -3,7 +3,7 @@ import { el, toast, modal, closeModal, rng } from '../ui/dom.js';
 import { appBar } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
 import { teamProfile } from '../sim/ratings.js';
-import { saveState, simulateStandings, accumulateBox, accumulateTeam } from '../state.js';
+import { saveState, simulateStandings, accumulateBox, accumulateTeam, oppSeed } from '../state.js';
 import { activePool, recordMatchup } from '../dynasty.js';
 import { makeOpponent, createGame, simulateFull, winner } from '../sim/engine.js';
 import { showHighlights } from '../ui/highlight.js';
@@ -16,6 +16,15 @@ const ROUNDS = [
   { name: '半决赛', bestOf: 5 },
   { name: '总决赛', bestOf: 7 },
 ];
+
+export function playoffQuickOpponent(run, team, info) {
+  const pool = activePool(run, team.id);
+  const legacy = makeOpponent(team, pool, (run.seed ^ (run.bracket.round * 8191 + info.gameNo * 131)) >>> 0);
+  if (!pool.some(p => p.realRookie)) return legacy;
+  // 有新秀参与阵容竞争时，和手打用同一张球队名单。无新秀入选则不改旧快模拟。
+  const live = makeOpponent(team, pool, oppSeed(run, 0, true));
+  return live.players.some(p => p.realRookie) || legacy.players.some(p => p.realRookie) ? live : legacy;
+}
 
 export function ensureBracket(run) {
   if (run.bracket) return run.bracket;
@@ -394,7 +403,7 @@ function actionCard(run, info, host, app) {
     // 连点两下别把同一场算两次
     if (quick.disabled) return;
     quick.disabled = true;
-    const opp = makeOpponent(oppTeam, activePool(run, oppTeam.id), (run.seed ^ (run.bracket.round * 8191 + info.gameNo * 131)) >>> 0);
+    const opp = playoffQuickOpponent(run, oppTeam, info);
     const g = createGame({ run, profile, opponent: opp, home: info.home, seed: (run.seed + info.gameNo * 977) >>> 0 });
     simulateFull(g);
     const won = winner(g) === 'us';
