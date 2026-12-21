@@ -25,11 +25,6 @@ const finishes = {
   carter_dunk: { depth: 102, drift: 87, kind: 'dunk', ms: 1260 },
   powerdunk:   { depth: 42, drift: 27, kind: 'dunk', ms: 1150 },
   kg_roar:     { depth: 92 },
-  fingerwag:   { depth: 56 },
-  bigben:      { depth: 58 },
-  chase_block: { depth: 75, drift: 52, kind: 'layup', ms: 1170 },
-  kawhi_lock:  { drift: -10 },
-  russell_wall: { depth: 62 },
   wilt_hundred: { depth: 48, drift: 24, kind: 'layup', ms: 1000, rise: 6 },
   bird_talk: { depth: 192, lane: 43, ms: 1840, rise: 60 },
   drj_glide: { depth: 92, lane: 0, drift: 78, kind: 'dunk', ms: 2100 },
@@ -37,7 +32,6 @@ const finishes = {
   mailman_roll: { depth: 110, drift: 94, kind: 'dunk', ms: 1530 },
   moses_putback: { depth: 38, drift: 18, kind: 'layup', ms: 1870, rise: 12 },
   barkley_coast: { depth: 338, drift: 308, kind: 'layup', ms: 2640 },
-  admiral_block: { depth: 56, ms: 1060 },
   giannis_euro: { depth: 266, drift: 246, kind: 'layup', ms: 2260 },
   nash_wind: { depth: 145, drift: 90, kind: 'layup', ms: 1550, rise: 44 },
   isiah_smile: { depth: 122, drift: 97, kind: 'layup', ms: 1670 },
@@ -52,8 +46,6 @@ const finishes = {
   tatum_pullup: { ms: 1320, rise: 47 },
   sga_snake: { depth: 188, drift: 100, ms: 2110, rise: 35 },
   embiid_post: { depth: 87, drift: 34, ms: 2210, rise: 32 },
-  howard_beast: { depth: 58, ms: 1140 },
-  wemby_block: { ms: 1260 },
   butler_hard: { drift: 22, lane: 72, ms: 2520, rise: 39 },
   ad_lob: { depth: 97, drift: 81, kind: 'dunk', ms: 1960 },
 };
@@ -74,9 +66,7 @@ export function stageFinish(o, hoop, shooter) {
   const key = motionKey(o.sig);
   let f = finishes[key];
   o.motion = key;
-  if (key === 'butler_hard' && o.sigDefender) {
-    f = { ms: 1320 };
-  } else if (o.teamFinish) {
+  if (o.teamFinish) {
     // 快攻分球后，三分回合仍在外线接投。
     f = o.pts === 3 ? { depth: 188, lane: 55, ms: 770 }
       : { depth: 58, drift: 35, kind: 'layup', ms: 980 };
@@ -89,7 +79,7 @@ export function stageFinish(o, hoop, shooter) {
   const depth = f.depth ?? (o.pts === 3 ? 212 : 119);
   const lane = f.lane ?? (depth >= 230 ? 0 : f.kind ? 6 : 24);
   // 救球时身体横躺，留出靠镜头一侧的空地。
-  const near = (key === 'butler_hard' && !o.sigDefender) || key === 'embiid_post' || key === 'sga_snake';
+  const near = key === 'butler_hard' || key === 'embiid_post' || key === 'sga_snake';
   o.spot = [hoop.x - o.att * depth, hoop.y + (near || shooter.y >= hoop.y ? lane : -lane)];
   o.kind = f.kind || 'jump';
   o.quick = false;
@@ -153,6 +143,18 @@ export function finishProgress(key, k, release) {
   return wait && k < release ? release * ramp(k, wait, release) : k;
 }
 
+const mix = (a, b, t) => a + (b - a) * t;
+const hand = ([x, y], tx, ty, t) => [mix(x, tx, t), mix(y, ty, t)];
+
+// 换手时双手随球横移，最后一次回弹接回原有的收球姿势。
+function dribble(p, phase, side, weight) {
+  const bounce = Math.abs(Math.sin(phase));
+  p.handL = hand(p.handL, -15 + 11 * side, -52 + 6 * bounce, weight);
+  p.handR = hand(p.handR, 15 + 11 * side, -52 + 6 * bounce, weight);
+  p.leftHand = (1 - side) * 0.5 * weight;
+  p.bounceDown = bounce * weight;
+}
+
 // 在原有投篮、上篮、扣篮骨架上叠加招牌动作。k 是起跳至落地的动画进度。
 export function styleFinish(p, key, k) {
   const air = ramp(k, 0.18, 0.44) * (1 - ramp(k, 0.64, 0.92));
@@ -168,9 +170,10 @@ export function styleFinish(p, key, k) {
     }
     case 'nique_dunk': {
       // 手从身前向下绕过髋部，再从背后抡到筐上。
-      const angle = 1.57 * Math.PI * ramp(k, 0.22, 0.6);
+      const angle = 1.76 * Math.PI * ramp(k, 0.14, 0.6);
       const turn = Math.sin(Math.PI * ramp(k, 0.25, 0.61));
-      if (k < 0.67) p.handR = [12 + 38 * Math.cos(angle), -68 + 38 * Math.sin(angle)];
+      const swing = ramp(k, 0, 0.14) * (1 - ramp(k, 0.51, 0.635));
+      p.handR = hand(p.handR, 7 + 28 * Math.cos(angle), -73 + 28 * Math.sin(angle), swing);
       p.turnScale = 1 - 0.38 * turn;
       p.lookAway = turn > 0.72;
       p.motionBlur = turn;
@@ -180,7 +183,7 @@ export function styleFinish(p, key, k) {
     }
     case 'drexler_glide': {
       const pull = ramp(k, 0.32, 0.51);
-      p.jump += 26 * air;
+      p.jump += 17 * air;
       p.lean -= 0.44 * air;
       p.handR = [32, -87 + 48 * pull];
       p.handL = [-28 + 43 * pull, -52 - 54 * ramp(k, 0.42, 0.56)];
@@ -207,7 +210,7 @@ export function styleFinish(p, key, k) {
       break;
     }
     case 'tatum_pullup':
-      p.jump += 31 * air;
+      p.jump += 14 * air;
       p.handR[1] -= 14 * air;
       p.lean -= 0.35 * ramp(k, 0.5, 0.83);
       p.footR[0] += 12 * air;
@@ -220,10 +223,9 @@ export function styleFinish(p, key, k) {
       p.hipX = 10 * (1 - spin);
       p.lean -= 0.34 * (1 - spin);
       p.footR[0] += 19 * Math.sin(Math.PI * spin);
-      if (k < 0.3) {
-        p.handR = [-27 + spin * 45, -44 - pump * 45];
-        p.handL = [20, -66 - pump * 23];
-      }
+      const fakeBall = 1 - ramp(k, 0.245, 0.33);
+      p.handR = hand(p.handR, -27 + spin * 45, -44 - pump * 45, fakeBall);
+      p.handL = hand(p.handL, 20, -66 - pump * 23, fakeBall);
       break;
     }
     case 'sga_snake':
@@ -231,20 +233,17 @@ export function styleFinish(p, key, k) {
       const rush = key === 'westbrook_rush';
       const step = ramp(k, 0, 0.36);
       const stride = Math.sin(step * Math.PI * (rush ? 5 : 4));
-      p.footL[0] -= stride * 25;
-      p.footR[0] += stride * 25;
+      p.footL[0] -= stride * 17;
+      p.footR[0] += stride * 17;
       p.footR[1] -= Math.max(0, stride) * 15;
       p.footL[1] += Math.min(0, stride) * 15;
-      if (k < 0.36) {
-        const side = rush ? 1 : Math.cos(step * 2 * Math.PI);
-        p.lean = rush ? 0.5 : 0.38 * side;
-        p.hipY += rush ? 4 : 10;
-        p.motionBlur = rush ? 0.85 : 0;
-        p.handL = [-26, -48];
-        p.handR = [29, -48];
-        p.ballHand = false;
-        p.ball = [28 * side, -44 + 38 * Math.abs(Math.sin(step * 2 * Math.PI))];
-      }
+      const weight = 1 - ramp(k, 0.29, 0.38);
+      const phase = step * 2 * Math.PI;
+      const side = rush ? 1 : Math.cos(phase);
+      p.lean = mix(p.lean, rush ? 0.5 : 0.38 * side, weight);
+      p.hipY += (rush ? 4 : 10) * weight;
+      if (rush) p.motionBlur = 0.85 * weight;
+      dribble(p, phase, side, weight);
       break;
     }
     case 'wilt_hundred':
@@ -252,13 +251,13 @@ export function styleFinish(p, key, k) {
       p.handR = [13 + 9 * air, -60 - 48 * air];
       p.handL = [-37, -66];
       break;
-    case 'bird_talk':
-      if (k < 0.25) {
-        p.headDx = 5;
-        p.handL = [29, -72];
-        p.lean = 0.12;
-      }
+    case 'bird_talk': {
+      const talk = 1 - ramp(k, 0.16, 0.27);
+      p.headDx = 5 * talk;
+      p.handL = hand(p.handL, 29, -72, talk);
+      p.lean = mix(p.lean, 0.12, talk);
       break;
+    }
     case 'west_logo':
       p.jump += 11 * air;
       p.lean += 0.32 * air;
@@ -280,7 +279,7 @@ export function styleFinish(p, key, k) {
     case 'mchale_fridge': {
       const board = key === 'moses_putback';
       const first = Math.sin(Math.PI * ramp(k, 0, board ? 0.31 : 0.23));
-      p.jump += first * (board ? 57 : 21);
+      p.jump += first * (board ? 38 : 21);
       p.handL[1] -= 52 * first;
       p.handR[1] -= 52 * first;
       p.lean -= board ? 0 : 0.38 * fake;
@@ -292,22 +291,19 @@ export function styleFinish(p, key, k) {
     case 'isiah_smile': {
       const coast = key === 'barkley_coast';
       const low = key === 'isiah_smile';
-      const step = ramp(k, 0, coast ? 0.37 : low ? 0.29 : 0.43);
+      const end = coast ? 0.37 : low ? 0.29 : 0.43;
+      const step = ramp(k, 0, end);
       const stride = Math.sin(step * Math.PI * (coast ? 6 : 3));
       p.footL[0] -= 26 * stride;
       p.footR[0] += 26 * stride;
       p.footL[1] -= Math.max(0, stride) * 17;
       p.footR[1] += Math.min(0, stride) * 17;
-      if (step < 1) {
-        p.lean = coast ? -0.33 : low ? 0.45 : 0.25;
-        p.hipX = coast ? 12 : 0;
-        p.hipY += low ? 14 : 5;
-        p.handL = [-29, -41];
-        p.handR = [27, -45];
-        p.ballHand = false;
-        p.ball = [coast ? 24 : 27 * Math.cos(2 * Math.PI * step),
-          -43 + 36 * Math.abs(Math.sin(Math.PI * step * (coast ? 3 : 2)))];
-      }
+      const weight = 1 - ramp(k, end - 0.065, end + 0.025);
+      p.lean = mix(p.lean, coast ? -0.33 : low ? 0.45 : 0.25, weight);
+      if (coast) p.hipX = 12 * weight;
+      p.hipY += (low ? 14 : 5) * weight;
+      const phase = Math.PI * step * (coast ? 3 : 2);
+      dribble(p, phase, coast ? 1 : Math.cos(phase), weight);
       break;
     }
     case 'nash_wind':
@@ -321,7 +317,7 @@ export function styleFinish(p, key, k) {
       p.footR[0] += 6 * air;
       break;
     case 'cp3_mismatch':
-      p.lean += 0.39 * fake;
+      p.lean += 0.26 * fake;
       p.footR[0] += 16 * Math.max(0, -fake);
       p.jump += 7 * air;
       break;
@@ -332,8 +328,8 @@ export function styleFinish(p, key, k) {
       break;
     case 'dreamshake':
     case 'yao_spin':
-      p.lean += fake * (key === 'dreamshake' ? 0.52 : 0.24);
-      p.turnScale = 1 - Math.abs(fake) * 0.45;
+      p.lean += fake * (key === 'dreamshake' ? 0.34 : 0.24);
+      p.turnScale = 1 - Math.abs(fake) * (key === 'dreamshake' ? 0.32 : 0.45);
       p.headDx = fake * 6;
       p.motionBlur = Math.abs(fake);
       p.handR[0] += fake * 21;
@@ -350,7 +346,7 @@ export function styleFinish(p, key, k) {
       p.footR[0] += 13 * air;
       break;
     case 'kd_pullup':
-      p.jump += 22 * air;
+      p.jump += 15 * air;
       p.handR[1] -= 8 * air;
       break;
     case 'tmac_streak':
@@ -358,28 +354,24 @@ export function styleFinish(p, key, k) {
       p.lean -= 0.18 * air;
       break;
     case 'millertime':
-      if (k > 0.5) p.handR = [21, -103];
+      p.handR = hand(p.handR, 21, -103, ramp(k, 0.47, 0.54));
       break;
-    case 'crossover':
+    case 'crossover': {
+      const phase = 2 * Math.PI * Math.min(1, k / 0.32);
       p.lean += fake * 0.46;
-      if (k < 0.32) {
-        const bounce = Math.abs(Math.sin(2 * Math.PI * k / 0.32));
-        p.ballHand = false;
-        p.ball = [25 * Math.cos(2 * Math.PI * k / 0.32), -54 + 47 * bounce];
-        p.handL = [-25, -45];
-        p.handR = [25, -44];
-      }
+      dribble(p, phase, Math.cos(phase), 1 - ramp(k, 0.28, 0.38));
       break;
+    }
     case 'eurostep':
     case 'wade_step':
-      p.lean += 0.38 * fake;
+      p.lean += 0.26 * fake;
       p.footR[1] -= Math.max(0, fake) * 18;
       p.footL[1] += Math.min(0, fake) * 20;
       p.handR[0] += fake * 16;
       break;
     case 'kyrie_layup': {
       const change = ramp(k, 0.36, 0.56);
-      p.jump += 24 * air;
+      p.jump += 16 * air;
       p.lean -= 0.42 * air;
       p.handL = [-24, -52 - 51 * change];
       p.handR[1] += 45 * change;
@@ -395,11 +387,6 @@ export function styleFinish(p, key, k) {
       p.handL = [4, p.handR[1]];
       p.lean += 0.23 * air;
       p.footR[0] += 18 * air;
-      break;
-    case 'kawhi_lock':
-      p.lean -= 0.48 * air;
-      p.handR[0] -= 19 * air;
-      p.jump *= 0.55;
       break;
   }
   return p;
