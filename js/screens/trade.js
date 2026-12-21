@@ -388,6 +388,7 @@ export function tradeWorkspace(run, onChange, app) {
     const sides = el('div.tr-sides');
     sides.append(sideBox('你的筹码', `送出球员 ${state.outIds.length} / 3 · 选秀签 ${state.outPickIds.length} / 3`, 'out',
       run.roster.slice().sort((a, b) => playerTradeValue(b) - playerTradeValue(a)).map((p) => assetRow(p, {
+        run,
         kind: 'out', selected: state.outIds.includes(p.id), locked: !!p.locked,
         onClick: () => { if (p.locked) { toast('锁定球员不能送出，先去阵容页解锁', 'bad'); return; } toggle(state.outIds, p.id, 3, '送出球员'); clearAi(); draw(); },
       })), myPicks.map((pick) => pickRow(run, pick, 'out', state.outPickIds.includes(pick.id), () => {
@@ -477,14 +478,14 @@ function sideBox(title, sub, kind, players, picks) {
   return box;
 }
 
-function assetRow(p, { kind, selected, locked = false, need = false, needs = [], onClick }) {
+function assetRow(p, { run, kind, selected, locked = false, need = false, needs = [], onClick }) {
   const box = el('button.tr-asset' + (selected ? '.is-on' : '') + (locked ? '.is-locked' : '') + (need ? '.is-need' : ''));
   box.type = 'button';
   box.dataset.id = p.id;
   box.dataset.kind = kind;
   const age = ageOf(p);
   box.append(el('span.tr-pos', { text: posLabel(p) }));
-  box.append(playerFace(p, { cls: 'tr-face', num: false }));
+  box.append(playerFace(p, { cls: 'tr-face', num: false, run }));
   const body = el('span.tr-asset-main');
   body.append(el('b', { text: playerName(p) }));
   body.append(el('small', { text: `综合 ${ovrOf(p)} · ${age} 岁 · $${money(kind === 'out' ? (p.price ?? p.salary ?? 0) : (p.salary ?? 0))}M` }));
@@ -524,7 +525,7 @@ export function tradeCard(run, o) {
     el('strong.of-delta' + (delta > 0 ? '.neg' : '.pos'), { text: change }),
   ]));
   const left = el('div.of-bundle.out');
-  for (const p of outs) left.append(playerMini(p, '送出', 'out'));
+  for (const p of outs) left.append(playerMini(p, '送出', 'out', run));
   for (const p of outPicks) left.append(pickMini(run, p, '送出', 'out'));
   const right = el('div.of-bundle.in');
   for (const p of ins) right.append(playerMini(p, '换入', 'in'));
@@ -541,11 +542,12 @@ export function tradeCard(run, o) {
   return { card, btn };
 }
 
-function playerMini(p, label, kind, salary = p.price ?? p.salary) {
+function playerMini(p, label, kind, run) {
+  const salary = p.price ?? p.salary;
   const age = ageOf(p);
   const box = el('div.pmini.' + kind);
   box.append(el('span.pm-label', { text: label + ' · ' + posLabel(p) }));
-  box.append(playerFace(p, { cls: 'swap-face', num: false }));
+  box.append(playerFace(p, { cls: 'swap-face', num: false, run }));
   box.append(el('b', { text: playerName(p) }));
   box.append(el('span.pm-meta', { text: `综合 ${ovrOf(p)} · ${age} 岁 · $${money(salary ?? 0)}M` }));
   box.append(el('span.pm-growth' + (age >= 30 ? '.old' : ''), { text: growthLabel(age) }));

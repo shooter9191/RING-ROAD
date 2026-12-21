@@ -8,6 +8,7 @@ import { ALL_PLAYERS, personIdOf } from './data/player-editions.js';
 import { CHAMPION_TEAMS } from './data/champions.js';
 import { seasonTeams } from './data/teams.js';
 import { faceIndex } from './data/virtual-face.js';
+import { retireKit } from './data/uniforms.js';
 import { makeRookieClass, makeFreeAgents } from './data/rookies.js';
 import { ensureDraftClasses } from './sim/draft-classes.js';
 import { rookieRightsOf, setRookieRights, realRookieFreeAgents, realRookiesOwnedBy, canSignRealRookie, developRealRookie, developTrackedRookies, lockedRealRookiePersons } from './sim/real-rookie-draft.js';
@@ -301,6 +302,7 @@ export function maybeRetireJersey(run, p) {
   };
   const entry = {
     id: p.id, faceId: faceIndex(p) ?? undefined,
+    kit: retireKit(run),
     num: p.num,
     cn: p.cn,
     // 留着英文名和年代：穹顶上点开时要靠它画出和场上一样的长相

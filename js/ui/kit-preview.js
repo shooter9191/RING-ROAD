@@ -8,8 +8,20 @@ const models = {
   center: { name:'中锋', number:'55', tones:['#71382e','#a55637','#ea9254','#44202b'] },
 };
 
-// 只切换试穿插画。人物和镜头都不写入球队存档。
-export function fittingView(host, view) {
+export function kitThumbnail(kit, number, size = 222) {
+  const canvas = kitPreview(kit,true,'wing',true,number,size);
+  canvas.className = 'kit-thumbnail';
+  return canvas;
+}
+
+export function jerseyName(p) {
+  if (p?.en === 'Yao Ming') return 'YAO';
+  const name = p?.en?.replace(/\s+(Jr\.?|Sr\.?|II|III|IV)$/i,'').trim();
+  return name?.split(/\s+/).pop().toUpperCase() || p?.cn || 'PLAYER';
+}
+
+// 试穿只借用球员的姓名和号码，不改球队名单。
+export function fittingView(host, view, roster = []) {
   let uniform;
   const samples = new Map();
   function sample(button, u) {
@@ -23,6 +35,7 @@ export function fittingView(host, view) {
     button.onclick = () => {
       view.model = id;
       view.detail = false;
+      view.back = false;
       draw();
       for (const [target, kit] of samples) sample(target, kit);
     };
@@ -30,24 +43,33 @@ export function fittingView(host, view) {
     return [id, button];
   });
   const zoom = el('button.kr-zoom', { type:'button' });
-  zoom.onclick = () => { view.detail = !view.detail; draw(); };
-  bar.append(zoom);
+  zoom.onclick = () => { view.detail = !(view.detail || view.back); view.back = false; draw(); };
+  const flip = el('button', { type:'button' });
+  flip.onclick = () => { view.back = !view.back; view.detail = true; draw(); };
+  bar.append(zoom,flip);
+  const player = el('select.kr-player', { 'aria-label':'试穿球员' });
+  for (const p of roster) player.append(el('option',{ text:'#'+p.num+' '+p.cn, value:p.id }));
+  player.onchange = draw;
   function draw() {
     const { model = 'wing', detail = false } = view;
-    host.replaceChildren(kitPreview(uniform, false, model, detail));
+    const p = roster[player.selectedIndex];
+    host.replaceChildren(kitPreview(uniform,false,model,detail,p?.num,800,view.back && jerseyName(p)));
     for (const [id, button] of buttons) button.setAttribute('aria-pressed', String(id === model));
-    zoom.textContent = detail ? '看全身' : '看细节';
+    zoom.textContent = detail || view.back ? '看全身' : '看细节';
+    flip.textContent = view.back ? '正面' : '背面';
+    flip.setAttribute('aria-pressed',String(!!view.back));
   }
-  return { bar, sample, update(u) { uniform = u; draw(); } };
+  return { bar, player, sample, update(u) { uniform = u; draw(); } };
 }
 
-export function kitPreview(u, compact = false, model = 'wing', detail = false) {
+export function kitPreview(u, compact = false, model = 'wing', detail = false, number = models[model].number, size = compact ? 222 : 800, backName = '') {
+  if (backName) detail = true;
   const cv = document.createElement('canvas');
-  cv.width = cv.height = compact ? 222 : 800;
+  cv.width = cv.height = size;
   cv.setAttribute('aria-hidden', 'true');
   const g = cv.getContext('2d');
   if (!g) return cv;
-  const ink = '#101628', { tones:[skin,mid,light,deep], number } = models[model];
+  const ink = '#101628', { tones:[skin,mid,light,deep] } = models[model];
   const white = '#fff9e9', gray = '#b7cee0', shade = '#10162865', shine = '#fffbe644';
   const flat = compact || detail;
   const z = cv.width / (detail ? 39 + 23*u.length : compact ? 62 : 116);
@@ -75,11 +97,11 @@ export function kitPreview(u, compact = false, model = 'wing', detail = false) {
       path('M2 6 L14 5 16 22 Q18 27 17 32 L18 45 11 46 8 32 7 25Z',skin,ink,1.15);
       path('M8 21 L14 15 15.4 23 14 26 10 27 11 31 9 29Z',mid);
       line('M10 25 Q11 24 13 24',deep,.55);
-      path('M8.6 30 L17.2 29.1 18 44 11 45Z',white,ink,.85);
-      path('M9.2 31 L11 33 13.3 43.5 11.3 43.5Z',gray);
+      path('M8.6 30 L17.2 29.1 18 44 11 45Z',u.sock || white,ink,.85);
+      path('M9.2 31 L11 33 13.3 43.5 11.3 43.5Z',u.sock ? shade : gray);
       line('M9.5 33 L16.9 32.2',u.trim,1.6);
       line('M10 35 L16.9 34.3',u.base,1);
-      path('M10.5 42 L15 43 18.5 40.5 21.8 45 26 47 Q28 48 27.3 51 L10.2 51 Q9 47 10.5 42Z',white,ink,1.1);
+      path('M10.5 42 L15 43 18.5 40.5 21.8 45 26 47 Q28 48 27.3 51 L10.2 51 Q9 47 10.5 42Z',u.shoe || white,ink,1.1);
       path('M10.4 43 L17 46 22.5 45.7 19 48 10.4 48Z',u.base,ink,.6);
       path('M11 43.3 L13.4 44 14.4 47 10.3 47Z',u.trim);
       line('M10.2 48.7 H21 L27.1 48.1 M17 44 L20 43 M18.3 45 L21 44.3',ink,.6);
@@ -107,7 +129,7 @@ export function kitPreview(u, compact = false, model = 'wing', detail = false) {
     path('M10 -30 Q17 -32 19 -25 L23 -14 27 -8 23 4 14 -1 16 -11 11 -20Z',mid,ink,1.1);
     path('M12 -27 L20 -16 18 -18 20 -10 17 -7 15 -15Z',skin);
     line('M15 -28 Q17 -27 17.6 -24',light,1);
-    path('M15 -17 L21 -19 25 -10 18 -5Z',ink,ink,.8);
+    path('M15 -17 L21 -19 25 -10 18 -5Z',u.sleeve || ink,ink,.8);
     line('M16 -15 L21.4 -16.5',white,.8);
   }
 
@@ -119,6 +141,7 @@ export function kitPreview(u, compact = false, model = 'wing', detail = false) {
       path('M24 -11 Q27 -10 22 -6 L16 2 15 0 19 -9Z',mid);
       line('M15 -28 Q17.7 -27.5 18 -25 M21 -19 L23 -15 M24 -9 L21 -6',light,.87);
       line('M18 -11 L20 -14 M21 -11 L24 -12',deep,.78);
+      if (u.sleeve && side===1) path('M18 -10 L26 -12 25 -7 16 5 12 2Z',u.sleeve,ink,.8);
       path('M14 -3 L19 1 16 5 12 2Z',white,ink,.8);
       line('M14 -1 L17.5 2',u.trim,1.1);
       g.restore();
@@ -132,33 +155,41 @@ export function kitPreview(u, compact = false, model = 'wing', detail = false) {
     path('M-29 -2 L-23 0 -24.7 4 -30.5 2Z',u.base,ink,.8);
     line('M-29 0 L-24 1.7',u.trim,1.25);
     path('M10 -30 Q17 -32 19 -24 L23 -12 Q25 -9 22 -4 L20 7 15 7 16 -9 11 -18Z',mid,ink,1.15);
-    path('M12 -18 L19 -21 23 -11 20 7 14 6 16 -9Z',ink,ink,.85);
-    path('M16 -15 L19 -18 22 -11 18 -3 19 -10Z','#384057');
+    path('M12 -18 L19 -21 23 -11 20 7 14 6 16 -9Z',u.sleeve || ink,ink,.85);
+    path('M16 -15 L19 -18 22 -11 18 -3 19 -10Z',u.sleeve ? shine : '#384057');
     line('M14 -28 Q17 -27 17.6 -24',light,1);
     line('M13 -17 L19 -19 M14.7 3 L20 4',u.trim,1.15);
   }
 
   function clothes() {
     const r = 7.1*u.width, h = 23*u.length;
+    const shorts = u.shorts || u.base;
     // 球裤。腰部与两条裤腿相接，裤脚留出外斜角。
     for (const side of [-1,1]) {
       g.save();
       g.scale(side,1);
       g.translate(6.2,0);
       g.rotate(-.115);
-      path(`M${-r} -3 L${r} -4 ${r+1} ${h-1} ${-r} ${h+1}Z`,u.base,ink,1.25);
+      path(`M${-r} -3 L${r} -4 ${r+1} ${h-1} ${-r} ${h+1}Z`,shorts,ink,1.25);
       path(`M${-r} 1 L${r} -2 ${r} 4 0 6 3 4 ${-r} 10Z`,shade);
       path(`M${-r} ${h} L-2 ${h-7} -3 ${h}Z`,shade);
-      kitPainter.paintLeg(g,u,r,h);
+      kitPainter.paintLeg(g,u,r,h,number,side,3);
       g.restore();
     }
-    path('M-12 -4 H12 L11 2 0 7 -11 2Z',u.base);
-    path('M-12 -4 H12 L11 1 0 3 6 1 -11 2Z',shade);
+    if (u.pattern === 'starRing' || u.pattern === 'stars') {
+      // 只补裤腿之间的接缝，给外侧的星环留白。
+      path('M-5 -4 H5 L3 2 0 7 -3 2Z',u.base);
+      path('M-5 -4 H5 L3 1 0 3 -3 2Z',shade);
+    } else {
+      path('M-12 -4 H12 L11 2 0 7 -11 2Z',shorts);
+      path('M-12 -4 H12 L11 1 0 3 6 1 -11 2Z',shade);
+    }
     line('M-.9 4 L0 7.5 1.1 4.5',ink,.8);
     path('M-6 -32 Q0 -23 6 -32 L13.3 -30 Q11.3 -24 13 -19 L11.6 -9 12.5 -3 Q0 -1 -12.5 -3 L-11.6 -9 -13 -19 Q-11.3 -24 -13.3 -30Z',u.base,ink,1.35);
     path('M-12 -29 L-6 -31 -8 -27 -11 -24Z',shine);
     path('M-12 -19 L-9 -14 -9 -7 -5 -5 -11 -5Z M12 -22 L9 -12 9 -8 3 -5 9 -6 1 -3 12 -3 11 -10Z',shade);
-    kitPainter.paintTop(g,u,13.4,12.2,number,1,3);
+    if (backName) path('M-6 -31 L0 -30 6 -31 6 -26 -6 -26Z',u.base);
+    kitPainter.paintTop(g,u,13.4,12.2,number,1,3,backName);
   }
 
   function hair() {
@@ -177,8 +208,6 @@ export function kitPreview(u, compact = false, model = 'wing', detail = false) {
     path('M-7.7 1 L-9.1 -3 Q-12 -4 -10.4 -6.6 Q-12 -9 -8.7 -10 Q-9 -13 -5.1 -12.5 Q-3 -15 0 -13 Q3 -15 5 -12.5 Q9 -13 9 -10 Q12 -8 9.5 -6 L8.5 -1.6 6 -4 -6 -3 -6.6 1Z',ink,ink,.8);
     path('M-10 -7 Q-10 -9 -7 -9 Q-8 -12 -4 -11 Q-2 -13.5 0 -11.4 Q3 -13 4.8 -10 Q7 -11.5 8.5 -9 L6 -9 7 -7 3 -8 1 -6 0 -8 -3 -7 -3 -9 -7 -7 -7 -8Z','#384057');
     line('M-7 -10 Q-6.3 -11.5 -4 -10.8 M-2.8 -11.5 Q-1.3 -12.7 .2 -11.4 M3.2 -11 Q4 -11.2 4.8 -10.4','#626577',.75);
-    path('M-9 -5.5 Q-2 -7 8.8 -6.7 L9 -3.4 Q-2 -3.7 -8.6 -2Z',white,ink,.75);
-    line('M-8 -3.6 Q0 -5.1 8 -4.7',u.trim,.85);
   }
 
   function head() {
@@ -189,6 +218,10 @@ export function kitPreview(u, compact = false, model = 'wing', detail = false) {
     path('M-8 -3 L-4 -3 -5 3 -2 7 4.6 8 2 9.2 -.7 9 -5.8 5.8 -7 2 -9 1 -9 -1 -7 0Z',skin);
     path('M-5.8 -2.8 L8 -3.8 8 -1.7 4 -2 -2 -1.5Z',skin);
     hair();
+    if (model === 'wing' || u.band) {
+      path('M-9 -5.5 Q-2 -7 8.8 -6.7 L9 -3.4 Q-2 -3.7 -8.6 -2Z',u.band || white,ink,.75);
+      line('M-8 -3.6 Q0 -5.1 8 -4.7',u.trim,.85);
+    }
     path('M-5 -1.2 Q-4 -2.5 .4 -.5 L0 .3 -4 -1Z M3 -.5 Q6 -2.4 7.4 -1.6 L7.2 -.9 3.4 .3Z',ink);
     path('M-4 .7 Q-2 -.2 .1 1 Q-1 3 -3.8 2Z M3.8 .9 Q6 0 7 .3 L6.8 1.7 Q5 2.7 3.8 .9Z',white);
     dot(-1.7,1.3,1.05,ink,1.23); dot(5.7,1.14,.98,ink,1.18);

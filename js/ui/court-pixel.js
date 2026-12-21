@@ -320,6 +320,7 @@ const DIGITS = {
   8: ['111', '101', '111', '101', '111'],
   9: ['111', '101', '111', '001', '111'],
   '+': ['000', '010', '111', '010', '000'],
+  '?': ['111', '001', '011', '000', '010'],
 };
 function drawDigits(g, text, cx, cy, color, cell = 1) {
   const str = String(text ?? '').slice(0, 2);
@@ -1698,18 +1699,19 @@ function drawFace(g, hx, hy, r, sty, skin, dir, open) {
   }
 }
 
-function drawHeadAcc(g, hx, hy, r, look, jersey, trim, dir, ow) {
-  if (look.accessory === 'headband') {
+function drawHeadAcc(g, hx, hy, r, look, color) {
+  if (color || look.accessory === 'headband') {
     const band = () => { g.beginPath(); g.moveTo(hx - r * 0.97, hy - r * 0.4); g.quadraticCurveTo(hx, hy - r * 0.56, hx + r * 0.97, hy - r * 0.4); g.stroke(); };
     g.lineCap = 'butt';
-    g.strokeStyle = OUTLINE; g.lineWidth = r * 0.34 + ow; band();
-    g.strokeStyle = '#f4f1ea'; g.lineWidth = r * 0.34; band();
+    g.strokeStyle = OUTLINE; g.lineWidth = r * 0.34 + 1; band();
+    g.strokeStyle = color || '#f4f1ea'; g.lineWidth = r * 0.34; band();
     g.lineCap = 'round';
-  } else if (look.accessory === 'goggles') {
+  }
+  if (look.accessory === 'goggles') {
     g.strokeStyle = '#14171c'; g.lineWidth = Math.max(1, r * 0.16);
     g.beginPath(); g.moveTo(hx - r * 0.95, hy - r * 0.1); g.lineTo(hx + r * 0.95, hy - r * 0.1); g.stroke();
     for (const sx of [-1, 1]) {
-      const ex = hx + dir * r * 0.18 + sx * r * 0.34;
+      const ex = hx + r * 0.18 + sx * r * 0.34;
       rrect(g, ex - r * 0.27, hy - r * 0.31, r * 0.54, r * 0.42, r * 0.1, '#bfe2ff', '#14171c', Math.max(0.6, r * 0.05));
     }
   }
@@ -1758,8 +1760,9 @@ function drawUniform(g, rec, j, b, sty, look, dir, scale) {
   const kit = tones(rec.color || '#f2b23c');
   const edge = lum(kit[2]) > 0.63 ? '#172136' : '#fff8e5';
   const ink = '#100f1b';
-  const sock = tones(sty.sock);
-  const shoe = tones(sty.shoe);
+  const shortsColor = rec.uniform?.shorts ? tones(rec.uniform.shorts) : kit;
+  const sock = tones(rec.uniform?.sock || sty.sock);
+  const shoe = tones(rec.uniform?.shoe || sty.shoe);
   const tight = tones('#252537');
   const foot = rec.pose;
   const poly = (points, color, border = 0) => fillPoly(g, points, color, border ? ink : null, border);
@@ -1814,9 +1817,9 @@ function drawUniform(g, rec, j, b, sty, look, dir, scale) {
       const h = d * (rec.uniform?.length ?? .72);
       const sign = k === 'L' ? -1 : 1;
       g.scale(sign,1);
-      poly([[-r,-3],[r,-4],[r+1,h-1],[-r,h+1]],kit[1],1.2);
-      poly([[-r,-3],[r-1,-3],[r,h-2],[-r+3,h],[0,h-8],[-r+2,h-6]],kit[2]);
-      if (rec.uniform) return paintLeg(g, rec.uniform, r, h);
+      poly([[-r,-3],[r,-4],[r+1,h-1],[-r,h+1]],shortsColor[1],1.2);
+      poly([[-r,-3],[r-1,-3],[r,h-2],[-r+3,h],[0,h-8],[-r+2,h-6]],shortsColor[2]);
+      if (rec.uniform) return paintLeg(g, rec.uniform, r, h, rec.num, sign * dir, scale);
       poly([[r-3,-2],[r-1,-2],[r,h-2],[r-2,h-2]],edge);
       poly([[-r,h-1],[r+1,h-3],[r+1,h-1],[-r,h+1]],edge);
       poly([[1,1],[r-4,0],[r-4,7]],kit[3]);
@@ -1827,8 +1830,8 @@ function drawUniform(g, rec, j, b, sty, look, dir, scale) {
     const s = j['sh'+k], e = j['el'+k], h = j['ha'+k];
     const r = b.armW * .58;
     const sleeve = id === 'p105' ? k === 'L' : id === 'p132' ? k === 'L'
-      : look.accessory === 'sleeve' && k === (sty.sleeveArm ? 'R' : 'L');
-    const fore = sleeve ? tones(id === 'p132' ? '#db2438' : '#f6f5fa') : flesh;
+      : (rec.uniform?.sleeve || look.accessory === 'sleeve') && k === (sty.sleeveArm ? 'R' : 'L');
+    const fore = sleeve ? tones(rec.uniform?.sleeve || (id === 'p132' ? '#db2438' : '#f6f5fa')) : flesh;
     line([s,e,h],ink,r*2+1.9);
     disc(s,r*1.24,ink,1);
     line([s,e],flesh[1],r*2);
@@ -1876,8 +1879,8 @@ function drawUniform(g, rec, j, b, sty, look, dir, scale) {
   g.save();
   g.translate(...j.hip);
   g.rotate(foot.lean);
-  poly([[-w,-7],[w,-7],[w+1,4],[0,8],[-w-1,4]],kit[1]);
-  poly([[-w,-6],[w-2,-6],[w-2,2],[1,5],[5,0],[-w,5]],kit[2]);
+  poly([[-w,-7],[w,-7],[w+1,4],[0,8],[-w-1,4]],shortsColor[1]);
+  poly([[-w,-6],[w-2,-6],[w-2,2],[1,5],[5,0],[-w,5]],shortsColor[2]);
   g.restore();
   line([j.chest,j.head],ink,10);
   line([j.chest,j.head],flesh[1],8);
@@ -1921,8 +1924,8 @@ function drawUniform(g, rec, j, b, sty, look, dir, scale) {
       oval(g,x-r*.86,y+r*.08,r*.16,r*.24,flesh[1]);
       drawFace(g,x,y,r,sty,flesh[2],1,!!(rec.shooting || rec.contesting));
       hairFront(g,x,y,r,sty,1,1);
-      drawHeadAcc(g,x,y,r,look,kit[2],kit[1],1,1);
     }
+    if (!face?.img?.naturalWidth || rec.uniform?.band) drawHeadAcc(g,x,y,r,look,rec.uniform?.band);
   };
   if (foot.lookAway) { g.save(); g.translate(x * 2, 0); g.scale(-1, 1); }
   drawFrontHead();
@@ -1986,7 +1989,7 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   g.scale(dir * s * b.ws * turn * stretch, s * b.hs);
   g.lineCap = 'round';
   g.lineJoin = 'round';
-  drawUniform(g, rec, j, b, sty, look, dir, s);
+  drawUniform(g, rec, j, b, sty, look, dir, opt.kitDetail ? Math.max(2,s) : s);
   g.restore();
   if (opt.alpha != null) g.globalAlpha = baseAlpha;
 
@@ -4238,7 +4241,7 @@ export function createPixelCourt(host, opts = {}) {
  * mode = 'bust' 头肩 / 'head' 只画头 / 'full' 全身。
  * 画布边长就是 box（CSS 像素，1:1 显示不缩放）。
  */
-export function playerSprite(p, { color = '#f2b23c', dark, box = 64, mode = 'bust' } = {}) {
+export function playerSprite(p, { uniform, number, color = uniform?.base || '#f2b23c', dark, box = 64, mode = 'bust' } = {}) {
   // 按屏幕像素比多画一倍，缩放以后号码和发型依然清楚
   const dpr = Math.min(3, Math.max(1, (typeof window !== 'undefined' && window.devicePixelRatio) || 1));
   const cv = el('canvas.px-sprite', { width: Math.round(box * dpr), height: Math.round(box * dpr), style: { width: `${box}px`, height: `${box}px` } });
@@ -4248,7 +4251,7 @@ export function playerSprite(p, { color = '#f2b23c', dark, box = 64, mode = 'bus
   const sty = styleOf(look);
   const body = bodyOf(look);
   const rec = {
-    p, id: p.id, num: p.num, pos: p.pos, look, style: sty, body,
+    p, id: p.id, num: number ?? p.num, pos: p.pos, look, style: sty, body, uniform,
     color, dark: dark || shade(color, -0.42), dir: 1,
     x: 0, y: 0, phase: 0, pose: poseIdle(0, 0, body.shoulderW),
     moving: false, defending: false, shooting: false, contesting: false, hasBall: false,
@@ -4280,7 +4283,7 @@ export function playerSprite(p, { color = '#f2b23c', dark, box = 64, mode = 'bus
       g.drawImage(face.img, x, y, w, h, (cv.width-w*k)/2, (cv.height-h*k)/2, w*k, h*k);
       return;
     }
-    drawSprite(g, rec, 0, { z: dpr, ox: ox * dpr, oy: oy * dpr }, { scale: s, freeze: true, noShadow: true });
+    drawSprite(g, rec, 0, { z: dpr, ox: ox * dpr, oy: oy * dpr }, { scale: s, freeze: true, noShadow: true, kitDetail: box >= 128 });
   }
   paint();
   if (face?.img?.complete === false) face.img.addEventListener('load', paint, {once:true});
@@ -4300,14 +4303,14 @@ function stageHex(color, alpha) {
  * 场边像素舞台：和比赛共用同一套骨骼、护具、脸图和号码。
  * 返回 { shoot(), destroy() }；canvas 的 CSS 宽高决定绘制尺寸。
  */
-export function createPlayerStage(canvas, p, { color = '#f2b23c', dark } = {}) {
+export function createPlayerStage(canvas, p, { uniform, number, color = uniform?.base || '#f2b23c', dark } = {}) {
   if (!canvas || !canvas.getContext) return { shoot() {}, destroy() {} };
   const g = canvas.getContext('2d');
   const look = lookOf(p);
   const sty = styleOf(look);
   const body = bodyOf(look);
   const rec = {
-    p, id: p.id, num: p.num, pos: p.pos, look, style: sty, body,
+    p, id: p.id, num: number ?? p.num, pos: p.pos, look, style: sty, body, uniform,
     color, dark: dark || shade(color, -0.42), dir: 1,
     x: 0, y: 0, phase: 0, pose: null, dt: 0,
     moving: false, defending: false, shooting: false, contesting: false,
@@ -4472,7 +4475,7 @@ export function createPlayerStage(canvas, p, { color = '#f2b23c', dark } = {}) {
       if (elapsed >= release && !shotFrom) shotFrom = [ox + 9, floorY - H * 0.5];
     }
 
-    drawSprite(g, rec, now, { z: 1, ox, oy }, { scale });
+    drawSprite(g, rec, now, { z: 1, ox, oy }, { scale, kitDetail:true });
     if (rec.ball) {
       shotFrom = mode === 'shot' ? [rec.ball[0] + ox, rec.ball[1] + oy] : shotFrom;
       const bx = rec.ball[0] + ox;
@@ -4570,6 +4573,13 @@ export function createPlayerStage(canvas, p, { color = '#f2b23c', dark } = {}) {
 
   return {
     shoot,
+    setUniform(kit) {
+      if (destroyed) return;
+      rec.uniform = kit;
+      rec.color = color = kit.base;
+      rec.dark = shade(color, -0.42);
+      if (reduced) drawStage(0);
+    },
     destroy() {
       destroyed = true;
       stop();

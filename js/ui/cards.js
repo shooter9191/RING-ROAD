@@ -1,46 +1,7 @@
 // 球员暗牌：球衣 + 身价 + 位置 + 球探区间 + 身份线索。
-// 没有真人肖像，所以用「挂在更衣室里的球衣」当视觉主体——
-// 深色卡片 + 顶灯光斑 + 球队色球衣，盲选和揭晓都能复用同一张卡。
 
 import { el, escapeHtml } from './dom.js';
-
-let jerseySeq = 0;
-
-/** 球衣 SVG。每个实例的渐变 id 必须唯一，否则同页多张卡会共用第一张的配色。
- *  num 传 null 时画「？」，正好对应盲选时还没揭晓身份的状态。 */
-export function jerseySvg(num) {
-  const id = 'j' + (++jerseySeq);
-  const label = num === null || num === undefined || num === '' ? '?' : String(num);
-  const fs = label.length >= 3 ? 21 : label.length === 2 ? 38 : 50;
-  const body = 'M48 4 C53 26 67 26 72 4 L98 14 C100 36 94 56 90 64 C89 68 88 70 88 72 L90 124 C76 132 44 132 30 124 L32 72 C32 70 31 68 30 64 C26 56 20 36 22 14 Z';
-  return `
-<svg class="jersey" viewBox="10 0 100 132" aria-hidden="true">
-  <defs>
-    <linearGradient id="${id}f" x1=".15" y1="0" x2=".85" y2="1">
-      <stop offset="0" stop-color="var(--team-lt)"/>
-      <stop offset=".58" stop-color="var(--team)"/>
-      <stop offset="1" stop-color="var(--team-dk)"/>
-    </linearGradient>
-    <linearGradient id="${id}s" x1="0" y1="0" x2="1" y2=".25">
-      <stop offset="0" stop-color="#000" stop-opacity=".38"/>
-      <stop offset=".28" stop-color="#fff" stop-opacity=".16"/>
-      <stop offset=".68" stop-color="#fff" stop-opacity=".02"/>
-      <stop offset="1" stop-color="#000" stop-opacity=".34"/>
-    </linearGradient>
-  </defs>
-  <path d="${body}" fill="url(#${id}f)"/>
-  <path d="${body}" fill="url(#${id}s)"/>
-  <path d="${body}" fill="none" stroke="rgba(0,0,0,.45)" stroke-width="1.6"/>
-  <path d="M48 4 C53 26 67 26 72 4" fill="none" stroke="var(--team2,rgba(255,255,255,.6))" stroke-width="3.4" stroke-linejoin="round"/>
-  <path d="M98 14 C100 36 94 56 90 64 M22 14 C20 36 26 56 30 64" fill="none" stroke="var(--team2,rgba(255,255,255,.45))" stroke-width="2.4"/>
-  <path d="M88 72 L90 124 M32 72 L30 124" stroke="var(--team2,rgba(255,255,255,.35))" stroke-width="1.6"/>
-  <path d="M35 78 L33 118 M85 78 L87 118" stroke="rgba(255,255,255,.22)" stroke-width=".9"/>
-  <rect x="46" y="5" width="28" height="5.5" rx="1.8" fill="rgba(0,0,0,.32)"/>
-  <text class="num" x="60" y="${label.length >= 3 ? 94 : 98}" text-anchor="middle"${label.length >= 3 ? ' textLength="48" lengthAdjust="spacingAndGlyphs"' : ''}
-        style="font-size:${fs}px" fill="#f7f3e9" opacity=".95"
-        stroke="rgba(0,0,0,.28)" stroke-width=".8" paint-order="stroke">${label}</text>
-</svg>`;
-}
+import { kitThumbnail } from './kit-preview.js';
 
 export function lighten(hex, amt = 0.42) {
   const h = String(hex || '#666').replace('#', '');
@@ -67,7 +28,8 @@ export function darken(hex, amt = 0.45) {
  * @param {string} [o.scout]    球探报告，如 `得分 <b>92–97</b>`
  * @param {string} [o.clue]     身份线索
  * @param {boolean} [o.hidden]  是否遮住姓名
- * @param {string} [o.photo]    真实球员照片；有则替代球衣
+ * @param {object} o.uniform    本队球衣，暗牌只按球探项目分色
+ * @param {string} [o.photo]    身份公开时的球员照片
  * @param {string} [o.size]     sm/md/lg
  */
 export function blindCard(o) {
@@ -84,9 +46,9 @@ export function blindCard(o) {
 
   const art = el('div.art');
   art.append(el('div.spot'));
-  const wrap = el('div', { html: jerseySvg(o.num) });
-  art.append(wrap.firstElementChild);
-  if (o.photo) {
+  const showName = Boolean(o.name && !o.hidden);
+  art.append(kitThumbnail(o.uniform,showName ? o.num : '?',320));
+  if (showName && o.photo) {
     card.classList.add('has-photo');
     const img = el('img.bcard-photo', { src: o.photo, alt: o.name || '' });
     img.onerror = () => { img.remove(); card.classList.remove('has-photo'); };
@@ -96,7 +58,6 @@ export function blindCard(o) {
 
   const body = el('div.body');
   body.append(el('div.pos', { text: o.pos || '' }));
-  const showName = Boolean(o.name && !o.hidden);
   // 注意：别用 class 属性覆盖 .name，否则字号与字距会丢
   const nm = el('div.name', { text: showName ? o.name : '未 知' });
   if (!showName) nm.classList.add('is-hidden');

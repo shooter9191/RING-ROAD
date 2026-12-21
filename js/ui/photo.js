@@ -4,7 +4,9 @@ import { el } from './dom.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { virtualFace } from '../data/virtual-face.js';
 import { appearanceId } from '../data/player-looks.js';
-import { jerseySvg } from './cards.js';
+import { kitThumbnail } from './kit-preview.js';
+import { editionKits } from '../data/edition-kits.js';
+import { homeUniform, playerUniform } from '../data/uniforms.js';
 import { playerSprite } from './court-pixel.js';
 
 // 同一套素材用于名单、社媒和导出。按球员种子调整额头、面中、下颌比例及明暗。
@@ -38,12 +40,6 @@ export function hasPhoto(p) {
   return Boolean(portraitSource(p));
 }
 
-let teamColor = '#f2b23c';
-/** 没显式传 color 的地方（挑战、结果页之类）统一用球队主色 */
-export function setSpriteColor(c) {
-  if (c) teamColor = c;
-}
-
 // 各种头像框的像素边长：和 css/photos.css 里的尺寸一一对应，1:1 显示像素才干净
 const BOXES = [
   [/chip/, 24, 'head'],
@@ -59,21 +55,28 @@ const BOXES = [
  * - 没照片：比赛里的像素小人（发型、胡子、护具、号码都对得上）
  * - 角标：球衣号（可选，默认开）
  */
-export function playerFace(p, { cls = '', num = true, lazy = true, color } = {}) {
+export function playerFace(p, { cls = '', num = true, lazy = true, color, uniform, number, run } = {}) {
   const box = el('div.face' + (cls ? '.' + cls : ''));
   const virtual = virtualFace(p);
   const pixel = virtual && /chip/.test(cls);
   const src = pixel ? null : portraitSource(p);
-  const c = color || teamColor;
+  const c = uniform?.base || color || '#f2b23c';
   const sprite = () => {
+    if (run) uniform ??= homeUniform(run);
+    if (!uniform && !color && p?.edition) {
+      const outfit = editionKits(p);
+      uniform = outfit.options[outfit.initial].kit;
+      number ??= outfit.number;
+    }
+    uniform ??= playerUniform({}, {primary:c});
     const hit = BOXES.find(([re]) => re.test(cls));
     box.classList.add('is-sprite');
-    box.style.setProperty('--team', c);
+    box.style.setProperty('--team', uniform.base);
     try {
-      box.append(playerSprite(p, { color: c, box: hit?.[1] || 64, mode: hit?.[2] || 'bust' }));
+      box.append(playerSprite(p, { uniform, number, box: hit?.[1] || 64, mode: hit?.[2] || 'bust' }));
     } catch {
       box.classList.add('is-art');
-      box.innerHTML = jerseySvg(p?.num ?? 0);
+      box.append(kitThumbnail(uniform,number ?? p?.num ?? 0,128));
     }
   };
   if (src) {
@@ -93,6 +96,6 @@ export function playerFace(p, { cls = '', num = true, lazy = true, color } = {})
     badge.setAttribute('aria-label', p.cn + ' 比赛头像');
     box.append(badge);
   }
-  if (num && p && p.num != null) box.append(el('span.face-num', { text: String(p.num) }));
+  if (num && p && p.num != null) box.append(el('span.face-num', { text: String(number ?? p.num) }));
   return box;
 }

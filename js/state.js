@@ -9,6 +9,7 @@ import { corePositions } from './data/systems.js';
 import { filterPool } from './data/challenges.js';
 import { personIdOf } from './data/player-editions.js';
 import { paletteOf } from './data/chain-rewards.js';
+import { KIT_KEY, earnedKits, kitArchive, validKitArchive } from './data/kit-collection.js';
 import { simulateLeague, formSummary } from './sim/league-life.js';
 import { youngAgeOf, repairInitialContracts } from './sim/market.js';
 
@@ -531,10 +532,10 @@ export function clearSave() {
 
 // 导出文件格式：全部 6 槽打包（空槽 run 为 null 如实记录），带简单校验和防文件损坏。
 export const SAVE_EXPORT_FORMAT = 'ring-road-saves';
-export const SAVE_EXPORT_FORMAT_VERSION = 1;
+export const SAVE_EXPORT_FORMAT_VERSION = 2;
 
-function saveChecksum(activeId, slots) {
-  const text = JSON.stringify({ activeId, slots });
+function saveChecksum(activeId, slots, kits) {
+  const text = JSON.stringify({ activeId, slots, kits });
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     hash ^= text.charCodeAt(i);
@@ -554,13 +555,15 @@ export function exportSaveData() {
       : { id, updatedAt: null, run: null };
   });
   const activeId = slots.some((s) => s.id === data.activeId && s.run) ? data.activeId : null;
+  const kits = [...kitArchive()];
   return {
     format: SAVE_EXPORT_FORMAT,
     formatVersion: SAVE_EXPORT_FORMAT_VERSION,
     exportedAt: new Date().toISOString(),
     activeId,
     slots,
-    checksum: saveChecksum(activeId, slots),
+    kits,
+    checksum: saveChecksum(activeId, slots, kits),
   };
 }
 
@@ -574,8 +577,11 @@ export function parseSaveExport(text) {
   if (!data || typeof data !== 'object' || data.format !== SAVE_EXPORT_FORMAT) {
     return { ok: false, error: '这不是《冠军之路》的存档文件，导入已取消，现有存档没有动。' };
   }
-  if (data.formatVersion !== SAVE_EXPORT_FORMAT_VERSION) {
+  if (data.formatVersion !== 1 && data.formatVersion !== SAVE_EXPORT_FORMAT_VERSION) {
     return { ok: false, error: '存档文件版本对不上（可能来自更新的游戏版本），导入已取消，现有存档没有动。' };
+  }
+  if (data.formatVersion === 1 ? data.kits !== undefined : !validKitArchive(data.kits)) {
+    return { ok:false, error:'球衣收藏数据有误，现有存档没有动。' };
   }
   if (!Array.isArray(data.slots) || data.slots.length > SAVE_SLOT_LIMIT) {
     return { ok: false, error: '存档文件里的槽位数据不完整，导入已取消，现有存档没有动。' };
@@ -607,7 +613,7 @@ export function parseSaveExport(text) {
   const activeId = occupied.some((s) => s.id === data.activeId) ? data.activeId : (occupied[0]?.id || null);
   if (typeof data.checksum !== 'string' || data.checksum !== saveChecksum(data.activeId ?? null, data.slots.length === SAVE_SLOT_LIMIT
     ? SAVE_SLOT_IDS.map((id) => data.slots.find((s) => s.id === id))
-    : slots)) {
+    : slots, data.kits)) {
     return { ok: false, error: '存档文件校验和对不上，文件可能损坏或被改过，导入已取消，现有存档没有动。' };
   }
   const current = readSaves();
@@ -616,13 +622,15 @@ export function parseSaveExport(text) {
     exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : '',
     imported: occupied.length,
     overwritten: current.slots.length,
-    payload: { activeId, slots: occupied.map((s) => ({ id: s.id, updatedAt: s.updatedAt || 0, run: s.run })) },
+    payload: { activeId, kits:data.kits || [], slots: occupied.map((s) => ({ id: s.id, updatedAt: s.updatedAt || 0, run: s.run })) },
   };
 }
 
 /** 写入 parseSaveExport 校验通过的 payload，整体替换 6 槽；写失败时原存档保持不变。 */
 export function importSaveData(payload) {
   if (!payload || !Array.isArray(payload.slots)) return { ok: false, error: '没有可导入的存档数据。' };
+  const { kits = [] } = payload;
+  if (!validKitArchive(kits)) return { ok:false, error:'球衣收藏数据有误，现有存档没有动。' };
   for (const s of payload.slots) {
     if (!s || !SAVE_SLOT_IDS.includes(s.id) || !validRun(s.run)) {
       return { ok: false, error: '存档数据校验没通过，导入已取消，现有存档没有动。' };
@@ -637,7 +645,22 @@ export function importSaveData(payload) {
     .sort((a, b) => SAVE_SLOT_IDS.indexOf(a.id) - SAVE_SLOT_IDS.indexOf(b.id));
   const activeId = slots.some((s) => s.id === payload.activeId) ? payload.activeId : (slots[0]?.id || null);
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 2, activeId, slots }));
+    // 先合并收藏，槽位写入失败时还原原来的收藏。
+    const before = localStorage.getItem(KIT_KEY);
+    const archive = kitArchive();
+    const size = archive.size;
+    for (const id of kits) archive.add(id);
+    for (const id of earnedKits(slots.map(s=>s.run))) archive.add(id);
+    if (archive.size > size) localStorage.setItem(KIT_KEY, JSON.stringify([...archive]));
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 2, activeId, slots }));
+    } catch (error) {
+      if (archive.size > size) {
+        if (before === null) localStorage.removeItem(KIT_KEY);
+        else localStorage.setItem(KIT_KEY,before);
+      }
+      throw error;
+    }
   } catch (e) {
     return { ok: false, error: '写入失败，请检查浏览器存储空间，现有存档没有动。' };
   }

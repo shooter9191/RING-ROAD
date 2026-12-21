@@ -1,5 +1,7 @@
 // 球员图鉴：202 张卡全貌，按位置 / 年代筛。看得到谁强、谁有标签、谁已经被你带过。
-import { el, hash } from '../ui/dom.js';
+import { el } from '../ui/dom.js';
+import { editionKits } from '../data/edition-kits.js';
+import { jerseyName, kitPreview } from '../ui/kit-preview.js';
 import { appBar, sectionTitle } from '../ui/chrome.js';
 import { PERSON_EDITIONS, editionsOf, personIdOf, editionShort, editionStatLine, archiveEditionLabel } from '../data/player-editions.js';
 import { playerFace } from '../ui/photo.js';
@@ -11,6 +13,7 @@ import { createPlayerStage } from '../ui/court-pixel.js';
 import { lookOf } from '../data/player-looks.js';
 import { loadChain, chainUsedPlayers, CHAIN_REWARDS } from '../data/chain-rewards.js';
 import { attackRoleOf } from '../sim/roles.js';
+import { kitGallery } from '../ui/kit-guide.js';
 
 const ERA_LABEL = {
   '1960s': '60 年代', '1970s': '70 年代', '1980s': '80 年代', '1990s': '90 年代',
@@ -18,7 +21,7 @@ const ERA_LABEL = {
 };
 const POS5 = ['PG', 'SG', 'SF', 'PF', 'C'];
 
-export function render(host, app, { from, origin } = {}) {
+export function render(host, app, { from, origin, view } = {}) {
   host.innerHTML = '';
   const run = app.state;
   const dex = loadDex();
@@ -28,7 +31,10 @@ export function render(host, app, { from, origin } = {}) {
   const chainUse = chainUsedPlayers(loadChain());
 
   const wrap = el('div.codex');
-  wrap.append(el('p.eyebrow', { html: '<i></i>球员图鉴' }));
+  const players = el('button', { type:'button', text:'球员图鉴', 'aria-pressed':'true' });
+  const kits = el('button', { type:'button', text:'球衣图鉴', 'aria-pressed':'false' });
+  const tabs = el('div.cx-tabs', { role:'group', 'aria-label':'切换图鉴' }, [players,kits]);
+  wrap.append(tabs);
   const head = el('div.cx-head');
   head.append(el('h1', { text: '传奇收藏' }));
   const persons = Object.values(PERSON_EDITIONS).map((list) => list[0]);
@@ -84,10 +90,13 @@ export function render(host, app, { from, origin } = {}) {
       const inTeam = versions.some((v) => rosterIds.has(v.id));
       if (inTeam) card.classList.add('in-team');
       const top = el('div.cx-top');
-      top.append(el('span.cx-num', { text: '#' + p.num }));
+      const outfit = editionKits(versions.find(v => rosterIds.has(v.id)) || p);
+      const uniform = outfit.options[outfit.initial].kit;
+      top.append(el('span.cx-num', { text: '#' + outfit.number }));
       top.append(el('span.cx-pos', { text: posLabel(p) }));
       top.append(el('b.cx-ovr' + (ovr >= 90 ? '.elite' : ovr >= 84 ? '.star' : ''), { text: String(ovr) }));
-      card.append(top, playerFace(p, { cls: 'collection-face', num: false }));
+      const portrait = playerFace(p, { cls:'collection-face', num:false, uniform, number:outfit.number });
+      card.append(top, portrait);
       card.append(el('b.cx-name', { text: p.cn }));
       card.append(el('span.cx-era', { text: `${ERA_LABEL[p.era] || p.era_cn || p.era} · ${(p.teams || []).join(' ') || '—'}` }));
       if (versions.length > 1) {
@@ -117,7 +126,11 @@ export function render(host, app, { from, origin } = {}) {
       card.tabIndex = 0;
       card.setAttribute('role', 'button');
       card.setAttribute('aria-label', `${p.cn} 球员详情${versions.length > 1 ? `（${versions.length} 个时期版本）` : ''}`);
-      const open = () => openPlayer(rows, idx, count, rosterIds);
+      const open = () => openPlayer(rows, idx, count, rosterIds, team => {
+        switchView(true,team);
+        kits.focus({ preventScroll:true });
+        tabs.scrollIntoView({ block:'start' });
+      });
       card.onclick = open;
       card.onkeydown = (e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
@@ -160,9 +173,31 @@ export function render(host, app, { from, origin } = {}) {
   }
 
   wrap.append(chips, list);
+  // 两个视图各自保留筛选结果。第一次看球衣时才绘制缩略图。
+  let gallery;
+  function switchView(showKits, team) {
+    players.setAttribute('aria-pressed', String(!showKits));
+    kits.setAttribute('aria-pressed', String(showKits));
+    if (showKits && (!gallery || team !== undefined)) {
+      gallery?.remove();
+      gallery = kitGallery(team,run);
+    }
+    if (showKits) {
+      head.remove();
+      chips.remove();
+      list.remove();
+      wrap.append(gallery);
+    } else {
+      gallery?.remove();
+      if (!list.childElementCount) draw();
+      wrap.append(head,chips,list);
+    }
+  }
+  players.onclick = () => switchView(false);
+  kits.onclick = () => switchView(true);
   if (run && !from) {
     host.append(appBar(run, {
-      step: '球员图鉴',
+      step: '图鉴',
       onExit: () => app.go('season'),
       exit: { label: '回赛季', title: '离开图鉴？', body: '<p>随时可以在标题页再打开。</p>', confirm: '离开', cancel: '继续看' },
     }));
@@ -171,11 +206,12 @@ export function render(host, app, { from, origin } = {}) {
     const back = el('button.btn.btn-ghost.btn-sm', { text: from === 'chain' ? '← 回陈列柜' : '← 回标题' });
     back.onclick = () => app.go(from || 'title', origin);
     bar.append(back);
-    bar.append(el('span', { text: '球员图鉴' }));
+    bar.append(el('span', { text: '图鉴' }));
     host.append(bar);
   }
   host.append(wrap);
-  draw();
+  if (view === 'kits') switchView(true);
+  else draw();
 }
 
 /* =========================================================
@@ -191,28 +227,12 @@ const STAT_LABELS = [
   ['ppg', '得分'], ['rpg', '篮板'], ['apg', '助攻'], ['spg', '抢断'], ['bpg', '盖帽'],
 ];
 
-// 球队主色。历史缩写（STL / CIN / KCK…）也收了，找不到就用缩写哈希出一个稳定色。
-const TEAM_COLORS = {
-  BOS: '#007a33', LAL: '#552583', GSW: '#1d428a', CHI: '#ce1141', MIA: '#98002e',
-  SAS: '#c4ced4', NYK: '#f58426', PHI: '#006bb6', DET: '#c8102e', CLE: '#860038',
-  HOU: '#ce1141', MIL: '#00471b', PHO: '#e56020', POR: '#e03a3e', OKC: '#007ac1',
-  UTA: '#002b5c', DAL: '#00538c', DEN: '#0e2240', IND: '#002d62', ATL: '#e03a3e',
-  WAS: '#002b5c', ORL: '#0077c0', CHA: '#1d1160', MEM: '#5d76a9', MIN: '#0c2340',
-  NOP: '#0c2340', SAC: '#5a2d81', TOR: '#ce1141', BKN: '#1d1d1d', LAC: '#c8102e',
-  SEA: '#00653a', NJN: '#002b5c', STL: '#e03a3e', CIN: '#fdb927', KCK: '#5a2d81',
-  BUF: '#ff6900', NYN: '#002b5c', NOH: '#0c2340', SDC: '#1d428a', WSB: '#002b5c',
-  BAL: '#002b5c', PHW: '#006bb6', MNL: '#552583', SYR: '#e03a3e', TRI: '#00653a',
-};
-
-function teamColor(abbr) {
-  return TEAM_COLORS[abbr] || `hsl(${hash(abbr || 'NBA') % 360} 55% 42%)`;
-}
 
 function fmtStat(v) {
   return Number.isFinite(v) ? String(v) : '—';
 }
 
-function openPlayer(rows, index, count, rosterIds) {
+function openPlayer(rows, index, count, rosterIds, showKits) {
   if (document.querySelector('.pd-overlay')) return;
   let i = index;
   let vi = -1;
@@ -265,20 +285,33 @@ function openPlayer(rows, index, count, rosterIds) {
     const chainStages = [...new Set(versions.flatMap((v) => chainUsedPlayers(loadChain())[v.id] || []))];
     const frame = frameOf(n);
     const lit = n > 0;
-    const color = teamColor((statLine.teams || p.teams)?.[0] || 'NBA');
-    panel.style.setProperty('--pd-team', color);
+    const outfit = editionKits(p);
+    panel.style.setProperty('--pd-team', outfit.primary);
     panel.setAttribute('aria-label', `${p.cn} 球员详情`);
 
     panel.innerHTML = '';
 
     const hero = el('div.pd-hero');
-    hero.append(el('div.pd-num', { text: String(statLine.number ?? p.num ?? 0).padStart(2, '0') }));
+    hero.append(el('div.pd-num', { text: String(outfit.number).padStart(2, '0') }));
     const photo = PLAYER_PHOTOS[p.id] || PLAYER_PHOTOS[personIdOf(p)];
-    if (photo) {
-      const img = el('img.pd-photo', { src: photo, alt: `${p.cn} 球员照片` });
-      img.onerror = () => img.remove();
-      hero.append(img);
+    const display = el('div.pd-display');
+    const preview = el('button.pd-kit-preview', { type:'button' });
+    let back = false;
+    function showSide(kit) {
+      const name = jerseyName(p);
+      preview.replaceChildren(kitPreview(kit,false,'wing',true,outfit.number,440,back && name),
+        el('span',{text:back ? '看正面' : '看背面'}));
+      preview.setAttribute('aria-label',(back ? name+' · 看正面' : '看背面')+' · '+outfit.number+' 号');
+      preview.onclick = () => { back = !back; showSide(kit); };
     }
+    if (photo) {
+      const img = el('img', { src:photo, alt:p.cn + ' 球员照片' });
+      const portrait = el('div.pd-portrait',{},[img]);
+      img.onerror = () => portrait.remove();
+      display.append(portrait);
+    }
+    display.append(preview);
+    hero.append(display);
     hero.append(el('div.pd-veil'));
 
     const copy = el('div.pd-copy');
@@ -372,8 +405,27 @@ function openPlayer(rows, index, count, rosterIds) {
     const side = el('div.pd-side');
     const stage = el('div.pd-stage');
     const stageHead = el('div.pd-stage-head');
-    stageHead.append(el('span', { text: 'SIDELINE' }), el('b', { text: '场边像素舞台' }));
+    const galleryButton = el('button.pd-kit-link', { type:'button', text:'球衣图鉴 →' });
+    galleryButton.onclick = () => { close(); showKits(outfit.galleryTeam); };
+    stageHead.append(el('b', { text: '场边像素舞台' }), galleryButton);
     const stageCanvas = el('canvas.pd-stage-canvas', { 'aria-label': `${p.cn} 场边像素运球` });
+    const label = el('b', { 'aria-live':'polite' });
+    const choices = el('div.pd-kit-choices', { role:'group', 'aria-label':'切换球衣' });
+    const wardrobe = el('div.pd-wardrobe', {}, [label,choices]);
+    function choose(index) {
+      const { kit } = outfit.options[index];
+      const kind = kit.label || (outfit.champion ? '冠军款' : '队色款');
+      label.textContent = [outfit.team, '#' + outfit.number, kind].join(' · ');
+      showSide(kit);
+      [...choices.children].forEach((btn,k) => btn.setAttribute('aria-pressed',String(k === index)));
+      stageApi?.setUniform(kit);
+    }
+    outfit.options.forEach(({ label },index) => {
+      const button = el('button', { type:'button', text:label });
+      button.onclick = () => choose(index);
+      choices.append(button);
+    });
+    choose(outfit.initial);
     const stageFoot = el('div.pd-stage-foot');
     stageFoot.append(el('span.pd-stage-hint', { text: '点画布或按钮，看他出手' }));
     const sig = lookOf(p).signature || 'normal';
@@ -383,7 +435,7 @@ function openPlayer(rows, index, count, rosterIds) {
     }[sig] || '跳投';
     const stageBtn = el('button.pd-stage-btn', { text: shotLabel });
     stageFoot.append(stageBtn);
-    stage.append(stageHead, stageCanvas, stageFoot);
+    stage.append(stageHead, wardrobe, stageCanvas, stageFoot);
     side.append(stage);
     const era = p.edition;
     if (!era?.estimated && p.blurb && !era.intro) {
@@ -426,7 +478,9 @@ function openPlayer(rows, index, count, rosterIds) {
     foot.append(prev, counter, next, closeBtn);
 
     panel.append(hero, body, foot);
-    stageApi = createPlayerStage(stageCanvas, p, { color });
+    stageApi = createPlayerStage(stageCanvas, p, {
+      uniform:outfit.options[outfit.initial].kit, number:outfit.number,
+    });
     stageBtn.onclick = () => stageApi?.shoot();
     stageCanvas.onclick = () => stageApi?.shoot();
     closeBtn.focus({ preventScroll: true });

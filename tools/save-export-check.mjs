@@ -1,5 +1,6 @@
 // 存档导出/导入回归：往返一致、空槽往返、坏文件与格式不对时拒绝且不覆盖现有存档。
 import assert from 'node:assert/strict';
+import { KIT_KEY, collectKits, kitArchive, starKit } from '../js/data/kit-collection.js';
 import {
   SAVE_KEY, SAVE_SLOT_IDS, SAVE_EXPORT_FORMAT, SAVE_EXPORT_FORMAT_VERSION,
   newRun, saveState, loadState, listSaveSlots, clearSave,
@@ -18,10 +19,17 @@ const snapshot = () => listSaveSlots().map(e => [e.id, e.active, e.run.seed, e.r
 // 1. 两档 + 四空槽导出：格式标识、6 槽齐全、空槽如实记录。
 clearSave();
 const a = make(111); a.slotId = 's1'; a.team.name = '导出一号';
+const designs = [{name:'深海',kit:{cut:'west',base:'#115577',chest:'深海'}}];
+a.team.designs = designs;
+collectKits([{champion:true}]);
+starKit('2017-备用',true);
 const b = make(222); b.slotId = 's4'; b.team.name = '导出四号';
 assert.equal(saveState(a), true);
 assert.equal(saveState(b), true); // 当前档 s4
 const exported = exportSaveData();
+assert.deepEqual(exported.kits,['crown','2017-备用']);
+store.delete(KIT_KEY);
+starKit('2017-客场',true);
 assert.equal(exported.format, SAVE_EXPORT_FORMAT);
 assert.equal(exported.formatVersion, SAVE_EXPORT_FORMAT_VERSION);
 assert.equal(typeof exported.exportedAt, 'string');
@@ -37,6 +45,7 @@ assert.deepEqual(listSaveSlots(), []);
 const parsed = parseSaveExport(text);
 assert.equal(parsed.ok, true, parsed.error);
 assert.equal(parsed.imported, 2);
+assert.deepEqual([...kitArchive()],['2017-客场']);
 assert.equal(parsed.overwritten, 0);
 assert.deepEqual(listSaveSlots(), [], 'parse 阶段不应写入');
 assert.equal(importSaveData(parsed.payload).ok, true);
@@ -50,11 +59,27 @@ const parsed2 = parseSaveExport(text);
 assert.equal(parsed2.ok, true);
 assert.equal(parsed2.overwritten, 3);
 assert.equal(importSaveData(parsed2.payload).ok, true);
+assert.deepEqual(listSaveSlots()[0].run.team.designs,designs);
+assert.deepEqual([...kitArchive()],['2017-客场','crown','2017-备用']);
 assert.deepEqual(snapshot(), [['s1', false, 111, '导出一号'], ['s4', true, 222, '导出四号']]);
 
 // 4. 空槽往返：全空导出再导入，清空现有档且不报错。
 clearSave();
 const emptyText = JSON.stringify(exportSaveData());
+// 旧版导出的六个空槽，旧格式没有 kits。
+const old = JSON.parse(emptyText);
+delete old.kits;
+old.formatVersion = 1;
+old.checksum = 'b881d395';
+const legacy = parseSaveExport(JSON.stringify(old));
+assert.equal(legacy.ok,true);
+assert.equal(importSaveData(legacy.payload).ok,true);
+assert.equal(kitArchive().size,3);
+const oldSeason = make(123);
+oldSeason.history = [{seasonNo:1,w:4,jerseys:[{num:23}]}];
+assert.equal(importSaveData({slots:[{id:'s1',run:oldSeason}]}).ok,true);
+assert.ok(kitArchive().has('orbit') && kitArchive().has('dawn'));
+clearSave();
 const emptyParsed = parseSaveExport(emptyText);
 assert.equal(emptyParsed.ok, true, emptyParsed.error);
 assert.equal(emptyParsed.imported, 0);
@@ -73,6 +98,8 @@ const reject = (badText, why) => {
 reject('这不是 JSON', '非 JSON');
 reject(JSON.stringify({ format: 'other-game', formatVersion: 1, slots: [] }), '格式标识不对');
 reject(JSON.stringify({ ...exported, formatVersion: 99 }), '格式版本不对');
+reject(JSON.stringify({ ...exported, kits:['pine'] }), '收藏被篡改');
+reject(JSON.stringify({ ...exported, kits:['unknown'] }), '无效球衣');
 reject(JSON.stringify({ ...exported, slots: 'nope' }), 'slots 不是数组');
 const tampered = JSON.parse(text);
 tampered.slots[0].run.team.name = '被篡改的队名';
@@ -87,6 +114,16 @@ assert.equal(loadState().seed, 444, '拒绝导入后当前档仍在');
 
 // 6. importSaveData 对未校验 payload 也兜底拒绝。
 assert.equal(importSaveData(null).ok, false);
+assert.equal(importSaveData({ slots:[],kits:['bad'] }).ok,false);
+const setItem = localStorage.setItem;
+const previous = store.get(KIT_KEY);
+localStorage.setItem = (key,value) => {
+  if (key === SAVE_KEY) throw new Error('full');
+  setItem(key,value);
+};
+assert.equal(importSaveData({slots:[],kits:['tide']}).ok,false);
+assert.equal(store.get(KIT_KEY),previous);
+localStorage.setItem = setItem;
 assert.equal(importSaveData({ activeId: 's1', slots: [{ id: 's1', run: { v: 2 } }] }).ok, false);
 assert.equal(store.get(SAVE_KEY), before);
 

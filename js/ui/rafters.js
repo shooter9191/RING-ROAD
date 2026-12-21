@@ -4,6 +4,8 @@ import { el, modal } from './dom.js';
 import { jerseyParts } from '../dynasty.js';
 import { POOL_BY_ID } from '../data/players.js';
 import { playerFace } from './photo.js';
+import { kitThumbnail } from './kit-preview.js';
+import { retiredUniform } from '../data/uniforms.js';
 
 const SEGMENTS = [
   ['seasons', '季数'],
@@ -31,7 +33,7 @@ function flagName(cn) {
  * @param jerseys 退役球衣（run.retiredJerseys / run.legacy.rafters）
  * @param color 球队主色；color2 副色；empty 没球衣时的提示
  */
-export function raftersScene(jerseys, { color = '#f2b23c', color2 = '#1b1f27', empty = '还没有球衣挂上穹顶。' } = {}) {
+export function raftersScene(jerseys, { run, color = '#f2b23c', color2 = '#1b1f27', empty = '还没有球衣挂上穹顶。' } = {}) {
   const box = el('div.raf');
   box.style.setProperty('--rc', color);
   box.style.setProperty('--rc2', color2);
@@ -47,15 +49,18 @@ export function raftersScene(jerseys, { color = '#f2b23c', color2 = '#1b1f27', e
     flag.style.setProperty('--i', String(i));
     flag.setAttribute('aria-label', `${j.cn}，${j.num} 号，效力 ${j.seasons} 季，${j.titles} 座总冠军，评分 ${j.score}`);
     const cloth = el('span.raf-cloth');
+    const uniform = retiredUniform(j,run);
+    cloth.style.setProperty('--rc',uniform.base);
+    cloth.style.setProperty('--rc2',uniform.trim);
     cloth.append(
-      playerFace(j, { cls: 'banner-face', num: false, color }),
-      el('b.raf-num', { text: String(j.num) }),
+      kitThumbnail(uniform,j.num),
+      el('b.raf-num', { text: '#' + j.num }),
       el('span.raf-name', { text: flagName(j.cn) }),
       el('span.raf-meta', { text: `${j.seasons} 季 · ${j.titles} 冠` }),
       el('em.raf-score', { text: String(j.score) }),
     );
     flag.append(el('i.raf-cable'), cloth);
-    flag.onclick = () => showJersey(j, color);
+    flag.onclick = () => showJersey(j,uniform);
     row.append(flag);
   });
   box.append(row);
@@ -63,18 +68,19 @@ export function raftersScene(jerseys, { color = '#f2b23c', color2 = '#1b1f27', e
 }
 
 /** 点开一件球衣：人、队史数据、评分是怎么加出来的 */
-export function showJersey(j, color = '#f2b23c') {
+function showJersey(j,uniform) {
   const p = POOL_BY_ID[j.id] || j;
   const parts = jerseyParts(j);
   const total = Math.max(1, j.score || 0);
 
   const body = el('div.jd');
   const head = el('div.jd-head');
-  head.append(playerFace(p, { cls: 'pd-face', color, num: false }));
+  head.append(playerFace(p, { cls: 'pd-face', uniform, number:j.num, num: false }));
   const info = el('div.jd-info');
   info.append(el('b', { text: j.cn }));
   info.append(el('span', { text: `${j.pos ? `${j.pos} · ` : ''}${j.num} 号${j.when ? ` · 第 ${j.when} 季挂上穹顶` : ''}` }));
-  head.append(info);
+  info.append(el('span', { text:j.kit ? '挂上穹顶时的主场款' : '旧档未记录款式，按当前主场款展示' }));
+  head.append(info,kitThumbnail(uniform,j.num,320));
   body.append(head);
 
   const grid = el('div.jd-grid');
