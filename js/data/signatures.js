@@ -64,3 +64,21 @@ Object.assign(SIGNATURES, {
   p054: { key: 'ewing_mid', name: '大猩猩中投', line: '尤因面框中投，大猩猩落地怒吼' },
   p133: { key: 'cp3_mismatch', name: '小打大', line: '保罗小打大，绕掩护急停中投' },
 });
+
+// 第四批（凑满 60 种：格文/威尔金斯/德雷克斯勒/皮尔斯/威斯布鲁克/霍华德/
+// 塔图姆/巴特勒/文班亚马/亚历山大/恩比德/戴维斯；像素演出待 GPT 接手，
+// 本批先上数值、触发与横幅/战报文字，动画暂走通用动作）
+Object.assign(SIGNATURES, {
+  p030: { key: 'gervin_roll', name: '冰人手指卷', line: '格文冰人手指卷，球像融化一样滑进篮筐' },
+  p056: { key: 'nique_dunk', name: '人类电影精华', line: '威尔金斯大风车扣篮，人类电影精华' },
+  p055: { key: 'drexler_glide', name: '滑翔机', line: '德雷克斯勒滑翔机起飞，空中横移拉杆' },
+  p108: { key: 'pierce_truth', name: '真理时刻', line: '皮尔斯真理时刻，后撤步跳投摊手' },
+  p134: { key: 'westbrook_rush', name: '神龟冲锋', line: '威斯布鲁克神龟冲锋，撞开防守杀进去' },
+  p112: { key: 'howard_beast', name: '魔兽降临', line: '霍华德魔兽降临，双手把球扇飞' },
+  p140: { key: 'tatum_pullup', name: '獭兔干拔', line: '塔图姆獭兔干拔，高出手点谁也够不着' },
+  p141: { key: 'butler_hard', name: '硬汉模式', line: '巴特勒硬汉模式，第四节他来接管' },
+  p184: { key: 'wemby_block', name: '外星人封盖', line: '文班亚马外星人封盖，长臂罩住整片天' },
+  p138: { key: 'sga_snake', name: '蛇形变向', line: '亚历山大蛇形变向，变向急停造犯规' },
+  p137: { key: 'embiid_post', name: '大帝背打', line: '恩比德大帝背打，碾进去转身跳投' },
+  p136: { key: 'ad_lob', name: '浓眉空接', line: '戴维斯浓眉空接，高空接球暴扣' },
+});
