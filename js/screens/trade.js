@@ -19,6 +19,19 @@ import {
 } from '../sim/trade-market.js';
 import { recommendTrades } from '../sim/trade-assistant.js';
 import { pickLabel } from '../sim/draft-assets.js';
+import { isRankedRun } from '../data/challenges.js';
+import { DYNASTY_MAX_SEASONS } from '../dynasty.js';
+
+// 未提交的筹码只随本次页面往返保留，不进存档。
+const draftQuoteBack = new WeakMap();
+
+export function tradeIntelYears(run, picks) {
+  if (!isRankedRun(run)) return [];
+  const season = run.seasonNo || 1;
+  return [...new Set(picks.map((pick) => pick.year).filter((year) =>
+    Number.isInteger(year) && year > season && year <= Math.min(season + 2, DYNASTY_MAX_SEASONS)
+  ))].sort((a, b) => a - b);
+}
 
 export { buildOffers, applyRumorDiscount };
 
@@ -106,7 +119,7 @@ function paint(host, app) {
       wrap.append(sectionTitle('联盟问价', '对方主动出价，同样要过估值这一关。'));
       wrap.append(offers);
     }
-    wrap.append(tradeWorkspace(run, () => paint(host, app)));
+    wrap.append(tradeWorkspace(run, () => paint(host, app), app));
     wrap.append(buyoutSection(run, () => paint(host, app)));
   }
 
@@ -147,9 +160,10 @@ export function acceptOffer(run, o) {
   return executeTrade(run, { teamId: o.fromId, outIds: o.giveIds || [], inIds: o.getIds || [], outPickIds: o.givePickIds || [], inPickIds: o.getPickIds || [] });
 }
 
-export function tradeWorkspace(run, onChange) {
+export function tradeWorkspace(run, onChange, app) {
   const teams = seasonTeams(run);
-  const state = { teamId: teams[0]?.id || '', outIds: [], inIds: [], outPickIds: [], inPickIds: [] };
+  const state = draftQuoteBack.get(run) || { teamId: teams[0]?.id || '', outIds: [], inIds: [], outPickIds: [], inPickIds: [] };
+  draftQuoteBack.delete(run);
   const ai = { position: '', minInput: '', plans: [], note: '', applied: null };
   const wrap = el('section.tr-desk');
   const clearAi = () => { ai.plans = []; ai.note = ''; ai.applied = null; };
@@ -330,6 +344,29 @@ export function tradeWorkspace(run, onChange) {
 
     const title = sectionTitle('自建报价', `选 1–3 名球员，可再带最多 3 个选秀签；双方都要出资产。`);
     wrap.append(title, assistantBox());
+    const selectedPicks = [...myPicks.filter((p) => state.outPickIds.includes(p.id)),
+      ...theirPicks.filter((p) => state.inPickIds.includes(p.id))];
+    const intelYears = tradeIntelYears(run, selectedPicks.length ? selectedPicks : [...myPicks, ...theirPicks]);
+    if (app && intelYears.length) {
+      const row = el('div.tr-teams', { role: 'group', 'aria-label': '选秀签情报' });
+      for (const year of intelYears) {
+        row.append(el('button.btn.btn-ghost.btn-sm', {
+          type: 'button', text: `看第 ${year} 届选秀风向`,
+          onclick: () => {
+            const returnScreen = run.phase === 'offseason' ? 'offseason' : 'trade';
+            const quote = structuredClone(state);
+            app.go('social', { tab: 'draft-intel', year, backLabel: '回到交易报价',
+              onBack: () => {
+                if (app.state !== run) return;
+                draftQuoteBack.set(run, quote);
+                app.go(returnScreen);
+              },
+            });
+          },
+        }));
+      }
+      wrap.append(row);
+    }
     const teamBar = el('div.tr-teams');
     for (const team of teams) {
       const b = el('button.tr-team' + (team.id === state.teamId ? '.is-on' : ''));

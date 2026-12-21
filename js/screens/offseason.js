@@ -10,7 +10,10 @@ import { makeWalkOn } from '../data/rookies.js';
 import { bumpDex } from '../ui/dex.js';
 import { marketSummary } from '../sim/social.js';
 import { ensureTrades, tradeLimitReached, tradesLeft } from '../sim/market.js';
-import { userDraftSlot, userPicksLeft, draftPickText, teamNameOf, pickLabel } from '../sim/draft-assets.js';
+import {
+  userDraftSlot, userPicksLeft, draftPickText, teamNameOf, pickLabel,
+  lotteryNightOf, advanceLotteryNight, continueLotteryNight,
+} from '../sim/draft-assets.js';
 import { negotiationPanel } from './social.js';
 import {
   resign, release, signPlayer, startNextSeason, canStartSeason, recomputeCap, refreshLineup,
@@ -115,7 +118,16 @@ function stepBar(run, off, host, app) {
     if (i === idx) chip.setAttribute('aria-current', 'step');
     const last = s.id === 'ready' && run.seasonNo >= DYNASTY_MAX_SEASONS;
     chip.append(el('span', { text: last ? '收官' : s.label }));
-    chip.onclick = () => { off.step = s.id; saveState(run); paint(host, app); };
+    chip.onclick = () => {
+      // 直接跳到选秀之后等同跳过仪式。以后回「选秀」只看已保存的结果。
+      if (i > STEPS.findIndex((step) => step.id === 'draft')) {
+        advanceLotteryNight(off, { skip: true });
+        continueLotteryNight(off);
+      }
+      off.step = s.id;
+      saveState(run);
+      paint(host, app);
+    };
     bar.append(chip);
   });
   return bar;
@@ -301,11 +313,83 @@ function overCapBar(run, off, host, app) {
   return bar;
 }
 
+function lotteryRows(run, label, rows, badgeOf) {
+  const block = el('div.lotto-board');
+  block.append(el('h3', { text: label }));
+  const list = el('ul.lotto-list', { 'aria-label': label });
+  for (const row of rows) {
+    const { orig, owner } = row;
+    const line = el('li.lotto-pick' + (owner === 'me' ? '.is-mine' : ''));
+    line.append(el('b.lotto-num', { text: badgeOf(row) }));
+    const team = el('span.lotto-team');
+    team.append(el('strong', { text: teamNameOf(run, orig) }),
+      el('small', { text: orig !== owner ? `现归 ${teamNameOf(run, owner)}${owner === 'me' ? '（你）' : ''}`
+        : owner === 'me' ? '你的原签' : '原队持有' }));
+    line.append(team);
+    list.append(line);
+  }
+  block.append(list);
+  return block;
+}
+
+function lotteryStep(run, off, night, host, app) {
+  const sec = el('section.off-sec.tr-draft.lottery-night');
+  const headings = sectionTitle(`乐透抽签夜 · 第 ${off.draft.year} 届`,
+    night.next !== null ? '8 支未进季后赛的球队争前四签，从第四签翻到状元签。' : '首轮顺位已揭晓，抽签时的签位归属如下。');
+  headings.setAttribute('tabindex', '-1');
+  headings.dataset.lotteryFocus = '';
+  sec.append(headings);
+
+  if (night.next !== null) {
+    const actions = el('div.lotto-actions');
+    const reveal = el('button.btn.btn-primary', { text: `揭晓第 ${night.next} 顺位` });
+    const skip = el('button.btn.btn-outline', { text: '跳过，直接看结果' });
+    reveal.dataset.lotteryNext = '';
+    const turn = (skipReveal) => {
+      const current = off.draft.lotteryNight;
+      const previous = { ...current };
+      if (!advanceLotteryNight(off, { skip: skipReveal })) return;
+      if (!saveState(run)) {
+        Object.assign(current, previous);
+        toast('进度未保存，请确认浏览器存储可用再试', 'bad');
+        return;
+      }
+      paint(host, app);
+      (host.querySelector('[data-lottery-next]') || host.querySelector('[data-lottery-focus]'))?.focus();
+    };
+    reveal.onclick = () => turn(false);
+    skip.onclick = () => turn(true);
+    actions.append(reveal, skip);
+    sec.append(actions);
+  }
+
+  const boards = el('div.lotto-boards');
+  const orderBadge = (p) => `#${p.number}`;
+  if (night.top.length) boards.append(lotteryRows(run, '已揭晓 · 前四签', night.top, orderBadge));
+  if (night.next === null) {
+    boards.append(lotteryRows(run, '其余首轮顺位', night.rest, orderBadge));
+    if (night.owned.length) sec.append(el('p.draft-terms', { text: `抽签时你持有：${night.owned.map((p) => `第 ${p.number} 顺位（原属${teamNameOf(run, p.orig)}）`).join('、')}` }));
+    else sec.append(el('p.draft-terms', { text: '抽签时你没有持有首轮签。' }));
+  } else {
+    boards.append(lotteryRows(run, '状元签概率', night.odds, (p) => `${p.chance.toFixed(1)}%`));
+  }
+  sec.append(boards);
+  return sec;
+}
+
 function draftStep(run, off, host, app) {
   if (!off.draft) return legacyDraftStep(run, off, host, app);
   const d = off.draft;
+  const night = lotteryNightOf(off);
+  if (night && !night.viewed) return lotteryStep(run, off, night, host, app);
   const sec = el('section.off-sec.tr-draft');
   sec.append(sectionTitle(`选秀大会 · 第 ${d.year} 届`, draftPickText(off)));
+  if (night?.viewed) {
+    const history = el('details.off-tips.lottery-night');
+    history.append(el('summary', { text: '查看抽签结果' }),
+      lotteryRows(run, '首轮顺位 · 抽签时归属', [...night.top].reverse().concat(night.rest), (p) => `#${p.number}`));
+    sec.append(history);
+  }
 
   const board = el('div.dra-board');
   const mine = d.slots.slice(d.next).filter((s) => s.owner === 'me');
@@ -612,7 +696,7 @@ function tradeStep(run, off, host, app) {
     sec.append(el('h2.market-title', {}, ['联盟问价', el('small', { text: '按同一套估值出价' })]));
     sec.append(list);
   }
-  sec.append(tradeWorkspace(run, () => paint(host, app)));
+  sec.append(tradeWorkspace(run, () => paint(host, app), app));
   return sec;
 }
 
@@ -736,6 +820,25 @@ function footer(run, off, host, app) {
     });
     if (gate.ok) bar.append(stop, go);
     else host.querySelector('.off-body').append(stop);
+    return bar;
+  }
+
+  const night = off.step === 'draft' && lotteryNightOf(off);
+  if (night && !night.viewed) {
+    info.textContent = night.next !== null ? '乐透 · 等待揭晓' : '乐透 · 首轮已揭晓';
+    if (night.next === null) {
+      const enter = el('button.btn.btn-primary.btn-xl', { text: '进入选秀' });
+      enter.onclick = () => {
+        if (!continueLotteryNight(off)) return;
+        if (!saveState(run)) {
+          off.draft.lotteryNight.viewed = false;
+          toast('进度未保存，请确认浏览器存储可用再试', 'bad');
+          return;
+        }
+        paint(host, app);
+      };
+      bar.append(enter);
+    }
     return bar;
   }
 
