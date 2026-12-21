@@ -201,7 +201,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
     const waitDone = () => {
       if (stopped || finished) return;
       const s = court.state || {};
-      const busy = !!(s.director || s.shot || s.pass || s.transition?.pippen || s.loose?.save || s.loose?.reaction || (s.queue && s.queue.length));
+      const busy = !!(s.director || s.shot || s.pass || s.transition?.stealBreak || s.loose?.save || s.loose?.reaction || (s.queue && s.queue.length));
       if (busy) { timers.push(setTimeout(waitDone, 80)); return; }
       runPlay(i + 1);
     };

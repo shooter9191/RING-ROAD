@@ -44,6 +44,18 @@ const finishes = {
   mchale_fridge: { depth: 61, drift: 33, ms: 1950, rise: 29 },
   ewing_mid: { depth: 114, lane: 36, ms: 1170, rise: 42 },
   cp3_mismatch: { depth: 175, drift: 80, ms: 1780, rise: 38 },
+  gervin_roll: { depth: 104, drift: 21, ms: 1800, rise: 34 },
+  nique_dunk: { depth: 116, drift: 100, kind: 'dunk', ms: 2020 },
+  drexler_glide: { depth: 130, drift: 108, kind: 'layup', ms: 2070 },
+  pierce_truth: { drift: -45, ms: 1480, rise: 52 },
+  westbrook_rush: { depth: 226, drift: 200, kind: 'layup', ms: 1570 },
+  tatum_pullup: { ms: 1320, rise: 47 },
+  sga_snake: { depth: 188, drift: 100, ms: 2110, rise: 35 },
+  embiid_post: { depth: 87, drift: 34, ms: 2210, rise: 32 },
+  howard_beast: { depth: 58, ms: 1140 },
+  wemby_block: { ms: 1260 },
+  butler_hard: { drift: 22, lane: 72, ms: 2520, rise: 39 },
+  ad_lob: { depth: 97, drift: 81, kind: 'dunk', ms: 1960 },
 };
 
 // 引擎的助攻人和施招人可能不同。按场上身份找发起人，保留事件指定的终结人。
@@ -62,7 +74,9 @@ export function stageFinish(o, hoop, shooter) {
   const key = motionKey(o.sig);
   let f = finishes[key];
   o.motion = key;
-  if (o.teamFinish) {
+  if (key === 'butler_hard' && o.sigDefender) {
+    f = { ms: 1320 };
+  } else if (o.teamFinish) {
     // 快攻分球后，三分回合仍在外线接投。
     f = o.pts === 3 ? { depth: 188, lane: 55, ms: 770 }
       : { depth: 58, drift: 35, kind: 'layup', ms: 980 };
@@ -74,7 +88,9 @@ export function stageFinish(o, hoop, shooter) {
   o.finishMotion = f;
   const depth = f.depth ?? (o.pts === 3 ? 212 : 119);
   const lane = f.lane ?? (depth >= 230 ? 0 : f.kind ? 6 : 24);
-  o.spot = [hoop.x - o.att * depth, hoop.y + (shooter.y < hoop.y ? -lane : lane)];
+  // 救球时身体横躺，留出靠镜头一侧的空地。
+  const near = (key === 'butler_hard' && !o.sigDefender) || key === 'embiid_post' || key === 'sga_snake';
+  o.spot = [hoop.x - o.att * depth, hoop.y + (near || shooter.y >= hoop.y ? lane : -lane)];
   o.kind = f.kind || 'jump';
   o.quick = false;
 }
@@ -88,7 +104,7 @@ const ramp = (t, a, b) => {
 export function moveFinisher(shot, r, t) {
   const { att, origin, drift } = shot;
   const key = shot.teamFinish ? null : shot.motion;
-  const cut = key === 'stepback' || key === 'crossover';
+  const cut = key === 'stepback' || key === 'crossover' || key === 'pierce_truth';
   let u = cut ? ramp(t, 0.08, 0.64) : ramp(t, 0.13, 1);
   let lane = 0;
   if (key === 'eurostep') lane = 25 * Math.sin(2 * Math.PI * u);
@@ -96,6 +112,21 @@ export function moveFinisher(shot, r, t) {
   if (key === 'crossover') lane = 16 * Math.sin(Math.PI * u) - 28 * u;
   if (key === 'dreamshake' || key === 'yao_spin') lane = 16 * Math.sin(Math.PI * u);
   if (key === 'drj_glide') u = ramp(t, 0.18, 1);
+  if (key === 'drexler_glide') lane = 37 * Math.sin(Math.PI * u);
+  if (key === 'gervin_roll') u = ramp(t, 0, 0.56);
+  if (key === 'butler_hard') {
+    u = ramp(t, 0, 0.38);
+    r.dive = ramp(t, 0.04, 0.28) * (1 - ramp(t, 0.38, 0.61));
+  }
+  if (key === 'westbrook_rush') { u = t; lane = -15 * ramp(t, 0.52, 0.84); }
+  if (key === 'sga_snake') {
+    u = ramp(t, 0, 0.72);
+    lane = 31 * Math.sin(2 * Math.PI * u);
+  }
+  if (key === 'embiid_post') {
+    u = 0.55 * ramp(t, 0, 0.36) + 0.45 * ramp(t, 0.43, 0.78);
+    lane = -24 * ramp(t, 0.43, 0.78);
+  }
   if (key === 'mailman_roll') lane = -29 * Math.sin(Math.PI * u);
   if (key === 'nash_wind' || key === 'cp3_mismatch') {
     u = key === 'nash_wind' ? t : ramp(t, 0, 0.68);
@@ -111,9 +142,12 @@ export function moveFinisher(shot, r, t) {
 
 // 前置动作占用收球阶段，离手和落地仍对齐原骨架的时间点。
 const gatherDelay = { bird_talk: 0.25, moses_putback: 0.31, mchale_fridge: 0.23,
-  barkley_coast: 0.36, giannis_euro: 0.33, isiah_smile: 0.27, cp3_mismatch: 0.24 };
+  barkley_coast: 0.36, giannis_euro: 0.33, isiah_smile: 0.27, cp3_mismatch: 0.24,
+  westbrook_rush: 0.3, sga_snake: 0.32, embiid_post: 0.29, butler_hard: 0.32 };
 
 export function finishProgress(key, k, release) {
+  if (key === 'gervin_roll' && k < release) return 0.44 * ramp(k, 0, 0.28) + 0.06 * ramp(k, 0.42, release);
+  if (key === 'drexler_glide' && k < release) return 0.46 * ramp(k, 0, 0.31) + 0.12 * ramp(k, 0.31, release);
   if (key === 'drj_glide' && k < release) return 0.55 * ramp(k, 0, 0.27) + 0.09 * ramp(k, 0.49, release);
   const wait = gatherDelay[key];
   return wait && k < release ? release * ramp(k, wait, release) : k;
@@ -124,6 +158,95 @@ export function styleFinish(p, key, k) {
   const air = ramp(k, 0.18, 0.44) * (1 - ramp(k, 0.64, 0.92));
   const fake = Math.sin(2 * Math.PI * ramp(k, 0, 0.38));
   switch (key) {
+    case 'gervin_roll': {
+      const lift = ramp(k, 0.09, 0.3) * (1 - ramp(k, 0.61, 0.86));
+      p.handR = [30 - 11 * lift, -45 - 58 * lift];
+      p.handL = [-36, -52];
+      p.jump += 17 * lift;
+      if (k > 0.28 && k < 0.62) p.finger = -0.4 + 1.6 * ramp(k, 0.44, 0.53);
+      break;
+    }
+    case 'nique_dunk': {
+      // 手从身前向下绕过髋部，再从背后抡到筐上。
+      const angle = 1.57 * Math.PI * ramp(k, 0.22, 0.6);
+      const turn = Math.sin(Math.PI * ramp(k, 0.25, 0.61));
+      if (k < 0.67) p.handR = [12 + 38 * Math.cos(angle), -68 + 38 * Math.sin(angle)];
+      p.turnScale = 1 - 0.38 * turn;
+      p.lookAway = turn > 0.72;
+      p.motionBlur = turn;
+      p.handL = [-40, -63 + 24 * turn];
+      p.footL[0] -= 28 * air;
+      break;
+    }
+    case 'drexler_glide': {
+      const pull = ramp(k, 0.32, 0.51);
+      p.jump += 26 * air;
+      p.lean -= 0.44 * air;
+      p.handR = [32, -87 + 48 * pull];
+      p.handL = [-28 + 43 * pull, -52 - 54 * ramp(k, 0.42, 0.56)];
+      p.leftHand = pull;
+      p.footL[0] -= 27 * air;
+      p.footR[1] -= 20 * air;
+      break;
+    }
+    case 'pierce_truth':
+      p.lean -= 0.28 * air;
+      p.footR[0] += 20 * air;
+      p.footL[0] -= 22 * Math.max(0, fake);
+      break;
+    case 'butler_hard':
+      p.hipY += 15 * (1 - ramp(k, 0.29, 0.38));
+      p.footL[0] -= 13 * (1 - ramp(k, 0.3, 0.49));
+      break;
+    case 'ad_lob': {
+      const catchBall = ramp(k, 0.26, 0.47) * (1 - ramp(k, 0.54, 0.7));
+      p.jump += 17 * catchBall;
+      p.handR = [17, -52 - 55 * air];
+      p.handL = [-20 + 29 * catchBall, -54 - 53 * catchBall];
+      p.footR[0] -= 22 * air;
+      break;
+    }
+    case 'tatum_pullup':
+      p.jump += 31 * air;
+      p.handR[1] -= 14 * air;
+      p.lean -= 0.35 * ramp(k, 0.5, 0.83);
+      p.footR[0] += 12 * air;
+      break;
+    case 'embiid_post': {
+      const spin = ramp(k, 0.19, 0.36);
+      const pump = Math.sin(Math.PI * ramp(k, 0.07, 0.23));
+      p.lookAway = k < 0.245;
+      p.turnScale = 1 - 0.38 * Math.sin(Math.PI * spin);
+      p.hipX = 10 * (1 - spin);
+      p.lean -= 0.34 * (1 - spin);
+      p.footR[0] += 19 * Math.sin(Math.PI * spin);
+      if (k < 0.3) {
+        p.handR = [-27 + spin * 45, -44 - pump * 45];
+        p.handL = [20, -66 - pump * 23];
+      }
+      break;
+    }
+    case 'sga_snake':
+    case 'westbrook_rush': {
+      const rush = key === 'westbrook_rush';
+      const step = ramp(k, 0, 0.36);
+      const stride = Math.sin(step * Math.PI * (rush ? 5 : 4));
+      p.footL[0] -= stride * 25;
+      p.footR[0] += stride * 25;
+      p.footR[1] -= Math.max(0, stride) * 15;
+      p.footL[1] += Math.min(0, stride) * 15;
+      if (k < 0.36) {
+        const side = rush ? 1 : Math.cos(step * 2 * Math.PI);
+        p.lean = rush ? 0.5 : 0.38 * side;
+        p.hipY += rush ? 4 : 10;
+        p.motionBlur = rush ? 0.85 : 0;
+        p.handL = [-26, -48];
+        p.handR = [29, -48];
+        p.ballHand = false;
+        p.ball = [28 * side, -44 + 38 * Math.abs(Math.sin(step * 2 * Math.PI))];
+      }
+      break;
+    }
     case 'wilt_hundred':
       p.jump += 21 * air;
       p.handR = [13 + 9 * air, -60 - 48 * air];
