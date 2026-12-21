@@ -910,6 +910,19 @@
 #screen-offseason .wo-row .btn:hover{border-color:var(--rb-gold-hi)!important;background:rgba(247,186,70,.16)!important;color:#fff3da!important}
 #screen-offseason .wo-row .btn:disabled{opacity:.45!important}
 
+/* 休赛期 · 夜场金旗 · 抽签夜 */
+#screen-offseason .lotto-actions{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 16px}
+#screen-offseason .lotto-actions .btn{min-height:44px}
+#screen-offseason .lotto-boards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;align-items:start}
+#screen-offseason .lotto-board{min-width:0}
+#screen-offseason .lotto-board h3{margin:10px 0;color:var(--rb-ivory);font:700 14px/1.4 var(--rb-sans)}
+#screen-offseason .lotto-list{list-style:none;padding:0;margin:0;display:grid;gap:6px}
+#screen-offseason .lotto-pick{display:flex;align-items:center;gap:12px;min-height:46px;padding:8px 10px;border:1px solid var(--rb-line2);background:var(--rb-panel)}
+#screen-offseason .lotto-pick.is-mine{border-left:3px solid var(--rb-gold);background:var(--rb-panel2)}
+#screen-offseason .lotto-num{flex:0 0 3.6em;font:700 21px/1 var(--rb-num);color:var(--rb-gold-hi)}
+#screen-offseason .lotto-team{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere;color:var(--rb-on-dark);font-size:13px}
+#screen-offseason .lotto-team small{color:var(--rb-muted);font-size:11px}
+
 /* ---------- 选秀：抽签板 / 倒计时 / 新秀卡 ---------- */
 #screen-offseason .dra-board{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
 #screen-offseason .dra-chip{

@@ -1,6 +1,7 @@
 // 选秀资产：每队持有未来两届的首轮、次轮签；签位可随交易换东家，选秀夜按归属消耗。
 import { rng } from '../ui/dom.js';
 import { seasonTeams, findTeam } from '../data/teams.js';
+import { isRankedRun } from '../data/challenges.js';
 
 export const DRAFT_YEARS_AHEAD = 2;
 export const PICK_ROUNDS = [1, 2];
@@ -44,16 +45,19 @@ export function pickLabel(run, pick) {
   return `第 ${pick.year} 季选秀 · ${pick.round === 1 ? '首轮' : '次轮'}签${via}`;
 }
 
+const LOTTERY_WEIGHTS = [14, 14, 14, 12.5, 10.5, 8, 6.5, 4];
+const LOTTERY_REVEALS = 4;
+const lotteryRows = (rows) => rows.slice(8).sort((a, b) => b.seed - a.seed);
+
 /** 乐透：非季后赛 8 队按战绩越差权重越高，抽前 4；其余按倒序，冠军最后。 */
 export function draftOrder(run, standings = null) {
   const rows = (standings || run.season?.standings || []).slice().sort((a, b) => a.seed - b.seed);
   if (rows.length !== 16) return rows.map((r) => r.id);
-  const lottery = rows.slice(8).sort((a, b) => b.seed - a.seed);
-  const odds = [14, 14, 14, 12.5, 10.5, 8, 6.5, 4];
+  const lottery = lotteryRows(rows);
   const r = rng((run.seed ^ 0x51f15e5 ^ ((run.seasonNo || 1) * 2654435761)) >>> 0);
-  const pool = lottery.map((row, i) => ({ row, weight: odds[i] }));
+  const pool = lottery.map((row, i) => ({ row, weight: LOTTERY_WEIGHTS[i] }));
   const top = [];
-  while (top.length < 4 && pool.length) {
+  while (top.length < LOTTERY_REVEALS && pool.length) {
     const total = pool.reduce((s, x) => s + x.weight, 0);
     let x = r() * total;
     let idx = pool.length - 1;
@@ -75,6 +79,37 @@ export function draftOrder(run, standings = null) {
   return order;
 }
 
+/** 抽签顺位已经生成；这份小快照只控制展示，绝不重新抽签或扣签。 */
+export function lotteryNightOf(off) {
+  const night = off?.draft?.lotteryNight;
+  if (!night) return null;
+  const complete = night.revealed === LOTTERY_REVEALS;
+  return {
+    odds: night.odds,
+    top: night.firsts.slice(0, LOTTERY_REVEALS).reverse().slice(0, night.revealed),
+    rest: complete ? night.firsts.slice(LOTTERY_REVEALS) : [],
+    owned: complete ? night.firsts.filter((p) => p.owner === 'me') : [],
+    next: complete ? null : LOTTERY_REVEALS - night.revealed,
+    skipped: night.skipped,
+    viewed: night.viewed,
+  };
+}
+
+export function advanceLotteryNight(off, { skip = false } = {}) {
+  const night = off?.draft?.lotteryNight;
+  if (!night || night.revealed >= LOTTERY_REVEALS) return false;
+  night.revealed = skip ? LOTTERY_REVEALS : night.revealed + 1;
+  if (skip) night.skipped = true;
+  return true;
+}
+
+export function continueLotteryNight(off) {
+  const night = off?.draft?.lotteryNight;
+  if (!night || night.revealed < LOTTERY_REVEALS || night.viewed) return false;
+  night.viewed = true;
+  return true;
+}
+
 export function userDraftSlot(off) {
   const d = off?.draft;
   if (!d || d.next >= d.slots.length) return null;
@@ -88,7 +123,7 @@ export function userPicksLeft(off) {
 }
 
 /** 建好本屆选秀棋盘；轮到玩家之前的 AI 签先按当下能力选走。 */
-export function initDraftState(run, off) {
+export function initDraftState(run, off, { showLottery = true } = {}) {
   const year = (run.seasonNo || 1) + 1;
   ensurePickAssets(run, year);
   const order = draftOrder(run);
@@ -101,6 +136,15 @@ export function initDraftState(run, off) {
     }
   }
   off.draft = { year, order, slots, next: 0, picks: [], log: [], complete: false };
+  const rows = (run.season?.standings || []).slice().sort((a, b) => a.seed - b.seed);
+  const firsts = slots.filter((s) => s.round === 1).map(({ orig, owner }, i) => ({ orig, owner, number: i + 1 }));
+  if (showLottery && isRankedRun(run) && rows.length === 16 && firsts.length === 16) {
+    const total = LOTTERY_WEIGHTS.reduce((sum, weight) => sum + weight, 0);
+    const odds = lotteryRows(rows).map((row, i) => ({
+      orig: row.id, owner: firsts.find((p) => p.orig === row.id).owner, chance: 100 * LOTTERY_WEIGHTS[i] / total,
+    }));
+    off.draft.lotteryNight = { firsts, odds, revealed: 0, skipped: false, viewed: false };
+  }
   advanceDraft(run, off);
   return off.draft;
 }

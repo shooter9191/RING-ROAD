@@ -8,6 +8,7 @@ import { paletteOf, loadChain, activeTitle } from '../data/chain-rewards.js';
 import { checkAchievements } from '../data/achievements.js';
 import { personalityOf } from '../data/personalities.js';
 import { tradeLimitReached } from '../sim/market.js';
+import { draftIntel } from '../sim/draft-intel.js';
 import { posLabel } from '../sim/ratings.js';
 import {
   ensureSocial, marketSummary, postGains, fmtFans, SOCIAL_POSTS_PER_SEASON,
@@ -151,20 +152,56 @@ function postControls(run, social, onChange) {
   };
 }
 
-export function render(host, app, { hype } = {}) {
+function draftIntelPanel(run, year, changeYear) {
+  const panel = el('section.soc-draft-intel');
+  panel.append(sectionTitle('选秀风向', '公开观察，免费查看。不是完整名单，也不预报顺位。'));
+  const years = draftIntel(run);
+  if (!years.length) {
+    panel.append(el('p.off-empty', { text: '当前没有可看的未来选秀。仅标准王朝显示，最多看两届，不超过第 15 季。' }));
+    return panel;
+  }
+  const shown = years.find((y) => y.year === year) || years[0];
+  const tabs = el('div.soc-intel-years', { role: 'group', 'aria-label': '选秀届次' });
+  for (const { year } of years) tabs.append(el('button', {
+    type: 'button', 'aria-pressed': String(year === shown.year),
+    text: `第 ${year} 届`, onclick: () => changeYear(year),
+  }));
+  panel.append(tabs);
+  if (shown.status === 'drafting') panel.append(el('p.soc-intel-note', { text: '本届已开选；这里只列还在选秀池里的候选。' }));
+  else panel.append(el('p.soc-intel-note', { text: shown.status === 'far'
+    ? '远期观察：先看位置方向，只列少量候选。名单已锁，参选顺位和能否选到还不确定。'
+    : '本届候选已锁定。以下只是部分观察名单，不代表排名，也不保证轮到你时仍可选。' }));
+  if (shown.focus.length) panel.append(el('p.soc-intel-focus', { text: `本届可多留意：${shown.focus.join('、')}` }));
+  if (shown.prospects.length) {
+    const list = el('div.soc-intel-cards');
+    for (const p of shown.prospects) {
+      const card = el('article.soc-post');
+      card.append(el('span.soc-tag', { text: p.real ? '真人新秀观察' : '新秀观察' }),
+        el('h3', { text: p.name }),
+        el('p', { text: `${p.age} 岁 · ${p.position}。${p.cue}。` }));
+      list.append(card);
+    }
+    panel.append(list);
+  }
+  return panel;
+}
+
+export function render(host, app, { hype, tab, year, onBack, backLabel } = {}) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
-  paint(host, app);
+  const route = { year, onBack, backLabel };
+  const intelOpen = tab === 'draft-intel';
+  paint(host, app, intelOpen ? tab : '动态', undefined, route);
   const s = ensureSocial(run);
-  if (!s.guideSeen) {
+  if (!intelOpen && !s.guideSeen) {
     s.guideSeen = true;
     saveState(run);
     showSocialHandbook(app);
   }
-  if (hype) requestAnimationFrame(() => host.querySelector('.soc-actions button')?.scrollIntoView({ block: 'center' }));
+  if (hype && !intelOpen) requestAnimationFrame(() => host.querySelector('.soc-actions button')?.scrollIntoView({ block: 'center' }));
 }
 
-function paint(host, app, tab = '动态', selected) {
+function paint(host, app, tab = '动态', selected, route = {}) {
   const run = app.state;
   const s = ensureSocial(run);
   const social = marketSummary(run);
@@ -176,12 +213,13 @@ function paint(host, app, tab = '动态', selected) {
   const canWrap = (run.champion || run.offseason || ['result', 'offseason', 'legacy'].includes(run.phase))
     && s.wrapSeason !== seasonNo;
   const [back, backLabel] = backTarget(run);
+  const leave = typeof route.onBack === 'function' ? route.onBack : () => { saveState(run); app.go(back); };
 
   host.innerHTML = '';
   const wrap = el('div.soc-page');
   wrap.style.setProperty('--team', paletteOf(run).primary);
   const nav = el('header.media-nav');
-  nav.append(el('button', { text: '‹', 'aria-label': backLabel, onclick: () => { saveState(run); app.go(back); } }),
+  nav.append(el('button', { text: '‹', 'aria-label': route.backLabel || backLabel, onclick: leave }),
     el('h1', { text: '球队社媒' }),
     el('span', { text: `本季剩 ${social.postsLeft} / ${SOCIAL_POSTS_PER_SEASON} 次` }));
   nav.append(el('button.media-handbook', { text: '手册', 'aria-label': '打开社媒手册', onclick: () => showSocialHandbook(app) }));
@@ -251,7 +289,7 @@ function paint(host, app, tab = '动态', selected) {
   }));
   negoCard.append(el('button.btn.btn-outline.btn-sm.soc-nego-go', {
     type: 'button', text: '去谈判',
-    onclick: () => paint(host, app, '谈判', selectedId),
+    onclick: () => paint(host, app, '谈判', selectedId, route),
   }));
   details.append(negoCard);
   wrap.append(hero);
@@ -262,14 +300,14 @@ function paint(host, app, tab = '动态', selected) {
   ]));
   negoStrip.append(el('button.btn.btn-outline.btn-sm.soc-nego-go', {
     type: 'button', text: '去谈判',
-    onclick: () => paint(host, app, '谈判', selectedId),
+    onclick: () => paint(host, app, '谈判', selectedId, route),
   }));
   wrap.append(negoStrip);
   const tabs = el('nav.media-tabs', { 'aria-label': '社媒栏目' });
-  for (const [key, label] of [['动态', '动态'], ['交易流言', '交易流言'], ['球市', '球市'], ['谈判', '降薪谈判']]) {
-    const btn = el('button', {
+  for (const [key, label] of [['动态', '动态'], ['交易流言', '交易流言'], ['球市', '球市'], ['谈判', '降薪谈判'], ['draft-intel', '选秀风向']]) {
+    const btn = el(key === 'draft-intel' ? 'button.soc-intel-tab' : 'button', {
       type: 'button', 'aria-pressed': String(tab === key),
-      onclick: () => paint(host, app, key, selectedId),
+      onclick: () => paint(host, app, key, selectedId, route),
     });
     btn.append(el('span.media-tab-label', { text: label }));
     if (key === '谈判') {
@@ -288,6 +326,11 @@ function paint(host, app, tab = '动态', selected) {
     tabs.append(btn);
   }
   wrap.append(tabs);
+  if (tab === 'draft-intel') {
+    wrap.append(draftIntelPanel(run, route.year, (year) => paint(host, app, tab, selectedId, { ...route, year })));
+    host.append(wrap);
+    return;
+  }
 
   const guide = el('details.soc-guide');
   guide.append(el('summary', { text: '怎么用社媒影响比赛和交易？' }));
@@ -303,7 +346,7 @@ function paint(host, app, tab = '动态', selected) {
   if (buffBox) wrap.append(buffBox);
 
   const gains = postGains(run);
-  const refresh = () => paint(host, app, tab, selectedId);
+  const refresh = () => paint(host, app, tab, selectedId, route);
   const postButton = postControls(run, social, refresh);
 
   const mainCol = el('div.soc-main');

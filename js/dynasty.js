@@ -9,6 +9,7 @@ import { CHAMPION_TEAMS } from './data/champions.js';
 import { seasonTeams } from './data/teams.js';
 import { faceIndex } from './data/virtual-face.js';
 import { makeRookieClass, makeFreeAgents } from './data/rookies.js';
+import { ensureDraftClasses } from './sim/draft-classes.js';
 import { buildSchedule } from './state.js';
 import { advanceSocialSeason, marketStarFreeAgents, capLimit, marketDiscount } from './sim/social.js';
 import { youngAgeOf, ensureTrades } from './sim/market.js';
@@ -422,6 +423,7 @@ export function entrantsThisSeason(run) {
 /** 给每个入队球员定年龄和合同（第一次进王朝时调用） */
 export function seedContracts(run) {
   initLeague(run);
+  ensureDraftClasses(run, DYNASTY_MAX_SEASONS);
   const r = rng((run.seed ^ 0x27d4eb2f) >>> 0);
   for (const p of run.roster || []) {
     const needAge = typeof p.age !== 'number';
@@ -637,12 +639,12 @@ export function runOffseason(run) {
     honored,
     awards,
     entrants: freshPicks.map((p) => ({ cn: p.cn, pos: posLabel(p), overall: Math.round(overallOf(p.r)) })),
-    rookies: makeRookieClass(run, 40, fa),
+    rookies: run.draftClasses?.[nextSeason] ? structuredClone(run.draftClasses[nextSeason]) : makeRookieClass(run, 40, fa),
     fa,
     picksLeft: 0,
     signed: [],
   };
-  initDraftState(run, run.offseason);
+  initDraftState(run, run.offseason, { showLottery: nextSeason <= DYNASTY_MAX_SEASONS });
   run.phase = 'offseason';
   recomputeCap(run);
   return run.offseason;
@@ -816,6 +818,7 @@ export function startNextSeason(run) {
   buildSchedule(run);
   refreshLineup(run);
   run.phase = 'season';
+  ensureDraftClasses(run, DYNASTY_MAX_SEASONS);
   return run;
 }
 
