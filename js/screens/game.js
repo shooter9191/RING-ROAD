@@ -13,7 +13,7 @@ import { submitRecord } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
 import { PLANS, PLAN_BY_ID, coachRead, coachStaffForTier, opponentTacticsFor, counterPlanFor, tacticEdge } from '../data/scouting.js';
 import { marketSummary } from '../sim/social.js';
-import { currentSeries, recordPlayoffGame, advanceRound } from './bracket.js';
+import { currentSeries, recordPlayoffGame, advanceRound, playoffOpponent } from './bracket.js';
 import { Sfx } from '../ui/audio.js';
 import { paletteOf } from '../data/chain-rewards.js';
 import { matchUniforms } from '../data/uniforms.js';
@@ -114,7 +114,9 @@ export function render(host, app, payload = {}) {
   // 伤病倒计时 + 伤员自动换下（没人替只能带伤上）——必须先跑，纸面要按换完的阵容算
   const injuryInfo = payload.playoff ? null : prepareGameLineup(run);
   const profile = teamProfile(run);
-  const opp = makeOpponent(team, activePool(run, team.id), oppSeed(run, gIdx, !!payload.playoff));
+  const opp = payload.playoff
+    ? playoffOpponent(run, team)
+    : makeOpponent(team, activePool(run, team.id), oppSeed(run, gIdx));
   const plan = payload.playoff ? null : (PLAN_BY_ID[run.season.games[gIdx]?.plan] || null);
   // 背靠背：开局体力 -12%
   const fatigue = payload.playoff ? 0 : (sched.b2b ? 0.12 : 0);

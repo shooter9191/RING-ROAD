@@ -1,6 +1,7 @@
 import { el } from './dom.js';
 import { PLAN_BY_ID } from '../data/scouting.js';
 import { OFF_TACTICS, DEF_TACTICS } from '../sim/engine.js';
+import { playoffHighlights, playoffSeriesSummaries } from '../sim/game-recaps.js';
 
 const show = n => Number.isFinite(n) ? String(n) : '—';
 const split = (made, attempted) => [made, attempted].some(Number.isFinite)
@@ -53,9 +54,41 @@ function planRows(recap) {
   return lines;
 }
 
+const roundName = (recap) => ['首轮','半决赛','总决赛'][recap.series?.roundIndex] || '季后赛';
+const seriesScore = (recap) => `${recap.series.us}–${recap.series.them}`;
+const statLine = (p) => [['pts','分'],['reb','篮板'],['ast','助攻']].filter(([key]) => Number.isFinite(p[key]))
+  .map(([key,label]) => `${p[key]} ${label}`).join(' · ');
+
+function seriesCard(run, summary, jumpTo) {
+  const { finale, games, mvp, comeback } = summary;
+  const notes = [];
+  if (mvp) notes.push(`系列赛最佳：${mvp.name}（${mvp.side === 'us' ? teamName(run) : finale.oppName}） · 合计 ${statLine(mvp)}`);
+  if (comeback) notes.push(`G${comeback.gameNo} 曾在节末落后 ${comeback.deficit} 分，最终逆转。`);
+  return el('section.soc-recap-card', { tabindex: '-1' }, [
+    el('div.soc-recap-body', {}, [
+      el('h3', { text: `第 ${finale.seasonNo} 季 · ${roundName(finale)}总结 · ${finale.win ? (finale.series.roundIndex === 2 ? '夺冠' : '晋级') : '出局'} · ${seriesScore(finale)}` }),
+      el('p', { text: matchup(run, finale) + '（大比分我方在前）' }),
+      ...notes.map(text => el('p', { text })),
+      el('ul', {}, games.map((game,i) => el('li', {}, [game
+        ? el('button.btn.btn-outline.btn-sm', { type:'button', text:`G${i+1} · ${score(game)} · ${game.win ? '胜' : '负'} · 查看战报`, onClick: () => jumpTo(game.id) })
+        : el('span', { text:`G${i+1} · 战报未保留` }),
+      ]))),
+    ]),
+  ]);
+}
+
 function fillBody(body, run, recap) {
   const us = teamName(run);
   const them = recap.oppName || '对手';
+  if (recap.playoff) {
+    const { best, slump } = playoffHighlights(recap);
+    const sideName = p => p.side === 'us' ? us : them;
+    if (best || slump) body.append(el('section', {}, [
+      el('h3', { text: '本场发挥' }),
+      best ? el('p', { text: `本场最佳：${best.name}（${sideName(best)}） · ${statLine(best)}` }) : null,
+      slump ? el('p', { text: `手感不佳：${slump.name}（${sideName(slump)}） · 投篮 ${slump.fga} 投 ${slump.fgm} 中` }) : null,
+    ]));
+  }
   if (recap.quarters?.length) {
     let ours = 0;
     let theirs = 0;
@@ -111,7 +144,7 @@ export function recapTeaser(run, recap, onClick) {
   ]);
 }
 
-export function gameRecapsPanel(run, records, recapId, { openIds, statLinksFor } = {}) {
+export function gameRecapsPanel(run, records, recapId, { openIds, statLinksFor, seriesId } = {}) {
   const panel = el('section.soc-game-recaps', { 'aria-label': '比赛战报' }, [
     el('h2', { text: '比赛战报' }),
     el('p', { text: '从最新一场翻起。展开战报，可看分节比分、关键回合和双方球员数据。' }),
@@ -121,6 +154,23 @@ export function gameRecapsPanel(run, records, recapId, { openIds, statLinksFor }
     panel.append(el('p.off-empty', { text: '这场战报不在保留范围，可查看下方仍在档案中的比赛。' }));
   }
   if (!records.length) panel.append(el('p.off-empty', { text: '还没有战报。完成一场比赛后，战报会刊登在这里。' }));
+  const detailById = new Map();
+  const summaries = playoffSeriesSummaries(records);
+  const jumpTo = (id) => {
+    const entry = detailById.get(id);
+    if (!entry) return;
+    const { detail, populate } = entry;
+    populate();
+    detail.open = true;
+    detail.scrollIntoView?.({ block: 'start' });
+    detail.querySelector?.('summary')?.focus({ preventScroll: true });
+  };
+  let seriesTarget = null;
+  for (const summary of summaries) {
+    const card = seriesCard(run, summary, jumpTo);
+    if (summary.finale.id === seriesId) seriesTarget = card;
+    panel.append(card);
+  }
   for (const recap of records) {
     const body = el('div.soc-recap-body');
     let filled = false;
@@ -136,7 +186,7 @@ export function gameRecapsPanel(run, records, recapId, { openIds, statLinksFor }
     } }, [
       el('summary', {}, [
         el('span.soc-recap-summary-copy', {}, [
-          el('span.soc-recap-kicker', { text: `第 ${recap.seasonNo} 季 · ${recap.playoff ? '季后赛' : '常规赛'}` }),
+          el('span.soc-recap-kicker', { text: `第 ${recap.seasonNo} 季 · ${recap.series ? `${roundName(recap)} G${recap.series.gameNo} · 赛后大比分 ${seriesScore(recap)}（我方在前）` : recap.playoff ? '季后赛' : '常规赛'}` }),
           el('strong', { text: recap.title || matchup(run, recap) }),
           el('span', { text: matchup(run, recap) }),
         ]),
@@ -149,7 +199,8 @@ export function gameRecapsPanel(run, records, recapId, { openIds, statLinksFor }
       populate();
       detail.open = true;
     }
+    detailById.set(recap.id, { detail, populate });
     panel.append(detail);
   }
-  return { node: panel, target };
+  return { node: panel, target, seriesTarget };
 }

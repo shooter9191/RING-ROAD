@@ -193,10 +193,10 @@ function draftIntelPanel(run, year, changeYear, openStats) {
   return panel;
 }
 
-export function render(host, app, { hype, tab, year, recapId, onBack, backLabel, recapOpen, restoreScroll, selected } = {}) {
+export function render(host, app, { hype, tab, year, recapId, seriesId, onBack, backLabel, recapOpen, restoreScroll, selected } = {}) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
-  const route = { year, recapId, onBack, backLabel, recapOpen };
+  const route = { year, recapId, seriesId, onBack, backLabel, recapOpen };
   const restoring = Number.isFinite(restoreScroll);
   const direct = restoring || ['draft-intel', 'game-recaps', 'draft-followups'].includes(tab);
   paint(host, app, direct ? tab : '动态', selected, route);
@@ -355,16 +355,18 @@ function paint(host, app, tab = '动态', selected, route = {}) {
   }
 
   if (tab === 'game-recaps') {
-    const { node, target } = gameRecapsPanel(run, gameRecaps(run), route.recapId, {
+    const { node, target, seriesTarget } = gameRecapsPanel(run, gameRecaps(run), route.recapId, {
+      seriesId: route.seriesId,
       openIds: route.recapOpen,
       statLinksFor: (recap) => socialStatsLinks(socialStatTargets(run, { recap }), openStats),
     });
     wrap.append(node);
     host.append(wrap);
-    if (target) requestAnimationFrame(() => {
-      if (!target.isConnected) return;
-      target.querySelector('summary')?.focus({ preventScroll: true });
-      target.scrollIntoView({ block: 'start' });
+    if (target || seriesTarget) requestAnimationFrame(() => {
+      const destination = target || seriesTarget;
+      if (!destination.isConnected) return;
+      (target ? target.querySelector('summary') : destination)?.focus({ preventScroll: true });
+      destination.scrollIntoView({ block: 'start' });
     });
     return;
   }

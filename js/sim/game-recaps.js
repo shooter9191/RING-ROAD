@@ -78,15 +78,17 @@ function moment(text, q, clock) {
   return { text, ...(Number.isInteger(q) && q > 0 ? { q } : {}), ...(finite(clock) && clock >= 0 ? { clock } : {}) };
 }
 
+const impact = (p) => p.pts + 0.7 * (p.reb ?? 0) + 0.7 * (p.ast ?? 0)
+  + 1.2 * (p.stl ?? 0) + 1.2 * (p.blk ?? 0) - (p.to ?? 0);
+
 function bestPlayer(players) {
   const candidates = [...players.us, ...players.them].filter((p) => p.name && finite(p.pts) && (p.sec > 0 || (!finite(p.sec) && p.pts > 0)));
-  const impact = (p) => p.pts + 0.7 * (p.reb ?? 0) + 0.7 * (p.ast ?? 0) + 1.2 * (p.stl ?? 0) + 1.2 * (p.blk ?? 0) - (p.to ?? 0);
   let best = null;
   for (const p of candidates) if (!best || impact(p) > impact(best)) best = p;
   return best;
 }
 
-export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger } = {}) {
+export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger, series } = {}) {
   if (!run || typeof id !== 'string' || !id || !finite(entry?.us) || !finite(entry?.them)) return null;
   const existing = gameRecapOf(run, id);
   if (existing) return existing;
@@ -107,9 +109,62 @@ export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger
     id, seasonNo: entry.seasonNo ?? run.seasonNo, playoff: !!entry.playoff, oppName: entry.oppName || '对手',
     us: entry.us, them: entry.them, win: !!entry.win, title: news.lead,
     quarters, players, moments: notableMoments(game, shot),
+    ...(entry.playoff && series ? { series: { ...series } } : {}),
     planImpact: planImpact ? structuredClone(planImpact) : null,
     tacticLedger: tacticLedger ? structuredClone(tacticLedger) : null,
   };
   run.gameRecaps = [item, ...recent].slice(0, LIMIT);
   return item;
+}
+
+const played = (p) => p?.name && finite(p.pts) && p.sec > 0;
+
+export function playoffHighlights(recap) {
+  const rows = ['us', 'them'].flatMap(side => (recap.players?.[side] ?? []).filter(played).map(p => ({ ...p, side })));
+  const best = bestPlayer({ us: rows, them: [] });
+  // 不给短时间替补贴标签；大量出手、命中率明显偏低，而且没有其它数据撑起表现，才写失准。
+  const slump = rows.filter(p => p !== best && p.sec >= 900 && p.fga >= 10 && finite(p.fgm)
+    && p.fgm / p.fga <= 0.27 && impact(p) <= 15)
+    .sort((a,b) => (b.fga * .4 - b.fgm) - (a.fga * .4 - a.fgm))[0] ?? null;
+  return { best, slump };
+}
+
+function seriesMvp(games) {
+  if (games.some(g => !g?.players?.us?.some(played) || !g?.players?.them?.some(played))) return null;
+  const total = new Map();
+  for (const g of games) {
+    for (const side of ['us', 'them']) {
+      for (const p of g.players[side].filter(played)) {
+        // 对手球员席位号可复用，必须按姓名和球队区分旧档里曾经被重抽的球员。
+        const key = JSON.stringify([side, p.name]);
+        const row = total.get(key) ?? { name: p.name, side, impact: 0, pts: 0, reb: 0, ast: 0 };
+        row.impact += impact(p);
+        for (const stat of ['pts','reb','ast']) row[stat] += p[stat] ?? 0;
+        total.set(key,row);
+      }
+    }
+  }
+  return [...total.values()].sort((a,b) => b.impact - a.impact)[0] ?? null;
+}
+
+export function playoffSeriesSummaries(records) {
+  const byId = new Map(records.map(r => [r.id, r]));
+  return records.filter(r => r.playoff && r.series?.finished && [3,4,5,6,7].includes(r.series.gameNo)).map(finale => {
+    const { roundIndex, gameNo } = finale.series;
+    const games = Array.from({ length:gameNo }, (_,i) => {
+      const game = byId.get(`s${finale.seasonNo}-p${roundIndex+1}-g${i+1}`);
+      return game?.playoff && game.oppName === finale.oppName ? game : null;
+    });
+    let comeback = null;
+    games.forEach((game, index) => {
+      if (!game?.win || !game.quarters?.length) return;
+      let margin = 0, deficit = 0;
+      for (const quarter of game.quarters) {
+        margin += quarter.us - quarter.them;
+        deficit = Math.max(deficit,-margin);
+      }
+      if (deficit >= 8 && (!comeback || deficit > comeback.deficit)) comeback = { gameNo:index+1, deficit };
+    });
+    return { finale, games, mvp:seriesMvp(games), comeback };
+  });
 }

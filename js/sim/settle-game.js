@@ -40,12 +40,24 @@ function playoffRecapId(run, info) {
   return `s${run.seasonNo || 1}-p${info.roundIndex + 1}-g${info.gameNo}`;
 }
 
+// 两条路径都在系列赛记账前写战报；只计算该场打完的读数，不提前改胜场。
+function playoffSeriesSnapshot(info, won) {
+  const { roundIndex, gameNo, myW, oppW, needs } = info || {};
+  if (![roundIndex, gameNo, myW, oppW, needs].every(Number.isInteger)
+      || roundIndex < 0 || roundIndex > 2 || needs !== (roundIndex === 2 ? 4 : 3)
+      || myW < 0 || oppW < 0 || Math.max(myW, oppW) >= needs || gameNo !== myW + oppW + 1) return null;
+  const us = myW + Number(won), them = oppW + Number(!won);
+  return { roundIndex, gameNo, us, them, finished: us === needs || them === needs };
+}
+
 /** 季后赛对阵页快速模拟已有独立结算；只在这里保存同一场报告，不给第二次赛后效果。 */
 export function recordPlayoffRecap(run, game, info, won) {
   const id = playoffRecapId(run, info);
   if (!id) return null;
   const entry = almanacGameEntry(run, game, info, { won, playoff: true, oppName: game.oppName });
-  return recordGameRecap(run, id, entry, game, { planImpact: planImpactOf(game), tacticLedger: tacticLedgerOf(game) });
+  return recordGameRecap(run, id, entry, game, {
+    planImpact: planImpactOf(game), tacticLedger: tacticLedgerOf(game), series: playoffSeriesSnapshot(info, won),
+  });
 }
 
 // 临场、托管共用同一本账。季后赛的交手记录和晋级仍由对阵树处理。
@@ -82,7 +94,9 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   if (playoff) {
     const entry = recordAlmanacGame(run, game, fixture, { won, playoff: true, oppName: game.oppName });
     const id = playoffRecapId(run, playoffInfo);
-    if (id) summary.recapId = recordGameRecap(run, id, { ...entry, streak: run.almanac?.streak }, game, evidence)?.id || null;
+    if (id) summary.recapId = recordGameRecap(run, id, { ...entry, streak: run.almanac?.streak }, game, {
+      ...evidence, series: playoffSeriesSnapshot(playoffInfo, won),
+    })?.id || null;
     return summary;
   }
 
