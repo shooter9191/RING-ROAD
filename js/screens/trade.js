@@ -20,8 +20,10 @@ import {
 } from '../sim/trade-market.js';
 import { recommendTrades } from '../sim/trade-assistant.js';
 import { pickLabel } from '../sim/draft-assets.js';
+import { renderTradePickInfo, tradePickStandings } from '../ui/trade-pick-card.js';
 import { isRankedRun } from '../data/challenges.js';
 import { DYNASTY_MAX_SEASONS } from '../dynasty.js';
+import { tradeQuoteBar } from '../ui/trade-quote-bar.js';
 import { tradeDraft, selectTradeTeam, toggleTradeSide, clearTradeDraft, summarizeTradeSide } from '../ui/trade-workspace-state.js';
 
 const compactDesk = () => globalThis.matchMedia?.('(max-width: 760px)').matches ?? false;
@@ -442,6 +444,7 @@ export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
     state.inIds = state.inIds.filter((id) => (rosters[state.teamId] || []).some((p) => p.id === id));
     const myPicks = ownedPicks(run, 'me');
     const theirPicks = ownedPicks(run, state.teamId);
+    const pickStandings = tradePickStandings(run);
     state.outPickIds = state.outPickIds.filter((id) => myPicks.some((p) => p.id === id));
     state.inPickIds = state.inPickIds.filter((id) => theirPicks.some((p) => p.id === id));
     const focused = document.activeElement;
@@ -510,7 +513,7 @@ export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
         run,
         kind: 'out', selected: state.outIds.includes(p.id), locked: !!p.locked,
         onClick: () => { if (p.locked) { toast('锁定球员不能送出，先去阵容页解锁', 'bad'); return; } toggle(state.outIds, p.id, 3, '送出球员'); clearAi(); draw(); },
-      })), myPicks.map((pick) => pickRow(run, pick, 'out', state.outPickIds.includes(pick.id), () => {
+      })), myPicks.map((pick) => pickRow(run, pick, 'out', pickStandings, state.outPickIds.includes(pick.id), () => {
         toggle(state.outPickIds, pick.id, 3, '送出选秀签'); clearAi(); draw();
       })));
     const needs = lineupAssessment(run).needs;
@@ -527,7 +530,7 @@ export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
       incoming.map((p) => assetRow(p, {
         kind: 'in', selected: state.inIds.includes(p.id), need: needs.some((x) => positionsOf(p).includes(x)), needs,
         onClick: () => { toggle(state.inIds, p.id, 3, '换入球员'); clearAi(); draw(); },
-      })), theirPicks.map((pick) => pickRow(run, pick, 'in', state.inPickIds.includes(pick.id), () => {
+      })), theirPicks.map((pick) => pickRow(run, pick, 'in', pickStandings, state.inPickIds.includes(pick.id), () => {
         toggle(state.inPickIds, pick.id, 3, '换入选秀签'); clearAi(); draw();
       })));
     const syncSides = () => {
@@ -547,7 +550,7 @@ export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
 
     const proposal = { teamId: state.teamId, outIds: state.outIds, inIds: state.inIds, outPickIds: state.outPickIds, inPickIds: state.inPickIds };
     const ev = evaluateTrade(run, proposal);
-    const evBox = el('div.tr-eval');
+    const evBox = el('div.tr-eval.tr-quote-target', { id: 'trade-quote-evaluation', tabindex: '-1', role: 'region', 'aria-label': '报价评估' });
     const haveBoth = state.outIds.length + state.outPickIds.length > 0 && state.inIds.length + state.inPickIds.length > 0;
     if (!haveBoth) {
       evBox.append(el('p.tr-eval-hint', { text: '先选双方筹码。绿色「补强」是对照你首发缺口给出的位置建议，不是能力排名。' }));
@@ -591,7 +594,7 @@ export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
       submit.onclick = () => reviewTrade(run, proposal, onChange);
       evBox.append(submit);
     }
-    wrap.append(evBox);
+    wrap.append(evBox, tradeQuoteBar(proposal, ev, evBox));
     if (focusKey) {
       const replacement = [...wrap.querySelectorAll('[data-trade-focus]')].find((el) => el.dataset.tradeFocus === focusKey);
       replacement?.focus({ preventScroll: true });
@@ -640,14 +643,14 @@ function assetRow(p, { run, kind, selected, locked = false, need = false, needs 
   return box;
 }
 
-function pickRow(run, pick, kind, selected, onClick) {
+function pickRow(run, pick, kind, standings, selected, onClick) {
   const b = el('button.tr-pick' + (selected ? '.is-on' : ''));
   b.type = 'button';
   b.dataset.id = pick.id;
   b.dataset.kind = kind;
   b.dataset.tradeFocus = `pick:${kind}:${pick.id}`;
   b.setAttribute('aria-pressed', String(selected));
-  b.append(el('i'), el('b', { text: pickLabel(run, pick) }), el('em', { text: pickTradeValue(pick).toFixed(2) }));
+  b.append(el('i'), renderTradePickInfo(run, pick, standings), el('em', { text: pickTradeValue(pick).toFixed(2) }));
   b.onclick = onClick;
   return b;
 }
