@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import * as trade from '../js/screens/trade.js';
+import { newRun } from '../js/state.js';
+import { initLeague } from '../js/dynasty.js';
+
+const run = newRun({seed: 27});
+run.seasonNo = 12;
+initLeague(run);
+const first = run.league.picks.filter(p => p.year === 13 || p.year === 14);
+assert.equal(typeof trade.tradeIntelYears, 'function', '报价应能确定可查看的未来签年份');
+assert.deepEqual(trade.tradeIntelYears(run, first.reverse()), [13, 14]);
+assert.deepEqual(trade.tradeIntelYears(run, first.filter(p => p.year === 14)), [14]);
+assert.deepEqual(trade.tradeIntelYears(run, [{year:12}, {year:16}]), []);
+run.period = {type:'weekly'};
+assert.deepEqual(trade.tradeIntelYears(run, first), []);
+delete run.period;
+run.seasonNo = 14;
+assert.deepEqual(trade.tradeIntelYears(run, [{year:15}, {year:16}]), [15]);
+run.seasonNo = 15;
+assert.deepEqual(trade.tradeIntelYears(run, [{year:16}, {year:17}]), []);
+console.log('✓ 交易桌选秀风向：跟报价届别走、去重排序、最后一届和周赛护栏');
