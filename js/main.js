@@ -4,7 +4,8 @@ import { refreshCover, editManager, confirmNewRun, requireNick } from './ui/cove
 import { ALL_PLAYERS } from './data/player-editions.js';
 import { newRun, loadState, saveState, clearSave, reserveSaveSlot, activateSaveSlot, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, CAP, ROSTER_SIZE, listSaveSlots, loadRecords } from './state.js';
 import { CHALLENGES, CHALLENGE_BY_ID, applyChallenge, dailyChallenge, weeklyChallenge, loadCleared, isUnlocked } from './data/challenges.js';
-import { runOffseason, endDynasty, seedContracts } from './dynasty.js';
+import { runOffseason, endDynasty, seedContracts, DYNASTY_MAX_SEASONS } from './dynasty.js';
+import { ensureDraftClasses } from './sim/draft-classes.js';
 import { loadBoard, fetchDaily } from './ui/online.js';
 import { dailyStatus, startDaily, DAILY_PLAYS } from './ui/daily.js';
 import { loadNick } from './ui/player.js';
@@ -473,6 +474,7 @@ function resumeRun(slotId = null) {
   if (!s.team || !Array.isArray(s.roster)) { toast('存档损坏', 'bad'); return; }
   requireNick(() => {
     App.state = s;
+    if (['lineup', 'season', 'playoffs', 'bracket', 'result', 'offseason'].includes(s.phase) && ensureDraftClasses(s, DYNASTY_MAX_SEASONS)) saveState(s);
     if (s.phase === 'draft') { App.go('draft'); return; }
     const target = PHASE_SCREEN[s.phase];
     App.go(target && SCREENS[target] ? target : (s.roster.length ? 'season' : 'draft'));
