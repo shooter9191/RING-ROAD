@@ -9,6 +9,7 @@ import { CHAMPION_TEAMS } from './data/champions.js';
 import { seasonTeams } from './data/teams.js';
 import { faceIndex } from './data/virtual-face.js';
 import { makeRookieClass, makeFreeAgents } from './data/rookies.js';
+import { addRealRookies } from './sim/real-rookie-draft.js';
 import { buildSchedule } from './state.js';
 import { advanceSocialSeason, marketStarFreeAgents, capLimit, marketDiscount } from './sim/social.js';
 import { youngAgeOf, ensureTrades } from './sim/market.js';
@@ -601,6 +602,10 @@ export function runOffseason(run) {
   const marketStars = marketStarFreeAgents(run, fa);
   for (const p of marketStars) fa.push(p);
   fa.sort((a, b) => b.overall - a.overall);
+  const { rookies, added: realRookies } = addRealRookies(run, makeRookieClass(run, 40, fa), DYNASTY_MAX_SEASONS);
+  const draftedPersons = new Set(realRookies.map(personIdOf));
+  const availableFa = fa.filter((p) => !draftedPersons.has(personIdOf(p)));
+
 
   // 王朝编年史：每季留一条，数据馆里能一季一季翻
   {
@@ -636,9 +641,9 @@ export function runOffseason(run) {
     expiring,
     honored,
     awards,
-    entrants: freshPicks.map((p) => ({ cn: p.cn, pos: posLabel(p), overall: Math.round(overallOf(p.r)) })),
-    rookies: makeRookieClass(run, 40, fa),
-    fa,
+    entrants: freshPicks.filter((p) => !draftedPersons.has(personIdOf(p))).map((p) => ({ cn: p.cn, pos: posLabel(p), overall: Math.round(overallOf(p.r)) })),
+    rookies,
+    fa: availableFa,
     picksLeft: 0,
     signed: [],
   };
