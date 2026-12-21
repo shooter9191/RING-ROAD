@@ -1706,9 +1706,9 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
   font-family:var(--rb-serif);font-weight:800;font-size:13.5px;line-height:1.6;letter-spacing:.03em;color:#7a5416 !important;
 }
 
-/* 四栏报页标签 */
+/* 社媒报页标签 */
 #screen-social .media-tabs{
-  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;margin:14px 0 14px;border-bottom:1px solid #10262b;background:transparent;
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;margin:14px 0 14px;border-bottom:1px solid #10262b;background:transparent;
 }
 #screen-social .media-tabs button{
   position:relative;min-height:48px;padding:6px 4px 9px;border:0;border-radius:0;background:transparent !important;box-shadow:none !important;color:#5d5645 !important;
@@ -2607,4 +2607,56 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
 .pd-overlay .pd-era-list{font-family:var(--rb-sans);font-size:12px;line-height:1.8;color:#31444a;margin:0 0 10px;padding-left:18px}
 @media (max-width:680px){
   .pd-overlay .pd-era-tab{min-height:44px;padding:8px 12px;font-size:12px}
+}
+
+/* 终场只排两队概要；完整球员表在社媒战报。 */
+#gamePanel .game-recap-splits{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px}
+#gamePanel .game-recap-totals .bs-row{grid-template-columns:minmax(0,1.25fr) repeat(5,minmax(0,1fr))}
+/* 社媒战报：纸面比分卡 + 可展开的比赛档案。 */
+#screen-social .soc-game-recaps { display:grid;gap:12px;min-width:0;color:var(--rb-ink,#10262b); }
+#screen-social .soc-game-recaps h2,
+#screen-social .soc-game-recaps h3 { margin:0;font-family:var(--rb-serif);color:inherit; }
+#screen-social .soc-game-recaps h3 { font-size:16px; }
+#screen-social .soc-game-recaps > p { margin:0;color:var(--rb-ink2,#5d5645); }
+#screen-social .soc-recap-card,
+#screen-social .soc-recap-teaser { border:1px solid var(--rb-rule,#9f9275);border-radius:0;background:var(--rb-paper2,#f4e9cc);color:var(--rb-ink,#10262b);min-width:0; }
+#screen-social .soc-recap-card { scroll-margin-top:14px; }
+#screen-social .soc-recap-card summary,
+#screen-social .soc-recap-teaser { display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:12px 14px;text-align:left;cursor:pointer; }
+#screen-social .soc-recap-card summary { grid-template-columns:minmax(0,1fr) auto auto; }
+#screen-social .soc-recap-card summary::after { content:"+";font-size:18px;line-height:1; }
+#screen-social .soc-recap-card[open] summary::after { content:"−"; }
+#screen-social .soc-recap-card summary::-webkit-details-marker { display:none; }
+#screen-social .soc-recap-teaser { width:100%;font-family:var(--rb-serif); }
+#screen-social .soc-recap-teaser .soc-recap-kicker { grid-column:1/-1; }
+#screen-social .soc-recap-summary-copy { display:grid;gap:3px;overflow-wrap:anywhere; }
+#screen-social .soc-recap-kicker { font-size:12px;color:var(--rb-ink2,#5d5645); }
+#screen-social .soc-recap-score { font-family:var(--rb-num,monospace);font-variant-numeric:tabular-nums;font-size:clamp(16px,3vw,24px);white-space:nowrap;color:var(--rb-vermilion,#a3341f); }
+#screen-social .soc-recap-body { display:grid;gap:14px;padding:14px;border-top:1px solid var(--rb-rule,#9f9275);overflow-wrap:anywhere; }
+#screen-social .soc-recap-body ul,
+#screen-social .soc-recap-body ol { margin:6px 0 0;padding-inline-start:1.45em; }
+#screen-social .soc-recap-body li + li { margin-top:4px; }
+#screen-social .soc-recap-time { display:inline-block;margin-inline-end:.55em;color:var(--rb-ink2,#5d5645);font-variant-numeric:tabular-nums; }
+#screen-social .soc-recap-body table { width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums; }
+#screen-social .soc-recap-body th,
+#screen-social .soc-recap-body td { padding:5px 3px;text-align:center;color:inherit;border-bottom:1px solid var(--rb-rule,#9f9275); }
+#screen-social .soc-recap-body th:first-child { text-align:left; }
+#screen-social .soc-recap-body caption { text-align:left;margin-bottom:5px;font-family:var(--rb-serif);font-weight:700; }
+#screen-social .soc-recap-rosters { display:grid;gap:8px;min-width:0; }
+#screen-social .soc-recap-box { font-size:13px; }
+#screen-social .soc-recap-box th:first-child { width:19%; }
+#screen-social .soc-recap-mobile-label { display:none; }
+
+@media (max-width:640px) {
+  #screen-social .soc-recap-card summary,
+  #screen-social .soc-recap-teaser,
+  #screen-social .soc-recap-body { padding:10px; }
+  #screen-social .soc-recap-box,
+  #screen-social .soc-recap-box caption,
+  #screen-social .soc-recap-box tbody { display:block; }
+  #screen-social .soc-recap-box thead { position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%); }
+  #screen-social .soc-recap-box tr { display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-bottom:1px solid var(--rb-rule,#9f9275);padding:3px 0; }
+  #screen-social .soc-recap-box tr th:first-child { width:auto;grid-column:1/-1; }
+  #screen-social .soc-recap-box tr :is(th,td) { border:0; }
+  #screen-social .soc-recap-box .soc-recap-mobile-label { display:block;color:var(--rb-ink2,#5d5645);font-size:11px; }
 }
