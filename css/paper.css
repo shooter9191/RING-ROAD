@@ -1708,7 +1708,7 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
 
 /* 四栏报页标签 */
 #screen-social .media-tabs{
-  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:14px 0 14px;border-bottom:1px solid #10262b;background:transparent;
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;margin:14px 0 14px;border-bottom:1px solid #10262b;background:transparent;
 }
 #screen-social .media-tabs button{
   position:relative;min-height:48px;padding:6px 4px 9px;border:0;border-radius:0;background:transparent !important;box-shadow:none !important;color:#5d5645 !important;
@@ -1730,6 +1730,14 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
   outline:2px solid #10262b !important;outline-offset:2px !important;box-shadow:0 0 0 5px #f3d28c !important;
 }
 
+#screen-social .soc-draft-intel{display:grid;gap:12px;color:#10262b}
+#screen-social .soc-intel-years{display:flex;flex-wrap:wrap;gap:8px}
+#screen-social .soc-intel-years button{min-height:44px;padding:8px 13px;border:1px solid #10262b;color:#10262b;background:transparent;font:700 13px var(--rb-sans)}
+#screen-social .soc-intel-years button[aria-pressed="true"]{border-color:#b23926;color:#a3341f;box-shadow:inset 0 -3px #b23926}
+#screen-social .soc-intel-note,#screen-social .soc-intel-focus{margin:0;font:500 13px/1.6 var(--rb-sans);color:#5d5645}
+#screen-social .soc-intel-focus{font-weight:800;color:#10262b}
+#screen-social .soc-intel-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px}
+#screen-social .soc-intel-cards h3{margin:6px 0;overflow-wrap:anywhere}
 /* 降薪谈判入口与状态：页签、摘要条、球市页卡片和谈判台共用同一套信息 */
 #screen-social .soc-nego-strip{
   display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:9px 11px;
