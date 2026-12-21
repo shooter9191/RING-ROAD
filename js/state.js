@@ -11,6 +11,7 @@ import { personIdOf } from './data/player-editions.js';
 import { paletteOf } from './data/chain-rewards.js';
 import { KIT_KEY, earnedKits, kitArchive, validKitArchive } from './data/kit-collection.js';
 import { simulateLeague, formSummary } from './sim/league-life.js';
+import { rotateOpponents } from './sim/schedule-rotation.js';
 import { entryAgeOf, repairInitialContracts, repairVeteranAges } from './sim/market.js';
 
 export const CAP = 140;
@@ -322,11 +323,11 @@ export function oppSeed(run, gIdx, playoff = false) {
   return (run.seed ^ ((playoff ? 999 : gIdx) * 2654435761)) >>> 0;
 }
 
-export function buildSchedule(run) {
+export function buildSchedule(run, rotation) {
   const r = rng((run.seed ^ 0x51ed2701 ^ ((run.seasonNo || 1) * 2246822519)) >>> 0);
-  // 每个赛季从历年冠军里抽 15 支当对手，赛程取其中 10 支
-  const pool = seasonTeams(run);
-  const teams = shuffle(r, pool).slice(0, 10);
+  // 15 支联赛对手每档固定。首季照旧取 10 支，标准王朝换季后轮换。
+  const seededTeams = shuffle(r, seasonTeams(run));
+  const teams = rotation ? rotateOpponents(seededTeams, rotation) : seededTeams.slice(0, 10);
   const games = teams.map((t, i) => ({
     id: `g${i + 1}`,
     home: i % 2 === 0,
