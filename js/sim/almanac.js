@@ -54,18 +54,17 @@ function biggestDeficit(quarters) {
   return -worst;
 }
 
-/** 记一场正式比赛。playoff=true 时只更新纪录/瞬间，不重复改常规赛战绩和日志。 */
-export function recordAlmanacGame(run, game, fixture, { won, playoff = false, oppName = '' } = {}) {
-  if (!run || !game || !game.score) return;
-  const a = ensure(run);
+/** 提取已发生的比赛事实；季后赛快模拟也可复用，不另外改年鉴。 */
+export function almanacGameEntry(run, game, fixture, { won, playoff = false, oppName = '' } = {}) {
+  if (!run || !game || !game.score) return null;
   const us = game.score.us;
   const them = game.score.them;
   const margin = Math.abs(us - them);
   const top = topPlayer(game, 'us');
   const td = tripleDouble(game);
-  const log = run.season?.gameLog || [];
+  const log = Array.isArray(run.season?.gameLog) ? run.season.gameLog : [];
   const opp = oppName || fixture?.oppName || game.oppName || fixture?.oppId || '对手';
-  const entry = {
+  return {
     no: log.length + 1,
     seasonNo: run.seasonNo || 1,
     playoff: !!playoff,
@@ -81,6 +80,15 @@ export function recordAlmanacGame(run, game, fixture, { won, playoff = false, op
     deficit: biggestDeficit(game.quarters),
     quarters: Array.isArray(game.quarters) ? game.quarters.map((q) => ({ us: q.us, them: q.them })) : [],
   };
+}
+
+/** 记一场正式比赛。playoff=true 时只更新纪录/瞬间，不重复改常规赛战绩和日志。 */
+export function recordAlmanacGame(run, game, fixture, opts = {}) {
+  const entry = almanacGameEntry(run, game, fixture, opts);
+  if (!entry) return;
+  const a = ensure(run);
+  const log = run.season?.gameLog || [];
+  const { us, them, margin, top, playoff, win: won, oppName: opp, tripleDouble: td } = entry;
   // 季后赛不重复改常规赛日志，只留年鉴里的瞬间和记录
   if (!playoff) {
     log.push(entry);

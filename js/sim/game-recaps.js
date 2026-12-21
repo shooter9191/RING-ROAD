@@ -1,0 +1,115 @@
+// 展示层快照，与手动社媒动态分开计数。只读结算时已有的数据。
+import { gameNews } from './news.js';
+
+const LIMIT = 20;
+const BOX_FIELDS = ['pts', 'ast', 'stl', 'blk', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'to', 'pf', 'sec'];
+const isSide = (side) => side === 'us' || side === 'them';
+const finite = Number.isFinite;
+
+export function gameRecaps(run) {
+  return Array.isArray(run?.gameRecaps) ? run.gameRecaps : [];
+}
+
+export function gameRecapOf(run, id) {
+  return gameRecaps(run).find((item) => item?.id === id) || null;
+}
+
+function playerRows(game, side) {
+  const roster = game?.rosters?.[side];
+  if (!Array.isArray(roster)) return [];
+  return roster.flatMap(({ id, cn }) => {
+    const box = game.box?.[id];
+    if (!box) return [];
+    const row = { id, name: cn };
+    for (const key of BOX_FIELDS) {
+      if (finite(box[key])) row[key] = box[key];
+    }
+    if (finite(box.reb)) row.reb = box.reb;
+    else if (finite(box.orb) && finite(box.drb)) row.reb = box.orb + box.drb;
+    return [row];
+  }).sort((a, b) => (b.pts ?? -1) - (a.pts ?? -1));
+}
+
+export function recapTeamTotals(game) {
+  const side = (key) => {
+    const rows = playerRows(game, key);
+    const result = {};
+    for (const field of [...BOX_FIELDS, 'reb']) {
+      if (rows.length && rows.every((r) => finite(r[field]))) {
+        result[field] = rows.reduce((sum, r) => sum + r[field], 0);
+      }
+    }
+    return result;
+  };
+  return { us: side('us'), them: side('them') };
+}
+
+function lastShot(game, entry) {
+  const shot = game?.lastAttempt;
+  if (!shot || !isSide(shot.side) || !['make', 'miss'].includes(shot.kind)) return null;
+  const name = game.rosters?.[shot.side]?.find((p) => p.id === shot.by)?.cn;
+  if (!name) return null;
+  const points = shot.kind === 'make' && (shot.pts === 2 || shot.pts === 3) ? shot.pts : null;
+  const scored = shot.score?.us === entry.us && shot.score?.them === entry.them;
+  const other = shot.side === 'us' ? 'them' : 'us';
+  const decisive = points && scored && !shot.andOne && finite(shot.clock) && shot.clock >= 0 && shot.clock <= 3
+    && finite(shot.q) && shot.q >= 4 && entry[shot.side] > entry[other] && entry[shot.side] - points <= entry[other];
+  const text = points ? `${name} 命中 ${points} 分球${scored ? `，比分 ${entry.us}-${entry.them}` : ''}`
+    : shot.kind === 'miss' ? `${name} 最后一次运动战出手未中` : '';
+  return { name, decisive, text, q: shot.q, clock: shot.clock };
+}
+
+function notableMoments(game, shot) {
+  const result = [];
+  // 临场只有可靠的最终一投；快进另外保留精选的可复核招牌命中。
+  if (shot?.text) result.push(moment(shot.text, shot.q, shot.clock));
+  const events = Array.isArray(game?.highlightEvents) ? game.highlightEvents : [];
+  for (let i = events.length - 1; i >= 0 && result.length < 4; i--) {
+    const event = events[i];
+    if (event.kind !== 'make' || !event.sig || !isSide(event.side) || ![2, 3].includes(event.pts)) continue;
+    if (shot && shot.q === event.q && shot.clock === event.clock) continue;
+    const name = game.rosters?.[event.side]?.find((p) => p.id === event.by)?.cn;
+    if (name) result.push(moment(`招牌回合「${event.sig}」：${name} 命中 ${event.pts} 分`, event.q, event.clock));
+  }
+  return result;
+}
+
+function moment(text, q, clock) {
+  return { text, ...(Number.isInteger(q) && q > 0 ? { q } : {}), ...(finite(clock) && clock >= 0 ? { clock } : {}) };
+}
+
+function bestPlayer(players) {
+  const candidates = [...players.us, ...players.them].filter((p) => p.name && finite(p.pts) && (p.sec > 0 || (!finite(p.sec) && p.pts > 0)));
+  const impact = (p) => p.pts + 0.7 * (p.reb ?? 0) + 0.7 * (p.ast ?? 0) + 1.2 * (p.stl ?? 0) + 1.2 * (p.blk ?? 0) - (p.to ?? 0);
+  let best = null;
+  for (const p of candidates) if (!best || impact(p) > impact(best)) best = p;
+  return best;
+}
+
+export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger } = {}) {
+  if (!run || typeof id !== 'string' || !id || !finite(entry?.us) || !finite(entry?.them)) return null;
+  const existing = gameRecapOf(run, id);
+  if (existing) return existing;
+  const recent = gameRecaps(run);
+  const players = { us: playerRows(game, 'us'), them: playerRows(game, 'them') };
+  const quarters = Array.isArray(entry.quarters) && entry.quarters.every((q) => finite(q?.us) && finite(q?.them))
+    ? entry.quarters.map(({ us, them }) => ({ us, them })) : [];
+  const shot = lastShot(game, entry);
+  const best = bestPlayer(players);
+  const scoring = [...players.us, ...players.them].filter((p) => p.name && p.pts >= 50).sort((a, b) => b.pts - a.pts)[0];
+  const top = best ? { cn: best.name, pts: best.pts, reb: best.reb, ast: best.ast } : entry.top;
+  // 快模拟季后赛没有改年鉴连续场次；不能把上一场的旧连败拿来当本场数字。
+  const news = gameNews(run, { ...entry, quarters, top }, {
+    recap: true, decisiveName: shot?.decisive ? shot.name : null,
+    scoringLeader: scoring ? { cn: scoring.name, pts: scoring.pts } : entry.top,
+  });
+  const item = {
+    id, seasonNo: entry.seasonNo ?? run.seasonNo, playoff: !!entry.playoff, oppName: entry.oppName || '对手',
+    us: entry.us, them: entry.them, win: !!entry.win, title: news.lead,
+    quarters, players, moments: notableMoments(game, shot),
+    planImpact: planImpact ? structuredClone(planImpact) : null,
+    tacticLedger: tacticLedger ? structuredClone(tacticLedger) : null,
+  };
+  run.gameRecaps = [item, ...recent].slice(0, LIMIT);
+  return item;
+}
