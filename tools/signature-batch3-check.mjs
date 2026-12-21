@@ -19,9 +19,9 @@ for (const [id, name] of Object.entries(BATCH3)) {
   assert.ok(SIGNATURES[id].key && SIGNATURES[id].line, id + ' key/解说');
   assert.ok(POOL.some((p) => p.id === id), id + ' 在球员池');
 }
-assert.equal(Object.keys(SIGNATURES).length, 49, '31 + 18 位传奇');
+assert.equal(Object.keys(SIGNATURES).length, 61, '49 + 第四批 12 位传奇');
 const names = Object.values(SIGNATURES).map((s) => s.name);
-assert.equal(new Set(names).size, 48, '48 种招牌技（后仰绝杀两人共用）');
+assert.equal(new Set(names).size, 60, '60 种招牌技（后仰绝杀两人共用）');
 
 // 两套全第三批阵容轮换模拟：限次计数不超 2，伯德/韦斯特不超 1，事件能进转播
 const lineups = [
