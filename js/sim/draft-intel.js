@@ -28,16 +28,18 @@ function classFocus(pool) {
 function watchProspects(pool, far) {
   const seen = new Set();
   const names = [];
-  // 按姓名取不同位置的观察样本，不按能力或隐藏数据排名。
-  for (const p of pool.slice().sort((a, b) => a.cn.localeCompare(b.cn, 'zh'))) {
-    if (seen.has(p.pos)) continue;
+  // 真人新秀优先露面（只公开身份，不看能力或隐藏数据），其余按姓名取不同位置样本。
+  const ordered = pool.slice().sort((a, b) => Number(!!b.realRookie) - Number(!!a.realRookie)
+    || a.cn.localeCompare(b.cn, 'zh'));
+  for (const p of ordered) {
+    if (seen.has(p.pos) && !p.realRookie) continue;
     seen.add(p.pos);
     names.push({
       name: p.cn,
       age: p.age,
       position: posLabel(p).split('/').map((pos) => POS_CN[pos] || pos).join(' / '),
       cue: CUE[p.pos] || '可留意轮换位置',
-      real: false,
+      real: !!p.realRookie,
     });
     if (names.length >= (far ? 1 : 3)) break;
   }

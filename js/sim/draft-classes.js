@@ -1,6 +1,8 @@
 // 标准王朝始终提前锁两届；已有候选、能力、头像及姓名不按之后的状态重掷。
 import { isRankedRun } from '../data/challenges.js';
 import { makeRookieClass } from '../data/rookies.js';
+import { personIdOf } from '../data/player-editions.js';
+import { addRealRookies } from './real-rookie-draft.js';
 
 export function ensureDraftClasses(run, lastSeason) {
   if (!run || !isRankedRun(run) || run.phase === 'legacy' || run.dynastyEnded) return false;
@@ -19,7 +21,13 @@ export function ensureDraftClasses(run, lastSeason) {
     if (Array.isArray(classes[year])) continue;
     const names = run.virtualNameMap || (run.virtualNameMap = {});
     const draftRun = { seed: run.seed, seasonNo: year - 1, virtualNameMap: names, roster: run.roster, retiredJerseys: run.retiredJerseys };
-    classes[year] = makeRookieClass(draftRun, 40);
+    // 真人在锁档生成这一刻就进名单，社媒情报与实际选秀池从此是同一份数据；
+    // 已锁届别在上面 continue 跳过，旧存档的名单不改、不重抽。
+    const reserved = new Set();
+    for (const pool of Object.values(classes)) {
+      for (const p of pool || []) if (p.realRookie) reserved.add(personIdOf(p));
+    }
+    classes[year] = addRealRookies(run, makeRookieClass(draftRun, 40), year, lastSeason, reserved).rookies;
     changed = true;
   }
   return changed;

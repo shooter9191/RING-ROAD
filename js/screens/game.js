@@ -111,7 +111,7 @@ export function render(host, app, payload = {}) {
   // 伤病倒计时 + 伤员自动换下（没人替只能带伤上）——必须先跑，纸面要按换完的阵容算
   const injuryInfo = payload.playoff ? null : prepareGameLineup(run);
   const profile = teamProfile(run);
-  const opp = makeOpponent(team, activePool(run), oppSeed(run, gIdx, !!payload.playoff));
+  const opp = makeOpponent(team, activePool(run, team.id), oppSeed(run, gIdx, !!payload.playoff));
   const plan = payload.playoff ? null : (PLAN_BY_ID[run.season.games[gIdx]?.plan] || null);
   // 背靠背：开局体力 -12%
   const fatigue = payload.playoff ? 0 : (sched.b2b ? 0.12 : 0);

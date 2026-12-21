@@ -2,6 +2,7 @@
 import { rng } from '../ui/dom.js';
 import { seasonTeams, findTeam } from '../data/teams.js';
 import { isRankedRun } from '../data/challenges.js';
+import { pickDraftCandidate, setRookieRights } from './real-rookie-draft.js';
 
 export const DRAFT_YEARS_AHEAD = 2;
 export const PICK_ROUNDS = [1, 2];
@@ -158,10 +159,15 @@ export function advanceDraft(run, off = run.offseason) {
     if (slot.owner === 'me') break;
     const pool = off.rookies || [];
     if (!pool.length) { d.next++; continue; }
-    const best = pool.slice().sort((a, b) => b.overall - a.overall || String(a.id).localeCompare(String(b.id)))[0];
+    const best = pickDraftCandidate(slot, pool, d.log, findTeam(slot.owner));
+    if (best.realRookie) {
+      const price = Math.round(best.salary * 0.65 * 2) / 2;
+      setRookieRights(run, { ...best, price, contract: 3, market: true }, slot.owner);
+    }
     d.log.push({
       pickNo: d.next + 1, pickInRound: (d.next % 16) + 1, round: slot.round,
       orig: slot.orig, owner: slot.owner, playerId: best.id, cn: best.cn, pos: best.pos, overall: best.overall,
+      ...(best.realRookie ? { realRookie: true } : {}),
     });
     off.rookies = pool.filter((p) => p.id !== best.id);
     run.league.picks = (run.league.picks || []).filter((p) => p.id !== slot.assetId);
@@ -172,10 +178,26 @@ export function advanceDraft(run, off = run.offseason) {
     d.releasedUndrafted = true;
     // 落选新秀进入自由市场，后段球队和缺人的队仍有捡漏机会。
     off.fa = [...(off.rookies || []).map((p) => ({ ...p, r: { ...p.r }, fa: true, undrafted: true, era_cn: '落选新秀' })), ...(off.fa || [])];
+    for (const p of off.fa) if (p.realRookie && p.undrafted) setRookieRights(run, p, 'fa');
     off.rookies = [];
   }
   off.picksLeft = userPicksLeft({ draft: d });
   return d;
+}
+
+/** 球队可以放弃未用签；AI 仍完成选秀，真人不会永远锁在上一届。 */
+export function finishDraftWithRealRookies(run) {
+  const off = run.offseason;
+  const d = off?.draft;
+  if (!d || d.complete || !off.rookies?.some((p) => p.realRookie)) return;
+  while (!d.complete) {
+    const slot = userDraftSlot(off);
+    if (slot?.owner === 'me') {
+      run.league.picks = run.league.picks.filter((p) => p.id !== slot.assetId);
+      d.next++;
+    }
+    advanceDraft(run, off);
+  }
 }
 
 /** 玩家用当前签选下一名新秀：扣资产、记录、立刻推进到下一次轮到自己。 */
@@ -189,6 +211,7 @@ export function recordDraftPick(run, player) {
   d.log.push({
     pickNo: d.next + 1, pickInRound: (d.next % 16) + 1, round: slot.round,
     orig: slot.orig, owner: 'me', playerId: player.id, cn: player.cn, pos: player.pos, overall: player.overall,
+    ...(player.realRookie ? { realRookie: true } : {}),
   });
   off.rookies = off.rookies.filter((p) => p.id !== player.id);
   run.league.picks = (run.league.picks || []).filter((p) => p.id !== slot.assetId);

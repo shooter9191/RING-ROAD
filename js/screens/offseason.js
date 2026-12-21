@@ -403,10 +403,15 @@ function draftStep(run, off, host, app) {
   }
   sec.append(board);
 
-  const recent = d.log.filter((x) => x.owner !== 'me').slice(-4).reverse();
+  const aiPicks = d.log.filter((x) => x.owner !== 'me');
+  const recent = aiPicks.slice(-4).reverse();
+  const earlierReal = aiPicks.filter((x) => x.realRookie && !recent.includes(x));
+  if (earlierReal.length) {
+    sec.append(el('p.draf-ai-log', { text: '已被选中的真人新秀：' + earlierReal.map((x) => `${x.cn}（${teamNameOf(run, x.owner)}）`).join('、') }));
+  }
   if (recent.length) {
     const note = el('p.draf-ai-log');
-    note.textContent = '刚被选走：' + recent.map((x) => `${x.cn}（${x.pos} ${Number(x.overall).toFixed(1)}，${teamNameOf(run, x.owner)}）`).join(' → ');
+    note.textContent = '刚被选走：' + recent.map((x) => `${x.cn}${x.realRookie ? ' · 真人新秀' : ''}（${x.pos} ${Number(x.overall).toFixed(1)}，${teamNameOf(run, x.owner)}）`).join(' → ');
     sec.append(note);
   }
   if (d.complete) {
@@ -429,7 +434,7 @@ function draftStep(run, off, host, app) {
   const list = el('div.draft-list');
   const rookies = (off.rookies || []).slice(0, 6);
   for (const ph of (off.rookies || [])) {
-    if (ph.scout === 'phenom' && !rookies.includes(ph)) rookies.push(ph);
+    if ((ph.scout === 'phenom' || ph.realRookie) && !rookies.includes(ph)) rookies.push(ph);
   }
   for (const p of rookies) {
     const flagged = p.scout === 'phenom';
@@ -445,7 +450,7 @@ function draftStep(run, off, host, app) {
     const rep = reports[p.id];
     if (!flagged) {
       card.append(el('span.dc-meta', {
-        text: `${p.age} 岁 · $${money2}M（市价 $${money(p.salary)}M） · ${p.traits.join(' / ') || '没有标签'}`,
+        text: `${p.realRookie ? '真人新秀 · ' : ''}${p.age} 岁 · $${money2}M（市价 $${money(p.salary)}M） · ${p.traits.join(' / ') || '没有标签'}`,
       }));
     } else {
       card.append(el('span.dc-meta', {
@@ -518,7 +523,7 @@ function legacyDraftStep(run, off, host, app) {
   const rookies = (off.rookies || []).slice(0, 6);
   // 球探标记的人初始评分往往很低，排不进前六——单独摆出来，给不赌的机会
   for (const ph of (off.rookies || [])) {
-    if (ph.scout === 'phenom' && !rookies.includes(ph)) rookies.push(ph);
+    if ((ph.scout === 'phenom' || ph.realRookie) && !rookies.includes(ph)) rookies.push(ph);
   }
   for (const p of rookies) {
     const flagged = p.scout === 'phenom';
@@ -535,7 +540,7 @@ function legacyDraftStep(run, off, host, app) {
     const rep = reports[p.id];
     if (!flagged) {
       card.append(el('span.dc-meta', {
-        text: `${p.age} 岁 · $${money2}M（市价 $${money(p.salary)}M） · ${p.traits.join(' / ') || '没有标签'}`,
+        text: `${p.realRookie ? '真人新秀 · ' : ''}${p.age} 岁 · $${money2}M（市价 $${money(p.salary)}M） · ${p.traits.join(' / ') || '没有标签'}`,
       }));
     } else {
       card.append(el('span.dc-meta', {

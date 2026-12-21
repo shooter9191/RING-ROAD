@@ -1,5 +1,6 @@
 // 球队自媒体：粉丝、发帖、交易流言、球市等级与球星吸引力。
 // 只读 run 的种子和赛季数据，所有结果都可重放；不碰比赛结果随机数。
+import { rookieRightsOf } from './real-rookie-draft.js';
 import { ALL_PLAYERS, personIdOf, playerName } from '../data/player-editions.js';
 import { hashStr } from '../ui/hash.js';
 import { overallOf, salaryOf } from './ratings.js';
@@ -638,7 +639,7 @@ export function getRumors(run, offers = null) {
   const retired = new Set(run.retiredIds || []);
   const tradeOpen = !!run.trades?.offers?.length || (run.season?.idx >= 5 && !tradeLimitReached(run));
   const cands = ALL_PLAYERS
-    .filter((p) => !taken.has(personIdOf(p)) && !retired.has(personIdOf(p)) && !retired.has(p.id)
+    .filter((p) => !rookieRightsOf(run, p) && !taken.has(personIdOf(p)) && !retired.has(personIdOf(p)) && !retired.has(p.id)
       && (run.league?.debut?.[personIdOf(p)] ?? 1) <= season
       && (run.league?.until?.[personIdOf(p)] ?? 50) >= season)
     .sort((a, b) => overallOf(b.r) - overallOf(a.r) || String(a.id).localeCompare(String(b.id)))
