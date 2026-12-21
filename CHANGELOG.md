@@ -2,6 +2,12 @@
 
 > **写给后续更新者**：每次改动都在下面加一节；同时到 `js/data/changelog.js` 的 `UPDATES` 顶部加一条记录，并同步更新版本号（`js/data/version.js` 的 `APP_VERSION`、`package.json` 的 `version`）。版本规则：第一条从 `0.1.0` 起；大改（新玩法 / 新模式、长期新系统、画面或引擎大换代、重大规则或内容包）升第二位并清零第三位，其余新功能、页面、动画、数值调整和修复只升第三位。拿不准按小改算。提交前跑 `npm test` 和 `npm run build`，`npm test` 会检查版本连续性和三处同步。完整规则见 `AGENTS.md`「更新日志与版本号」。
 
+## 2026-12-22 季后赛不再重抽阵容，战报记录每场与每轮（v0.29.20）
+
+- 同一轮临场与快模使用同一套对手名单；主客场与逐场比赛种子仍各自按原规则，不改已完成的比赛记录。
+- 社媒战报显示每场赛后大比分、本场最佳与有数据依据的手感不佳。系列赛结束后给出最终大比分、有效的系列赛最佳、逐场战报入口；旧档缺失不补造。
+- 快模晋级后，可从季后赛对阵页的「看上轮总结」直达社媒，返回仍在当前对阵。
+
 ## 2026-12-22 选秀后续与社媒数据馆跳转（v0.29.19）
 
 - 合并 Dot 草稿 PR #34（分支 feat-social-draft-followups，基于 v0.29.14）并同步 v0.29.15 赛程覆盖、v0.29.16 交易入口、v0.29.17 对手轮换与 v0.29.18 签位卡，登记 v0.29.19。冲突三处手工合并：dynasty.js 换季同时保留 settleDraftFollowups 与 scheduleRotationContext；trade-market.js 同时保留不等人数交易的 import 与 recordDraftPickTrade、bumpDex 沿用 kept 名单；package.json 测试清单取并集，新增 draft-followups-check 与 social-followup-ui-check。
