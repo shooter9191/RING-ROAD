@@ -165,6 +165,10 @@ function sampleShot(id, ft = false, sig = null) {
   const fast = sampleShot('p127'), heavy = sampleShot('p075');
   assert.ok(fast.dur < heavy.dur && fast.rise > heavy.rise);
   assert.equal(sampleShot('p127', false, '超远三分').dur, 840, '专属演出优先');
+  const barry = sampleShot('p008', true), curry = sampleShot('p127', true), shaq = sampleShot('p075', true);
+  assert.ok(curry.dur < shaq.dur && curry.rise > shaq.rise, '罚球速度和弧线分人');
+  assert.ok(barry.hand > -72 && curry.hand < -80 && shaq.hand < -80, '低手罚球仅用于巴里');
+  assert.ok(sampleShot('p008').hand < -80, '巴里普通出手仍是跳投');
 }
 
 // 第三批：回合导演实际跑到落地。按球路、步幅和姿态检查，不能只有横幅。

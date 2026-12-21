@@ -15,6 +15,7 @@ import { attackRoleOf } from './roles.js';
 import { personIdOf, playerName } from '../data/player-editions.js';
 import { tacticSnapshot, recordTacticPossession, resetQuarterLedger } from './tactic-ledger.js';
 import { signatureOf } from '../data/signatures.js';
+import { ftRateOf } from '../data/ft-rates.js';
 
 export const OFF_TACTICS = [
   { id: 'balanced', name: '内外结合', short: '平衡', desc: '该打哪打哪，不吃亏也不赚。' },
@@ -727,7 +728,7 @@ function simPossessionCore(game, side, r, replay) {
       if (andOne) {
         game.box[shooter.id].fta += 1;
         let made = 0;
-        if (r() < 0.765) made = 1;
+        if (r() < ftRateOf(shooter)) made = 1;
         game.box[shooter.id].ftm += made;
         game.box[shooter.id].pts += made;
         game.score[side] += made;
@@ -745,7 +746,7 @@ function simPossessionCore(game, side, r, replay) {
     if (!isThree && r() < 0.14) {
       game.box[shooter.id].fta += 2;
       let made = 0;
-      for (let k = 0; k < 2; k++) if (r() < 0.765) made++;
+      for (let k = 0; k < 2; k++) if (r() < ftRateOf(shooter)) made++;
       game.box[shooter.id].ftm += made;
       game.box[shooter.id].pts += made;
       game.score[side] += made;

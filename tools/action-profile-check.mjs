@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { POOL } from '../js/data/players.js';
 import { actionProfile } from '../js/ui/action-profile.js';
+import { ftRateOf } from '../js/data/ft-rates.js';
+import { LEGEND_TEAMS } from '../js/data/league.js';
+import { newRun, autoLineup } from '../js/state.js';
+import { teamProfile } from '../js/sim/ratings.js';
+import { createGame, makeOpponent, simulateFull } from '../js/sim/engine.js';
 
 const ranges = {
   releaseSpeed: [0.8, 1.32], releaseHeight: [0.86, 1.22], arc: [0.8, 1.23],
@@ -27,3 +32,41 @@ assert.equal(profiles.p138.style, 'quick');
 assert.equal(profiles.p137.style, 'highRelease');
 assert.equal(new Set(Object.values(profiles).map(a => a.style)).size, 6);
 console.log('✓ 动作参数可复现、范围和方向正确，人工投篮风格优先');
+
+assert.equal(ftRateOf({ id: 'p075' }), 0.527);
+assert.equal(ftRateOf({ id: 'o2', personId: 'p127' }), 0.908);
+assert.equal(ftRateOf({ id: 'p114' }), 0.414, '覆盖表不受公式下限影响');
+assert.equal(ftRateOf({ pos: 'C', r: { off: -200, clutch: 0 } }), 0.45);
+assert.equal(ftRateOf({ pos: 'PG', r: { off: 200, clutch: 100 } }), 0.92);
+assert.ok(Math.abs(ftRateOf({ pos: 'SF', r: { off: 90, clutch: 75 } }) - 0.775) < 1e-9);
+
+// 15 支历史队轮流对阵。轮换样本按位置遍历基础池，另用固定八人作同种子对照。
+const pools = ['PG', 'SG', 'SF', 'PF', 'C'].map(pos => POOL.filter(p => p.pos === pos));
+const fixed = ['p127','p074','p099','p103','p075','p106','p062','p118'].map(id => POOL.find(p => p.id === id));
+function sample(count, rotate) {
+  let ftm = 0, fta = 0, points = 0, wins = 0, us = 0, them = 0, ownFT = 0;
+  for (let i = 0; i < count; i++) {
+    const seed = 7001 + i;
+    const run = newRun({ seed });
+    run.system = 'system';
+    const team = rotate ? [0,1,2,3,4,0,2,4].map((slot, j) => {
+      const pool = pools[slot];
+      return pool[(i + (j >= 5 ? 7 : 0)) % pool.length];
+    }) : fixed;
+    run.roster = team.map((p, slotIndex) => ({ ...p, slotIndex }));
+    autoLineup(run);
+    const opponent = makeOpponent(LEGEND_TEAMS[i % LEGEND_TEAMS.length], POOL, seed * 19);
+    const g = simulateFull(createGame({ run, profile: teamProfile(run), opponent, home: i % 2 === 0, seed }));
+    us += g.score.us;
+    them += g.score.them;
+    wins += Number(g.score.us > g.score.them);
+    points += g.score.us + g.score.them;
+    for (const p of g.rosters.us) ownFT += g.box[p.id].ftm;
+    for (const b of Object.values(g.box)) { ftm += b.ftm; fta += b.fta; }
+  }
+  return { count, ftm, fta, rate: ftm / fta, ppg: points / (2 * count), wins, us, them, ownFT };
+}
+const league = sample(450, true);
+const series = sample(120, false);
+console.log({ league, series });
+assert.ok(league.rate >= 0.74 && league.rate <= 0.78, '按两队罚球出手加权的联盟命中率');

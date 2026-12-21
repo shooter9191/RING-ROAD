@@ -748,6 +748,14 @@ function poseLayup(k) {
 // 普通投篮共用原骨架。改变姿态和收球节奏，离手始终服从同一条时间线。
 function ordinaryFinish(rec, k) {
   const a = rec.shotAction;
+  if (rec.underhand) {
+    // 双手从膝前摆起，球始终在两掌中间，离手后继续送腕。
+    const swing = smooth(0.18, 0.59, k) * (1 - smooth(0.7, 1, k));
+    const x = 6 + 24 * swing, y = 31 - 33 * swing;
+    return spec({ hipY: -38 - 10 * swing, lean: 0.23 - 0.31 * swing,
+      footL: [-16, -4], footR: [16, -4], handL: [x - 6, y], handR: [x + 6, y],
+      ball: k < SHOT_RELEASE, ballHand: true, leftHand: 0.5 });
+  }
   const p = rec.dunk ? poseDunk(k, rec.dunkJump) : rec.layup ? poseLayup(k)
     : poseShoot(k, rec.look?.signature, !!rec.heroShot);
   if (!a) return p;
@@ -3085,7 +3093,8 @@ export function createPixelCourt(host, opts = {}) {
     shooter.shootStart = now;
     const animDur = kind === 'dunk' ? DUNK_ANIM : kind === 'layup' ? LAYUP_ANIM : o.quick ? 780 : SHOT_ANIM;
     shooter.finishKey = o.finishMotion && !o.teamFinish && !(o.motion === 'butler_hard' && o.sigDefender) ? o.motion : null;
-    const a = shooter.shotAction = !o.sig && !o.ft ? shooter.action : null;
+    const a = shooter.shotAction = !o.sig ? shooter.action : null;
+    shooter.underhand = o.ft && appearanceId(shooter.p) === 'p008';
     shooter.postUp = o.postUp;
     const speed = !a ? 1 : o.stride ? a.firstStep : a.releaseSpeed;
     shooter.shootDur = (o.finishMotion?.ms || animDur / speed) / pace;
