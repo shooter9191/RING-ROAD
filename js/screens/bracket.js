@@ -9,6 +9,7 @@ import { makeOpponent, createGame, simulateFull, winner } from '../sim/engine.js
 import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
 import { paletteOf } from '../data/chain-rewards.js';
+import { recordPlayoffRecap } from '../sim/settle-game.js';
 
 const ROUNDS = [
   { name: '首轮', bestOf: 5 },
@@ -399,6 +400,7 @@ function actionCard(run, info, host, app) {
     const won = winner(g) === 'us';
     accumulateBox(run, g.box, g.rosters, g.oppName);
     accumulateTeam(run, g.score.us, g.score.them);
+    recordPlayoffRecap(run, g, info, won);
     const r = recordPlayoffGame(run, won);
     saveState(run);
     const done = () => {

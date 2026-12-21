@@ -7,6 +7,7 @@ import { teamProfile, posLabel } from '../sim/ratings.js';
 import { saveState, oppSeed } from '../state.js';
 import { activePool, refreshLineup, prepareGameLineup } from '../dynasty.js';
 import { settleGame } from '../sim/settle-game.js';
+import { recapTeamTotals } from '../sim/game-recaps.js';
 import { submitRecord } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
 import { PLANS, PLAN_BY_ID, coachRead, coachStaffForTier, opponentTacticsFor, counterPlanFor, tacticEdge } from '../data/scouting.js';
@@ -1551,36 +1552,62 @@ async function showFinal(c) {
     card.append(row);
   }
 
-  const tabs = el('div.bs-tabs');
-  const box = el('div.boxscore');
-  const paintBox = (side) => {
-    box.innerHTML = '';
-    const head2 = el('div.bs-row.bs-head');
-    for (const t of ['球员', '分', '板', '助', '犯规', '投篮']) head2.append(el('span', { text: t }));
-    box.append(head2);
-    for (const { p, b } of boxRows(g, side)) {
-      const row = el('div.bs-row');
-      const name = el('span.bs-name', { title: p.cn });
-      name.append(playerFace(p, { cls: 'bs-chip', num: false, uniform:c.court.state.uniforms[side] }),
-        el('b', { text: p.cn }));
-      row.append(name);
-      row.append(el('span', { text: String(b.pts) }));
-      row.append(el('span', { text: String(b.orb + b.drb) }));
-      row.append(el('span', { text: String(b.ast) }));
-      row.append(el('span', { text: String(b.pf ?? 0) }));
-      row.append(el('span', { text: `${b.fgm}/${b.fga}` }));
-      box.append(row);
+  if (c.exhibition) {
+    const tabs = el('div.bs-tabs');
+    const box = el('div.boxscore');
+    const paintBox = (side) => {
+      box.innerHTML = '';
+      const head2 = el('div.bs-row.bs-head');
+      for (const t of ['球员', '分', '板', '助', '犯规', '投篮']) head2.append(el('span', { text: t }));
+      box.append(head2);
+      for (const { p, b } of boxRows(g, side)) {
+        const row = el('div.bs-row');
+        const name = el('span.bs-name', { title: p.cn });
+        name.append(playerFace(p, { cls: 'bs-chip', num: false, uniform:c.court.state.uniforms[side] }),
+          el('b', { text: p.cn }));
+        row.append(name);
+        row.append(el('span', { text: String(b.pts) }));
+        row.append(el('span', { text: String(b.orb + b.drb) }));
+        row.append(el('span', { text: String(b.ast) }));
+        row.append(el('span', { text: String(b.pf ?? 0) }));
+        row.append(el('span', { text: `${b.fgm}/${b.fga}` }));
+        box.append(row);
+      }
+      tabs.querySelectorAll('button').forEach((x) => x.classList.toggle('is-on', x.dataset.side === side));
+    };
+    for (const [side, label] of [['us', '我们'], ['them', '对手']]) {
+      const t = el('button.bs-tab', { text: label });
+      t.dataset.side = side;
+      t.onclick = () => paintBox(side);
+      tabs.append(t);
     }
-    tabs.querySelectorAll('button').forEach((x) => x.classList.toggle('is-on', x.dataset.side === side));
-  };
-  for (const [side, label] of [['us', '我们'], ['them', '对手']]) {
-    const t = el('button.bs-tab', { text: label });
-    t.dataset.side = side;
-    t.onclick = () => paintBox(side);
-    tabs.append(t);
+    card.append(tabs, box);
+    paintBox('us');
   }
-  card.append(tabs, box);
-  paintBox('us');
+
+  if (g.quarters?.length) {
+    const splits = el('div.bs-tabs.game-recap-splits', { 'aria-label': '分节得分', role: 'group' });
+    for (const [i, q] of g.quarters.entries()) {
+      splits.append(el('span', { text: `${i < 4 ? '第 ' + (i + 1) + ' 节' : '加时 ' + (i - 3)} · ${q.us}–${q.them}` }));
+    }
+    card.append(splits);
+  }
+  const totals = recapTeamTotals(g);
+  if (totals?.us && totals?.them) {
+    const summary = el('div.boxscore.game-recap-totals', { 'aria-label': '两队总体数据', role: 'group' });
+    const headers = el('div.bs-row.bs-head');
+    for (const label of ['球队', '篮板', '助攻', '失误', '投篮', '三分']) headers.append(el('span', { text: label }));
+    summary.append(headers);
+    for (const [side, label] of [['us', '我们'], ['them', '对手']]) {
+      const t = totals[side];
+      const row = el('div.bs-row');
+      for (const v of [label, t.reb, t.ast, t.to, t.fga == null || t.fgm == null ? '—' : `${t.fgm}/${t.fga}`, t.tpa == null || t.tpm == null ? '—' : `${t.tpm}/${t.tpa}`]) {
+        row.append(el('span', { text: String(v ?? '—') }));
+      }
+      summary.append(row);
+    }
+    card.append(summary);
+  }
 
   const actions = el('div.pc-actions');
   const cont = el('button.btn.btn-primary.btn-xl', { text: '继续' });
@@ -1589,12 +1616,21 @@ async function showFinal(c) {
     c.done = true;
     finishGame(c, won);
   };
+  if (!c.exhibition) {
+    const report = el('button.btn.btn-outline', { text: '看完整战报' });
+    report.onclick = () => {
+      if (c.done) return;
+      c.done = true;
+      finishGame(c, won, { openRecap: true });
+    };
+    actions.append(report);
+  }
   actions.append(cont);
   card.append(actions);
   panel.append(card);
 }
 
-function finishGame(c, won) {
+function finishGame(c, won, { openRecap = false } = {}) {
   // 离开比赛界面：把抽屉占的版面和状态收干净
   document.body.classList.remove('panel-open');
   const { run } = c;
@@ -1634,9 +1670,16 @@ function finishGame(c, won) {
     if (m.side === 'us') st[m.id] = (st[m.id] || 0) + 1;
   }
 
-  const summary = settleGame(run, g, c.sched);
+  const summary = settleGame(run, g, c.sched, { playoffInfo: c.poInfo });
   if (!summary) { c.app.go(run.phase === 'playoffs' ? 'bracket' : run.phase); return; }
-  const { healed, worse, hurt, feedback } = summary;
+  const { healed, worse, hurt, feedback, recapId } = summary;
+  const finishTo = (screen, payload) => {
+    const proceed = () => { if (c.app.state === run) c.app.go(screen, payload); };
+    if (openRecap && recapId) {
+      const backLabel = screen === 'game' ? '继续下一场' : screen === 'result' ? '去赛季结算' : screen === 'bracket' ? '回到对阵' : '回到赛季';
+      c.app.go('social', { tab: 'game-recaps', recapId, backLabel, onBack: proceed });
+    } else proceed();
+  };
   if (healed.length) toast(`${healed.map((p) => p.cn).join('、')} 伤愈复出`, 'good');
   if (worse.length) toast(`${worse.map((p) => p.cn).join('、')} 带伤硬扛，伤停又延长了一场`, 'bad');
   if (hurt) toast(`${hurt.cn} 伤停 ${hurt.injury} 场`, 'bad');
@@ -1651,7 +1694,7 @@ function finishGame(c, won) {
       run.champion = false;
       run.eliminated = true;
       saveState(run);
-      c.app.go('result');
+      finishTo('result');
       return;
     }
     if (r.ended && r.won) {
@@ -1660,11 +1703,11 @@ function finishGame(c, won) {
         run.phase = 'result';
         run.champion = true;
         saveState(run);
-        c.app.go('result');
+        finishTo('result');
         return;
       }
       // 过了这一轮：去对阵页选晋级奖励、看下一轮对手
-      c.app.go('bracket');
+      finishTo('bracket');
       return;
     }
     // 系列赛还没打完：直接开下一场，不用回对阵页再点一次
@@ -1674,14 +1717,14 @@ function finishGame(c, won) {
       const lead = next.myW > next.oppW ? '领先' : next.myW < next.oppW ? '落后' : '打平';
       toast(`系列赛 ${next.myW}-${next.oppW} ${lead} · 下一场第 ${next.gameNo} 场（${next.home ? '主场' : '客场'}）`, next.myW > next.oppW ? 'good' : 'bad');
     }
-    c.app.go('game', { playoff: true });
+    finishTo('game', { playoff: true });
     return;
   }
 
   saveState(run);
-  if (run.phase === 'playoffs') c.app.go('bracket');
-  else if (run.phase === 'result') c.app.go('result');
-  else c.app.go('season');
+  if (run.phase === 'playoffs') finishTo('bracket');
+  else if (run.phase === 'result') finishTo('result');
+  else finishTo('season');
 }
 
 /* ---------------------------------------------------------------- 杂项 */
