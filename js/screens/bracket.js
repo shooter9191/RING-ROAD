@@ -10,6 +10,7 @@ import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
 import { paletteOf } from '../data/chain-rewards.js';
 import { recordPlayoffRecap } from '../sim/settle-game.js';
+import { gameRecaps } from '../sim/game-recaps.js';
 
 const ROUNDS = [
   { name: '首轮', bestOf: 5 },
@@ -17,13 +18,16 @@ const ROUNDS = [
   { name: '总决赛', bestOf: 7 },
 ];
 
-export function playoffQuickOpponent(run, team, info) {
-  const pool = activePool(run, team.id);
-  const legacy = makeOpponent(team, pool, (run.seed ^ (run.bracket.round * 8191 + info.gameNo * 131)) >>> 0);
-  if (!pool.some(p => p.realRookie)) return legacy;
-  // 有新秀参与阵容竞争时，和手打用同一张球队名单。无新秀入选则不改旧快模拟。
-  const live = makeOpponent(team, pool, oppSeed(run, 0, true));
-  return live.players.some(p => p.realRookie) || legacy.players.some(p => p.realRookie) ? live : legacy;
+// 固定系列赛对手名单。逐场的比赛种子和主客场仍独立于名单。
+export function playoffOpponent(run, team) {
+  return makeOpponent(team, activePool(run, team.id), oppSeed(run, 0, true));
+}
+
+export function quickPlayoffGame(run, team, info, profile) {
+  const opponent = playoffOpponent(run, team);
+  const game = createGame({ run, profile, opponent, home: info.home, seed: (run.seed + info.gameNo * 977) >>> 0 });
+  simulateFull(game);
+  return game;
 }
 
 export function ensureBracket(run) {
@@ -231,9 +235,17 @@ function paint(host, app) {
   const b = run.bracket;
   if (host.__brLinesRO) { host.__brLinesRO.disconnect(); host.__brLinesRO = null; }
   host.innerHTML = '';
+  const lastRound = gameRecaps(run).find(recap => recap.playoff && recap.seasonNo === (run.seasonNo || 1)
+    && recap.series?.finished && recap.series.roundIndex < b.round);
   host.append(appBar(run, {
     step: '季后赛',
-    right: [{ label: `第 ${b.round + 1} / 3 轮` }],
+    right: [{ label: `第 ${b.round + 1} / 3 轮` }, ...(lastRound ? [{
+      label: '看上轮总结',
+      onClick: () => app.go('social', {
+        tab: 'game-recaps', seriesId: lastRound.id, backLabel: '回到对阵',
+        onBack: () => app.go('bracket'),
+      }),
+    }] : [])],
     onExit: () => { saveState(run); app.go('title'); },
   }));
 
@@ -403,9 +415,7 @@ function actionCard(run, info, host, app) {
     // 连点两下别把同一场算两次
     if (quick.disabled) return;
     quick.disabled = true;
-    const opp = playoffQuickOpponent(run, oppTeam, info);
-    const g = createGame({ run, profile, opponent: opp, home: info.home, seed: (run.seed + info.gameNo * 977) >>> 0 });
-    simulateFull(g);
+    const g = quickPlayoffGame(run, oppTeam, info, profile);
     const won = winner(g) === 'us';
     accumulateBox(run, g.box, g.rosters, g.oppName);
     accumulateTeam(run, g.score.us, g.score.them);
