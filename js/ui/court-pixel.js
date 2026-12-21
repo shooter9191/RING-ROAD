@@ -843,6 +843,11 @@ function poseExchange(rec, now, ph, sw) {
     pose.handR = pose.ball = [25, -45 - 28 * reach];
     pose.footL[1] -= coast ? 0 : 18 * reach;
   }
+  if (rec.exchange.motion || rec.exchange.signatureCatch) {
+    pose.ballHand = true;
+    pose.leftHand = rec.exchange.signatureCatch ? 0.5 : 0;
+    pose.armFkL = pose.armFkR = 0;
+  }
   return pose;
 }
 
@@ -866,7 +871,7 @@ function passFrame(pass, now) {
     }
   }
   from.exchange = { side, motion: pass.motion, reach: smooth(0.11, 0.3, t) * (1 - smooth(0.45, 0.9, t)) };
-  to.exchange = { side: -side, reach: smooth(0.15, 0.84, t) };
+  to.exchange = { side: -side, signatureCatch: !!pass.motion, reach: smooth(0.15, 0.84, t) };
   pass.t = t;
 }
 
@@ -1424,7 +1429,7 @@ function poseClutchDance(rec, now, ph, sw) {
 }
 
 /** 由姿势解出全部关节（朝向为右的本地坐标，最后整体镜像） */
-function jointsOf(sp, b) {
+function jointsOf(sp, b, signature = false) {
   const up = [Math.sin(sp.lean), -Math.cos(sp.lean)];
   const rt = [Math.cos(sp.lean), Math.sin(sp.lean)];
   const j = {};
@@ -1441,6 +1446,20 @@ function jointsOf(sp, b) {
   const kR = ik2(j.hpR[0], j.hpR[1], sp.footR[0], sp.footR[1] + jy, U.thigh, U.shin, sp.kneeR);
   j.knL = [kL.jx, kL.jy]; j.anL = [kL.ex, kL.ey];
   j.knR = [kR.jx, kR.jy]; j.anR = [kR.ex, kR.ey];
+  if (signature) {
+    // 在姿势混合之后，按实际肩宽和躯干倾角给肘部留一个单位余量。
+    const limit = (shoulder, hand) => {
+      const dx = hand[0] - shoulder[0], dy = hand[1] + jy - shoulder[1];
+      const ratio = (U.upper + U.fore - 1) / Math.hypot(dx, dy);
+      if (ratio < 1) {
+        hand[0] = shoulder[0] + dx * ratio;
+        hand[1] = shoulder[1] - jy + dy * ratio;
+      }
+    };
+    limit(j.shL, sp.handL);
+    limit(j.shR, sp.handR);
+    sp.armFkL = sp.armFkR = 0;
+  }
   const aL = ik2(j.shL[0], j.shL[1], sp.handL[0], sp.handL[1] + jy, U.upper, U.fore, sp.elbowL, 1);
   const aR = ik2(j.shR[0], j.shR[1], sp.handR[0], sp.handR[1] + jy, U.upper, U.fore, sp.elbowR, 1);
   const arm = (ik, sh, up, fore, weight) => {
@@ -1946,8 +1965,10 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   }
   if (opt.resolveOnly) return;
   const sp = rec.pose;
-  const j = jointsOf(sp, b);
-  if (rec.contesting && rec.block && rec.contestReach) {
+  const signature = (rec.shooting && rec.finishKey) || (rec.contesting && rec.guardKey)
+    || rec.exchange?.motion || rec.exchange?.signatureCatch || rec.steal?.motion || rec.dive || rec.reaction;
+  const j = jointsOf(sp, b, signature);
+  if (rec.contesting && rec.block && (rec.contestReach || rec.guardKey)) {
     rec.blockPalm = [rec.x + j.haR[0] * s0 * b.ws * dir, rec.y + (j.haR[1] - 4) * s0 * b.hs];
   }
   const shrink = Math.max(0.28, 1 - sp.jump * s0 * b.hs / 76);
@@ -3028,7 +3049,7 @@ export function createPixelCourt(host, opts = {}) {
       const dd = Math.hypot(rec.x - o.spot[0], rec.y - o.spot[1]);
       if (dd < bd) { bd = dd; best = rec; }
     }
-    if (o.sigDefender || o.blocker) best = state.players.get(`${defSide}:${o.sigDefender || o.blocker}`) || best;
+    if (o.blocker) best = state.players.get(`${defSide}:${o.blocker}`) || best;
     else if (o.motion === 'cp3_mismatch') {
       const big = state[defSide].find(p => p.pos === 'C' || p.pos === 'PF');
       if (big) best = state.players.get(`${defSide}:${big.id}`);
@@ -3118,7 +3139,11 @@ export function createPixelCourt(host, opts = {}) {
     state.loose = null;
     state.trail.length = 0;
 
-    const def = o.def && state.players.get(o.def);
+    // 投手站定后才交给指定防守人，避免提前换防挤动投手。
+    const guard = o.sigDefender && state.players.get((o.side === 'us' ? 'them:' : 'us:') + o.sigDefender);
+    // 协防招牌和技术统计里的封盖人可能是两个人，保留实际封盖人。
+    const help = guard && o.blocked && o.blocker && o.blocker !== guard.id ? guard : null;
+    const def = (help ? null : guard) || (o.def && state.players.get(o.def));
     // 出手时就向预计落点卡位，正在封盖的人必须先落地。
     if (o.rebounder && !o.blocked) {
       const board = state.players.get((o.side === 'us' ? 'them:' : 'us:') + o.rebounder);
@@ -3130,8 +3155,8 @@ export function createPixelCourt(host, opts = {}) {
     }
     if (def && (o.blocked || o.sigDefender || o.finishMotion || Math.hypot(def.x - shooter.x, def.y - shooter.y) < 54)) {
       def.contesting = true;
-      def.guardKey = o.sigDefender && o.motion;
-      def.contestReach = !o.sigDefender && a && def.action.blockReach;
+      def.guardKey = guard === def && o.motion;
+      def.contestReach = !def.guardKey && a && def.action.blockReach;
       def.blockPalm = null;
       if (o.motion === 'westbrook_rush' && !o.blocked) def.guardKey = o.motion;
       def.block = !!o.blocked && (kind === 'jump' || !!o.finishMotion);
@@ -3162,6 +3187,7 @@ export function createPixelCourt(host, opts = {}) {
       def.contestStart = now + (def.guardKey === 'westbrook_rush' ? release * 0.5 : release - 190 / pace);
     }
     state.shot = {
+      help, guardFrom: guard && !help && (guard !== state.players.get(o.def) || o.motion === 'chase_block') && [guard.x, guard.y],
       motion: o.motion, origin: [shooter.x, shooter.y], drift: o.finishMotion?.drift, stride: o.stride,
       teamFinish: o.teamFinish, screen: o.screen, foul: o.foul,
       tip: o.motion === 'moses_putback' && state.ball,
@@ -3252,7 +3278,7 @@ export function createPixelCourt(host, opts = {}) {
     // 招牌动作期间只留主角名牌，出手时放到脚下，给球路和手势腾出空间。
     const focus = state.loose?.save?.r || state.loose?.reaction?.actor || state.director?.thief
       || (state.pass?.motion && state.pass.from)
-      || (state.shot?.motion && (state.shot.def?.guardKey ? state.shot.def : state.players.get(state.shot.key)));
+      || state.shot?.help || (state.shot?.motion && (state.shot.def?.guardKey ? state.shot.def : state.players.get(state.shot.key)));
     const placed = [];
     const list = [...state.players.values()].sort((a, b) => a.y - b.y);
     const alive = new Set();
@@ -3696,13 +3722,23 @@ export function createPixelCourt(host, opts = {}) {
         d.ty = d.y = movingShot.origin[1] + 32 * bump;
       }
     }
-    if (movingShot?.motion === 'chase_block' && movingShot.def) {
+    if (movingShot?.help && now >= movingShot.releaseAt && !movingShot.from) {
+      Object.assign(movingShot.help, { contesting: true, guardKey: movingShot.motion, block: false,
+        contestStart: now, contestDur: 640 / pace, dir: -att });
+    }
+    if (movingShot?.guardFrom && movingShot.def.contesting) {
       const d = movingShot.def;
+      const r = state.players.get(movingShot.key);
+      const chase = movingShot.motion === 'chase_block';
       const hoop = HOOPS[movingShot.hoop];
-      d.dir = att;
-      d.tx = hoop.x - att * 10;
-      d.ty = hoop.y + 9;
-      d.burst = true;
+      const close = smooth(chase ? movingShot.releaseAt : r.shootStart,
+        movingShot.releaseAt + (chase ? 220 / pace : 0), now);
+      const x = chase ? hoop.x - att * 10 : r.x + att * 24;
+      const y = chase ? hoop.y + 9 : r.y + 5;
+      const [sx, sy] = movingShot.guardFrom;
+      d.dir = chase ? att : -att;
+      d.tx = d.x = sx + (x - sx) * close;
+      d.ty = d.y = sy + (y - sy) * close;
     }
     if (!state.transition && !state.loose && holderNow) {
       const minX = state.attackRight ? 326 : 34;
@@ -3895,8 +3931,12 @@ export function createPixelCourt(host, opts = {}) {
           shot.t0 = now - (now - shot.releaseAt);
         }
         const tt = Math.min(1, (now - shot.t0) / shot.dur);
-        // 普通封盖随当帧手掌移动，招牌技保留专属触球点。
-        if (shot.blocked && !shot.motion && shot.def?.blockPalm) shot.to = shot.def.blockPalm;
+        // 追帽先瞄准篮板，再迎上追来的手掌，其他封盖直接对准掌心。
+        if (shot.blocked && shot.def?.blockPalm) {
+          const [x, y] = shot.def.blockPalm;
+          const reach = shot.motion === 'chase_block' ? smooth(0.35, 1, tt) : 1;
+          shot.to = [shot.to[0] + (x - shot.to[0]) * reach, shot.to[1] + (y - shot.to[1]) * reach];
+        }
         const hoop = HOOPS[shot.hoop];
         if (shot.glass && !shot.blocked) {
           // 上篮：先擦板，再落进筐
