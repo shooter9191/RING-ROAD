@@ -149,7 +149,8 @@ export function lookOf(p) {
     skin: face?.skin ?? (star ? star.skin : (SKIN_BY_ID[id] ?? n % 6)),
     hair: face?.hair || hair,
     accessory,
-    signature: star?.signature ?? shotStyle(p.pos, p.r || src?.r, h, build),
+    // 对手席位会按球队强度修正攻防，基础姿态仍按同一人的原始资料选取。
+    signature: star?.signature ?? shotStyle(p.pos, src?.r || p.r, h, build),
     heightScale: Math.max(0.86, Math.min(1.18, 0.9 + (h - 1.85) * 0.55)),
     widthScale: Math.max(0.85, Math.min(1.18, 0.88 + build * 0.22)),
     style,
