@@ -48,4 +48,20 @@ assert.equal(empty.target,null);
 const stale = gameRecapsPanel(run, [old], 'missing');
 assert.match(stale.node.read(),/这场战报不在保留范围/);
 assert.equal(stale.target,null);
+const finale = { ...selected, id:'s2-p1-g3', playoff:true,
+  series:{ roundIndex:0,gameNo:3,us:3,them:0,finished:true },
+  players:{ us:[{ name:'邓肯',sec:2000,pts:30,reb:12 }], them:[{ name:'卡尔',sec:1750,pts:8,fga:18,fgm:4 }] },
+};
+const po = gameRecapsPanel(run,[finale],null,{seriesId:finale.id});
+assert.match(po.seriesTarget.read(),/首轮总结 · 晋级 · 3–0/);
+assert.match(po.node.read(),/首轮总结 · 晋级 · 3–0/);
+assert.match(po.node.read(),/G2 · 战报未保留/);
+assert.doesNotMatch(po.node.read(),/系列赛最佳/);
+const link = po.node.matches('button').find(button => /查看战报/.test(button.read()));
+link.events.click();
+const opened = po.node.matches('details')[0];
+assert.ok(opened.open);
+assert.match(opened.read(),/赛后大比分 3–0/);
+assert.match(opened.read(),/本场最佳：邓肯/);
+assert.match(opened.read(),/手感不佳：卡尔.*18 投 4 中/);
 console.log('game recap UI: deep link, evidence, empty and missing data OK');
