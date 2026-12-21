@@ -9,6 +9,8 @@ import { checkAchievements } from '../data/achievements.js';
 import { personalityOf } from '../data/personalities.js';
 import { tradeLimitReached } from '../sim/market.js';
 import { draftIntel } from '../sim/draft-intel.js';
+import { gameRecaps } from '../sim/game-recaps.js';
+import { gameRecapsPanel, recapTeaser } from '../ui/game-recap.js';
 import { posLabel } from '../sim/ratings.js';
 import {
   ensureSocial, marketSummary, postGains, fmtFans, SOCIAL_POSTS_PER_SEASON,
@@ -186,19 +188,19 @@ function draftIntelPanel(run, year, changeYear) {
   return panel;
 }
 
-export function render(host, app, { hype, tab, year, onBack, backLabel } = {}) {
+export function render(host, app, { hype, tab, year, recapId, onBack, backLabel } = {}) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
-  const route = { year, onBack, backLabel };
-  const intelOpen = tab === 'draft-intel';
-  paint(host, app, intelOpen ? tab : '动态', undefined, route);
+  const route = { year, recapId, onBack, backLabel };
+  const direct = tab === 'draft-intel' || tab === 'game-recaps';
+  paint(host, app, direct ? tab : '动态', undefined, route);
   const s = ensureSocial(run);
-  if (!intelOpen && !s.guideSeen) {
+  if (!direct && !s.guideSeen) {
     s.guideSeen = true;
     saveState(run);
     showSocialHandbook(app);
   }
-  if (hype && !intelOpen) requestAnimationFrame(() => host.querySelector('.soc-actions button')?.scrollIntoView({ block: 'center' }));
+  if (hype && !direct) requestAnimationFrame(() => host.querySelector('.soc-actions button')?.scrollIntoView({ block: 'center' }));
 }
 
 function paint(host, app, tab = '动态', selected, route = {}) {
@@ -304,8 +306,8 @@ function paint(host, app, tab = '动态', selected, route = {}) {
   }));
   wrap.append(negoStrip);
   const tabs = el('nav.media-tabs', { 'aria-label': '社媒栏目' });
-  for (const [key, label] of [['动态', '动态'], ['交易流言', '交易流言'], ['球市', '球市'], ['谈判', '降薪谈判'], ['draft-intel', '选秀风向']]) {
-    const btn = el(key === 'draft-intel' ? 'button.soc-intel-tab' : 'button', {
+  for (const [key, label] of [['动态', '动态'], ['交易流言', '交易流言'], ['球市', '球市'], ['谈判', '降薪谈判'], ['draft-intel', '选秀风向'], ['game-recaps', '比赛战报']]) {
+    const btn = el('button', {
       type: 'button', 'aria-pressed': String(tab === key),
       onclick: () => paint(host, app, key, selectedId, route),
     });
@@ -329,6 +331,18 @@ function paint(host, app, tab = '动态', selected, route = {}) {
   if (tab === 'draft-intel') {
     wrap.append(draftIntelPanel(run, route.year, (year) => paint(host, app, tab, selectedId, { ...route, year })));
     host.append(wrap);
+    return;
+  }
+
+  if (tab === 'game-recaps') {
+    const { node, target } = gameRecapsPanel(run, gameRecaps(run), route.recapId);
+    wrap.append(node);
+    host.append(wrap);
+    if (target) requestAnimationFrame(() => {
+      if (!target.isConnected) return;
+      target.querySelector('summary')?.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start' });
+    });
     return;
   }
 
@@ -418,6 +432,11 @@ function paint(host, app, tab = '动态', selected, route = {}) {
 
   const pulse = recentPulse(run);
   if (pulse) mainCol.append(pulse);
+
+  const latestRecap = gameRecaps(run)[0];
+  if (latestRecap) mainCol.append(recapTeaser(run, latestRecap, () => {
+    paint(host, app, 'game-recaps', selectedId, { ...route, recapId: latestRecap.id });
+  }));
 
   const feedSec = el('section.soc-sec');
   feedSec.append(sectionTitle('最新动态', '你发出的帖子、赛季结算和官方回应都收在这里。'));

@@ -82,9 +82,7 @@
     letter-spacing: .06em;
     white-space: nowrap;
   }
-  #screen-social .media-tabs button:nth-child(3)::before { display: none; }
-  #screen-social .media-tabs .soc-intel-tab { grid-column: 1 / -1; }
-  #screen-social .media-tabs .soc-intel-tab::before { display: none; }
+  #screen-social .media-tabs button:nth-child(odd)::before { display: none; }
   #screen-social .media-tabs button:nth-child(n+3) { border-top: 1px solid rgba(16, 38, 43, .18); }
   #screen-social .soc-nego-strip { padding: 9px 10px; gap: 8px; }
   #screen-social .soc-nego-strip p { font-size: 12px; }

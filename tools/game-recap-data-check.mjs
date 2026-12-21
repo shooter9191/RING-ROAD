@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { gameNews } from '../js/sim/news.js';
+import { gameRecapOf, gameRecaps, recordGameRecap, recapTeamTotals } from '../js/sim/game-recaps.js';
+
+const run = { team: { city: '测试', name: '队' }, social: { followers: 8300, posts: 2, feed: Array.from({ length: 20 }, (_, i) => ({ id: 'manual-' + i })) } };
+const original = structuredClone(run);
+assert.deepEqual(gameRecaps(run), []);
+assert.equal(gameRecapOf(run, 'missing'), null);
+assert.deepEqual(run, original, '旧档读报告不能重写存档');
+
+const entry = { seasonNo: 3, playoff: true, oppName: '火箭', us: 101, them: 100, win: true, home: true,
+  top: { cn: '不是投手', pts: 47, reb: 7, ast: 7 }, quarters: [{ us: 25, them: 26 }, { us: 25, them: 25 }, { us: 25, them: 25 }, { us: 26, them: 24 }] };
+const game = { score: { us: 101, them: 100 }, lastAttempt: { q: 4, clock: 0.5, kind: 'make', side: 'us', by: 'a', pts: 2, score: { us: 101, them: 100 } },
+  rosters: { us: [{ id: 'a', cn: '真实投手' }, { id: 'b', cn: '不是投手' }], them: [{ id: 'x', cn: '对手甲' }] },
+  box: { a: { pts: 12, orb: 1, drb: 3, ast: 4, fgm: 5, fga: 13 }, b: { pts: 47, orb: 2, drb: 5, ast: 7, fgm: 17, fga: 28 }, x: { pts: 19, orb: 1, drb: 2, fgm: 8, fga: 17 } } };
+const freeze = (v) => { if (v && typeof v === 'object') { Object.values(v).forEach(freeze); Object.freeze(v); } return v; };
+freeze(entry);
+freeze(game);
+const proof = freeze({ planImpact: { planId: 'pack-paint', oppTpa: 18, oppTpm: 4 }, tacticLedger: { off: { fast: { poss: 12, pts: 16 } } } });
+const recap = recordGameRecap(run, '3:p:1:1', entry, game, proof);
+assert.equal(recap.id, '3:p:1:1');
+assert.match(recap.title, /真实投手.*绝杀.*101-100/);
+assert.ok(!recap.title.includes('不是投手'));
+assert.deepEqual(recap.quarters, entry.quarters);
+assert.notEqual(recap.quarters, entry.quarters);
+assert.equal(recap.players.us.find(p => p.id === 'a').reb, 4);
+assert.ok(!('stl' in recap.players.them[0]));
+assert.equal(recap.moments[0].clock, 0.5);
+assert.deepEqual(recap.planImpact, proof.planImpact);
+assert.notEqual(recap.planImpact, proof.planImpact);
+assert.deepEqual(recapTeamTotals(game).us, { pts: 59, reb: 11, ast: 11, fgm: 22, fga: 41 });
+assert.equal(recordGameRecap(run, '3:p:1:1', { ...entry, us: 150 }, game), recap);
+assert.equal(gameRecaps(run).length, 1);
+assert.deepEqual(gameRecapOf(JSON.parse(JSON.stringify(run)), recap.id), recap);
+assert.deepEqual(run.social, original.social, '自动战报不占发帖次数、不涨粉、不挤普通动态');
+
+const seeminglyClose = { ...game, lastAttempt: { ...game.lastAttempt, pts: 2, score: { us: 101, them: 98 } } };
+assert.doesNotMatch(recordGameRecap(run, 'nondecisive', { ...entry, them: 98, buzzer: true }, seeminglyClose).title, /绝杀/);
+const opponentWinner = { ...game, score: { us: 99, them: 101 }, lastAttempt: { ...game.lastAttempt, side: 'them', by: 'x', pts: 3, score: { us: 99, them: 101 } } };
+assert.match(recordGameRecap(run, 'opp-wins', { ...entry, us: 99, them: 101, win: false }, opponentWinner).title, /对手甲.*绝杀.*99-101/);
+const collapse = { ...entry, us: 90, them: 95, win: false, top: null, quarters: [{us: 25, them: 25}, {us: 30, them: 20}, {us: 25, them: 25}, {us: 10, them: 25}] };
+assert.match(recordGameRecap(run, 'collapse', collapse, {}).title, /第四节 10-25.*90-95/);
+assert.match(recordGameRecap(run, 'comeback', { ...entry, deficit: 14 }, {}).title, /节间曾落后 14 分.*101-100/);
+assert.match(recordGameRecap(run, 'fifty', { ...entry, top: { cn: '高分手', pts: 52 } }, {}).title, /高分手 得 52 分.*101-100/);
+assert.match(recordGameRecap(run, 'triple', { ...entry, tripleDouble: { cn: '全能手', pts: 21, reb: 13, ast: 12 } }, {}).title, /21 分 13 篮板 12 助攻.*101-100/);
+assert.match(recordGameRecap(run, 'losing-streak', { ...entry, us: 80, them: 93, win: false, streak: -3 }, {}).title, /3 连败.*80-93/);
+const oldStreak = { almanac: { streak: -4 } };
+assert.doesNotMatch(recordGameRecap(oldStreak, 'quick-playoff', { playoff: true, us: 79, them: 80, win: false }, {}).title, /连败/);
+assert.match(recordGameRecap(run, 'ordinary-winning', { ...entry, top: { cn: '普通赛最佳', pts: 22 } }, {}).title, /101-100.*普通赛最佳 得 22 分/);
+assert.match(recordGameRecap(run, 'tie', { us: 80, them: 80 }, {}).title, /80-80 战平/);
+const simGame = { ...game, highlightEvents: [{ kind: 'make', sig: '花式传球', side: 'us', by: 'b', pts: 3, q: 2, clock: 345 }, { kind: 'miss', sig: '未进', side: 'us', by: 'b', pts: 0, q: 2, clock: 400 }] };
+const simRecap = recordGameRecap(run, 'sim', entry, simGame);
+assert.equal(simRecap.moments.length, 2);
+assert.match(simRecap.moments[1].text, /招牌回合「花式传球」.*不是投手 命中 3 分/);
+const simple = recordGameRecap(run, 'missing', { us: 79, them: 80, win: false }, {});
+assert.match(simple.title, /79-80/);
+assert.doesNotMatch(simple.title, /全场最佳|第 .*节|绝杀/);
+assert.deepEqual(simple.quarters, []);
+assert.deepEqual(simple.players, { us: [], them: [] });
+assert.deepEqual(simple.moments, []);
+assert.equal(simple.planImpact, null);
+assert.equal(simple.tacticLedger, null);
+assert.equal(recordGameRecap(run, 'invalid', { us: 79 }, {}), null);
+assert.match(gameNews(run, { us: 90, them: 80, win: true, home: true }).lead, /90-80/);
+for (let i = 0; i < 40; i++) recordGameRecap(run, 'new-' + i, { us: 49, them: 50, win: false }, {});
+assert.equal(gameRecaps(run).length, 20);
+assert.equal(gameRecaps(run)[0].id, 'new-39');
+assert.equal(gameRecaps(run).at(-1).id, 'new-20');
+assert.deepEqual(run.social, original.social);
+console.log('✓ 战报数据：严格绝杀、实际分节／数据、缺字段省略、重复防护和独立 20 场上限');

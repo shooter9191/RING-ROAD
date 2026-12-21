@@ -2,7 +2,8 @@ import { accumulateBox, accumulateTeam, finalizeRegular } from '../state.js';
 import { recordMatchup, rollInjury, tickInjuries } from '../dynasty.js';
 import { winner } from './engine.js';
 import { goalFeedback } from './season-goals.js';
-import { recordAlmanacGame } from './almanac.js';
+import { almanacGameEntry, recordAlmanacGame } from './almanac.js';
+import { recordGameRecap } from './game-recaps.js';
 import { consumeGameBuffs } from './social.js';
 import { tacticLedgerOf } from './tactic-ledger.js';
 
@@ -34,8 +35,21 @@ export function planImpactText(impact) {
   return '';
 }
 
+function playoffRecapId(run, info) {
+  if (!Number.isInteger(info?.roundIndex) || !Number.isInteger(info?.gameNo) || info.gameNo < 1) return null;
+  return `s${run.seasonNo || 1}-p${info.roundIndex + 1}-g${info.gameNo}`;
+}
+
+/** 季后赛对阵页快速模拟已有独立结算；只在这里保存同一场报告，不给第二次赛后效果。 */
+export function recordPlayoffRecap(run, game, info, won) {
+  const id = playoffRecapId(run, info);
+  if (!id) return null;
+  const entry = almanacGameEntry(run, game, info, { won, playoff: true, oppName: game.oppName });
+  return recordGameRecap(run, id, entry, game, { planImpact: planImpactOf(game), tacticLedger: tacticLedgerOf(game) });
+}
+
 // 临场、托管共用同一本账。季后赛的交手记录和晋级仍由对阵树处理。
-export function settleGame(run, game, fixture) {
+export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   const { season } = run;
   const playoff = !!fixture.playoff;
   if (!playoff && (fixture.result || fixture !== season.games[season.idx])) return null;
@@ -63,16 +77,20 @@ export function settleGame(run, game, fixture) {
   accumulateTeam(run, us, them);
   const injuries = tickInjuries(run);
   const hurt = rollInjury(run, (game.seed ^ (us * 31 + them * 17)) >>> 0, playoff);
-  const summary = { ...injuries, hurt, feedback: '' };
+  const summary = { ...injuries, hurt, feedback: '', recapId: null };
+  const evidence = { planImpact: run.lastPlanImpact, tacticLedger: run.lastTacticLedger };
   if (playoff) {
-    recordAlmanacGame(run, game, fixture, { won, playoff: true, oppName: game.oppName });
+    const entry = recordAlmanacGame(run, game, fixture, { won, playoff: true, oppName: game.oppName });
+    const id = playoffRecapId(run, playoffInfo);
+    if (id) summary.recapId = recordGameRecap(run, id, { ...entry, streak: run.almanac?.streak }, game, evidence)?.id || null;
     return summary;
   }
 
   if (hurt) fixture.injuryNote = `${hurt.cn} 伤停 ${hurt.injury} 场`;
   recordMatchup(run, fixture.oppId, fixture.oppName, won);
   fixture.result = { us, them, win: won, quarters: game.quarters };
-  recordAlmanacGame(run, game, fixture, { won, oppName: fixture.oppName });
+  const entry = recordAlmanacGame(run, game, fixture, { won, oppName: fixture.oppName });
+  summary.recapId = recordGameRecap(run, `s${run.seasonNo || 1}-r${season.idx + 1}`, { ...entry, streak: run.almanac?.streak }, game, evidence)?.id || null;
   season.record[won ? 'w' : 'l']++;
   season.idx++;
   if (season.idx >= season.games.length) finalizeRegular(run);

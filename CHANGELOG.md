@@ -2,6 +2,13 @@
 
 > **写给后续更新者**：每次改动都在下面加一节；同时到 `js/data/changelog.js` 的 `UPDATES` 顶部加一条记录，并同步更新版本号（`js/data/version.js` 的 `APP_VERSION`、`package.json` 的 `version`）。版本规则：第一条从 `0.1.0` 起；大改（新玩法 / 新模式、长期新系统、画面或引擎大换代、重大规则或内容包）升第二位并清零第三位，其余新功能、页面、动画、数值调整和修复只升第三位。拿不准按小改算。提交前跑 `npm test` 和 `npm run build`，`npm test` 会检查版本连续性和三处同步。完整规则见 `AGENTS.md`「更新日志与版本号」。
 
+## 2026-12-22 社媒自动赛后战报（v0.29.14）
+
+- 合并 Dot 分支 feat-social-game-recaps（PR #29，基于 v0.29.12）并同步 v0.29.13 暮年卡修复，登记 v0.29.14。赛后页先看全局（比分/分节/两队总计/全场最佳），「看完整战报」直达社媒战报并展开；全员数据移入战报证据。
+- 每场正式比赛结算后自动生成战报，独立存 `run.gameRecaps` 只留最近 20 场，与手动动态 feed 分开计数，不占发帖次数、不涨粉；常规赛与季后赛（含快模拟）各生成一条且按 ID 去重，快进/快模拟不弹窗，表演赛不记。
+- 头条（news.js `recapLead`）只读年鉴 entry 与 box/tactic-ledger 实际记录：绝杀判定要求终场比分吻合、时钟 ≤3 秒且得分后反超；不把分节分差冒充攻势，不编因果，缺字段不显示对应证据。未改引擎数值/概率/随机序列，未手改 players.js，未动 wrangler.toml/排行榜密钥。
+- 回归：tools/game-recap-data-check.mjs、game-recap-settlement-check.mjs、game-recap-ui-check.mjs 纳入 npm test；tools/postgame-recap-parity.mjs 为 120 场同种子手动对照工具。
+
 ## 2026-12-22 暮年卡年龄与盲选池修复（v0.29.13）
 
 - 新增时期感知入队赋龄 `entryAgeOf`（js/sim/market.js）：暮年推演卡入队 30–33 岁（与交易市场 `veteranAgeOf` 同口径，不用卡面 35–40 岁）、新秀卡用卡面年龄夹 18–24、经典/手写无 kind 卡保持 `youngAgeOf` 原样（不跟 `marketAgeOf` 抬 85+ 经典卡，衰退/退役节奏不变）。盲选入队（state.pickCard）、种子合同（dynasty.seedContracts）、自由市场新登场（dynasty freshPicks）、大球市球星（social.marketStarFreeAgents）四处改用新 helper；交易成交与买断原本走 `marketAgeOf` 已是老将口径，交易页年龄显示兜底同步改 `entryAgeOf`；虚拟新秀/自由球员（rookies.js）不动。赋龄不消耗随机数。

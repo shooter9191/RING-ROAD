@@ -21,8 +21,37 @@ function quarterLine(entry) {
   return `关键一节：第 ${best.i + 1} 节 ${best.q.us}-${best.q.them}`;
 }
 
+// 只在持久化战报用更严格的证据优先级，不改变旧动态的标签和发帖触发。
+function recapLead(entry, { team, opp, win, top, td, deficit, margin, decisiveName, scoringLeader }) {
+  const result = `${team} ${scoreLine(entry)} ${win ? '击败' : '不敌'}${opp}`;
+  if (entry.us === entry.them) return `${team} ${scoreLine(entry)} 战平${opp}`;
+  if (decisiveName) return `${decisiveName} 压哨绝杀，${result}`;
+  if (win && deficit >= 12) return `节间曾落后 ${deficit} 分，${result} 完成逆转`;
+  if (scoringLeader?.cn && scoringLeader.pts >= 50) return `${scoringLeader.cn} 得 ${scoringLeader.pts} 分，${result}`;
+  if (td?.cn && [td.pts, td.reb, td.ast].every(Number.isFinite)) {
+    return `${td.cn} 交出 ${td.pts} 分 ${td.reb} 篮板 ${td.ast} 助攻，${result}`;
+  }
+  const streak = entry.streak;
+  if ((win && streak >= 3) || (!win && streak <= -3)) return `${Math.abs(streak)} 连${win ? '胜' : '败'}，${result}`;
+  const qs = entry.quarters || [];
+  // 优先报末节确实发生的一波；其余异常分节取分差最大的一节。
+  const swing = (q) => q && Math.abs(q.us - q.them) >= 12 && (q.us > q.them) === win;
+  let index = swing(qs[3]) ? 3 : -1;
+  if (index < 0) {
+    for (let i = 0; i < qs.length; i++) {
+      if (swing(qs[i]) && (index < 0 || Math.abs(qs[i].us - qs[i].them) > Math.abs(qs[index].us - qs[index].them))) index = i;
+    }
+  }
+  if (index >= 0) {
+    const name = ['第一节', '第二节', '第三节', '第四节'][index] || `第 ${index - 3} 个加时`;
+    return `${name} ${scoreLine(qs[index])}，${result}`;
+  }
+  if (margin >= 20) return `${win ? '净胜' : '净负'} ${margin} 分，${result}`;
+  return top?.cn && Number.isFinite(top.pts) ? `${result}；全场最佳 ${top.cn} 得 ${top.pts} 分` : result;
+}
+
 /** 一场比赛的头条、简讯与号外候选。entry 结构与年鉴 gameLog 一致。 */
-export function gameNews(run, entry) {
+export function gameNews(run, entry, options = {}) {
   if (!entry) return null;
   const team = teamName(run);
   const opp = entry.oppName || '对手';
@@ -66,6 +95,8 @@ export function gameNews(run, entry) {
   } else {
     lead = `${entry.home ? '主场' : '客场'}${win ? '拿下' : '不敌'}${opp}，${team} ${scoreLine(entry)}`;
   }
+
+  if (options.recap) lead = recapLead(entry, { team, opp, win, top, td, deficit, margin, ...options });
 
   if (top) {
     briefs.push(`全场最佳：${top.cn} ${top.pts} 分 ${top.reb} 篮板 ${top.ast} 助攻`);
