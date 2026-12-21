@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
-import { newRun, simulateStandings } from '../js/state.js';
+import { newRun, simulateStandings, autoLineup, oppSeed } from '../js/state.js';
 import { initLeague, seedContracts, runOffseason, startNextSeason, activePool, signPlayer, release } from '../js/dynasty.js';
 import { ALL_PLAYERS, editionsOf, personIdOf } from '../js/data/player-editions.js';
+import { findTeam, seasonTeams } from '../js/data/teams.js';
+import { makeOpponent } from '../js/sim/engine.js';
+import { quickSim } from '../js/screens/season.js';
 import { EDITION_HISTORY } from '../js/data/edition-history.js';
 import { ensureLeagueRosters, evaluateTrade, executeTrade } from '../js/sim/trade-market.js';
 import { advanceDraft } from '../js/sim/draft-assets.js';
@@ -42,6 +45,23 @@ assert.equal(allVersions[0][1].age, pick.age);
 assert.equal(allVersions[0][1].contract, 3);
 assert.ok(!activePool(saved).some(p => personIdOf(p) === person), 'owned editions do not spawn via opponent fallback');
 assert.ok(activePool(saved, recorded.owner).some(p => p.id === pick.id), 'drafted team can see its own roster entrant');
+// 真实选择记录跨季后必须能在对方技术统计里找到，而不只是归属名单。
+const matchup = structuredClone(saved);
+matchup.roster = ALL_PLAYERS.filter(p => p.id === personIdOf(p) && personIdOf(p) !== person)
+  .slice(0, 8).map(p => ({ ...p, price: 6 }));
+autoLineup(matchup);
+const fixtureGame = matchup.season.games[0];
+const ownedTeam = findTeam(recorded.owner);
+Object.assign(fixtureGame, { oppId: ownedTeam.id, oppName: ownedTeam.name });
+const played = quickSim(matchup, ownedTeam, fixtureGame).g;
+const opponentRookie = played.rosters.them.find(p => p.sourceId === pick.id);
+assert.ok(opponentRookie, '实际选中后已在持有球队比赛名单竞争到板凳位置');
+assert.ok(played.box[opponentRookie.id].sec > 0, '赛后技术统计有实际上场时间');
+for (const team of seasonTeams(saved).filter(t => t.id !== recorded.owner)) {
+  for (const idx of [0, 5]) assert.ok(!makeOpponent(team, activePool(saved, team.id), oppSeed(saved, idx))
+    .players.some(p => p.personId === person), '不复制到其他球队');
+}
+console.log(`✓ AI 选中 ${pick.cn}，读档后下季对阵 ${ownedTeam.name} 实际上场 ${(played.box[opponentRookie.id].sec / 60).toFixed(2)} 分钟`);
 const first = allVersions[0][1];
 saved.season.standings = simulateStandings(saved);
 runOffseason(saved);
