@@ -14,7 +14,7 @@ import {
   playerTradeValue, pickTradeValue, marketAgeOf, youngAgeOf, recommendedSlot, TRADE_LIMIT,
 } from '../sim/market.js';
 import {
-  buildOffers, offerPlayers, offerPicks, applyRumorDiscount, evaluateTrade, executeTrade,
+  buildOffers, offerPlayers, offerPicks, applyRumorDiscount, evaluateTrade, executeTrade, tradeLineupPreview,
   ensureLeagueRosters, ownedPicks, marketTeam,
 } from '../sim/trade-market.js';
 import { recommendTrades } from '../sim/trade-assistant.js';
@@ -145,6 +145,39 @@ function needsPanel(run) {
 
 export function acceptOffer(run, o) {
   return executeTrade(run, { teamId: o.fromId, outIds: o.giveIds || [], inIds: o.getIds || [], outPickIds: o.givePickIds || [], inPickIds: o.getPickIds || [] });
+}
+
+function lineupPreviewPanel(preview, picksOnly) {
+  const { before, after } = preview;
+  const panel = el('section.tr-lineup-preview', { 'aria-label': '成交预演' });
+  panel.append(sectionTitle('成交预演', picksOnly
+    ? '只换选秀签，名单不变。成交时仍会按原规则自动排首发。'
+    : '按成交后自动排阵估算；临场换人和伤病另算。'));
+  const lineup = el('table.tr-preview-lineup', { 'aria-label': '首发对比' });
+  const header = el('thead', {}, el('tr', {}, ['位置', '当前首发', '预计首发']
+    .map((text) => el('th', { scope: 'col', text }))));
+  const body = el('tbody');
+  for (const [i, slot] of after.slots.entries()) {
+    const cell = (s) => {
+      const td = el('td', { text: s.player ? playerName(s.player) : '空缺' });
+      if (!s.player || s.fit < 0.9) td.append(el('small', { text: s.player ? ' · 错位' : ' · 需补位' }));
+      return td;
+    };
+    body.append(el('tr', {}, [el('th', { scope: 'row', text: POS_CN[slot.slot] }), cell(before.slots[i]), cell(slot)]));
+  }
+  lineup.append(header, body);
+  panel.append(lineup);
+  const needs = (side) => side.needs.length ? side.needs.map((pos) => POS_CN[pos]).join('、') : '无';
+  const cap = (side) => `${side.cap < 0 ? '超帽 ' : '余 '}$${money(Math.abs(side.cap))}M`;
+  const change = (label, lhs, rhs) => el('p.tr-eval-hint', { text: `${label}：${lhs} → ${rhs}` });
+  panel.append(
+    change('首发缺口', needs(before), needs(after)),
+    change('体系生效', `${before.gate.pct}%`, `${after.gate.pct}%`),
+    el('p.tr-eval-hint', { text: `当前体系门槛：${after.gate.text}` }),
+    change('纸面实力', before.overall.toFixed(1), after.overall.toFixed(1)),
+    change('工资帽空间', cap(before), cap(after)),
+  );
+  return panel;
 }
 
 export function tradeWorkspace(run, onChange) {
@@ -408,6 +441,9 @@ export function tradeWorkspace(run, onChange) {
         for (const reason of ev.reasons) ul.append(el('span', { text: reason }));
         evBox.append(ul);
       }
+      const preview = tradeLineupPreview(run, ev);
+      if (preview) evBox.append(lineupPreviewPanel(preview, !ev.inPlayers.length && !ev.outPlayers.length));
+      else evBox.append(el('p.tr-eval-hint', { text: '报价满足成交条件后，会在这里显示预计首发和体系变化。' }));
       const submit = el('button.btn.btn-primary.btn-xl', { text: ev.ok && ev.accepted ? `提交报价 · 成交后还剩 ${Math.max(0, tradesLeft(run) - 1)} 笔` : ev.accepted ? '薪资或名单不符' : '对方不会接受' });
       submit.disabled = !(ev.ok && ev.accepted);
       submit.onclick = () => {
