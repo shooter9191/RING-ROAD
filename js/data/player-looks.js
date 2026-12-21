@@ -91,6 +91,14 @@ export function appearanceId(p) {
   return p.personId || p.id;
 }
 
+function shotStyle(pos, r = {}, h, build) {
+  if (r.phys >= 93 && build >= 1.02) return 'power';
+  if ((pos === 'PG' || pos === 'SG') && r.off >= 88) return 'quick';
+  if (h >= 2.08 && r.off >= 88) return 'highRelease';
+  if (r.clutch >= 96) return 'fadeaway';
+  return 'normal';
+}
+
 export function lookOf(p) {
   // 场上名单里的球员只带 id 和中文名，英文名 / 年代要回原始资料里查。
   // 不查的话，明星的手写长相（乔丹的光头、罗德曼的彩发、贾巴尔的护目镜）一个都用不上，
@@ -141,7 +149,7 @@ export function lookOf(p) {
     skin: face?.skin ?? (star ? star.skin : (SKIN_BY_ID[id] ?? n % 6)),
     hair: face?.hair || hair,
     accessory,
-    signature: star ? star.signature : 'normal',
+    signature: star?.signature ?? shotStyle(p.pos, p.r || src?.r, h, build),
     heightScale: Math.max(0.86, Math.min(1.18, 0.9 + (h - 1.85) * 0.55)),
     widthScale: Math.max(0.85, Math.min(1.18, 0.88 + build * 0.22)),
     style,
