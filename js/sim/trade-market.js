@@ -2,7 +2,7 @@
 import { rng, shuffle } from '../ui/dom.js';
 import { ALL_PLAYERS, personIdOf } from '../data/player-editions.js';
 import { seasonTeams } from '../data/teams.js';
-import { overallOf, salaryOf, lineupAssessment, positionsOf } from './ratings.js';
+import { overallOf, salaryOf, lineupAssessment, positionsOf, gateProgress, teamProfile } from './ratings.js';
 import {
   ensureTrades, tradesLeft, tradeLimitReached, spendTrade, playerTradeValue, pickTradeValue,
   marketAgeOf, youngAgeOf, TRADE_LIMIT,
@@ -241,11 +241,8 @@ export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds
   };
 }
 
-export function executeTrade(run, proposal) {
-  const check = evaluateTrade(run, proposal);
-  if (!check.ok || !check.accepted) return { ...check, done: false };
-  const { teamId, outIds = [], inIds = [], outPickIds = [], inPickIds = [] } = proposal;
-  const rosters = ensureLeagueRosters(run);
+// 预演与成交共用名单和长约价格；预演不拨选秀签、不占额度，也不触发球衣或图鉴。
+function tradeRoster(run, check) {
   const discount = tradeDiscount(run) || 0;
   const incoming = check.inPlayers.map((p) => {
     const price = Math.round(currentTradeSalary(p) * (1 - discount) * 10) / 10;
@@ -255,9 +252,32 @@ export function executeTrade(run, proposal) {
       peakOvr: overallOf(p.r), slotIndex: null, slot: p.pos, role: null,
     };
   });
+  const outSet = new Set(check.outPlayers.map((p) => p.id));
+  return { roster: [...run.roster.filter((p) => !outSet.has(p.id)), ...incoming], incoming };
+}
+
+export function tradeLineupPreview(run, evaluation) {
+  if (!evaluation?.ok || !evaluation.accepted) return null;
+  const summarize = (state) => {
+    const { slots, needs } = lineupAssessment(state);
+    return { slots, needs, gate: gateProgress(state), overall: teamProfile(state).overall, cap: state.cap };
+  };
+  const current = { ...run, lineup: run.lineup || { starters: [], bench: [] } };
+  const after = { ...current, roster: tradeRoster(run, evaluation).roster };
+  // 两者只改顶层字段；当前阵容与其余深层状态仍保持原样。
+  refreshLineup(after);
+  recomputeCap(after);
+  return { before: summarize(current), after: summarize(after) };
+}
+
+export function executeTrade(run, proposal) {
+  const check = evaluateTrade(run, proposal);
+  if (!check.ok || !check.accepted) return { ...check, done: false };
+  const { teamId, outIds = [], inIds = [], outPickIds = [], inPickIds = [] } = proposal;
+  const rosters = ensureLeagueRosters(run);
+  const { roster, incoming } = tradeRoster(run, check);
   for (const p of check.outPlayers) maybeRetireJersey(run, p);
-  const outSet = new Set(outIds);
-  run.roster = [...run.roster.filter((p) => !outSet.has(p.id)), ...incoming];
+  run.roster = roster;
   // 送走的人去对方名单；换出去过的人以后不会再凭空复制出来。
   const inSet = new Set(inIds);
   rosters[teamId] = [

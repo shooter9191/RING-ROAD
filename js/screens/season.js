@@ -17,7 +17,7 @@ import { attackRoleOf } from '../sim/roles.js';
 import {
   DYNASTY_MAX_SEASONS, activePool, prepareGameLineup, rivalOf,
 } from '../dynasty.js';
-import { runKind, runLabel } from '../data/challenges.js';
+import { isRankedRun, runKind, runLabel } from '../data/challenges.js';
 import { marketSummary, fmtFans } from '../sim/social.js';
 import { playerName } from '../data/player-editions.js';
 import { showHighlights } from '../ui/highlight.js';
@@ -309,6 +309,57 @@ function nextCard(run, profile, game, host, app, idx) {
   actions.append(play, sim);
   card.append(actions);
 
+  if (isRankedRun(run)) {
+    const batchActions = el('div.ng-actions');
+    const advance = el('button.btn.btn-outline', {
+      text: fastForwardTarget(run) < run.season.games.length ? '模拟到交易窗口' : '模拟到常规赛结束',
+      disabled: hurt.length > 0,
+    });
+    advance.onclick = () => {
+      if (advance.disabled) return;
+      advance.disabled = true;
+      const result = fastForwardSeason(run, game);
+      if (result.stop === 'goal') {
+        advance.disabled = false;
+        toast('先从顶部选一个赛季目标');
+        document.querySelector('.se-goal')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      if (result.stop === 'story' && !result.played) {
+        advance.disabled = false;
+        toast('先处理上面的支线抉择');
+        document.querySelector('.story')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      if (result.stop === 'stale') return;
+      if (result.stop === 'unavailable' && !result.played) {
+        advance.disabled = false;
+        toast('赛程暂时无法继续', 'bad');
+        return;
+      }
+      if (result.played) {
+        const stopText = {
+          trade: '交易窗口已开启',
+          story: '有支线抉择待处理',
+          injury: result.injury || '有伤病待处理',
+          finished: '常规赛已结束',
+          save: '保存失败，快进已暂停',
+          unavailable: '赛程暂时无法继续',
+        }[result.stop];
+        afterGame(run, host, app);
+        toast(`已模拟 ${result.played} 场 · ${result.wins} 胜 ${result.losses} 负${stopText ? ' · ' + stopText : ''}`,
+          result.stop === 'save' || result.stop === 'injury' ? 'bad' : '');
+        return;
+      }
+      if (result.stop === 'injury') toast('先用单场比赛处理伤停');
+    };
+    batchActions.append(advance);
+    card.append(batchActions, el('p.ng-note', {
+      text: hurt.length ? '有伤兵时暂停快进。请决定带伤上或休养，再单场开赛。'
+        : '逐场记账并保存，不播集锦。新伤、支线抉择和交易窗口都会提前暂停。',
+    }));
+  }
+
   // 交易窗口：还没开的时候先预告一句
   if (run.season.idx === 4 && !tradeLimitReached(run)) {
     card.append(el('p.ng-note.ng-trade-soon', { text: '打完这一场，赛季中交易窗口就会开启。' }));
@@ -414,6 +465,53 @@ function quickSim(run, team, game) {
   const w = winner(g);
   const { feedback } = settleGame(run, g, game);
   return { g, feedback, text: `${w === 'us' ? '赢' : '输'}了 ${g.score.us}-${g.score.them} · vs ${g.oppName}` };
+}
+
+function fastForwardTarget(run) {
+  const { idx, games } = run.season;
+  // tradeAfter 随赛程保存；兼容没有这个标记的旧档。
+  const milestone = games.findIndex((game) => game.tradeAfter);
+  const tradeWindow = milestone < 0 ? 5 : milestone + 1;
+  return idx < tradeWindow && tradeWindow < games.length && !tradeLimitReached(run) ? tradeWindow : games.length;
+}
+
+/** 下一个还没选过的支线抉择位置；快进不能替玩家跳过它。 */
+function nextStoryStop(run) {
+  const idx = run.season.idx;
+  const logged = new Set((run.storyLog || []).map((x) => x.key));
+  return STORY_GAMES.find((g) => g > idx && !logged.has(`${run.seasonNo || 1}:${g}`)) ?? Infinity;
+}
+
+/** 不播放集锦，不越过伤病、支线抉择、首次开放的交易窗口或季末。 */
+export function fastForwardSeason(run, start = run?.season?.games?.[run.season.idx]) {
+  const result = { played: 0, wins: 0, losses: 0, stop: 'unavailable' };
+  const { season } = run || {};
+  if (!season || run.phase !== 'season' || !isRankedRun(run)) return result;
+  const active = season.games[season.idx];
+  if (!active || active !== start || active.result) return { ...result, stop: 'stale' };
+  if (!goalProgress(season)) return { ...result, stop: 'goal' };
+  if (run.storyPending) return { ...result, stop: 'story' };
+  if ((run.roster || []).some((p) => p.injury > 0)) return { ...result, stop: 'injury' };
+
+  const storyStop = nextStoryStop(run);
+  const target = Math.min(fastForwardTarget(run), storyStop);
+  while (run.phase === 'season' && season.idx < target) {
+    const fixture = season.games[season.idx];
+    const opponent = fixture && findTeam(fixture.oppId);
+    if (!opponent) return result;
+    const { g } = quickSim(run, opponent, fixture);
+    if (!g) return result;
+    result.played++;
+    if (fixture.result.win) result.wins++;
+    else result.losses++;
+    if (!saveState(run)) return { ...result, stop: 'save' };
+    if (run.phase !== 'season') return { ...result, stop: 'finished' };
+    if (fixture.injuryNote) return { ...result, stop: 'injury', injury: fixture.injuryNote };
+  }
+  if (season.idx === storyStop && season.idx < fastForwardTarget(run)) {
+    return { ...result, stop: 'story' };
+  }
+  return { ...result, stop: target < season.games.length ? 'trade' : 'finished' };
 }
 
 function afterGame(run, host, app) {
