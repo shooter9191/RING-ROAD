@@ -111,7 +111,7 @@ export function recapTeaser(run, recap, onClick) {
   ]);
 }
 
-export function gameRecapsPanel(run, records, recapId) {
+export function gameRecapsPanel(run, records, recapId, { openIds, statLinksFor } = {}) {
   const panel = el('section.soc-game-recaps', { 'aria-label': '比赛战报' }, [
     el('h2', { text: '比赛战报' }),
     el('p', { text: '从最新一场翻起。展开战报，可看分节比分、关键回合和双方球员数据。' }),
@@ -124,8 +124,15 @@ export function gameRecapsPanel(run, records, recapId) {
   for (const recap of records) {
     const body = el('div.soc-recap-body');
     let filled = false;
-    const detail = el('details.soc-recap-card', { onToggle: () => {
-      if (detail.open && !filled) { filled = true; fillBody(body, run, recap); }
+    const populate = () => {
+      if (filled) return;
+      filled = true;
+      fillBody(body, run, recap);
+      const links = statLinksFor?.(recap);
+      if (links) body.append(links);
+    };
+    const detail = el('details.soc-recap-card', { 'data-recap-id': recap.id, onToggle: () => {
+      if (detail.open) populate();
     } }, [
       el('summary', {}, [
         el('span.soc-recap-summary-copy', {}, [
@@ -137,10 +144,9 @@ export function gameRecapsPanel(run, records, recapId) {
       ]),
       body,
     ]);
-    if (recap.id === recapId) {
-      target = detail;
-      filled = true;
-      fillBody(body, run, recap);
+    if (recap.id === recapId && !Array.isArray(openIds)) target = detail;
+    if (target === detail || openIds?.includes(recap.id)) {
+      populate();
       detail.open = true;
     }
     panel.append(detail);
