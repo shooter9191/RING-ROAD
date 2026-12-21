@@ -1556,7 +1556,7 @@ async function showFinal(c) {
   const paintBox = (side) => {
     box.innerHTML = '';
     const head2 = el('div.bs-row.bs-head');
-    for (const t of ['球员', '分', '板', '助', '投篮']) head2.append(el('span', { text: t }));
+    for (const t of ['球员', '分', '板', '助', '犯规', '投篮']) head2.append(el('span', { text: t }));
     box.append(head2);
     for (const { p, b } of boxRows(g, side)) {
       const row = el('div.bs-row');
@@ -1567,6 +1567,7 @@ async function showFinal(c) {
       row.append(el('span', { text: String(b.pts) }));
       row.append(el('span', { text: String(b.orb + b.drb) }));
       row.append(el('span', { text: String(b.ast) }));
+      row.append(el('span', { text: String(b.pf ?? 0) }));
       row.append(el('span', { text: `${b.fgm}/${b.fga}` }));
       box.append(row);
     }

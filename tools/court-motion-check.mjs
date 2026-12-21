@@ -148,6 +148,39 @@ for (const side of ['us', 'them']) {
 }
 console.log('✓ 招牌技事件、镜像出手、打板和飞身救球');
 
+// 同一出手点、同一防守阵型。用实际球场时钟采样，避免只检查参数表。
+function sampleShot(id, ft = false, sig = null) {
+  const { state, player, tick, shoot, update } = court();
+  const p = POOL.find(p => p.id === id);
+  update({ us: state.us.map(r => r.id === 'a1' ? { ...p, id: 'a1', personId: id } : r), them: state.them });
+  const r = player('a1');
+  shoot({ by: 'a1', side: 'us', made: true, pts: ft ? 1 : 3, ft, sig, endPeriod: true });
+  for (let i = 0; i < 400; i++) {
+    tick();
+    if (state.shot?.from) return { dur: r.shootDur, rise: state.shot.rise, hand: r.pose.handR[1] };
+  }
+  assert.fail(id + ' 出手超时');
+}
+{
+  const fast = sampleShot('p127'), heavy = sampleShot('p075');
+  assert.ok(fast.dur < heavy.dur && fast.rise > heavy.rise);
+  assert.equal(sampleShot('p127', false, '超远三分').dur, 840, '专属演出优先');
+  const barry = sampleShot('p008', true), curry = sampleShot('p127', true), shaq = sampleShot('p075', true);
+  assert.ok(curry.dur < shaq.dur && curry.rise > shaq.rise, '罚球速度和弧线分人');
+  assert.ok(barry.hand > -72 && curry.hand < -80 && shaq.hand < -80, '低手罚球仅用于巴里');
+  assert.ok(sampleShot('p008').hand < -80, '巴里普通出手仍是跳投');
+}
+for (const id of ['p127', 'p184']) {
+  const { state, player, tick, shoot, update } = court();
+  const p = POOL.find(p => p.id === id);
+  update({ us: state.us, them: state.them.map(r => r.id === 'b0' ? { ...p, id: 'b0', personId: id } : r) });
+  const blocker = player('b0');
+  shoot({ by: 'a1', side: 'us', made: false, blocked: true, blocker: blocker.id, pts: 2, endPeriod: true });
+  for (let i = 0; i < 400 && !state.loose; i++) tick();
+  assert.ok(state.loose && blocker.blockPalm, '普通盖帽使用本回合指定的封盖人');
+  assert.ok(Math.hypot(state.loose.x - blocker.blockPalm[0], state.loose.y - blocker.blockPalm[1]) < 1, '触球点对准手掌');
+}
+
 // 第三批：回合导演实际跑到落地。按球路、步幅和姿态检查，不能只有横幅。
 for (const id of ['p002','p048','p004','p026','p003','p051','p027','p077','p052',
   'p076','p130','p053','p106','p050','p078','p057','p054','p133']) {
