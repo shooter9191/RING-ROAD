@@ -7,7 +7,7 @@ import { kitThumbnail } from '../ui/kit-preview.js';
 import { retiredUniform } from '../data/uniforms.js';
 import { overallOf, teamProfile, posLabel } from '../sim/ratings.js';
 import { saveState, ROSTER_SIZE } from '../state.js';
-import { buildOffers, applyRumorDiscount, tradeCard, tradeWorkspace, acceptOffer } from './trade.js';
+import { buildOffers, applyRumorDiscount, tradeCard, tradeWorkspace, offerProposal, reviewTrade, leagueOffersDisclosure } from './trade.js';
 import { makeWalkOn } from '../data/rookies.js';
 import { bumpDex } from '../ui/dex.js';
 import { marketSummary } from '../sim/social.js';
@@ -690,20 +690,11 @@ function tradeStep(run, off, host, app) {
   for (const o of t.offers) {
     const { card, btn } = tradeCard(run, o);
     if (!card) continue;
-    btn.onclick = () => {
-      const res = acceptOffer(run, o);
-      if (!res.done) { toast(res.reasons[0] || '报价已失效', 'bad'); paint(host, app); return; }
-      saveState(run);
-      toast(`交易完成：${res.incoming.map((p) => p.cn).join('、')} 加入，还剩 ${tradesLeft(run)} 笔`, 'good');
-      paint(host, app);
-    };
+    btn.onclick = () => reviewTrade(run, offerProposal(o), () => paint(host, app));
     list.append(card);
   }
-  if (list.children.length) {
-    sec.append(el('h2.market-title', {}, ['联盟问价', el('small', { text: '按同一套估值出价' })]));
-    sec.append(list);
-  }
-  sec.append(tradeWorkspace(run, () => paint(host, app), app));
+  const market = leagueOffersDisclosure(list);
+  sec.append(tradeWorkspace(run, () => paint(host, app), app, { showOffers: market.show }), market.node);
   return sec;
 }
 

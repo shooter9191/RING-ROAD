@@ -26,6 +26,7 @@ import { STORIES, STORY_BY_ID, applyStoryEffect } from '../data/stories.js';
 import { playerFace } from '../ui/photo.js';
 import { latestGameNews, gameNews } from '../sim/news.js';
 import { tradesLeft, tradeLimitReached } from '../sim/market.js';
+import { regularRosterMissing, regularFreeAgents, regularFreeAgentPrice, signRegularFreeAgent, signRegularWalkOn } from '../sim/regular-free-agency.js';
 
 export function render(host, app) {
   const run = app.state;
@@ -54,13 +55,14 @@ function paint(host, app) {
       { label: '阵容', onClick: () => app.go('lineup') },
       { label: '数据', onClick: () => app.go('stats') },
       { label: '社媒', onClick: () => { saveState(run); app.go('social'); } },
-      tradeOpen ? { label: `交易 · 剩 ${tradesLeft(run)} 次`, onClick: () => app.go('trade') } : null,
+      tradeOpen ? { label: `发起交易 · 剩 ${tradesLeft(run)} 笔`, onClick: () => app.go('trade') } : null,
     ].filter(Boolean),
     onExit: () => { saveState(run); app.go('title'); },
   }));
 
   const profile = teamProfile(run);
   const wrap = el('div.season');
+  if (tradeOpen) wrap.append(tradeBanner(run, app));
   const goal = goalPanel(run, () => paint(host, app));
   if (goal) wrap.append(goal);
   const lastNews = latestGameNews(run);
@@ -71,12 +73,6 @@ function paint(host, app) {
   const idx = run.season.idx;
   const next = run.season.games[idx];
 
-  if (tradeOpen && !run.trades.announced) {
-    run.trades.announced = true;
-    saveState(run);
-    toast(`交易窗口开启：本季常规赛和休赛期合计还有 ${tradesLeft(run)} 笔额度`, 'good');
-  }
-  if (tradeOpen) left.append(tradeBanner(run, app));
   // 近 5 场状态条：连胜/连败一眼看出来
   const recent = run.season.games.slice(Math.max(0, idx - 5), idx).filter((g) => g.result);
   if (recent.length) {
@@ -89,6 +85,7 @@ function paint(host, app) {
   }
 
   if (next) {
+    if (regularRosterMissing(run)) left.append(regularFreeAgencyPanel(run, () => paint(host, app)));
     if (run.storyPending) left.append(storyCard(run, host, app));
     left.append(nextCard(run, profile, next, host, app, idx));
     const socialHint = seasonSocialHint(run, app);
@@ -106,6 +103,38 @@ function paint(host, app) {
   wrap.append(side);
   host.append(wrap);
   maybeFirstLossPrompt(run, app);
+}
+
+function regularFreeAgencyPanel(run, onChange) {
+  const section = el('section.tr-buyout', { 'aria-label': '赛季中自由市场补人' });
+  section.append(sectionTitle('自由市场 · 补齐名单', `还差 ${regularRosterMissing(run)} 人。补满 8 人前不能继续打常规赛。签约不占交易次数。`));
+  const row = el('div.buyout-row');
+  section.append(row);
+  const apply = (res) => {
+    if (!res.ok) { toast(res.msg, 'bad'); return; }
+    saveState(run);
+    toast('签约完成 · ' + run.roster.length + ' / 8 人', 'good');
+    onChange();
+  };
+  for (const p of regularFreeAgents(run)) {
+    const price = regularFreeAgentPrice(run, p);
+    const card = el('div.buyout-card');
+    card.append(el('b', { text: `${posLabel(p)} · ${playerName(p)}` }),
+      el('span.bo-meta', { text: `综合 ${p.overall} · ${p.age} 岁 · $${money(price)}M` }),
+      el('button.btn.btn-outline.btn-sm', {
+        text: `签下 ${playerName(p)}`, disabled: price > run.cap,
+        onclick: () => apply(signRegularFreeAgent(run, p.id)),
+      }));
+    row.append(card);
+  }
+  const fallback = el('div.walkon-box', {}, [el('b', { text: '也可签 $0 落选秀' })]);
+  const choices = el('div.wo-row');
+  for (const pos of ['PG', 'SG', 'SF', 'PF', 'C']) choices.append(el('button.btn.btn-outline.btn-sm', {
+    text: `${pos} · 落选秀`, onclick: () => apply(signRegularWalkOn(run, pos)),
+  }));
+  fallback.append(choices);
+  section.append(fallback);
+  return section;
 }
 
 const STORY_GAMES = [1, 4, 7];
@@ -306,6 +335,7 @@ function nextCard(run, profile, game, host, app, idx) {
       done();
     }
   };
+  if (regularRosterMissing(run)) { play.disabled = true; sim.disabled = true; }
   actions.append(play, sim);
   card.append(actions);
 
@@ -313,7 +343,7 @@ function nextCard(run, profile, game, host, app, idx) {
     const batchActions = el('div.ng-actions');
     const advance = el('button.btn.btn-outline', {
       text: fastForwardTarget(run) < run.season.games.length ? '模拟到交易窗口' : '模拟到常规赛结束',
-      disabled: hurt.length > 0,
+      disabled: hurt.length > 0 || regularRosterMissing(run) > 0,
     });
     advance.onclick = () => {
       if (advance.disabled) return;
@@ -361,8 +391,8 @@ function nextCard(run, profile, game, host, app, idx) {
   }
 
   // 交易窗口：还没开的时候先预告一句
-  if (run.season.idx === 4 && !tradeLimitReached(run)) {
-    card.append(el('p.ng-note.ng-trade-soon', { text: '打完这一场，赛季中交易窗口就会开启。' }));
+  if (run.season.idx < 5 && !tradeLimitReached(run)) {
+    card.append(el('p.ng-note.ng-trade-soon', { text: '交易窗口：打完第 5 场开放。' }));
   }
   return card;
 }
@@ -443,17 +473,18 @@ export function canTrade(run) {  if (!run || !run.season) return false;
 }
 
 function tradeBanner(run, app) {
-  const b = el('button.trade-banner');
-  const left = el('div.tb-left');
-  left.append(el('b', { text: '交易窗口开启中' }));
-  left.append(el('span', { text: `本季还剩 ${tradesLeft(run)} 笔额度，可自建多球员报价或接受联盟问价。先补首发最缺的位置。` }));
-  b.append(left);
-  b.append(el('span.tb-go', { text: '进入交易 →' }));
-  b.onclick = () => app.go('trade');
-  return b;
+  const band = el('section.trade-window-entry', { 'aria-label': '交易窗口已开启' });
+  const remaining = tradesLeft(run);
+  const copy = el('div');
+  copy.append(el('b', { text: `交易窗口已开启 · 剩 ${remaining} 笔` }),
+    el('small', { text: '自己选对手、球员和选秀签。' }));
+  const open = el('button.btn.btn-primary', { text: '发起交易', onclick: () => app.go('trade') });
+  band.append(copy, open);
+  return band;
 }
 
 function quickSim(run, team, game) {
+  if (regularRosterMissing(run)) return { g: null, text: '先去自由市场补齐 8 人' };
   const idx = run.season.idx;
   if (game.result || game !== run.season.games[idx]) return { g: null, text: '请按赛程顺序进行比赛' };
   prepareGameLineup(run);
@@ -489,6 +520,7 @@ export function fastForwardSeason(run, start = run?.season?.games?.[run.season.i
   if (!season || run.phase !== 'season' || !isRankedRun(run)) return result;
   const active = season.games[season.idx];
   if (!active || active !== start || active.result) return { ...result, stop: 'stale' };
+  if (regularRosterMissing(run)) return { ...result, stop: 'roster' };
   if (!goalProgress(season)) return { ...result, stop: 'goal' };
   if (run.storyPending) return { ...result, stop: 'story' };
   if ((run.roster || []).some((p) => p.injury > 0)) return { ...result, stop: 'injury' };
