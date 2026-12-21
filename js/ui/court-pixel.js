@@ -925,7 +925,7 @@ function targetPose(rec, now) {
   const ph = rec.phase || 0;
   const sw = rec.body ? rec.body.shoulderW : 12.5;
   if (rec.customPose) return rec.customPose;
-  if (rec.dive) return spec({
+  if (rec.dive && !rec.shooting) return spec({
     rot: rec.dir * rec.dive * Math.PI / 2, hipY: -48,
     handR: [5, -38], handL: [-12, -33], footL: [-10, -4], footR: [7, -6],
   });
@@ -949,7 +949,15 @@ function targetPose(rec, now) {
       const u = finishProgress(key, k, rec.dunk ? DUNK_RELEASE : rec.layup ? LAYUP_RELEASE : SHOT_RELEASE);
       const p = rec.dunk ? poseDunk(u, rec.dunkJump) : rec.layup ? poseLayup(u)
         : poseShoot(u, key === 'yao_spin' ? 'skyhook' : key, key === 'fadeaway');
-      return styleFinish(p, key, k);
+      styleFinish(p, key, k);
+      if (key === 'butler_hard' && rec.dive) {
+        // 扑地时伸手，起身时沿同一条弧线收球，保留投篮的持球标记。
+        const reach = spec({ hipY: -48, handR: [5, -26], handL: [-12, -24],
+          footL: [-10, -4], footR: [7, -6] });
+        reach.rot = rec.dir * Math.PI / 2;
+        return lerpPose(reach, p, 1 - rec.dive);
+      }
+      return p;
     }
     return ordinaryFinish(rec, k);
   }
@@ -1968,6 +1976,7 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
       const w = sp.leftHand || 0;
       rec.ball = [rec.x + (j.haR[0] + w * (j.haL[0] - j.haR[0]) - 1) * s0 * b.ws * dir * turn,
         rec.y + (j.haR[1] + w * (j.haL[1] - j.haR[1]) - 4) * s0 * b.hs];
+      if (sp.bounceDown) rec.ball[1] += (rec.y - 5 - rec.ball[1]) * sp.bounceDown;
     } else {
       rec.ball = [rec.x + sp.ball[0] * s0 * b.ws * dir, rec.y + sp.ball[1] * s0 * b.hs];
     }
@@ -1988,6 +1997,7 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
       rec.y - liftOff + s0 * (dir * b.ws * x * Math.sin(sp.rot) + b.hs * y * Math.cos(sp.rot)),
     ];
     rec.saveHand = hand(j.haR);
+    if (rec.shooting) rec.ball = rec.lastBall = rec.saveHand;
     rec.headTop = hand(j.head);
     rec.headTop[1] -= 12;
     return;
@@ -3845,11 +3855,11 @@ export function createPixelCourt(host, opts = {}) {
       if (t < 0) {
         if (shooter && shooter.ball) ball = { x: shooter.ball[0], y: shooter.ball[1], groundY: shooter.y };
         if (shot.lob) ball = passBall(shot.lob);
-        if (shot.scramble && shooter.dive) {
+        if (shot.scramble) {
           const k = (now - shooter.shootStart) / shooter.shootDur;
           const roll = smooth(0, 0.12, k);
           const grab = smooth(0.105, 0.16, k);
-          const [x, y] = shooter.saveHand;
+          const [x, y] = shooter.ball || shooter.lastBall;
           const bx = shot.scramble.x + (shot.origin[0] + shot.att * 83 - shot.scramble.x) * roll;
           const by = shot.scramble.y + (shooter.y - 5 - shot.scramble.y) * roll;
           ball = { x: bx + (x - bx) * grab, y: by + (y - by) * grab, groundY: shooter.y };
