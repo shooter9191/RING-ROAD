@@ -2,6 +2,13 @@
 
 > **写给后续更新者**：每次改动都在下面加一节；同时到 `js/data/changelog.js` 的 `UPDATES` 顶部加一条记录，并同步更新版本号（`js/data/version.js` 的 `APP_VERSION`、`package.json` 的 `version`）。版本规则：第一条从 `0.1.0` 起；大改（新玩法 / 新模式、长期新系统、画面或引擎大换代、重大规则或内容包）升第二位并清零第三位，其余新功能、页面、动画、数值调整和修复只升第三位。拿不准按小改算。提交前跑 `npm test` 和 `npm run build`，`npm test` 会检查版本连续性和三处同步。完整规则见 `AGENTS.md`「更新日志与版本号」。
 
+## 2026-12-22 选秀签位卡与手机报价摘要（v0.29.18）
+
+- 合并 Dot 草稿 PR #33（分支 feat-trade-pick-card-quote-bar，叠在 PR #31 分支 feat-trade-desk-roster 1d0a349 上、共同基线 v0.29.14）并同步 v0.29.15 赛程覆盖、v0.29.16 交易改动与 v0.29.17 对手轮换，登记 v0.29.18。只取 #33 相对 #31 头的独有 diff 落到最新 main，避免重复带入已合并的 #31；trade.js 与 arena-biz.css 在 #31 头与 main 上一致、零冲突，package.json 手工合并：保留 season-rotation-check，新增 trade-pick-card-check 与 trade-quote-bar-check。
+- 新增 `js/ui/trade-pick-card.js`：签位卡显示届次/轮次、原属队、当前持有人、原队本季战绩与排名（看原队不看玩家）、抽签状态；只读当前积分榜与已公开顺位，未揭晓顺位不泄露，次轮顺位待抽签揭晓完毕才显示。新增 `js/ui/trade-quote-bar.js`：手机（≤760px）交易桌底部 sticky 报价摘要，显示双方人/签数与报价状态（差交易值/待选裁员/工资帽差额/成交后待补人数/可成交未提交），「看报价」只聚焦原报价评估区，不新增提交入口。
+- 纯呈现层：不改签估值、乐透概率、成交规则与随机序列，不新增存档字段；未手改 players.js，未动 wrangler.toml/排行榜密钥。回归：tools/trade-pick-card-check.mjs 与 tools/trade-quote-bar-check.mjs 纳入 npm test。
+- 独立验收：npm test 与 npm run build 全绿，更新日志 136 条无跳号，真人新秀 336 届 103 届有真人、池外被挡 0 不变。构造样本断言签位卡排名看原队战绩（玩家第 1、原队垫底第 16 时显示原队 0 胜 10 负第 16/16），同种子乐透顺序与签估值（首轮 1.25/次轮 0.42）调用前后不变，展示层不改存档，旧存档 JSON 往返后签位卡一致；交易入口、筹码折叠、不等人数交易与成交预演检查共存通过。手机报价摘要为 CSS/DOM 断言验收（桌面隐藏、≤760px sticky 贴底、摘要可收缩换行、单按钮「看报价」无第二个提交入口），真机/真浏览器截图待验。
+
 ## 2026-12-22 AI 真人新秀进入比赛轮换（v0.29.17）
 
 - 合并 Dot 草稿 PR #32（分支 feat-ai-rookie-rotation，基于 v0.29.14）并同步 v0.29.15 赛程覆盖与 v0.29.16 交易改动，登记 v0.29.17；与 .15/.16 改动文件无重叠，零冲突。

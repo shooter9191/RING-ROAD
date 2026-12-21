@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { tradeQuoteSummary } from '../js/ui/trade-quote-bar.js';
+const proposal = { outIds: ['a','b'], outPickIds: ['p'], inIds: ['c'], inPickIds: [] };
+const count = '送出 2 人 · 1 签 ｜ 换入 1 人 · 0 签';
+const read = (extra) => tradeQuoteSummary(proposal, extra);
+assert.deepEqual(read({ ok:true, accepted:true, newCount:7 }), { assets:count, kind:'adjust', detail:'可成交 · 之后还差 1 人要补' });
+assert.equal(read({ accepted:false, gap:.43 }).detail,'报价还差 0.43 交易值');
+assert.equal(read({ accepted:true, cutNeeded:1, cutPlayers:[], left:-2 }).detail,'需选 1 人裁掉后确认');
+assert.match(read({ accepted:true, left:-2 }).detail,/工资帽还差/);
+assert.equal(read({ accepted:true, ok:true, newCount:8 }).kind,'ready');
+assert.equal(read({ accepted:true, ok:false, newCount:8 }).kind,'adjust');
+assert.equal(tradeQuoteSummary({ outIds:['a'] }, {}).detail,'先选双方筹码');
+assert.equal(tradeQuoteSummary({ outPickIds:['a'], inPickIds:['b'] }, { accepted:true, ok:true, newCount:8 }).kind,'ready');
+console.log('✓ 手机报价摘要：筹码、签位、裁员、工资帽、需补名额与尚未提交');
