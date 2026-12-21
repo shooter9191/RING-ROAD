@@ -170,6 +170,16 @@ function sampleShot(id, ft = false, sig = null) {
   assert.ok(barry.hand > -72 && curry.hand < -80 && shaq.hand < -80, '低手罚球仅用于巴里');
   assert.ok(sampleShot('p008').hand < -80, '巴里普通出手仍是跳投');
 }
+for (const id of ['p127', 'p184']) {
+  const { state, player, tick, shoot, update } = court();
+  const p = POOL.find(p => p.id === id);
+  update({ us: state.us, them: state.them.map(r => r.id === 'b0' ? { ...p, id: 'b0', personId: id } : r) });
+  const blocker = player('b0');
+  shoot({ by: 'a1', side: 'us', made: false, blocked: true, blocker: blocker.id, pts: 2, endPeriod: true });
+  for (let i = 0; i < 400 && !state.loose; i++) tick();
+  assert.ok(state.loose && blocker.blockPalm, '普通盖帽使用本回合指定的封盖人');
+  assert.ok(Math.hypot(state.loose.x - blocker.blockPalm[0], state.loose.y - blocker.blockPalm[1]) < 1, '触球点对准手掌');
+}
 
 // 第三批：回合导演实际跑到落地。按球路、步幅和姿态检查，不能只有横幅。
 for (const id of ['p002','p048','p004','p026','p003','p051','p027','p077','p052',

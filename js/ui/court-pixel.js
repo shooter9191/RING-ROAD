@@ -1939,6 +1939,9 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   if (opt.resolveOnly) return;
   const sp = rec.pose;
   const j = jointsOf(sp, b);
+  if (rec.contesting && rec.block && rec.contestReach) {
+    rec.blockPalm = [rec.x + j.haR[0] * s0 * b.ws * dir, rec.y + (j.haR[1] - 4) * s0 * b.hs];
+  }
   const shrink = Math.max(0.28, 1 - sp.jump * s0 * b.hs / 76);
   if (!opt.noShadow) {
     oval(g, cx, cy + s, 17 * b.ws * s * shrink, 3.8 * s * shrink, 'rgba(22,10,8,.21)');
@@ -3013,7 +3016,7 @@ export function createPixelCourt(host, opts = {}) {
       const dd = Math.hypot(rec.x - o.spot[0], rec.y - o.spot[1]);
       if (dd < bd) { bd = dd; best = rec; }
     }
-    if (o.sigDefender || (o.sig && o.blocker)) best = state.players.get(`${defSide}:${o.sigDefender || o.blocker}`) || best;
+    if (o.sigDefender || o.blocker) best = state.players.get(`${defSide}:${o.sigDefender || o.blocker}`) || best;
     else if (o.motion === 'cp3_mismatch') {
       const big = state[defSide].find(p => p.pos === 'C' || p.pos === 'PF');
       if (big) best = state.players.get(`${defSide}:${big.id}`);
@@ -3119,6 +3122,7 @@ export function createPixelCourt(host, opts = {}) {
       def.contesting = true;
       def.guardKey = o.sigDefender && o.motion;
       def.contestReach = a && def.action.blockReach;
+      def.blockPalm = null;
       if (o.motion === 'westbrook_rush' && !o.blocked) def.guardKey = o.motion;
       def.block = !!o.blocked && (kind === 'jump' || !!o.finishMotion);
       def.contestStart = now + (kind === 'dunk' ? 430 : 140) / pace;
@@ -3521,7 +3525,7 @@ export function createPixelCourt(host, opts = {}) {
       const sh = state.players.get(o.key);
       const left = sh ? Math.hypot(sh.x - sh.tx, sh.y - sh.ty) : 0;
       const waitLimit = o.quick ? 420 : 2400;
-      const guard = o.finishMotion && o.motion !== 'ray_three' && state.players.get(o.def);
+      const guard = (o.finishMotion || o.blocked) && o.motion !== 'ray_three' && state.players.get(o.def);
       const ready = !guard || Math.hypot(guard.tx - guard.x, guard.ty - guard.y) < 14;
       const set = !o.screen || Math.hypot(o.screen.x - o.screen.tx, o.screen.y - o.screen.ty) < 10;
       if ((left < 7 && ready && set) || now - o._t0 > waitLimit) { state.queue.shift(); startShot(o); }
@@ -3584,6 +3588,7 @@ export function createPixelCourt(host, opts = {}) {
         if (rec.gather || rec.rebStart) speed *= 1.18;
         const prep = state.queue[0];
         if (prep?.finishMotion && (rec.gather || state.players.get(prep.def) === rec || prep.screen === rec)) speed *= 2.4;
+        else if (prep?.blocked && state.players.get(prep.def) === rec) speed *= 2.4;
         if (rec === thief) speed *= 3;
         if (state.director?.curBeat?.roll && state.pass?.to === rec) speed *= 3;
       }
@@ -3875,6 +3880,8 @@ export function createPixelCourt(host, opts = {}) {
           shot.t0 = now - (now - shot.releaseAt);
         }
         const tt = Math.min(1, (now - shot.t0) / shot.dur);
+        // 普通封盖随当帧手掌移动，招牌技保留专属触球点。
+        if (shot.blocked && !shot.motion && shot.def?.blockPalm) shot.to = shot.def.blockPalm;
         const hoop = HOOPS[shot.hoop];
         if (shot.glass && !shot.blocked) {
           // 上篮：先擦板，再落进筐
