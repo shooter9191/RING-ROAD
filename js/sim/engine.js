@@ -8,7 +8,7 @@
 
 import { rng, clamp } from '../ui/dom.js';
 import { hashStr } from '../ui/hash.js';
-import { POS_ORDER, positionsOf } from './ratings.js';
+import { POS_ORDER, positionsOf, overallOf } from './ratings.js';
 import { homeMarketBoost, teamBuff, playerFormBuff } from './social.js';
 import { opponentPlanFor, opponentTacticsFor } from '../data/scouting.js';
 import { attackRoleOf } from './roles.js';
@@ -118,6 +118,39 @@ export function teamFromSnapshot(entry) {
   };
 }
 
+// 归属池由 activePool 按球队提供；只给够资格的真人新秀一个额外竞争席位。
+function promoteOpponentRookie(players, pool) {
+  const owns = pool.filter(p => p.realRookie && !p.injury && p.r);
+  if (!owns.length) return;
+  const seated = new Set(players.map(p => p.personId).filter(Boolean));
+  const rookieIds = new Set(owns.map(p => p.id));
+  for (const p of players) if (rookieIds.has(p.sourceId)) p.realRookie = true;
+  const rookies = owns.filter(p => !seated.has(personIdOf(p)))
+    .sort((a, b) => overallOf(b.r) - overallOf(a.r) || String(a.id).localeCompare(String(b.id)));
+  const overlap = (a, b) => positionsOf(a).some(pos => positionsOf(b).includes(pos));
+  const ascending = (a, b) => overallOf(a.p.r) - overallOf(b.p.r) || a.i - b.i;
+  const seats = players.map((p, i) => ({ p, i }));
+  for (const rookie of rookies) {
+    const rating = overallOf(rookie.r);
+    const starter = seats.filter(({ p, i }) => i > 0 && i < 5 && !p.realRookie && positionsOf(rookie).includes(POS_ORDER[i])).sort(ascending)[0];
+    const reserves = seats.filter(({ p, i }) => i >= 5 && !p.realRookie).sort(ascending);
+    const matching = reserves.find(({ p }) => !p.sourceId || overlap(rookie, p));
+    const fitsStarter = seats.some(({ p, i }) => i < 5 && overlap(rookie, p));
+    // 有同位置的替补，允许有一定能力差的新秀来争养成席。没有同位置替补时门槛更严格。
+    const reserve = matching || reserves[0];
+    const reserveFloor = reserve ? Math.max(matching ? 68 : 72, overallOf(reserve.p.r) - (matching ? 7 : 5)) : Infinity;
+    const chosen = starter && rating >= Math.max(75, overallOf(starter.p.r) + 2) ? starter
+      : fitsStarter && rating >= reserveFloor ? reserve : null;
+    if (!chosen) continue;
+    const { p, i } = chosen;
+    players[i] = { ...p, sourceId: rookie.id, faceId: rookie.faceId, personId: personIdOf(rookie),
+      en: rookie.en, era: rookie.era, cn: playerName(rookie), pos: rookie.pos, altPos: rookie.altPos,
+      r: { ...rookie.r }, stats: rookie.stats, traits: rookie.traits, num: rookie.num ?? p.num, realRookie: true,
+    };
+    break;
+  }
+}
+
 /** 对手的八人名单：优先用真实球员；名字不在池子里的位置，从同位置的池子里补人 */
 export function makeOpponent(team, pool, seed) {
   const r = rng(seed);
@@ -163,6 +196,7 @@ export function makeOpponent(team, pool, seed) {
     });
   }
 
+  promoteOpponentRookie(players, pool);
   // 评级对齐：榜上写「防守 96」就该在场上打出 96，而不是首发平均 84。
   // 只调整攻防两维，其他维度保持球员本色。
   const starters = players.slice(0, 5);
@@ -1076,6 +1110,16 @@ export function autoSubs(game, side) {
   const arr = game.onCourt[side];
   const bench = game.rosters[side].filter((p) => !arr.includes(p.id));
   if (!bench.length) return [];
+  // 已挤进对方板凳的新秀，前半场有合适对位和体力时给第一次轮换。
+  if (side === 'them' && game.q >= 2 && game.q <= 3) {
+    for (const rookie of bench.filter(p => p.realRookie && game.box[p.id]?.sec === 0 && game.state[p.id].stamina >= 0.8)) {
+      const compatible = arr.map(id => game.rosters[side].find(p => p.id === id))
+        .filter(p => positionsOf(p).some(pos => positionsOf(rookie).includes(pos)))
+        .sort((a, b) => game.state[a.id].stamina - game.state[b.id].stamina);
+      const out = compatible[0];
+      if (out && game.state[out.id].stamina < 0.92 && substitute(game, side, out.id, rookie.id)) return [{ out: out.cn, in: rookie.cn }];
+    }
+  }
   const weakest = arr
     .map((id) => ({ id, st: game.state[id].stamina }))
     .sort((a, b) => a.st - b.st)[0];
