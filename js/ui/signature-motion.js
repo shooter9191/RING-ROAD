@@ -54,7 +54,7 @@ const finishes = {
   embiid_post: { depth: 87, drift: 34, ms: 2210, rise: 32 },
   howard_beast: { depth: 58, ms: 1140 },
   wemby_block: { ms: 1260 },
-  butler_hard: { drift: 22, ms: 2520, rise: 39 },
+  butler_hard: { drift: 22, lane: 72, ms: 2520, rise: 39 },
   ad_lob: { depth: 97, drift: 81, kind: 'dunk', ms: 1960 },
 };
 
@@ -88,7 +88,9 @@ export function stageFinish(o, hoop, shooter) {
   o.finishMotion = f;
   const depth = f.depth ?? (o.pts === 3 ? 212 : 119);
   const lane = f.lane ?? (depth >= 230 ? 0 : f.kind ? 6 : 24);
-  o.spot = [hoop.x - o.att * depth, hoop.y + (shooter.y < hoop.y ? -lane : lane)];
+  // 救球时身体横躺，留出靠镜头一侧的空地。
+  const near = (key === 'butler_hard' && !o.sigDefender) || key === 'embiid_post' || key === 'sga_snake';
+  o.spot = [hoop.x - o.att * depth, hoop.y + (near || shooter.y >= hoop.y ? lane : -lane)];
   o.kind = f.kind || 'jump';
   o.quick = false;
 }
