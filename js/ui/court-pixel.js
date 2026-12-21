@@ -1004,7 +1004,7 @@ function targetPose(rec, now) {
     if (rec.guardKey && t >= 0) {
       if (rec.guardKey === 'westbrook_rush') {
         const hit = smooth(0, 0.21, t) * (1 - smooth(0.55, 1, t));
-        return spec({ lean: -0.62 * hit, hipY: -43 + 8 * hit, footR: [25, -4], handL: [-39, 3], handR: [38, -12] });
+        return spec({ lean: -0.4 * hit, hipY: -43 + 8 * hit, footR: [25, -4], handL: [-39, 3], handR: [38, -12] });
       }
       const p = poseContest(t, rec.block, true);
       if (rec.guardKey === 'russell_wall') { p.handL = [-31, -101]; p.handR = [31, -101]; }

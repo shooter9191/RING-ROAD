@@ -183,7 +183,7 @@ export function styleFinish(p, key, k) {
     }
     case 'drexler_glide': {
       const pull = ramp(k, 0.32, 0.51);
-      p.jump += 26 * air;
+      p.jump += 17 * air;
       p.lean -= 0.44 * air;
       p.handR = [32, -87 + 48 * pull];
       p.handL = [-28 + 43 * pull, -52 - 54 * ramp(k, 0.42, 0.56)];
@@ -210,7 +210,7 @@ export function styleFinish(p, key, k) {
       break;
     }
     case 'tatum_pullup':
-      p.jump += 31 * air;
+      p.jump += 14 * air;
       p.handR[1] -= 14 * air;
       p.lean -= 0.35 * ramp(k, 0.5, 0.83);
       p.footR[0] += 12 * air;
@@ -233,8 +233,8 @@ export function styleFinish(p, key, k) {
       const rush = key === 'westbrook_rush';
       const step = ramp(k, 0, 0.36);
       const stride = Math.sin(step * Math.PI * (rush ? 5 : 4));
-      p.footL[0] -= stride * 25;
-      p.footR[0] += stride * 25;
+      p.footL[0] -= stride * 17;
+      p.footR[0] += stride * 17;
       p.footR[1] -= Math.max(0, stride) * 15;
       p.footL[1] += Math.min(0, stride) * 15;
       const weight = 1 - ramp(k, 0.29, 0.38);
@@ -279,7 +279,7 @@ export function styleFinish(p, key, k) {
     case 'mchale_fridge': {
       const board = key === 'moses_putback';
       const first = Math.sin(Math.PI * ramp(k, 0, board ? 0.31 : 0.23));
-      p.jump += first * (board ? 57 : 21);
+      p.jump += first * (board ? 38 : 21);
       p.handL[1] -= 52 * first;
       p.handR[1] -= 52 * first;
       p.lean -= board ? 0 : 0.38 * fake;
@@ -317,7 +317,7 @@ export function styleFinish(p, key, k) {
       p.footR[0] += 6 * air;
       break;
     case 'cp3_mismatch':
-      p.lean += 0.39 * fake;
+      p.lean += 0.26 * fake;
       p.footR[0] += 16 * Math.max(0, -fake);
       p.jump += 7 * air;
       break;
@@ -328,8 +328,8 @@ export function styleFinish(p, key, k) {
       break;
     case 'dreamshake':
     case 'yao_spin':
-      p.lean += fake * (key === 'dreamshake' ? 0.52 : 0.24);
-      p.turnScale = 1 - Math.abs(fake) * 0.45;
+      p.lean += fake * (key === 'dreamshake' ? 0.34 : 0.24);
+      p.turnScale = 1 - Math.abs(fake) * (key === 'dreamshake' ? 0.32 : 0.45);
       p.headDx = fake * 6;
       p.motionBlur = Math.abs(fake);
       p.handR[0] += fake * 21;
@@ -346,7 +346,7 @@ export function styleFinish(p, key, k) {
       p.footR[0] += 13 * air;
       break;
     case 'kd_pullup':
-      p.jump += 22 * air;
+      p.jump += 15 * air;
       p.handR[1] -= 8 * air;
       break;
     case 'tmac_streak':
@@ -364,14 +364,14 @@ export function styleFinish(p, key, k) {
     }
     case 'eurostep':
     case 'wade_step':
-      p.lean += 0.38 * fake;
+      p.lean += 0.26 * fake;
       p.footR[1] -= Math.max(0, fake) * 18;
       p.footL[1] += Math.min(0, fake) * 20;
       p.handR[0] += fake * 16;
       break;
     case 'kyrie_layup': {
       const change = ramp(k, 0.36, 0.56);
-      p.jump += 24 * air;
+      p.jump += 16 * air;
       p.lean -= 0.42 * air;
       p.handL = [-24, -52 - 51 * change];
       p.handR[1] += 45 * change;
