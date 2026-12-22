@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { newRun, dealHand, pickCard, autoLineup, buildSchedule, oppSeed, ROSTER_SIZE, DRAFT_SLOTS, slotRole } from '../js/state.js';
 import { seedContracts, activePool } from '../js/dynasty.js';
 import { POOL } from '../js/data/players.js';
+import { ALL_BY_ID } from '../js/data/player-editions.js';
 import { findTeam } from '../js/data/teams.js';
 import { SYSTEMS, SYSTEM_BY_ID, checkSystem, systemFactor } from '../js/data/systems.js';
 import { teamProfile, gateStats, gateProgress, isShooter, overallOf } from '../js/sim/ratings.js';
@@ -14,18 +15,40 @@ const player = (over = {}) => ({
   r: { off: 80, def: 80, play: 80, reb: 80, phys: 80, clutch: 80 }, ...over,
 });
 
-/* 1) 门槛口径：空间五外按文案「三分/射手标签 或 组织≥80」，全队平均按 8 人算，未达按比例不砍半 */
+/* 1) 门槛口径：空间五外按本时期外线投射或明确投射标签，全队平均按 8 人算，未达按比例不砍半 */
 {
   assert.equal(isShooter(player({ traits: ['三分射手'], r: { off: 70, def: 70, play: 60, reb: 70, phys: 70, clutch: 70 } })), true, '有三分标签');
-  assert.equal(isShooter(player({ traits: [], r: { off: 70, def: 70, play: 80, reb: 70, phys: 70, clutch: 70 } })), true, '组织≥80 也算射手');
-  assert.equal(isShooter(player({ traits: [], r: { off: 70, def: 70, play: 79, reb: 70, phys: 70, clutch: 70 } })), false);
+  assert.equal(isShooter(player({ traits: ['外线铁闸', '中距离大师'], r: { off: 99, play: 99 } })), false, '组织、外线防守和中投不代替三分');
+  for (const tag of ['空间内线', '空间四号', '超远射程']) {
+    assert.equal(isShooter(player({ id: 'virtual-test', traits: [tag] })), true, tag);
+  }
+  assert.equal(isShooter(ALL_BY_ID.p106), true, '太阳巅峰纳什无射手标签，凭该季投射达标');
+  assert.equal(isShooter(ALL_BY_ID.p099), false, '不能借用同一人的另一版本');
+  assert.equal(isShooter(ALL_BY_ID['p099-heat13']), true, '热火 13 版勒布朗该季达标');
+  assert.equal(isShooter(null), false);
   const shootersRoster = Array.from({ length: 8 }, (_, i) => player({ id: 's' + i, traits: i < 2 ? ['三分射手'] : [], r: { off: 70, def: 70, play: 60, reb: 70, phys: 70, clutch: 70 } }));
   const ss = gateStats(shootersRoster);
   assert.equal(ss.shooters, 2);
   assert.equal(checkSystem(SYSTEM_BY_ID['pace-space'], ss).ok, true, '2 个三分标签就过门槛');
   const playRoster = Array.from({ length: 8 }, (_, i) => player({ id: 'p' + i, traits: [], r: { off: 70, def: 70, play: i < 2 ? 85 : 60, reb: 70, phys: 70, clutch: 70 } }));
-  assert.equal(gateStats(playRoster).shooters, 2, '组织≥80 也算射手（旧实现只数 traits）');
-  assert.equal(checkSystem(SYSTEM_BY_ID['pace-space'], gateStats(playRoster)).ok, true);
+  assert.equal(gateStats(playRoster).shooters, 0, '组织不再替代外线投射');
+  assert.equal(checkSystem(SYSTEM_BY_ID['pace-space'], gateStats(playRoster)).ok, false);
+  // 同样六名无投射的队友，换掉两个位置。盲选预估和八人阵容结算必须同口径。
+  for (const [ids, count] of [[['p047', 'p028'], 0], [['p106', 'p028'], 1], [['p109', 'p142'], 2]]) {
+    const pair = ids.map((id) => ALL_BY_ID[id]);
+    const run = { ...newRun({ seed: 42 }), system: 'pace-space', roster: [...pair, ...playRoster.slice(2)] };
+    autoLineup(run);
+    const partial = gateProgress({ ...run, roster: pair });
+    const full = gateProgress(run);
+    const profile = teamProfile(run);
+    assert.equal(partial.text, `射手 ${count} / 2 名`);
+    assert.equal(full.ready, true);
+    assert.equal(full.text, partial.text);
+    assert.equal(profile.gate.factor, full.factor);
+    assert.equal(full.ok, count === 2);
+    assert.equal(full.pct, count === 2 ? 100 : 50);
+    assert.equal(profile.bonus.three, 0.12 * full.factor);
+  }
 
   // 渐进门槛：avg 差一点只少一点；count 按人数比例；最低吃 partial
   const sp = SYSTEM_BY_ID['grit']; // def 均值 ≥ 78
@@ -64,7 +87,7 @@ const player = (over = {}) => ({
   const gp2 = gateProgress({ ...run, roster: run.roster.slice(0, 3) });
   assert.equal(gp2.ok, true);
   assert.equal(gp2.text, '无门槛');
-  console.log('✓ 门槛口径（射手并集/全队平均/渐进/最低折减）与进度');
+  console.log('✓ 门槛口径（时期投射/全队平均/渐进/最低折减）与进度');
 }
 
 /* 2) 选秀核心签不动：核心位与额外核心签数保持原样 */
@@ -154,14 +177,20 @@ const player = (over = {}) => ({
 
 /* 5) 七套平衡验收：每机器人 12 种子 × 3 机器人 = 360 场/体系（确定性） */
 {
-  function draftBot(run, mode) {
+  function draftBot(run, mode, seekSpacing = false) {
     let guard = 0;
     while (run.roster.length < ROSTER_SIZE && guard++ < 40) {
       if (!run.draft.hand.length) dealHand(run, POOL);
       const left = ROSTER_SIZE - run.roster.length;
       const ok = run.draft.hand.map((c, i) => ({ c, i })).filter(({ c }) => run.cap - c.price >= (left - 1) * 4);
       if (!ok.length) { run.draft.hand = []; continue; }
-      const score = ({ c }) => { const p = byId.get(c.pid); const o = p ? overallOf(p.r) : 0; return mode === 'price' ? c.price : mode === 'value' ? o - c.price * 0.35 : o; };
+      const needShooter = seekSpacing && gateStats(run.roster).shooters < 2;
+      const score = ({ c }) => {
+        const p = byId.get(c.pid);
+        const o = p ? overallOf(p.r) : 0;
+        const base = mode === 'price' ? c.price : mode === 'value' ? o - c.price * 0.35 : o;
+        return base + (needShooter && isShooter(p) ? 200 : 0);
+      };
       const pick = ok.slice().sort((a, b) => score(b) - score(a))[0];
       if (!pickCard(run, POOL, pick.i).ok) break;
     }
@@ -200,8 +229,25 @@ const player = (over = {}) => ({
   assert.ok(wins.every((w) => w >= 0.44 && w <= 0.64), '每套体系胜率应在 44%–64%（当前 ' + wins.map((w) => (w * 100).toFixed(1)).join('/') + '）');
   assert.ok(spread <= 0.115, '七套胜率极差应 ≤11.5%（当前 ' + (spread * 100).toFixed(1) + '%）');
   assert.ok(Math.max(...ovrs) - Math.min(...ovrs) <= 2.0, '纸面差距应 ≤2.0（当前 ' + (Math.max(...ovrs) - Math.min(...ovrs)).toFixed(2) + '）');
-  // 新榜单重排时动态进攻的达标率最低（86%）；双位置让自动选人能补第二位置后七套均达 100%，保留 ≥85% 的护栏。
-  assert.ok(rows.every((r) => r.gate >= 0.85), '自动选人下门槛通过率应 ≥85%（当前 ' + rows.map((r) => Math.round(r.gate * 100)).join('/') + '）');
+  // 其余六套仍按原标准；五外则要分清「不管射手也撞中」与「有意补射手能达标」。
+  const space = acc['pace-space'];
+  const neutralRate = space.gate / space.n;
+  assert.ok(Object.values(acc).filter((a) => a !== space).every((a) => a.gate / a.n >= 0.85), '其余六套自动选人达标率仍应 ≥85%');
+  let targeted = 0;
+  for (const mode of ['best', 'value', 'price']) {
+    for (let s = 0; s < 12; s++) {
+      // 这是有完整球员资料的可组性对照，不是声称盲选者看得见暗牌。
+      const run = newRun({ mode: 'free', seed: 424242 + s * 7919 });
+      run.system = 'pace-space';
+      run.phase = 'draft';
+      draftBot(run, mode, true);
+      if (run.roster.length === ROSTER_SIZE && gateProgress(run).ok) targeted++;
+    }
+  }
+  const targetRate = targeted / space.n;
+  assert.ok(neutralRate >= 0.35 && neutralRate <= 0.85, '不考虑适配时，五外不应是碰运气也近乎必过或几乎不可达');
+  assert.ok(targetRate >= 0.85 && targetRate >= neutralRate + 0.15, '相同种子与预算下，刻意补射手应达到 ≥85%，且显著优于只挑总评、价钱或性价比');
+  console.log(`✓ 五外同种子选人：不看适配 ${space.gate}/${space.n}，有意补射手 ${targeted}/${space.n}`);
   console.log(`✓ 七套平衡：胜率 ${(Math.min(...wins) * 100).toFixed(1)}%–${(Math.max(...wins) * 100).toFixed(1)}%（极差 ${(spread * 100).toFixed(1)}%），纸面 ${Math.min(...ovrs).toFixed(2)}–${Math.max(...ovrs).toFixed(2)}`);
 }
 

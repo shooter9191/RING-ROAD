@@ -53,7 +53,7 @@ export const SYSTEMS = [
     core: ['SG', 'SF'],
     desc: '五个人都站到三分线外，把禁区清空。手感来了就是雨。',
     effect: { off: 3.2, play: 1, pace: 3, reb: -2 },
-    req: { key: 'shooters', label: '队内至少 2 名射手（三分/射手标签，或组织 ≥ 80）', min: 2, count: true },
+    req: { key: 'shooters', label: '队内至少 2 名射手（看本时期的外线投射或投射标签，不看组织）', min: 2, count: true },
     partial: 0.5,
     blurb: '空位出来了，球进不进是另一回事。',
     style: '投',

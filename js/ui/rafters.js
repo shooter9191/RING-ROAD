@@ -6,6 +6,7 @@ import { POOL_BY_ID } from '../data/players.js';
 import { playerFace } from './photo.js';
 import { kitThumbnail } from './kit-preview.js';
 import { retiredUniform } from '../data/uniforms.js';
+import { jerseyKeepsakePanel } from './jersey-keepsake.js';
 
 const SEGMENTS = [
   ['seasons', '季数'],
@@ -60,7 +61,7 @@ export function raftersScene(jerseys, { run, color = '#f2b23c', color2 = '#1b1f2
       el('em.raf-score', { text: String(j.score) }),
     );
     flag.append(el('i.raf-cable'), cloth);
-    flag.onclick = () => showJersey(j,uniform);
+    flag.onclick = () => showJersey(j,uniform,run);
     row.append(flag);
   });
   box.append(row);
@@ -68,7 +69,7 @@ export function raftersScene(jerseys, { run, color = '#f2b23c', color2 = '#1b1f2
 }
 
 /** 点开一件球衣：人、队史数据、评分是怎么加出来的 */
-function showJersey(j,uniform) {
+function showJersey(j,uniform,run) {
   const p = POOL_BY_ID[j.id] || j;
   const parts = jerseyParts(j);
   const total = Math.max(1, j.score || 0);
@@ -90,6 +91,7 @@ function showJersey(j,uniform) {
     grid.append(cell);
   }
   body.append(grid);
+  if (run) body.append(jerseyKeepsakePanel(run, j));
 
   // 评分拆解：一根条分五段，每段多长就占多少分
   const bar = el('div.jd-bar');

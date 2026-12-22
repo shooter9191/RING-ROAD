@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the display-only player history catalog from the pinned per-game CSV."""
+"""Build archive records, or --spacing to build separate game-role tags from the same CSV."""
 import csv
 import hashlib
 import json
@@ -30,7 +30,23 @@ def norm(name):
                   .encode("ascii", "ignore").decode())
 
 
-def main(csv_path):
+SPACING_CSV_HASH = "3d3eb4bcc6aea317b8555090be6b7cee815616040057c9f3efb184ed3642dea4"
+
+
+def spacing_season(row):
+    # Game design bands, not a player rating. Need a real sample, volume AND accuracy.
+    def number(key):
+        value = row[key]
+        return float(value) if value not in ("", "NA") else 0
+    attempts, pct = number("x3pa_per_game"), number("x3p_percent")
+    return number("g") >= 20 and ((attempts >= 3 and pct >= .35) or
+                                  (attempts >= 2 and pct >= .40))
+
+
+def main(csv_path, spacing_only=False):
+    digest = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+    if spacing_only and digest != SPACING_CSV_HASH:
+        raise ValueError("Use the pinned CSV from docs/EDITION_HISTORY.md for game-role tags")
     by_name, by_slug = defaultdict(set), defaultdict(list)
     with csv_path.open(encoding="utf-8", newline="") as f:
         for row in csv.DictReader(f):
@@ -52,6 +68,7 @@ def main(csv_path):
         rows_by_person[pid] = by_slug[slug]
 
     records = {}
+    spacing_ids = []
     for p in cards:
         ed = p["edition"]
         rows = rows_by_person[p["personId"]]
@@ -86,15 +103,32 @@ def main(csv_path):
         if len(selected) != 1 or not teams or len(set(teams)) != len(teams):
             raise ValueError(f"Unresolved season for {p['id']} ({year}): {teams}")
         r = selected[0]
+        if spacing_only:
+            if spacing_season(r):
+                spacing_ids.append(p["id"])
+            continue
         values = [r[key + "_per_game"] for key in STATS]
         records[p["id"]] = [r["player_id"], f"{year-1}-{year % 100:02}", r["lg"],
                             int(r["age"]), teams,
                             [None if v in ("NA", "") else float(v) for v in values]]
 
+    if spacing_only:
+        ids = sorted(spacing_ids)
+        lines = [
+            "// 五外玩法的「时期外线威胁」名单。独立于图鉴，不读取生涯统计或基础球员 ID。",
+            "// 由 tools/build-edition-history.py --spacing 按固定来源生成；规则见 docs/SYSTEM_BALANCE.md。",
+            "export const SPACING_EDITIONS = new Set([",
+        ]
+        for i in range(0, len(ids), 6):
+            lines.append("  " + ", ".join(repr(v) for v in ids[i:i+6]) + ",")
+        (ROOT / "js/data/spacing-editions.js").write_text("\n".join(lines + ["]);", ""]), encoding="utf-8")
+        print(f"{len(ids)} game-role edition IDs")
+        return
+
     lines = [
         "// 由 tools/build-edition-history.py 生成；只供图鉴，不能用于比赛或选秀。",
         "// 数据来源与匹配规则：docs/EDITION_HISTORY.md。null 表示未统计，不是 0。",
-        f"// 上游 CSV SHA-256: {hashlib.sha256(csv_path.read_bytes()).hexdigest()}",
+        f"// 上游 CSV SHA-256: {digest}",
         "// 行顺序：[来源 ID, 赛季, 联盟, 年龄, 效力球队, 得分/篮板/助攻/抢断/盖帽]。",
         "export const EDITION_HISTORY = {",
     ]
@@ -106,6 +140,6 @@ def main(csv_path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("Usage: python3 tools/build-edition-history.py '/path/to/Player Per Game.csv'")
-    main(Path(sys.argv[1]))
+    if len(sys.argv) != 2 and not (len(sys.argv) == 3 and sys.argv[1] == "--spacing"):
+        sys.exit("Usage: python3 tools/build-edition-history.py [--spacing] '/path/to/Player Per Game.csv'")
+    main(Path(sys.argv[-1]), spacing_only=sys.argv[1] == "--spacing")

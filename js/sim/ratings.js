@@ -6,6 +6,7 @@ import { clamp } from '../ui/dom.js';
 import { SYSTEM_BY_ID, checkSystem, systemFactor } from '../data/systems.js';
 import { personalityOf, personalityPair } from '../data/personalities.js';
 import { ALL_BY_ID } from '../data/player-editions.js';
+import { SPACING_EDITIONS } from '../data/spacing-editions.js';
 
 export const POS_ORDER = ['PG', 'SG', 'SF', 'PF', 'C'];
 export const POS_CN = { PG: '控卫', SG: '分卫', SF: '小前', PF: '大前', C: '中锋' };
@@ -105,9 +106,10 @@ export function eraCn(era) {
   })[era] || era;
 }
 
-/** 射手口径（与体系文案一致）：三分/射手标签，或者组织 ≥ 80。 */
+/** 五外只看本卡的外线投射，不读组织、总评或同一人的其他版本。虚拟球员也能凭投射标签入选。 */
 export function isShooter(p) {
-  return (p?.traits || []).some((t) => /三分|射手/.test(t)) || (p?.r?.play ?? 0) >= 80;
+  return SPACING_EDITIONS.has(p?.id)
+    || (p?.traits || []).some((t) => /三分|射手|空间内线|空间四号|超远射程/.test(t));
 }
 
 /** 体系门槛统计：全队 8 人平均（和界面文案「全队均值」一致，不再按首发加权）。 */
