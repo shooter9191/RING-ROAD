@@ -8,7 +8,7 @@ import { kitThumbnail } from '../ui/kit-preview.js';
 import { faceIndex } from '../data/virtual-face.js';
 import { playerFace } from '../ui/photo.js';
 import { appBar, money, statBar, sectionTitle } from '../ui/chrome.js';
-import { POS_ORDER, POS_CN, teamProfile, fitFactor, posLabel, positionsOf } from '../sim/ratings.js';
+import { POS_ORDER, POS_CN, teamProfile, fitFactor, posLabel, positionsOf, isShooter } from '../sim/ratings.js';
 import { autoLineup, saveState, buildSchedule } from '../state.js';
 import { seedContracts } from '../dynasty.js';
 import { Sfx } from '../ui/audio.js';
@@ -152,6 +152,10 @@ function mainColumn(run, profile, host, app) {
   ? `${profile.gate.ok ? '✓' : '✕'} ${sys.req.label}${profile.gate.ok ? '（已达标，全额生效）' : `（现在 ${profile.gate.note}，按 ${gatePct}% 生效）`}`
   : '✓ 无条件（全额生效）';
   card.append(req);
+  if (sys.id === 'pace-space') {
+    const names = run.roster.filter(isShooter).map((p) => p.cn);
+    card.append(el('p.sys-desc', { text: names.length ? '计入五外：' + names.join('、') : '计入五外：暂无射手' }));
+  }
   s2.append(card);
   col.append(s2);
 
