@@ -115,3 +115,27 @@
 @media (prefers-reduced-motion: reduce){
   .raf-flag, .raf::after{animation:none}
 }
+
+/* 穹顶弹窗内的王朝画报散页。只给代表作上纸色，不改球衣本身。 */
+#modalRoot .jd-keepsake[data-theme="paper"] {
+  display:grid;gap:8px;padding:12px;min-width:0;overflow-wrap:anywhere;
+  border-top:3px solid var(--rb-vermilion);
+  background:var(--rb-paper);color:var(--rb-ink);font:13px/1.5 var(--rb-sans);
+}
+#modalRoot .jd-keepsake h4 {margin:0;color:var(--rb-ink);font:700 16px/1.3 var(--rb-serif)}
+#modalRoot .jd-keepsake p {margin:0;color:var(--rb-ink2)}
+#modalRoot .jd-keepsake-summary b {color:var(--rb-ink)}
+#modalRoot .jd-keepsake-controls {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;
+}
+#modalRoot .jd-keepsake select, #modalRoot .jd-keepsake-save {
+  box-sizing:border-box;min-width:0;min-height:44px;
+  padding:6px 9px;border:1px solid var(--rb-ink2);border-radius:0;
+  background:var(--rb-paper2);color:var(--rb-ink);font:inherit;
+}
+#modalRoot .jd-keepsake-save {cursor:pointer;font-weight:700}
+#modalRoot .jd-keepsake-save:disabled {cursor:default;opacity:.55}
+#modalRoot .jd-keepsake :focus-visible {outline:2px solid var(--rb-vermilion);outline-offset:2px}
+#modalRoot .jd-keepsake-preview {grid-column:1/-1}
+#modalRoot .jd-keepsake-status:not(:empty) {color:var(--rb-vermilion)}
+#modalRoot .jd-keepsake p:empty {display:none}

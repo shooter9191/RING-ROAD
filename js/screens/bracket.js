@@ -13,6 +13,8 @@ import { paletteOf } from '../data/chain-rewards.js';
 import { settleGame } from '../sim/settle-game.js';
 import { gameRecaps } from '../sim/game-recaps.js';
 import { hashStr } from '../ui/hash.js';
+import { PLANS } from '../data/scouting.js';
+import { playoffOpeningPlan, playoffPrepFor, savedPlayoffPlan, seriesMemory } from '../sim/series-memory.js';
 
 const ROUNDS = [
   { name: '首轮', bestOf: 5 },
@@ -38,9 +40,10 @@ export function playoffGameSeed(run, info) {
     ^ hashStr(info.oppId || '')) >>> 0;
 }
 
-export function quickPlayoffGame(run, team, info, profile) {
+export function quickPlayoffGame(run, team, info, profile, openingPlanId = null) {
   const opponent = playoffOpponent(run, team);
-  const game = createGame({ run, profile, opponent, home: info.home, seed: playoffGameSeed(run, { ...info, oppId: info.oppId || team.id }) });
+  const plan = playoffOpeningPlan(openingPlanId);
+  const game = createGame({ run, profile, opponent, home: info.home, plan, seed: playoffGameSeed(run, { ...info, oppId: info.oppId || team.id }) });
   simulateFull(game);
   return game;
 }
@@ -496,12 +499,38 @@ function actionCard(run, info, host, app) {
   const format = info.bestOf >= 7 ? '七战四胜 · 主场 2-2-1-1-1' : '五战三胜 · 主场 2-2-1';
   sub.innerHTML = `${format}。再赢 <b>${info.needs - info.myW}</b> 场就能过关。纸面实力 ${Math.round(profile.overall)}，对面联盟评级 ${Math.round((oppTeam.off + oppTeam.def) / 2)}。`;
   card.append(sub);
+  const memory = seriesMemory(run, info, oppTeam.name);
+  let deployment = null;
+  if (memory) {
+    const note = el('p.poa-sub.poa-memory', { text: `教练提醒：${memory.text}` });
+    deployment = el('select', { 'aria-label': '本场赛前部署' });
+    deployment.append(el('option', { value: '', text: '不预设部署' }));
+    for (const p of PLANS) {
+      deployment.append(el('option', { value: p.id, text: p.id === memory.planId ? `沿用：${p.name}` : p.name }));
+    }
+    deployment.value = savedPlayoffPlan(run, info) || '';
+    deployment.onchange = () => {
+      const next = playoffPrepFor(run, info, deployment.value);
+      const previous = run.playoffPrep;
+      if (next) run.playoffPrep = next;
+      else delete run.playoffPrep;
+      if (!saveState(run)) {
+        if (previous) run.playoffPrep = previous;
+        else delete run.playoffPrep;
+        deployment.value = savedPlayoffPlan(run, info) || '';
+        toast('本场部署未保存，请先解决存档问题', 'bad');
+      }
+    };
+    const label = el('label.poa-deployment');
+    label.append(el('span', { text: '本场部署' }), deployment);
+    card.append(note, label);
+  }
   const injuries = playoffInjuryPanel(run, () => paint(host, app));
   if (injuries) card.append(injuries);
 
   const actions = el('div.poa-actions');
   const play = el('button.btn.btn-primary.btn-xl', { html: `打第 ${info.gameNo} 场 <svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5l9 7-9 7z" fill="currentColor"/></svg>` });
-  play.onclick = () => app.go('game', { playoff: true });
+  play.onclick = () => app.go('game', { playoff: true, seriesPlanId: deployment?.value || null });
   actions.append(play);
 
   const quick = el('button.btn.btn-outline', { text: '模拟这一场' });
@@ -509,7 +538,7 @@ function actionCard(run, info, host, app) {
     // 连点两下别把同一场算两次
     if (quick.disabled) return;
     quick.disabled = true;
-    const g = quickPlayoffGame(run, oppTeam, info, profile);
+    const g = quickPlayoffGame(run, oppTeam, info, profile, deployment?.value);
     const won = winner(g) === 'us';
     const summary = settleQuickPlayoffGame(run, g, info);
     if (!summary) { render(host, app); return; }

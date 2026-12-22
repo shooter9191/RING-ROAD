@@ -636,6 +636,14 @@
 #gamePanel .focus-note { margin: -6px 0 10px; font-size: 10px; line-height: 1.5; color: var(--rb-muted); }
 #gamePanel .focus-note:empty { display: none; }
 
+#gamePanel .break-pair { margin: 0 0 12px; }
+#gamePanel .break-pair button[hidden] { display: none; }
+#gamePanel .break-pair summary { display: list-item; width: fit-content; padding: 7px 0; cursor: pointer; color: var(--rb-gold); }
+#gamePanel .pair-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 9px; }
+#gamePanel .pair-fields label { display: grid; gap: 4px; min-width: 0; }
+#gamePanel .pair-fields select { min-height: 38px; width: 100%; padding: 5px 8px; color: var(--rb-ivory); background: #0d232b; border: 1px solid rgba(244, 232, 207, .25); font: inherit; font-size: 12px; }
+#gamePanel .pair-fields select:focus-visible { outline: 2px solid var(--rb-gold); outline-offset: 2px; }
+
 #gamePanel .tac-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 10px; margin-bottom: 8px; }
 #gamePanel .tp-label { flex: none; width: 34px; color: var(--rb-gold); font: 600 10px/1.4 var(--rb-sans, "Noto Sans SC", sans-serif); letter-spacing: .08em; }
 #gamePanel .tp-row { display: flex; flex-wrap: wrap; gap: 5px; }

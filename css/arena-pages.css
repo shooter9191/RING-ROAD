@@ -1150,6 +1150,10 @@ body[data-screen=team],body[data-screen=system],body[data-screen=lineup],body[da
 #screen-bracket .poa-home{font-family:var(--rb-sans);font-weight:700;font-size:10.5px;letter-spacing:.1em;color:var(--rb-gold-hi);border:1px solid rgba(247,186,70,.42);background:rgba(247,186,70,.1);padding:2px 8px;border-radius:2px}
 #screen-bracket .poa-sub{color:var(--rb-muted);font-size:12.5px;line-height:1.65;margin-top:9px;max-width:78ch}
 #screen-bracket .poa-sub b{color:var(--rb-gold-hi);font-family:var(--rb-num);font-size:15px;font-weight:800;letter-spacing:.02em}
+#screen-bracket .poa-memory{color:var(--rb-ivory)}
+#screen-bracket .poa-deployment{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:9px;font-size:12.5px;color:var(--rb-muted)}
+#screen-bracket .poa-deployment select{min-height:36px;max-width:100%;padding:4px 8px;font:inherit;color:var(--rb-ivory);background:var(--rb-panel);border:1px solid var(--rb-line2);border-radius:2px}
+#screen-bracket .poa-deployment select:focus-visible{outline:2px solid var(--rb-gold);outline-offset:2px}
 #screen-bracket .poa-actions{gap:10px;margin-top:16px}
 #screen-bracket .poa-actions .btn{min-height:48px;letter-spacing:.08em;font-size:14px}
 #screen-bracket .poa-actions .btn-primary{
