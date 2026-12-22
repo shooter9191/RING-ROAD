@@ -3,7 +3,7 @@ import { isExpandedSeason } from './season-format.js';
 import { buzzerEvidence } from './score-evidence.js';
 import { gameNews } from './news.js';
 import { findTeam } from '../data/teams.js';
-import { finalAttemptSnapshot } from './final-attempt.js';
+import { finalAttemptSnapshot, replayAttemptOf } from './final-attempt.js';
 import { archiveJerseyGames } from './jersey-keepsake.js';
 
 const LIMIT = 20;
@@ -52,13 +52,13 @@ export function recapTeamTotals(game) {
 }
 
 function lastShot(game, entry) {
-  const shot = game?.lastAttempt;
+  const shot = replayAttemptOf(game);
   if (!shot || !isSide(shot.side) || !['make', 'miss'].includes(shot.kind)) return null;
   const name = game.rosters?.[shot.side]?.find((p) => p.id === shot.by)?.cn;
   if (!name) return null;
   const points = shot.kind === 'make' && (shot.pts === 2 || shot.pts === 3) ? shot.pts : null;
   const scored = shot.score?.us === entry.us && shot.score?.them === entry.them;
-  const decisive = !!buzzerEvidence(game, entry)?.decisive;
+  const decisive = shot.kind === 'make' && !!buzzerEvidence(game, entry)?.decisive;
   const text = points ? `${name} 命中 ${points} 分球${scored ? `，比分 ${entry.us}-${entry.them}` : ''}`
     : shot.kind === 'miss' ? `${name} 最后一次运动战出手未中` : '';
   return { name, decisive, text, q: shot.q, clock: shot.clock };

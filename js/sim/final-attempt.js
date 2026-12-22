@@ -24,19 +24,38 @@ export function hasFinalAttempt(shot) {
     && ['make','miss'].includes(shot.kind) && [2,3].includes(shot.points) && scoreOf(shot.score));
 }
 
+export const replayAttemptOf = game => game?.replayBoardAttempt || game?.lastAttempt;
+
+// 只在实际同场的人里选画面演员，不推断真实盯人、技术统计或防守贡献。
+function stagedMatchup(player, five) {
+  const positions = ['PG','SG','SF','PF','C'];
+  const idx = positions.indexOf(player.pos);
+  if (idx < 0) return null;
+  return five.find(p => p.pos === player.pos) || five.find(p => p.altPos === player.pos)
+    || five.find(p => positions.includes(p.pos) && Math.abs(positions.indexOf(p.pos) - idx) === 1);
+}
+
 export function finalAttemptSnapshot(game, run, team) {
-  const shot = game?.lastAttempt;
+  const shot = replayAttemptOf(game);
   if (!shot || !sideOf(shot.side) || !scoreOf(game.score) || !scoreOf(shot.score)) return null;
   const other = shot.side === 'us' ? 'them' : 'us';
   const player = playerAtGame(game.rosters?.[shot.side]?.find(p => p.id === shot.by));
-  // 未记录实际封盖者时不要凭收官五人猜一个名字。
-  const defender = shot.blocker && playerAtGame(game.rosters?.[other]?.find(p => p.id === shot.blocker));
+  const roster = game.rosters?.[other] || [];
+  const floor = shot.onCourt?.[other];
+  const five = Array.isArray(floor) ? floor.map(id => roster.find(p => p.id === id)).filter(Boolean) : [];
+  // 已知封盖者优先；有干扰记录但没有记录谁封盖时，不把干扰者画成封盖者。
   const points = shot.kind === 'make' ? shot.pts : shot.attempt;
   const fact = { v: 1, player, side: shot.side, q: shot.q, clock: shot.clock, kind: shot.kind,
     points, score: { us: shot.score.us, them: shot.score.them },
     blocked: shot.kind === 'miss' && !!(shot.blocked || /盖掉/.test(shot.text || '')) };
   if (!hasFinalAttempt(fact)) return null;
+  const id = fact.blocked ? shot.blocker : shot.sigDefender;
+  const defender = id && playerAtGame((Array.isArray(floor) ? five : roster).find(p => p.id === id));
   if (defender) fact.defender = defender;
+  else if (!fact.blocked) {
+    const actor = playerAtGame(stagedMatchup(player, five));
+    if (actor) fact.stagedDefender = actor;
+  }
   const opp = team || { name: game.oppName, abbr: game.oppAbbr, color: game.oppColor };
   fact.usAbbr = run?.team?.abbr || '我方';
   fact.themAbbr = opp.abbr || game.oppName || '对手';
