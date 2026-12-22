@@ -1,12 +1,13 @@
 // 王朝结算：15 季（或自己收尾）之后，把穹顶上的球衣换算成分数，可以传排行榜。
 import { el, toast } from '../ui/dom.js';
 import { money } from '../ui/chrome.js';
-import { saveState, loadState, reserveSaveSlot, pushRecord, newRun } from '../state.js';
+import { saveState, reserveSaveSlot, pushRecord, newRun, pendingSaveFailure } from '../state.js';
 import { confirmNewRun } from '../ui/cover.js';
 import { endDynasty, DYNASTY_MAX_SEASONS } from '../dynasty.js';
 import { isRankedRun, applyChallenge, CHALLENGE_BY_ID } from '../data/challenges.js';
-import { loadBoard, submitScore, submitChallenge, renderBoard } from '../ui/online.js';
+import { loadBoard, renderBoard } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
+import { uploadRow, uploadProgress, reupload, markUploaded } from '../ui/recover.js';
 import { buildDynastyCard, shareCard } from '../ui/share-card.js';
 import { raftersScene } from '../ui/rafters.js';
 import { capLimit } from '../sim/social.js';
@@ -78,7 +79,7 @@ function paint(host, app) {
 
   // 自动上传：不用手动点，名字直接用首页取的那个（「老郑的西雅图猛犸」）
   const form = el('div.lg-upload');
-  const name = teamLabel(run) || `${run.team.city}${run.team.name}`;
+  const name = run.legacyUploadName || teamLabel(run) || `${run.team.city}${run.team.name}`;
   const label = el('label', { text: `正在用「${name}」这个名字自动上传成绩` });
   const hint = el('span.lg-hint', { text: '' });
   form.append(label, hint);
@@ -95,58 +96,27 @@ function paint(host, app) {
       hint.textContent = '非标准局（自选 / 挑战）不计入王朝排行榜。';
       return loadBoard(board);
     }
-    // 已经传过就不再重复提交，只把榜单拉下来
-    if (run.legacySubmitted) {
-      hint.textContent = '这个王朝已经上传过了（不会重复占榜）';
+    const p = uploadRow(run);
+    if (uploadProgress(p).ok) {
+      hint.textContent = run.bestSeason ? '这个王朝的成绩和阵容已经上传过了（不会重复占榜）' : '这个王朝的成绩已经上传过了（不会重复占榜）';
       return loadBoard(board);
     }
     hint.textContent = '上传中…';
-    const res = await submitScore({
-      // 同一个存档只进榜一次：后端拿这个 key 去重
-      key: `${run.seed}|${L.seasons}|${name}`,
-      name,
-      score: L.score,
-      seasons: L.seasons,
-      titles: L.titles,
-      jerseys: L.jerseys,
-      // best = 最高的一件球衣评分（不是球员综合），服务端上限 2000
-      best: Math.max(0, Math.min(2000, Math.round(L.best))),
-    });
+    const res = await reupload(p);
+    markUploaded(p, res, app.state === run ? run : null);
     if (res.ok) {
-      // 顺手把「最强赛季阵容」也传进挑战殿堂（同一个名字）
-      if (run.bestSeason) {
-        await submitChallenge({
-          key: `${run.seed}|${run.bestSeason.seasonNo}|${name}`,
-          name,
-          seasonNo: run.bestSeason.seasonNo,
-          paper: Math.round(run.bestSeason.paper),
-          w: run.bestSeason.w,
-          l: run.bestSeason.l,
-          champion: !!run.bestSeason.champion,
-          players: run.bestSeason.players,
-        });
-      }
-      run.legacySubmitted = true;
-      // 排行榜请求返回时，玩家可能已另开王朝，旧结果不能覆盖新存档。
-      const saved = loadState();
-      if (saved?.createdAt === run.createdAt && saved?.seed === run.seed) saveState(run);
-      hint.textContent = res.dup ? `已经传过了（第 ${res.rank || '?'} 名，不会重复占榜）`
-        : res.rank ? `已上榜：第 ${res.rank} 名` : '成绩已提交，未进入前 50 名';
-      toast(res.dup ? '这个王朝已经传过了' : '成绩已自动上传', 'good');
-      renderBoard(board, { top: res.top, online: true, highlightId: res.id });
-      return;
-    }
-    // 没传上去：绝对不能标记成「已上传」，否则首页的补传入口再也看不到它
-    run.legacySubmitted = false;
-    if (res.rejected) {
-      hint.textContent = `排行榜没接收这次成绩（${res.msg}）。成绩还在本机，可以回首页用「补传」再试。`;
-      toast('排行榜没接收：' + res.msg, 'bad');
+      hint.textContent = res.rank ? `已提交：第 ${res.rank} 名` : (run.bestSeason ? '王朝成绩和阵容已提交' : '王朝成绩已提交');
+      if (app.state === run) toast(res.dup ? '这个王朝已经传过了' : '王朝上传完成', 'good');
     } else {
-      hint.textContent = `没连上排行榜（${res.msg || '网络不可用'}），成绩只存在本机；回首页可以补传。`;
-      toast('没联上网，成绩只存在本机', 'bad');
+      hint.textContent = res.msg + '。可以回首页用「补传」再试。';
+      if (app.state === run) toast(res.msg, 'bad');
     }
-    if (res.rejected) return loadBoard(board);
-    renderBoard(board, { top: res.top || [], online: false, highlightId: res.id, note: res.msg });
+    const score = res.scoreResult;
+    if (score?.ok) {
+      renderBoard(board, { top: score.top, online: true, highlightId: score.id });
+    } else if (score && !score.rejected) {
+      renderBoard(board, { top: score.top || [], online: false, highlightId: score.id, note: score.msg });
+    } else return loadBoard(board);
   };
   autoUpload();
 
@@ -154,7 +124,7 @@ function paint(host, app) {
   const bar = el('div.lg-bar');
   const again = el('button.btn.btn-outline', { text: '再开一段王朝' });
   again.onclick = () => confirmNewRun((o = {}) => {
-    archive(run);
+    if (!archive(run)) return false;
     const next = newRun({ mode: run.mode || 'blind' });
     applyChallenge(next, CHALLENGE_BY_ID.standard);
     next.phase = 'team';
@@ -165,7 +135,7 @@ function paint(host, app) {
     return true;
   });
   const hall = el('button.btn.btn-outline', { text: '挑战别人的王朝' });
-  hall.onclick = () => { archive(run); app.go('challenge'); };
+  hall.onclick = () => { if (archive(run)) app.go('challenge'); };
   const share = el('button.btn.btn-outline', { text: '复制成绩' });
   share.onclick = async () => {
     const text = `我在《冠军之路》带了 ${L.seasons} 季王朝：${L.wins} 胜 ${L.losses} 负，${L.titles} 座总冠军，${L.jerseys} 件球衣挂上穹顶，穹顶总分 ${L.score}。\nhttps://ring-road-13k.pages.dev/`;
@@ -184,7 +154,7 @@ function paint(host, app) {
     shareImg.disabled = false;
   };
   const home = el('button.btn.btn-primary', { text: '回标题' });
-  home.onclick = () => { archive(run); app.go('title'); };
+  home.onclick = () => { if (archive(run)) app.go('title'); };
   bar.append(again, hall, share, shareImg);
   if (L.jerseys > 6) {
     const wall = el('button.btn.btn-outline', { text: '完整球衣墙' });
@@ -203,10 +173,10 @@ function paint(host, app) {
 }
 
 function archive(run) {
-  if (run.__archived2) return;
-  run.__archived2 = true;
+  if (run.__archived2) return !pendingSaveFailure(run);
   const L = run.legacy || {};
-  pushRecord({
+  const recorded = pushRecord({
+    archiveKey: run.saveInstanceId ? `${run.saveInstanceId}|legacy` : undefined,
     title: run.legacyName || `${run.team.city}${run.team.name}`,
     result: `王朝 ${L.seasons || 0} 季 · ${L.titles || 0} 冠`,
     date: new Date().toLocaleDateString('zh-CN'),
@@ -223,12 +193,23 @@ function archive(run) {
     ranked: isRankedRun(run),
     // 存一份完整数据：万一这次没传上去，之后还能从本地补传
     seed: run.seed,
+    createdAt: run.createdAt,
+    saveInstanceId: run.saveInstanceId,
+    onlineKeyId: run.onlineKeyId,
     legacy: {
       score: L.score || 0, seasons: L.seasons || 0, titles: L.titles || 0,
       jerseys: L.jerseys || 0, best: L.best || 0,
     },
     bestSeason: run.bestSeason || null,
-    uploaded: !!run.legacySubmitted,
+    legacyUploadName: run.legacyUploadName,
+    legacyScoreSubmitted: uploadProgress(run).scoreSubmitted,
+    legacyChallengeSubmitted: uploadProgress(run).challengeSubmitted,
+    uploaded: uploadProgress(run).ok,
   });
-  saveState(run, { activate: false });
+  if (!recorded) {
+    toast('王朝归档失败，当前存档未覆盖。请释放浏览器存储空间后重试。', 'bad');
+    return false;
+  }
+  run.__archived2 = true;
+  return saveState(run, { activate: false });
 }

@@ -2,8 +2,9 @@
 import { el, toast, modal, closeModal, rng } from '../ui/dom.js';
 import { appBar } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
-import { teamProfile } from '../sim/ratings.js';
-import { saveState, simulateStandings, oppSeed } from '../state.js';
+import { teamProfile, posLabel, isResting } from '../sim/ratings.js';
+import { playerName } from '../data/player-editions.js';
+import { saveState, simulateStandings, oppSeed, afterDurableSave } from '../state.js';
 import { activePool, recordMatchup } from '../dynasty.js';
 import { makeOpponent, createGame, simulateFull, winner } from '../sim/engine.js';
 import { showHighlights } from '../ui/highlight.js';
@@ -445,6 +446,41 @@ function drawBracketLines(grid) {
   grid.append(svg);
 }
 
+/** 季后赛沿用常规赛的伤兵选择；默认休养，主动选择后两种模拟入口都读取此标记。 */
+export function playoffInjuryPanel(run, onChange) {
+  const hurt = (run.roster || []).filter(p => p.injury > 0);
+  if (!hurt.length) return null;
+  const box = el('div.se-hurt');
+  const head = el('div.sh-head');
+  const shortage = Math.max(0, 5 - (run.roster || []).filter(p => !isResting(p)).length);
+  head.append(el('i', { text: '伤兵' }), el('b', { text: `${hurt.length} 人` }),
+    el('span', { text: '带伤上＝出场按 82% 能力打、伤停 +1；休养＝不出场、伤停 -1。' }));
+  if (shortage) head.append(el('b', { text: `可出场不足五人，至少 ${shortage} 名伤员只能应急上场（伤停 +1）。` }));
+  box.append(head);
+  for (const p of hurt) {
+    const row = el('div.sh-row');
+    row.append(el('span.sh-name', { text: `${posLabel(p)} ${playerName(p)}` }),
+      el('span.sh-meta', { text: `伤停 ${p.injury} 场` }));
+    const select = playHurt => {
+      const old = p.playHurt;
+      p.playHurt = playHurt;
+      if (!saveState(run)) {
+        p.playHurt = old;
+        toast('伤病选择未保存，请先解决存档问题', 'bad');
+        return;
+      }
+      onChange();
+    };
+    const playBtn = el('button.btn.btn-sm' + (p.playHurt ? '.btn-primary' : '.btn-ghost'), { text: '带伤上' });
+    const restBtn = el('button.btn.btn-sm' + (p.playHurt ? '.btn-ghost' : '.btn-primary'), { text: '休养' });
+    playBtn.onclick = () => select(true);
+    restBtn.onclick = () => select(false);
+    row.append(playBtn, restBtn);
+    box.append(row);
+  }
+  return box;
+}
+
 function actionCard(run, info, host, app) {
   const card = el('div.po-action');
   const oppTeam = findTeam(info.oppId);
@@ -460,6 +496,8 @@ function actionCard(run, info, host, app) {
   const format = info.bestOf >= 7 ? '七战四胜 · 主场 2-2-1-1-1' : '五战三胜 · 主场 2-2-1';
   sub.innerHTML = `${format}。再赢 <b>${info.needs - info.myW}</b> 场就能过关。纸面实力 ${Math.round(profile.overall)}，对面联盟评级 ${Math.round((oppTeam.off + oppTeam.def) / 2)}。`;
   card.append(sub);
+  const injuries = playoffInjuryPanel(run, () => paint(host, app));
+  if (injuries) card.append(injuries);
 
   const actions = el('div.poa-actions');
   const play = el('button.btn.btn-primary.btn-xl', { html: `打第 ${info.gameNo} 场 <svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5l9 7-9 7z" fill="currentColor"/></svg>` });
@@ -475,7 +513,7 @@ function actionCard(run, info, host, app) {
     const won = winner(g) === 'us';
     const summary = settleQuickPlayoffGame(run, g, info);
     if (!summary) { render(host, app); return; }
-    saveState(run);
+    const saved = saveState(run);
     let displayed = false;
     const done = () => {
       if (displayed || app.state !== run || app.screen !== 'bracket') return;
@@ -485,6 +523,7 @@ function actionCard(run, info, host, app) {
       // 走 render 而不是 paint：render 才会把同轮其他系列赛算完、推进下一轮、弹晋级奖励
       render(host, app);
     };
+    if (!saved) { afterDurableSave(run, done); return; }
     // 和常规赛一样：先放集锦，放完自动接最后一球，全部看完才结算
     const afterHighlight = async () => {
       await replayFinalShot(g, run, oppTeam);
