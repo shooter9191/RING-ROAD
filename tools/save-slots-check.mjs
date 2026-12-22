@@ -3,14 +3,16 @@ import assert from 'node:assert/strict';
 import {
   SAVE_KEY, SAVE_SLOT_LIMIT, SAVE_SLOT_IDS, newRun, saveState, loadState,
   listSaveSlots, reserveSaveSlot, activateSaveSlot, deleteSaveSlot, clearSave,
+  exportSaveData, parseSaveExport, importSaveData, exportUnsavedRun, recoverSaveToEmptySlot, afterDurableSave, pendingSaveFailure,
 } from '../js/state.js';
 
 const store = new Map();
 let failWrites = false;
+let failReads = 0;
 let clock = 1000;
 Date.now = () => ++clock;
 globalThis.localStorage = {
-  getItem: k => (store.has(k) ? store.get(k) : null),
+  getItem: k => { if (k === SAVE_KEY && failReads > 0) { failReads--; throw new Error('read error'); } return store.has(k) ? store.get(k) : null; },
   setItem: (k, v) => { if (failWrites) throw new Error('quota'); store.set(k, String(v)); },
   removeItem: k => store.delete(k),
 };
@@ -125,3 +127,91 @@ assert.equal(listSaveSlots().length, 0);
 assert.equal(saveState(null), false);
 
 console.log('✓ 多存档槽：旧单档迁移、六槽独立读写、切换、删除、满槽覆盖与写失败保护');
+
+// 8. 同种子重开、删档、其他标签覆盖 / 导入，旧对象不得夺回槽位。
+clearSave();
+const original = make(777);
+assert.equal(reserveSaveSlot(original), 's1');
+assert.equal(saveState(original), true);
+const neighbor = make(888);
+assert.equal(reserveSaveSlot(neighbor), 's2');
+assert.equal(saveState(neighbor), true);
+assert.equal(activateSaveSlot('s1').seed, 777);
+const staleTab = loadState();
+assert.equal(deleteSaveSlot('s1'), true);
+const replacement = make(777);
+replacement.createdAt = staleTab.createdAt;
+replacement.team.name = '同种子新局';
+assert.equal(reserveSaveSlot(replacement), 's1');
+assert.equal(saveState(replacement), true);
+staleTab.team.name = '旧标签';
+assert.equal(saveState(staleTab), false, '同种子、同创建时间的新局不应被旧标签覆盖');
+assert.equal(raw().slots[0].run.team.name, '同种子新局');
+assert.equal(raw().slots[1].run.seed, 888);
+const tabA = loadState(), tabB = loadState();
+tabB.team.name = '另一标签已推进';
+assert.equal(saveState(tabB), true);
+tabA.team.name = '较早的内存版本';
+assert.equal(saveState(tabA), false, '同一局另一个标签已存档后，旧版本不能回写');
+const preImport = loadState();
+const exportedAgain = parseSaveExport(JSON.stringify(exportSaveData()));
+assert.equal(importSaveData(exportedAgain.payload).ok, true);
+assert.equal(saveState(preImport, {activate:false}), false, '即使导入同一文件，也不得恢复旧标签写入资格');
+const a1 = make(44), a2 = make(55);
+assert.equal(reserveSaveSlot(a1), 's3');
+assert.equal(reserveSaveSlot(a2), 's3');
+assert.equal(saveState(a2), true);
+assert.equal(saveState(a1), false, '两个标签同时预留同一空槽后，不得覆盖已成功开局的另一个标签');
+
+// 9. 短暂读取失败绝不按空库写回；重试后原有档继续可用。
+const pending = activateSaveSlot('s2');
+const disk = store.get(SAVE_KEY);
+pending.team.name = '待存盘的变化';
+failReads = 1;
+assert.equal(saveState(pending), false);
+assert.equal(store.get(SAVE_KEY), disk);
+assert.equal(raw().slots.length, 3);
+assert.equal(raw().slots[1].run.team.name === '待存盘的变化', false);
+assert.equal(saveState(pending), true, '读错误消失后能保存未丢失的内存进度');
+assert.equal(raw().slots[1].run.team.name, '待存盘的变化');
+
+const damaged = '{"v":2,';
+store.set(SAVE_KEY, damaged);
+assert.equal(saveState(make(22)), false, '损坏数据不能按空库覆盖');
+assert.equal(store.get(SAVE_KEY), damaged);
+assert.equal(reserveSaveSlot(make(11)), null);
+assert.throws(()=>exportSaveData(), '读取失败不能导出假空档');
+console.log('✓ 槽位并发/同种子替换/导入保护与短暂读失败回归');
+
+// 10. 损坏信封虽然可只读找出完好槽，但禁止把被过滤的部分写没。
+const malformed = JSON.stringify({v:2, activeId:'s1', slots:[{id:'s1', updatedAt:1, run:make(700)}, {id:'s2', updatedAt:2, run:{v:1}}]});
+store.set(SAVE_KEY, malformed);
+const goodPart = loadState();
+assert.equal(goodPart.seed, 700);
+goodPart.team.name = '尝试更新';
+assert.equal(saveState(goodPart), false);
+assert.equal(store.get(SAVE_KEY), malformed);
+
+// 11. 写失败内存保留，回调必须在真正写入后执行；冲突只能安全另存新槽。
+clearSave();
+const repair = make(701);
+assert.equal(saveState(repair), true);
+const older = loadState();
+repair.team.name = '新写入的进度';
+assert.equal(saveState(repair), true);
+older.team.name = '未写盘的进度';
+assert.equal(saveState(older), false);
+assert.equal(pendingSaveFailure(older).reason,'conflict');
+const rescue = exportUnsavedRun(older);
+assert.equal(parseSaveExport(JSON.stringify(rescue)).ok,true);
+assert.equal(rescue.slots.filter(e=>e.run).length,1);
+let resumed = false;
+afterDurableSave(older,()=>{resumed=true;});
+assert.equal(resumed,false);
+assert.equal(recoverSaveToEmptySlot(older),true);
+await Promise.resolve();
+assert.equal(resumed,true);
+assert.equal(raw().slots[0].run.team.name, '新写入的进度');
+assert.equal(raw().slots[1].run.team.name, '未写盘的进度');
+assert.notEqual(raw().slots[0].run.saveInstanceId,raw().slots[1].run.saveInstanceId);
+console.log('✓ 残损存档写保护、失败后回调延迟、应急导出、冲突另存');

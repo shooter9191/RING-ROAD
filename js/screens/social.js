@@ -17,7 +17,7 @@ import { posLabel } from '../sim/ratings.js';
 import {
   ensureSocial, marketSummary, postGains, fmtFans, SOCIAL_POSTS_PER_SEASON,
   postHype, supportPlayer, criticizePlayer, postSeasonWrap,
-  getRumors, respondRumor, criticismFires, lastGameLost,
+  getRumors, respondRumor, criticismFires, lastGameLost, latestSocialGame,
   salaryCutInfo, salaryCutEligibility, salaryWillingness,
   negotiateSalaryCut, voluntarySalaryCutOffer, resolveVoluntaryCut,
 } from '../sim/social.js';
@@ -391,24 +391,28 @@ function paint(host, app, tab = '动态', selected, route = {}) {
   const mainCol = el('div.soc-main');
   const roster = run.roster || [];
   const news = latestGameNews(run);
+  const last = latestSocialGame(run);
+  const featuredId = last?.playoff ? last.players?.us?.[0]?.id : news?.entry.top?.id;
   const storyHost = el('div');
   mainCol.append(storyHost);
   const paintStory = () => {
-    const player = roster.find(p => p.id === selectedId) || roster.find(p => p.id === news?.entry.top?.id) || roster[0];
+    const player = roster.find(p => p.id === selectedId) || roster.find(p => p.id === featuredId) || roster[0];
     if (!player) return;
     selectedId = player.id;
     const fires = criticismFires(player);
     const lost = lastGameLost(run);
     const persona = personalityOf(player);
     const story = el('article.soc-sec.media-story');
-    const last = (run.season?.games || []).filter(g => g.result).at(-1);
-    const line = last ? `${last.result.us} 比 ${last.result.them}，${last.result.win ? '赢下' : '输掉'}这场后，` : '';
+    const hasScore = Number.isFinite(last?.us) && Number.isFinite(last?.them);
+    const line = hasScore ? `${last.us} 比 ${last.them}，${last.win ? '赢下' : '输掉'}这场后，`
+      : last?.playoff ? '上一场季后赛后，' : '';
+    const lead = last?.playoff ? last.title : news?.lead;
     const picker = playerPicker(roster, player, (id) => {
       selectedId = id;
       paintStory();
     });
     story.append(el('div.media-byline', {}, [el('b', { text: run.team.city + '篮球报' }), picker]),
-      el('h2', { text: news?.lead || line + '球队如何评价' + playerName(player) + '？' }));
+      el('h2', { text: lead || line + '球队如何评价' + playerName(player) + '？' }));
     const art = el('div.media-photo');
     art.append(playerFace(player, { cls: 'media-player', num: false, lazy: false, run }),
       el('strong', { text: '#' + player.num }), el('span', { text: posLabel(player) + '  /  第 ' + seasonNo + ' 季' }));

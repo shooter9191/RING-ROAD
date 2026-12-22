@@ -15,6 +15,7 @@ import { pendingDynasties, reupload, markUploaded } from './ui/recover.js';
 import { applyTeamTheme, applyGoldTheme } from './ui/theme.js';
 import { applyChainLook } from './ui/chain-look.js';
 import { openSaveSlots } from './ui/save-slots.js';
+import { installSaveRecovery, deferSaveNavigation } from './ui/save-recovery.js';
 import {
   loadChain, CHAIN_ORDER, CHAIN_REWARDS, startGauntlet,
   parseChainCode, isChainStage, isChainComplete, chainSummary,
@@ -87,6 +88,7 @@ export const App = {
   state: null,
   screen: 'title',
   go(name, payload) {
+    if (deferSaveNavigation(() => this.go(name, payload))) return;
     const target = document.getElementById('screen-' + name);
     if (this.screen === 'game' && target) gameScreen.leaveGame();
     if (!target) { toast('这个界面还在施工：' + name, 'bad'); return; }
@@ -394,7 +396,7 @@ function renderRecover() {
   if (!pending.length) { host.hidden = true; host.innerHTML = ''; return; }
   host.hidden = false;
   host.innerHTML = '';
-  host.append(el('b', { text: `本机有 ${pending.length} 个王朝没上传成功` }));
+  host.append(el('b', { text: `本机有 ${pending.length} 个王朝尚未完整上传` }));
   host.append(el('span', { text: pending.map((p) => `${p.name} · ${p.legacy.seasons} 季 · ${p.legacy.score} 分`).join('；') }));
   const btn = el('button.btn.btn-primary.btn-sm', { text: '补传这些成绩' });
   btn.onclick = () => requireNick(() => recoverModal(pending), {
@@ -407,7 +409,7 @@ function renderRecover() {
 /** 补传确认弹窗：逐条上传，成功的标掉 */
 function recoverModal(pending) {
   const body = el('div.rec-body');
-  body.append(el('p', { text: '这些王朝还在你这台机器上，只是当初没传上去。现在补传到排行榜（名字用你的经理名）。' }));
+  body.append(el('p', { text: '这些王朝的成绩或最强阵容还没确认上传。只会补传尚未成功的部分。' }));
   const list = el('div.rec-list');
   for (const p of pending) {
     const row = el('div.rec-row');
@@ -427,19 +429,21 @@ function recoverModal(pending) {
     const fails = [];
     for (const p of pending) {
       const res = await reupload(p);
+      markUploaded(p, res, App.state); // 成绩与阵容分别保留回执；失败的部分仍可补传。
       if (res.ok) {
         ok += 1;
         lastRank = res.rank || lastRank;
-        markUploaded(p); // 只标记这一条，失败的那几条之后还能再补
       } else {
         fails.push(`${p.name}：${res.msg || '没传上去'}`);
       }
     }
     hint.textContent = ok
       ? `已补传 ${ok} / ${pending.length} 条${lastRank ? `，最高排第 ${lastRank}` : ''}${fails.length ? `；没传上去：${fails.join('；')}` : ''}`
-      : `一条都没传上去：${fails.join('；') || '网络不可用'}`;
-    if (ok) { toast(`补传成功 ${ok} 条`, 'good'); renderRecover(); }
-    else toast('补传失败', 'bad');
+      : `尚无王朝完整上传：${fails.join('；') || '网络不可用'}`;
+    if (ok) toast(`完整补传 ${ok} 条`, 'good');
+    else toast('仍有内容待补传', 'bad');
+    renderRecover();
+    doIt.disabled = true; // 重新打开补传列表即可获取最新回执，仅重试尚未完成的部分。
   };
   body.append(doIt);
   modal({ title: '补传本地成绩', body, actions: [{ label: '关闭' }] });
@@ -556,6 +560,7 @@ function wireTitle() {
 }
 
 function boot() {
+  installSaveRecovery(App);
   collectKits(listSaveSlots().map(slot => slot.run), loadRecords(), loadUnlocked());
   refreshCover();
   const verEl = document.getElementById('appVersion');

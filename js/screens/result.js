@@ -6,7 +6,7 @@ import { confirmNewRun } from '../ui/cover.js';
 import { goalPanel, trainingModal } from '../ui/season-goals.js';
 import { goalProgress } from '../sim/season-goals.js';
 import { teamProfile, overallOf, posLabel } from '../sim/ratings.js';
-import { loadState, saveState, reserveSaveSlot, pushRecord, newRun, CAP } from '../state.js';
+import { pendingSaveFailure, listSaveSlots, saveState, reserveSaveSlot, pushRecord, newRun, CAP } from '../state.js';
 import { runOffseason } from '../dynasty.js';
 import { buildShareCard, shareCard } from '../ui/share-card.js';
 import { checkAchievements, loadUnlocked, ACHIEVEMENTS } from '../data/achievements.js';
@@ -295,7 +295,7 @@ export function render(host, app) {
   if (canContinueDynasty(run)) {
     const offseasonBtn = el('button.btn.btn-primary.btn-xl', { text: '进入休赛期' });
     const proceed = () => {
-      archive(run, champion);
+      if (!archive(run, champion)) return;
       runOffseason(run);
       saveState(run);
       app.go('offseason');
@@ -325,18 +325,18 @@ export function render(host, app) {
   again.onclick = () => {
     // 每日 / 每周 / 挑战赛的种子是固定的，回标题重新入口，别用随机种子顶掉
     if (fixedChallenge) {
-      archive(run, champion);
+      if (!archive(run, champion)) return;
       app.state = null;
       app.go('title');
       return;
     }
     confirmNewRun((o = {}) => {
+      if (!archive(run, champion)) return false;
       const next = newRun({ mode: run.mode || 'blind' });
       applyChallenge(next, CHALLENGE_BY_ID.standard);
       next.phase = 'team';
       if (!reserveSaveSlot(next, { replaceSlot: o.replaceSlot })) { toast('6 个存档位都满了，请先选一档覆盖', 'bad'); return false; }
       if (!saveState(next)) { toast('无法保存新局，请检查浏览器存储', 'bad'); return false; }
-      archive(run, champion);
       app.state = next;
       app.go('team');
       return true;
@@ -372,26 +372,26 @@ export function render(host, app) {
   };
 
   const statsBtn = el('button.btn.btn-outline', { text: '查看数据' });
-  statsBtn.onclick = () => { archive(run, champion); app.go('stats'); };
+  statsBtn.onclick = () => { if (archive(run, champion)) app.go('stats'); };
   const socialBtn = el('button.btn.btn-outline', { text: '球队社媒' });
-  socialBtn.onclick = () => { archive(run, champion); app.go('social'); };
+  socialBtn.onclick = () => { if (archive(run, champion)) app.go('social'); };
   const almanacBtn = el('button.btn.btn-outline', { text: '王朝年鉴' });
-  almanacBtn.onclick = () => { archive(run, champion); app.go('almanac'); };
+  almanacBtn.onclick = () => { if (archive(run, champion)) app.go('almanac'); };
   const home = el('button.btn.btn-outline', { text: '回标题' });
-  home.onclick = () => { archive(run, champion); app.state = null; app.go('title'); };
+  home.onclick = () => { if (!archive(run, champion)) return; app.state = null; app.go('title'); };
   next.prepend(img);
   actions.append(statsBtn, socialBtn, almanacBtn, share, again, home);
   wrap.append(actions);
   host.append(wrap);
   archive(run, champion);
-  maybeSubmitPeriod(run, champion);
+  maybeSubmitPeriod(run, champion, app);
 }
 
 // 上传中只记在当前页面。刷新或退出后可以重试，只有成功才写入存档。
 const posting = new WeakSet();
 
 /** 每日（第 1 季）/ 每周（第 5 季）种子榜自动提交 */
-export function maybeSubmitPeriod(run, champion) {
+export function maybeSubmitPeriod(run, champion, app = null) {
   const p = run.period;
   if (!p || !p.key) return;
   if (run.periodPosted?.[p.type] === true || posting.has(run)) return;
@@ -435,19 +435,26 @@ export function maybeSubmitPeriod(run, champion) {
       return;
     }
     run.periodPosted[p.type] = true;
-    const saved = loadState();
-    if (saved?.seed !== run.seed || saved.createdAt !== run.createdAt) return;
-    saved.periodPosted = { ...saved.periodPosted, [p.type]: true };
-    saveState(saved);
+    // 回执只能确认原来的存档。切过槽、同种子重开、另一标签推进都不覆盖新局。
+    const saved = listSaveSlots().find(e => e.id === run.slotId
+      && run.saveInstanceId && e.run.saveInstanceId === run.saveInstanceId)?.run;
+    if (!saved) return;
+    const live = app ? app.state : run;
+    const matchingLive = live?.slotId === saved.slotId
+      && live.saveInstanceId === saved.saveInstanceId && live.saveRevision === saved.saveRevision;
+    const target = matchingLive ? live : saved;
+    target.periodPosted = { ...target.periodPosted, [p.type]: true };
+    // 正在等待救援的当前局不由异步联网回执偷偷解除写盘保护；随后正常保存即可确认。
+    if (!matchingLive || !pendingSaveFailure(target)) saveState(target, { activate: false, notify: false });
     const label = p.type === 'daily' ? '今日种子榜' : '本周冲刺榜';
     toast(res.rank ? `${label}第 ${res.rank} 名` : `成绩已提交，未进入${label}前 50 名`, 'good');
   }).finally(() => posting.delete(run));
 }
 
 function archive(run, champion) {
-  if (run.__archived) return;
-  run.__archived = true;
-  pushRecord({
+  if (run.__archived) return !pendingSaveFailure(run);
+  const recorded = pushRecord({
+    archiveKey: run.saveInstanceId ? `${run.saveInstanceId}|season|${run.seasonNo || 1}` : undefined,
     title: `${run.team.city}${run.team.name}`,
     result: champion ? '总冠军' : `常规赛 ${run.season.record.w}-${run.season.record.l}`,
     date: new Date().toLocaleDateString('zh-CN'),
@@ -461,6 +468,11 @@ function archive(run, champion) {
     challenge: run.challenge && run.challenge.id !== 'standard' ? run.challenge.name : null,
     season: run.seasonNo || 1,
   });
-  // 归档旧局不抢回当前槽：重开一局时新档已是激活档。
-  saveState(run, { activate: false });
+  if (!recorded) {
+    toast('战绩归档失败，当前存档未覆盖。请释放浏览器存储空间后重试。', 'bad');
+    return false;
+  }
+  run.__archived = true;
+  // 归档旧局不抢回当前槽。
+  return saveState(run, { activate: false });
 }

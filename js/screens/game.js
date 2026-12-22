@@ -10,7 +10,7 @@ import { settleGame } from '../sim/settle-game.js';
 import { gameMilestones } from '../sim/game-milestones.js';
 import { regularRosterMissing } from '../sim/regular-free-agency.js';
 import { recapTeamTotals } from '../sim/game-recaps.js';
-import { submitRecord } from '../ui/online.js';
+import { showExhibitionResult } from '../ui/exhibition-result.js';
 import { teamLabel } from '../ui/player.js';
 import { PLANS, PLAN_BY_ID, coachRead, coachStaffForTier, opponentTacticsFor, counterPlanFor, tacticEdge } from '../data/scouting.js';
 import { marketSummary } from '../sim/social.js';
@@ -145,9 +145,9 @@ export function render(host, app, payload = {}) {
   }));
   paintShell(ctx);
   startAmbienceWatch(ctx);
-  if (injuryInfo && injuryInfo.subs.length) {
-    toast(`${injuryInfo.subs.map((s) => `${s.out} 伤停，${s.in} 顶上`).join('；')}`, '');
-  }
+  const injurySubs = [...(injuryInfo?.subs || []), ...(game.injurySubs || [])];
+  if (injurySubs.length) toast(`${injurySubs.map((s) => `${s.out} 伤停，${s.in} 顶上`).join('；')}`, '');
+  if (onCourtOf(game, 'us').some(p => p.resting)) toast('可出场球员不足五人，部分伤员只能应急上场', 'bad');
   // 调试用：?clutch=1 直接进入关键三分钟，不再同时启动开场循环。
   if (new URLSearchParams(location.search).get('clutch') === '1') {
     game.q = 4;
@@ -1424,13 +1424,13 @@ function openSubs(c, onClose = null) {
     right.append(el('h4', { text: '板凳' }));
     for (const p of bench) {
       const st = g.state[p.id];
-      const row = el('button.sub-row');
+      const row = el('button.sub-row', { disabled: p.resting });
       row.append(el('span.sr-pos', { text: posLabel(p) }));
       row.append(el('b', { text: p.cn }));
-      row.append(el('span.sr-st', { text: `${Math.round(st.stamina * 100)}%` }));
+      row.append(el('span.sr-st', { text: p.resting ? '休养' : `${Math.round(st.stamina * 100)}%` }));
       row.onclick = () => {
         if (!outId) { toast('先点一个场上球员', 'bad'); return; }
-        substitute(g, 'us', outId, p.id);
+        if (!substitute(g, 'us', outId, p.id)) { toast('这位球员不能上场', 'bad'); return; }
         updateLineups(c);
         toast(`${p.cn} 上场`, 'good');
         outId = null;
@@ -1619,29 +1619,7 @@ function finishGame(c, won, { openRecap = false } = {}) {
 
   // 表演赛：不计入赛季战绩，也不进技术统计
   if (c.exhibition) {
-    const margin = g.score.us - g.score.them;
-    // 赢了就上传战绩：同一支王朝按分差排名
-    if (won) {
-      submitRecord({
-        teamId: c.exhibition.id,
-        teamName: c.exhibition.name,
-        // 谁赢的：玩家名字 + 出战阵容，让大家看得见
-        by: teamLabel(c.run),
-        lineName: c.lineName || '当前阵容',
-        margin,
-        us: g.score.us,
-        them: g.score.them,
-        paper: Math.round(c.profile.overall),
-      });
-    }
-    modal({
-      title: won ? '挑战成功' : '挑战失败',
-      body: `<p>${won ? '你打赢了' : '你输给了'}「${c.exhibition.name || '挑战王朝'}」的最强赛季阵容。<br>
-        比分 <b>${g.score.us} - ${g.score.them}</b>（${margin >= 0 ? '+' : ''}${margin}）${won ? '，战绩已记到它名下。' : '。'}<br>
-        <span style="color:#949aa1">表演赛不计入赛季战绩。</span></p>`,
-      actions: [{ label: '回挑战殿堂', kind: 'btn-primary', onClick: () => c.app.go('challenge') }],
-      dismissible: false,
-    });
+    showExhibitionResult(c, won);
     return;
   }
 

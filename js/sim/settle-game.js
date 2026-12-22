@@ -1,5 +1,5 @@
 import { accumulateBox, accumulateTeam, finalizeRegular } from '../state.js';
-import { recordMatchup, rollInjury, tickInjuries } from '../dynasty.js';
+import { recordMatchup, rollInjury, tickInjuries, freezeRegularAwards } from '../dynasty.js';
 import { winner } from './engine.js';
 import { goalFeedback } from './season-goals.js';
 import { almanacGameEntry, recordAlmanacGame } from './almanac.js';
@@ -69,6 +69,8 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   // 同一赛季同一轮同一场已入账，不能再次消耗增益、记分或掷伤病。
   const playoffId = playoff ? playoffRecapId(run, playoffInfo) : null;
   if (playoffId && gameRecapOf(run, playoffId)) return null;
+  // 老档已打完常规赛时也先尝试补齐奖项，防止战报被后续长系列赛淘汰。
+  if (playoff) freezeRegularAwards(run);
   // 打完一场：消耗掉「下一场」类社媒效果（赛前喊话的进攻加成、力挺/批评的手感）
   consumeGameBuffs(run);
   // 赛后揭晓对手本场计划（教练组解读是否看对，在结算页给答案）
@@ -94,7 +96,7 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   }
   accumulateBox(run, game.box, game.rosters, game.oppName);
   accumulateTeam(run, us, them);
-  const injuries = tickInjuries(run);
+  const injuries = tickInjuries(run, game.box);
   const hurt = rollInjury(run, (game.seed ^ (us * 31 + them * 17)) >>> 0, playoff);
   const summary = { ...injuries, hurt, feedback: '', recapId: null };
   const evidence = { planImpact: run.lastPlanImpact, tacticLedger: run.lastTacticLedger };
@@ -114,7 +116,10 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   summary.recapId = recordGameRecap(run, `s${run.seasonNo || 1}-r${season.idx + 1}`, { ...entry, streak: run.almanac?.streak }, game, evidence)?.id || null;
   season.record[won ? 'w' : 'l']++;
   season.idx++;
-  if (season.idx >= season.games.length) finalizeRegular(run);
+  if (season.idx >= season.games.length) {
+    finalizeRegular(run);
+    freezeRegularAwards(run);
+  }
   summary.feedback = goalFeedback(season);
   return summary;
 }

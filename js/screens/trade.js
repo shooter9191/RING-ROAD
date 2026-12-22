@@ -19,10 +19,12 @@ import {
   ensureLeagueRosters, ownedPicks, marketTeam,
 } from '../sim/trade-market.js';
 import { recommendTrades } from '../sim/trade-assistant.js';
+import { removeFromTradeRosters } from '../sim/player-ownership.js';
 import { pickLabel } from '../sim/draft-assets.js';
 import { renderTradePickInfo, tradePickStandings } from '../ui/trade-pick-card.js';
 import { isRankedRun } from '../data/challenges.js';
-import { DYNASTY_MAX_SEASONS } from '../dynasty.js';
+import { DYNASTY_MAX_SEASONS, maybeRetireJersey, updateOffseasonExpiring } from '../dynasty.js';
+import { rememberTeamDeparture, restoreTeamCareer } from '../sim/team-career.js';
 import { tradeQuoteBar } from '../ui/trade-quote-bar.js';
 import { tradeDraft, selectTradeTeam, toggleTradeSide, clearTradeDraft, summarizeTradeSide } from '../ui/trade-workspace-state.js';
 
@@ -740,13 +742,17 @@ function buyoutSection(run, onChange) {
     btn.disabled = bad || tradeLimitReached(run);
     btn.onclick = () => {
       if (!weakest) return;
-      const incoming = {
+      const incoming = restoreTeamCareer(run, {
         ...p, r: { ...p.r }, price: p.salary, bought: true,
         age, contract: age >= 30 ? 2 : 3, teamSeasons: 0, teamPts: 0, teamTitles: 0,
         peakOvr: overallOf(p.r), slotIndex: null, slot: p.pos, role: null,
-      };
+      });
+      rememberTeamDeparture(run, weakest);
+      maybeRetireJersey(run, weakest);
       setRookieRights(run, weakest, 'fa');
       run.roster = run.roster.map((x) => (x.id === weakest.id ? incoming : x));
+      updateOffseasonExpiring(run, [weakest.id], [incoming]);
+      removeFromTradeRosters(run, [incoming.id]);
       run.lineup.starters = run.lineup.starters.map((id) => (id === weakest.id ? p.id : id));
       run.lineup.bench = run.lineup.bench.map((id) => (id === weakest.id ? p.id : id));
       run.cap = Math.round((run.cap - delta) * 10) / 10;

@@ -29,16 +29,18 @@ const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const toInt = (v) => Math.round(v);
 
 /** 同一条记录只留一条（KV 最终一致，写入后立刻读可能还是旧数据） */
+const SCORE_ID_FIELDS = ['name', 'score', 'seasons', 'titles', 'jerseys', 'best'];
 function fingerprint(r) {
-  if (r.key) return r.key;
-  // 老数据没 key：分数 + 季数 + 球衣数 基本能认定是同一个王朝
-  return `fp|${r.score}|${r.seasons}|${r.jerseys}`;
+  if (r.key) return `key|${r.key}`;
+  // 无 key 老数据必须同设备、全部成绩字段一致；没有设备时仅能认同一记录 id。
+  if (!r.device) return r.id ? `legacy-id|${r.id}` : null;
+  return `legacy|${JSON.stringify([r.device, ...SCORE_ID_FIELDS.map(k => r[k])])}`;
 }
 
 function dedupe(list) {
   const seen = new Map();
   for (const r of list) {
-    const fp = fingerprint(r);
+    const fp = fingerprint(r) || Symbol();
     const old = seen.get(fp);
     if (!old || (r.score || 0) > (old.score || 0)) seen.set(fp, r);
   }
@@ -111,9 +113,11 @@ export async function onRequestPost({ request, env }) {
   const top = await readRows(env, KEY);
   if (!top) return bad('榜单暂时读不到，请稍后重试', 503);
   const sorted = () => top.slice().sort((a, b) => b.score - a.score || a.ts - b.ts);
-  // 去重：同一个存档、或者同名同分同季，都不重复占榜
+  // 有 key 的存档按 key 判断。仅旧无 key 数据在同设备且全部成绩一致时兜底；
+  // 两个独立存档碰巧同名同分同季，不应被当成一次上传。
   const dup = top.find((r) => (row.key && r.key === row.key)
-    || (r.name === row.name && r.score === row.score && r.seasons === row.seasons));
+    || ((!row.key || !r.key) && row.device === r.device
+      && SCORE_ID_FIELDS.every(k => r[k] === row[k])));
   if (dup) {
     // 重复提交不消耗每日配额：玩家反复打开结算页不该把额度烧光
     const rank = sorted().findIndex((r) => r.id === dup.id) + 1;

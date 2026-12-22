@@ -84,19 +84,20 @@ export function settleDraftFollowups(run, off = run?.offseason, { leaving = fals
     const storyPlayers = new Set();
     for (const origin of Object.values(ctx.picks || {})) {
       if (origin.year !== year) continue;
-      const landed = firsts.find((p) => p.orig === origin.originalTeamId && p.owner === origin.ownerId);
+      // 抽签号码与原属绑定。抽签时的持有人快照不能当作交易后的持有人。
+      const landed = firsts.find((p) => p.orig === origin.originalTeamId);
       if (!landed || !Number.isInteger(landed.number) || landed.number < 1 || landed.number > RANKED_LEAGUE_TEAMS) continue;
       const { number } = landed;
       // 换来的乐透签或乐透外最靠前的一签有信息量；卖掉的本队签只报真正跳进前四。
       const top = number <= (origin.direction === 'sent' ? 4 : 9);
       const result = isFinal && actual.find((p) => p.round === 1 && p.pickNo === number
-        && p.orig === landed.orig && p.owner === landed.owner && p.playerId && p.cn);
-      if (top) add({ ...origin, id: `pick-number:${origin.assetId}`, kind: 'pick-number', round: 1, number });
+        && p.orig === landed.orig && p.owner === origin.ownerId && p.playerId && p.cn);
+      if (top) add({ ...origin, lotteryOwnerId: landed.owner, id: `pick-number:${origin.assetId}`, kind: 'pick-number', round: 1, number });
       // 普通后段签不刷抽签报道；如果换来的签后来实际选中真人，结算本身值得跟进。
       if (result && (top || (origin.direction === 'acquired' && result.realRookie))) {
         const old = own(watched, result.playerId) ? watched[result.playerId] : null;
         add({
-          ...origin, id: `pick-drafted:${origin.assetId}`, kind: 'pick-drafted', round: 1, number,
+          ...origin, ownerId: result.owner, lotteryOwnerId: landed.owner, id: `pick-drafted:${origin.assetId}`, kind: 'pick-drafted', round: 1, number,
           playerId: result.playerId, name: result.cn,
           ...(old ? { age: old.age, position: old.position, cue: old.cue } : {}),
         });

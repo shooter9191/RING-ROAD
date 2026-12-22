@@ -31,17 +31,24 @@ function cleanPlayer(p) {
 }
 
 /** 同一套阵容只留一条（KV 是最终一致的，写入后立刻读可能读到旧数据，所以读的时候再兜一次底） */
+function legacyFingerprint(r) {
+  // 老数据没有 key：比较整套规范化阵容和赛季成绩，不再只看前三个人的姓氏。
+  return JSON.stringify([
+    r.seasonNo, r.paper, r.w, r.l, !!r.champion,
+    (r.players || []).map(cleanPlayer),
+  ]);
+}
+
 function fingerprint(r) {
-  if (r.key) return r.key;
-  // 老数据没有 key：用「赛季 + 前三个人的名字」当指纹，能认出换过名字的同一套阵容
-  const names = (r.players || []).slice(0, 3).map((p) => p.cn).join(',');
-  return `fp|${r.seasonNo}|${names}`;
+  if (r.key) return `key|${r.key}`;
+  if (!r.device) return r.id ? `legacy-id|${r.id}` : null;
+  return `legacy|${r.device}|${legacyFingerprint(r)}`;
 }
 
 function dedupe(list) {
   const seen = new Map();
   for (const r of list) {
-    const fp = fingerprint(r);
+    const fp = fingerprint(r) || Symbol();
     const old = seen.get(fp);
     if (!old) { seen.set(fp, r); continue; }
     // 留分高的；同分留早的
@@ -108,10 +115,9 @@ export async function onRequestPost({ request, env }) {
   const top = await readRows(env, KEY);
   if (!top) return bad('榜单暂时读不到，请稍后重试', 503);
   const sorted = () => top.slice().sort((a, b) => b.paper - a.paper || a.ts - b.ts);
-  // 去重：同一个 key（或者同名+同季+同一个状元）已经传过，就不再新增一条
-  const fp = row.players[0] ? row.players[0].cn : '';
-  const dup = top.find((r) => (row.key && r.key === row.key)
-    || (r.name === row.name && r.seasonNo === row.seasonNo && (r.players?.[0]?.cn || '') === fp));
+  // 同一个 key 才是同一存档；无 key 老数据只接受同设备、同完整阵容与成绩。
+  const dup = top.find((r) => (row.key && row.key === r.key)
+    || ((!row.key || !r.key) && row.device === r.device && legacyFingerprint(r) === legacyFingerprint(row)));
   if (dup) {
     const rank = sorted().findIndex((r) => r.id === dup.id) + 1;
     return json({ ok: true, dup: true, id: dup.id, rank: rank || null, top: sorted().slice(0, KEEP) });

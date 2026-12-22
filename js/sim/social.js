@@ -1,6 +1,6 @@
 // 球队自媒体：粉丝、发帖、交易流言、球市等级与球星吸引力。
 // 只读 run 的种子和赛季数据，所有结果都可重放；不碰比赛结果随机数。
-import { rookieRightsOf } from './real-rookie-draft.js';
+import { rookieRightsOf, lockedRealRookiePersons } from './real-rookie-draft.js';
 import { ALL_PLAYERS, personIdOf, playerName } from '../data/player-editions.js';
 import { hashStr } from '../ui/hash.js';
 import { overallOf, salaryOf } from './ratings.js';
@@ -51,11 +51,35 @@ export function seasonFinish(run) {
   return 'playoffs';
 }
 
-/** 最近一场常规赛是否输了（用来判断“刚输球/低迷”的批评加成） */
+/** 当前季最后一场真实比赛。旧档缺季后赛战报时仅使用系列赛能证明的胜负，不猜比分。 */
+export function latestSocialGame(run) {
+  const season = seasonOf(run);
+  const recaps = Array.isArray(run?.gameRecaps) ? run.gameRecaps : [];
+  const playoff = recaps.find(g => g?.seasonNo === season && g.playoff);
+  // 对比已打的系列赛场次，避免旧档缺最新比分时冒用旧战报。
+  const rounds = run?.bracket?.rounds || [];
+  for (let i = rounds.length - 1; i >= 0; i--) {
+    const series = (rounds[i]?.series || []).find(s => s.a === 'me' || s.b === 'me');
+    const us = series?.a === 'me' ? series.w?.a : series?.w?.b;
+    const them = series?.a === 'me' ? series.w?.b : series?.w?.a;
+    if (!Number.isInteger(us) || !Number.isInteger(them) || us + them <= 0) continue;
+    if (playoff?.series?.roundIndex === i && playoff.series.gameNo === us + them) return playoff;
+    // 缺单场日志：系列赛收官或至今全胜/全负时，末场胜负仍然明确。
+    const win = series.done && series.winner ? series.winner === 'me'
+      : them === 0 ? true : us === 0 ? false : null;
+    return { playoff: true, win };
+  }
+  if (playoff) return playoff;
+  const fixture = (run?.season?.games || []).filter(g => g?.result).at(-1);
+  if (fixture) return { ...fixture.result, playoff: false };
+  const regular = recaps.find(g => g?.seasonNo === season && !g.playoff);
+  if (regular) return regular;
+  return (run?.season?.gameLog || []).filter(g => g && (g.seasonNo == null || g.seasonNo === season)).at(-1) || null;
+}
+
+/** 最近一场（含季后赛）是否输了，用于批评加成和降薪意愿。 */
 export function lastGameLost(run) {
-  const done = (run?.season?.games || []).filter((g) => g.result);
-  const last = done[done.length - 1];
-  return !!last && !last.result.win;
+  return latestSocialGame(run)?.win === false;
 }
 
 // 降薪谈判：沿用社媒 5 档，单名球员最高降幅与每季谈判名额见计划表
@@ -227,10 +251,19 @@ export function ensureSocial(run) {
     s.seasonPosts = 0;
   }
   if (!Array.isArray(s.feed)) s.feed = [];
-  // 旧版结算会误清次数，用本季手动发出的动态补回。
-  if (s.settledSeason === s.postSeason && s.seasonPosts < SOCIAL_POSTS_PER_SEASON) {
-    const used = s.feed.filter((it) => it?.seasonNo === s.postSeason && it.kind !== 'season').length;
-    s.seasonPosts = Math.max(s.seasonPosts, used);
+  // 旧版结算会误清次数，回填只能数四种付费动态；总结、降薪与自动播报都免费。
+  if (s.settledSeason === s.postSeason) {
+    const current = s.feed.filter(it => it?.seasonNo === s.postSeason);
+    const paid = current.filter(it => ['hype', 'support', 'criticize', 'rumor'].includes(it.kind)).length;
+    const legacyUsed = current.filter(it => it.kind !== 'season').length;
+    const complete = s.feed.length < 20 || s.feed.at(-1)?.seasonNo < s.postSeason;
+    // 旧版还可能将 free 项误加到已用次数；仅在完整本季记录能说明多算时退回额度。
+    if (s.postQuotaRepairedSeason !== s.postSeason && complete && legacyUsed > paid && s.seasonPosts <= legacyUsed) {
+      s.seasonPosts = Math.min(SOCIAL_POSTS_PER_SEASON, paid);
+    } else {
+      s.seasonPosts = Math.max(s.seasonPosts, Math.min(SOCIAL_POSTS_PER_SEASON, paid));
+    }
+    s.postQuotaRepairedSeason = s.postSeason;
   }
   if (!s.rumorReplies || typeof s.rumorReplies !== 'object') s.rumorReplies = {};
   // 发帖带来的短期效果：下一场球队进攻、球员手感、本季交易折扣
@@ -738,15 +771,29 @@ export function marketStarFreeAgents(run, fa = []) {
   const season = seasonOf(run);
   const taken = new Set([...(run.roster || []), ...(fa || [])].map(personIdOf));
   const retired = new Set(run.retiredIds || []);
-  const pool = ALL_PLAYERS
+  const locked = lockedRealRookiePersons(run);
+  const candidates = ALL_PLAYERS
     .filter((p) => !taken.has(personIdOf(p)) && !retired.has(personIdOf(p)) && !retired.has(p.id)
-      && (run.league?.debut?.[personIdOf(p)] ?? 1) <= season
-      && (run.league?.until?.[personIdOf(p)] ?? 50) >= season
+      && !locked.has(personIdOf(p)) && !rookieRightsOf(run, p)
+      && (run.league?.debut?.[p.id] ?? 1) <= season
+      && (run.league?.until?.[p.id] ?? 50) >= season
       && overallOf(p.r) >= 83)
-    .sort((a, b) => overallOf(b.r) - overallOf(a.r) || String(a.id).localeCompare(String(b.id)))
-    .slice(0, Math.min(20, Math.max(tier.starSlots * 4, 8)))
-    .sort((a, b) => hashStr(`${run.seed ?? 0}:${season}:star:${a.id}`) - hashStr(`${run.seed ?? 0}:${season}:star:${b.id}`));
-  return pool.slice(0, Math.min(tier.starSlots, pool.length)).map((p) => ({
+    .sort((a, b) => overallOf(b.r) - overallOf(a.r) || String(a.id).localeCompare(String(b.id)));
+  const shortlistSize = Math.min(20, Math.max(tier.starSlots * 4, 8));
+  const bySeed = (a, b) => hashStr(`${run.seed ?? 0}:${season}:star:${a.id}`) - hashStr(`${run.seed ?? 0}:${season}:star:${b.id}`);
+  const shortlist = candidates.slice(0, shortlistSize).sort(bySeed);
+  // 维持原先短名单的排序和种子，某人的第二时期不占第二个名额；
+  // 极端情况下短名单不够，再从余下的合格人选补满。
+  const chosen = new Set();
+  const pool = [];
+  for (const p of [...shortlist, ...candidates.slice(shortlistSize)]) {
+    const id = personIdOf(p);
+    if (chosen.has(id)) continue;
+    chosen.add(id);
+    pool.push(p);
+    if (pool.length >= tier.starSlots) break;
+  }
+  return pool.map((p) => ({
     ...p,
     r: { ...p.r },
     salary: Math.round(salaryOf(p) * 2) / 2,

@@ -3,7 +3,7 @@
 
 import { rng, clamp, toast } from './ui/dom.js';
 import { bumpDex } from './ui/dex.js';
-import { overallOf, salaryOf, teamProfile, POS_ORDER, fitFactor, posLabel } from './sim/ratings.js';
+import { overallOf, salaryOf, teamProfile, POS_ORDER, fitFactor, posLabel, injuryRotation } from './sim/ratings.js';
 import { ALL_PLAYERS, personIdOf } from './data/player-editions.js';
 import { CHAMPION_TEAMS } from './data/champions.js';
 import { seasonTeams } from './data/teams.js';
@@ -13,11 +13,14 @@ import { makeRookieClass, makeFreeAgents } from './data/rookies.js';
 import { ensureDraftClasses } from './sim/draft-classes.js';
 import { rookieRightsOf, setRookieRights, realRookieFreeAgents, realRookiesOwnedBy, canSignRealRookie, developRealRookie, developTrackedRookies, lockedRealRookiePersons } from './sim/real-rookie-draft.js';
 import { buildSchedule } from './state.js';
+import { creditTeamCareer, rememberTeamDeparture, restoreTeamCareer } from './sim/team-career.js';
+import { gameRecapOf } from './sim/game-recaps.js';
 import { isRankedRun } from './data/challenges.js';
 import { scheduleRotationContext } from './sim/schedule-rotation.js';
 import { advanceSocialSeason, marketStarFreeAgents, capLimit, marketDiscount } from './sim/social.js';
 import { entryAgeOf, ensureTrades } from './sim/market.js';
 import { settleDraftFollowups } from './sim/draft-followups.js';
+import { removeFromTradeRosters } from './sim/player-ownership.js';
 import { ensurePickAssets, recordDraftPick, initDraftState, userDraftSlot, finishDraftWithRealRookies } from './sim/draft-assets.js';
 
 const BASE_CAP = 140;
@@ -104,35 +107,25 @@ export function qualifiesForJersey(p) {
 
 /** 比赛前：把伤停的人换下去。愿意带伤上阵的（p.playHurt）留场上，按 82% 能力打 */
 export function prepareGameLineup(run) {
-  const subs = [];
   const lineup = run.lineup;
-  if (!lineup || !lineup.starters) return { subs };
-  lineup.bench = lineup.bench || [];
-  for (let i = 0; i < lineup.starters.length; i++) {
-    const p = (run.roster || []).find((x) => x.id === lineup.starters[i]);
-    if (!p || !p.injury || p.playHurt) continue;
-    const cands = lineup.bench
-      .map((bid) => (run.roster || []).find((x) => x.id === bid))
-      .filter((bp) => bp && !bp.injury);
-    if (!cands.length) continue; // 没人替：只能带伤打
-    const slot = POS_ORDER[i] || p.pos;
-    cands.sort((a, b) => fitFactor(b, slot) - fitFactor(a, slot));
-    const sub = cands[0];
-    lineup.bench = lineup.bench.filter((bid) => bid !== sub.id);
-    lineup.bench.push(p.id);
-    lineup.starters[i] = sub.id;
-    subs.push({ out: p.cn, in: sub.cn });
+  if (!lineup?.starters) return { subs: [] };
+  const byId = new Map((run.roster || []).map(p => [p.id, p]));
+  const next = injuryRotation(lineup.starters.map(id => byId.get(id)), (lineup.bench || []).map(id => byId.get(id)));
+  if (next.subs.length) {
+    lineup.starters = next.starters.map((p, i) => p?.id || lineup.starters[i]);
+    lineup.bench = next.bench.filter(Boolean).map(p => p.id);
   }
-  return { subs };
+  return { subs: next.subs };
 }
 
-/** 赛后：伤停结算。轮休的少一场；带伤上阵的反而多躺一场 */
-export function tickInjuries(run) {
+/** 赛后：只看实际出场时间；同意带伤上而未上场仍属休养，应急上场也会加重伤势。 */
+export function tickInjuries(run, box = null) {
   const healed = [];
   const worse = [];
   for (const p of run.roster || []) {
     if (!p.injury) { p.playHurt = false; continue; }
-    if (p.playHurt) {
+    const played = box ? (box[p.id]?.sec || 0) > 0 : !!p.playHurt;
+    if (played) {
       p.injury += 1;
       worse.push(p);
     } else {
@@ -190,11 +183,11 @@ export function rivalOf(run) {
 
 /** 联盟球星榜：15 支对手的头牌（按能力估算产出）+ 我们的球员（真实场均），放在同一个尺度上排。
  *  对手没有逐场数据，用「综合 → 预估场均」的换算来近似，只用来做联盟内相对排名。 */
-export function leagueStarBoard(run) {
-  const games = Math.max(1, run.stats?.team?.games || 0);
+export function leagueStarBoard(run, stats = run.stats) {
+  const games = Math.max(1, stats?.team?.games || 0);
   const rows = [];
   for (const p of run.roster || []) {
-    const s = run.stats?.players?.[p.id] || {};
+    const s = stats?.players?.[p.id] || {};
     const ppg = (s.pts || 0) / games;
     rows.push({
       id: p.id, cn: p.cn, team: '本队', mine: true, pos: posLabel(p),
@@ -226,11 +219,11 @@ export function leagueStarBoard(run) {
 /** 赛季个人荣誉：MVP / 总决赛 MVP / 最佳阵容 / 全明星
  *  常规赛奖项现在按「联盟球星榜」的真实排名判定（不再只是队内比），
  *  所以 MVP 会真的稀罕、全明星会真的难。 */
-export function computeSeasonAwards(run) {
-  const games = Math.max(1, run.stats?.team?.games || 0);
+function regularAwardCandidates(run, stats) {
+  const games = Math.max(1, stats?.team?.games || 0);
   const seed = run.season?.seed || 16;
   const rows = (run.roster || []).map((p) => {
-    const s = run.stats?.players?.[p.id] || {};
+    const s = stats?.players?.[p.id] || {};
     const ppg = (s.pts || 0) / games;
     const rpg = (s.reb || 0) / games;
     const apg = (s.ast || 0) / games;
@@ -238,7 +231,7 @@ export function computeSeasonAwards(run) {
     return { p, ppg, rpg, apg, score };
   }).sort((a, b) => b.score - a.score);
 
-  const board = leagueStarBoard(run);
+  const board = leagueStarBoard(run, stats);
   const rankOf = (pid) => board.findIndex((r) => r.id === pid && r.mine) + 1; // 1-based，0 = 不在榜
   const best = rows[0];
   const second = rows[1];
@@ -248,7 +241,6 @@ export function computeSeasonAwards(run) {
     const rank = rankOf(best.p.id);
     // 联盟 MVP：联盟球星榜第一 + 球队是前二种子 + 产出够格（三个条件同时满足才给，很稀有）
     if (rank === 1 && seed <= 2 && best.ppg >= 20) out.push({ pid: best.p.id, kind: 'mvp' });
-    if (run.champion) out.push({ pid: best.p.id, kind: 'fmvp' });
     // 最佳阵容：联盟前五
     if (rank > 0 && rank <= 5) out.push({ pid: best.p.id, kind: rank <= 2 ? 'allNba1' : 'allNba2' });
   }
@@ -259,6 +251,63 @@ export function computeSeasonAwards(run) {
     if (rank > 0 && rank <= 12 && row.score >= 12) out.push({ pid: row.p.id, kind: 'allstar' });
   }
   return out;
+}
+
+// 常规赛最后一场已入账时冻结奖项。季后赛改变阵容加成和场均数据，
+// 但不能改写常规赛荣誉。
+export function freezeRegularAwards(run) {
+  if (!Array.isArray(run.season?.regularAwards)) {
+    const awards = regularAwardsOf(run);
+    if (awards) run.season.regularAwards = awards;
+  }
+}
+
+/** 从完整、实际的战报恢复奖项数据，资料缺场时返回 null 而不是猜测。 */
+function awardStatsFromRecaps(run, prefix, games) {
+  if (!Number.isInteger(games) || games <= 0) return null;
+  const players = {};
+  for (let n = 1; n <= games; n++) {
+    const recap = gameRecapOf(run, `s${run.seasonNo || 1}-${prefix}${n}`);
+    if (!recap || recap.seasonNo !== (run.seasonNo || 1) || !!recap.playoff !== (prefix === 'p3-g')) return null;
+    if (prefix === 'p3-g' && (recap.series?.roundIndex !== 2 || recap.series.gameNo !== n)) return null;
+    const rows = recap.players?.us;
+    if (!Array.isArray(rows) || !rows.length || !rows.every(p => p.id && ['pts','reb','ast','sec'].every(k => Number.isFinite(p[k])))) return null;
+    for (const p of rows) {
+      if (p.sec <= 0) continue;
+      const row = players[p.id] ||= { pts: 0, reb: 0, ast: 0 };
+      for (const key of ['pts','reb','ast']) row[key] += p[key];
+    }
+  }
+  return { team: { games }, players };
+}
+
+function regularAwardsOf(run) {
+  if (Array.isArray(run.season?.regularAwards)) return run.season.regularAwards;
+  const games = run.season?.idx || 0;
+  // 旧档的技术统计若仍全是常规赛，可直接使用；有季后赛混算则要有完整战报。
+  if ((run.stats?.team?.games || 0) === games && games > 0) return regularAwardCandidates(run, run.stats);
+  const stats = awardStatsFromRecaps(run, 'r', games);
+  return stats ? regularAwardCandidates(run, stats) : null;
+}
+
+function finalsMvpOf(run) {
+  if (!run.champion) return null;
+  // 总决赛战报明确标明最终比分和场次，且每场技术统计齐全才授予 FMVP。
+  const finale = (run.gameRecaps || []).find(r => r.seasonNo === (run.seasonNo || 1)
+    && r.playoff && r.series?.roundIndex === 2 && r.series.finished && r.series.us === 4);
+  if (!finale || ![4, 5, 6, 7].includes(finale.series.gameNo)) return null;
+  const stats = awardStatsFromRecaps(run, 'p3-g', finale.series.gameNo);
+  if (!stats) return null;
+  const rows = Object.entries(stats.players).filter(([id]) => run.roster.some(p => p.id === id));
+  rows.sort((a, b) => (b[1].pts + (b[1].reb + b[1].ast) * 0.7) - (a[1].pts + (a[1].reb + a[1].ast) * 0.7));
+  return rows[0] ? { pid: rows[0][0], kind: 'fmvp' } : null;
+}
+
+export function computeSeasonAwards(run) {
+  const regular = (regularAwardsOf(run) || []).slice();
+  const fmvp = finalsMvpOf(run);
+  if (fmvp) regular.push(fmvp);
+  return regular;
 }
 
 /** 荣誉分数（进队史评分）：MVP 最重，FMVP 次之，最佳阵容、全明星递减。
@@ -290,7 +339,9 @@ export function applySeasonAwards(run) {
 export function maybeRetireJersey(run, p) {
   if (!qualifiesForJersey(p)) return null;
   run.retiredJerseys = run.retiredJerseys || [];
-  if (run.retiredJerseys.some((j) => j.num === p.num)) return null; // 一个号码只挂一次
+  const prior = run.retiredJerseys.find(j => j.id === p.id);
+  // 同一张卡曾经获得球衣，归队后履历延续，但只更新原件，不能换号再次计分。
+  if (!prior && run.retiredJerseys.some((j) => j.num === p.num)) return null; // 一个号码只挂一次
   const seasons = p.teamSeasons || 0;
   const titles = p.teamTitles || 0;
   const peakRaw = Math.round((p.peakOvr || p.overall || 0) * 10) / 10;
@@ -326,6 +377,15 @@ export function maybeRetireJersey(run, p) {
     },
     when: run.seasonNo || 1,
   };
+  if (prior) {
+    if (entry.score >= prior.score && entry.pts >= (prior.pts || 0)) {
+      const updated = { ...entry, num: prior.num, kit: prior.kit, when: prior.when };
+      Object.assign(prior, updated);
+      const pending = (run.pendingHonors || []).find(j => j.id === p.id);
+      if (pending) Object.assign(pending, updated);
+    }
+    return null;
+  }
   run.retiredJerseys.push(entry);
   // 队列给界面弹提示：不管他是在退役、被裁还是被交易时走人，都要让你看见
   run.pendingHonors = run.pendingHonors || [];
@@ -519,7 +579,7 @@ export function runOffseason(run) {
         overall: Math.round((p.overall || overallOf(p.r)) * 10) / 10,
       })),
     };
-    const list = (run.savedLineups || []).filter((x) => x.paper > snapshot.paper + 0.05);
+    const list = (run.savedLineups || []).filter((x) => x.seasonNo !== snapshot.seasonNo);
     list.push(snapshot);
     list.sort((a, b) => b.paper - a.paper);
     run.savedLineups = list.slice(0, 3);
@@ -537,11 +597,8 @@ export function runOffseason(run) {
   for (const p of run.roster || []) {
     const before = p.overall;
     // 队史累计：这一季的得分、冠军、效力年限
-    const line = run.stats?.players?.[p.id];
     p.teamSeasons = (p.teamSeasons || 0) + 1;
-    p.teamPts = (p.teamPts || 0) + (line ? line.pts : 0);
-    p.teamReb = (p.teamReb || 0) + (line ? line.reb : 0);
-    p.teamAst = (p.teamAst || 0) + (line ? line.ast : 0);
+    creditTeamCareer(run, p);
     if (run.champion) p.teamTitles = (p.teamTitles || 0) + 1;
     p.peakOvr = Math.max(p.peakOvr || 0, p.overall);
 
@@ -618,10 +675,10 @@ export function runOffseason(run) {
   // 王朝编年史：每季留一条，数据馆里能一季一季翻
   {
     const games = Math.max(1, run.stats?.team?.games || 0);
-    const rows = Object.entries(run.stats?.players || {}).map(([id, s]) => ({
-      id, ppg: (s.pts || 0) / games, rpg: (s.reb || 0) / games, apg: (s.ast || 0) / games,
+    const rows = Object.entries(run.stats?.players || {}).filter(([, s]) => s.gp > 0).map(([id, s]) => ({
+      id, cn: s.name || (run.roster || []).find(p => p.id === id)?.cn || ALL_PLAYERS.find(p => p.id === id)?.cn || '未知球员',
+      ppg: (s.pts || 0) / s.gp, rpg: (s.reb || 0) / s.gp, apg: (s.ast || 0) / s.gp,
     })).sort((a, b) => b.ppg - a.ppg);
-    const nameOf = (id) => (run.roster || []).find((p) => p.id === id)?.cn || '';
     run.history = run.history || [];
     run.history.push({
       seasonNo: run.seasonNo || 1,
@@ -637,7 +694,7 @@ export function runOffseason(run) {
       cap: Math.round((capLimit(run) - (run.cap || 0)) * 10) / 10,
       awards: awards.map((a) => ({ cn: a.cn, label: a.label, kind: a.kind })),
       jerseys: honored.map((j) => ({ cn: j.cn, num: j.num })),
-      top: rows.slice(0, 3).map((r) => ({ cn: nameOf(r.id), ppg: Math.round(r.ppg * 10) / 10, rpg: Math.round(r.rpg * 10) / 10, apg: Math.round(r.apg * 10) / 10 })),
+      top: rows.slice(0, 3).map((r) => ({ cn: r.cn, ppg: Math.round(r.ppg * 10) / 10, rpg: Math.round(r.rpg * 10) / 10, apg: Math.round(r.apg * 10) / 10 })),
     });
   }
 
@@ -691,6 +748,23 @@ export function refreshLineup(run) {
   return run.lineup;
 }
 
+/** 休赛期人员流动同步待续约名单：离队不用续约，新合同不沿用旧待办。 */
+export function updateOffseasonExpiring(run, departingIds = [], incoming = []) {
+  if (!run.offseason) return;
+  const pending = new Set(run.offseason.expiring || []);
+  for (const id of departingIds) pending.delete(id);
+  for (const p of incoming) {
+    // AI 真人新秀交易可能沿用旧合同，真正到期仍须续约。
+    if (Number.isFinite(p.contract) && p.contract >= 1) {
+      pending.delete(p.id);
+      delete p.resignPrice;
+    } else if (Number.isFinite(p.contract) && p.contract <= 0) {
+      pending.add(p.id);
+    }
+  }
+  run.offseason.expiring = [...pending];
+}
+
 // 到期球员的原合同仍在名单里。续约替换原合同，只扣差价。
 export function renewalQuote(run, p) {
   const price = p.resignPrice ?? resignPriceOf(run, p);
@@ -728,6 +802,7 @@ export function resign(run, pid, years = 3, { overCap = false } = {}) {
 export function release(run, pid) {
   const p = (run.roster || []).find((x) => x.id === pid);
   if (p) {
+    rememberTeamDeparture(run, p);
     maybeRetireJersey(run, p);
     setRookieRights(run, p, 'fa');
   }
@@ -740,8 +815,11 @@ export function release(run, pid) {
 
 /** 选一个新人（新秀或自由球员），签对应合同；名单满了可以挤掉最弱的一个 */
 export function signPlayer(run, player, { rookie = false, replace = false, overCap = false } = {}) {
-  const validPick = rookie && userDraftSlot(run.offseason)?.owner === 'me' &&
-    run.offseason.rookies?.some((p) => p.id === player.id);
+  const slot = userDraftSlot(run.offseason);
+  const validPick = rookie && slot?.owner === 'me' && (run.league?.picks || []).some((p) => p.id === slot.assetId && p.owner === 'me')
+    && run.offseason.rookies?.some((p) => p.id === player.id);
+  if (rookie && run.offseason?.draft && !validPick) return { ok: false, msg: '没有可用的本届选秀签' };
+  if ((run.retiredIds || []).includes(player.id)) return { ok: false, msg: '该球员已退役' };
   if (!canSignRealRookie(run, player, validPick)) return { ok: false, msg: '该真人的选秀签约权不在你手中' };
   if (run.roster.some((p) => p.id === player.id)) return { ok: false, msg: '已经在队里了' };
   // 同一支球队默认只留一个时期版本：想换版本，先放走旧版本再签。
@@ -767,7 +845,7 @@ export function signPlayer(run, player, { rookie = false, replace = false, overC
   // 超帽：超出的部分记成奢侈税，下季工资帽扣回去
   const over = Math.max(0, Math.round((price - Math.max(0, run.cap)) * 10) / 10);
   if (over > 0) run.taxOwed = Math.round(((run.taxOwed || 0) + over) * 10) / 10;
-  const entry = {
+  const entry = restoreTeamCareer(run, {
     ...player,
     r: { ...player.r },
     price,
@@ -781,9 +859,10 @@ export function signPlayer(run, player, { rookie = false, replace = false, overC
     teamPts: 0,
     teamTitles: 0,
     peakOvr: player.overall,
-  };
+  });
   claimJerseyNumber(run, entry);
   run.roster.push(entry);
+  removeFromTradeRosters(run, [entry.id]);
   setRookieRights(run, entry, 'me');
   if (rookie && run.offseason?.draft) recordDraftPick(run, player);
   // 图鉴用：记下你带过哪些人（跨存档计数，带够次数出铜/银/金框）
@@ -792,6 +871,7 @@ export function signPlayer(run, player, { rookie = false, replace = false, overC
   bumpDex(run, entry.id);
   // 休赛期相关记账：赛季中（比如买断）签人不该崩
   if (run.offseason) {
+    updateOffseasonExpiring(run, [], [entry]);
     if (rookie) {
       if (!run.offseason.draft) {
         run.offseason.picksLeft = Math.max(0, (run.offseason.picksLeft || 1) - 1);

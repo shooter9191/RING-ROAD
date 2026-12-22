@@ -4,6 +4,7 @@ import { appBar } from '../ui/chrome.js';
 import { teamProfile, posLabel } from '../sim/ratings.js';
 import { saveState } from '../state.js';
 import { fetchChallenges, submitChallenge, fetchRecords } from '../ui/online.js';
+import { dynastyUploadKey, uploadRow, markUploaded } from '../ui/recover.js';
 import { flushHonors } from '../dynasty.js';
 import { loadNick, teamLabel } from '../ui/player.js';
 
@@ -199,12 +200,12 @@ async function submitMine(run, app, btn, note) {
   const best = run.bestSeason;
   if (!best) { toast('还没有打完过一季，先打一季', 'bad'); return; }
   // 名字在首页取；没取就用队名
-  const name = teamLabel(run) || run.legacyName || `${run.team.city}${run.team.name}`;
+  const name = run.legacyUploadName || teamLabel(run) || run.legacyName || `${run.team.city}${run.team.name}`;
   btn.disabled = true;
   note.textContent = '上传中…';
   const res = await submitChallenge({
     // 同一个存档、同一个名字只进榜一次（后端按 key 去重）
-    key: `${run.seed}|${best.seasonNo}|${name}`,
+    key: dynastyUploadKey(run, best.seasonNo, name),
     name,
     seasonNo: best.seasonNo,
     paper: Math.round(best.paper),
@@ -218,6 +219,10 @@ async function submitMine(run, app, btn, note) {
     note.textContent = res.rejected ? `排行榜没接收：${res.msg}` : `没连上服务器（${res.msg || '网络不可用'}），没传上去。`;
     toast('上传失败', 'bad');
     return;
+  }
+  if (run.legacy) {
+    // 手动补传同样是有效阵容回执，后续王朝补传不必重试这一部分。
+    markUploaded(uploadRow(run), {challengeSubmitted: true, uploadName: name}, app.state === run ? run : null);
   }
   if (res.dup) {
     note.textContent = res.rank ? `这套阵容已经在榜上了（第 ${res.rank} 名）` : '这套阵容已经在榜上了';

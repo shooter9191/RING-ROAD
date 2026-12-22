@@ -3,7 +3,7 @@ import * as screen from '../js/screens/season.js';
 import { POOL } from '../js/data/players.js';
 import { findTeam } from '../js/data/teams.js';
 import { selectGoal } from '../js/sim/season-goals.js';
-import { newRun, autoLineup, buildSchedule } from '../js/state.js';
+import { newRun, autoLineup, buildSchedule, saveState, loadState, pendingSaveFailure } from '../js/state.js';
 
 const store = new Map();
 const writes = [];
@@ -65,6 +65,7 @@ assert.deepEqual(run.season, manual.season);
 assert.equal(run.stats.team.games, 10);
 assert.equal(screen.fastForwardSeason(run).played, 0);
 
+store.clear();
 const noTrades = fixture();
 noTrades.trades.count = 3;
 assert.equal(screen.fastForwardSeason(noTrades).played, 10, '无交易额度不驻停第 5 场');
@@ -83,6 +84,7 @@ assert.equal(hurting.roster[0].injury, 1);
 
 let observed;
 for (let seed = 1; seed <= 30; seed++) {
+  store.clear();
   const r = fixture({ seasonNo: 2, seed });
   const result = screen.fastForwardSeason(r);
   if (result.stop !== 'injury') continue;
@@ -95,6 +97,7 @@ for (let seed = 1; seed <= 30; seed++) {
 }
 assert.ok(observed, '回归必须实际遇到一次比赛后新增伤停');
 
+store.clear();
 const storyRun = fixture();
 storyRun.storyLog = [];
 const storyStop = screen.fastForwardSeason(storyRun);
@@ -105,10 +108,21 @@ storyRun.storyPending = { key: '1:1', id: 'x', idx: 1, seasonNo: 1 };
 assert.equal(screen.fastForwardSeason(storyRun).played, 0, '支线待选时不能启动快进');
 assert.equal(storyRun.season.idx, 1);
 
+store.clear();
 const full = fixture();
+assert.equal(saveState(full), true);
 rejectWrite = true;
 const failed = screen.fastForwardSeason(full);
 assert.equal(failed.stop, 'save');
-assert.equal(failed.played, 1);
+assert.equal(failed.played, 0, '只报告已持久化的比赛，未写入的比赛不能算已完成');
+assert.equal(failed.pending, 1);
+assert.equal(full.season.idx, 1, '保留内存结果以便重试，无需重打');
+assert.equal(loadState().season.idx, 0);
+assert.equal(pendingSaveFailure(full).reason, 'storage');
+assert.equal(screen.fastForwardSeason(full).stop, 'save', '不能在待保存时再推进下一场');
 assert.equal(full.season.idx, 1);
+rejectWrite = false;
+assert.equal(saveState(full), true);
+assert.equal(loadState().season.idx, 1);
+assert.equal(loadState().stats.team.games, 1, '重试不会重复记账');
 console.log(`✓ 赛程快进：窗口/季末/支线停点、逐场结算等价、种子 ${observed} 新伤暂停、目标与模式护栏、逐场存档和防重复`);

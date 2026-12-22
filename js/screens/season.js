@@ -2,8 +2,8 @@
 import { el, toast, modal } from '../ui/dom.js';
 import { appBar, sectionTitle, money } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
-import { teamProfile, overallOf, posLabel } from '../sim/ratings.js';
-import { simulateStandings, saveState, buildSchedule, oppSeed } from '../state.js';
+import { teamProfile, overallOf, posLabel, isResting } from '../sim/ratings.js';
+import { simulateStandings, saveState, buildSchedule, oppSeed, pendingSaveFailure, afterDurableSave } from '../state.js';
 import { leagueHeadlines } from '../sim/league-life.js';
 import { makeOpponent, winner, createGame, simulateFull } from '../sim/engine.js';
 import { settleGame } from '../sim/settle-game.js';
@@ -270,7 +270,9 @@ function nextCard(run, profile, game, host, app, idx) {
     const head = el('div.sh-head');
     head.append(el('i', { text: '伤兵' }));
     head.append(el('b', { text: `${hurt.length} 人` }));
-    head.append(el('span', { text: '带伤上＝这场按 82% 能力打，但赛后伤停 +1；休养＝这场不打，赛后 -1' }));
+    head.append(el('span', { text: '带伤上＝出场按 82% 能力打、伤停 +1；休养＝不出场、伤停 -1。' }));
+    const shortage = Math.max(0, 5 - (run.roster || []).filter(p => !isResting(p)).length);
+    if (shortage) head.append(el('b', { text: `可出场不足五人，至少 ${shortage} 名伤员只能应急上场（伤停 +1）。` }));
     box.append(head);
     for (const p of hurt) {
       const row = el('div.sh-row');
@@ -307,13 +309,17 @@ function nextCard(run, profile, game, host, app, idx) {
     }
     sim.disabled = true;
     const res = quickSim(run, team, game);
-    saveState(run);
+    const saved = saveState(run);
     const done = () => {
       toast(res.text, res.g && winner(res.g) === 'us' ? 'good' : 'bad');
       if (res.feedback) toast(res.feedback);
       if (game.injuryNote) toast(game.injuryNote, 'bad');
       afterGame(run, host, app);
     };
+    if (!saved) {
+      afterDurableSave(run, () => { if (app.state === run && app.screen === 'season') done(); });
+      return;
+    }
     if (res.g) {
       // 看完集锦或跳到最后时播最后一球，关闭集锦直接结算。
       let hl = null;
@@ -359,6 +365,12 @@ function nextCard(run, profile, game, host, app, idx) {
         advance.disabled = false;
         toast('先处理上面的支线抉择');
         document.querySelector('.story')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      if (result.stop === 'save') {
+        // 未写入的那一场只留在内存。写盘成功后再显示完成并推进。
+        afterDurableSave(run, () => { if (app.state === run && app.screen === 'season') afterGame(run, host, app); });
+        toast(`已保存 ${result.played} 场 · 另有未保存进度，快进已暂停`, 'bad');
         return;
       }
       if (result.stop === 'stale') return;
@@ -517,6 +529,7 @@ function nextStoryStop(run) {
 export function fastForwardSeason(run, start = run?.season?.games?.[run.season.idx]) {
   const result = { played: 0, wins: 0, losses: 0, stop: 'unavailable' };
   const { season } = run || {};
+  if (pendingSaveFailure(run)) return { ...result, stop: 'save', pending: 1 };
   if (!season || run.phase !== 'season' || !isRankedRun(run)) return result;
   const active = season.games[season.idx];
   if (!active || active !== start || active.result) return { ...result, stop: 'stale' };
@@ -533,10 +546,10 @@ export function fastForwardSeason(run, start = run?.season?.games?.[run.season.i
     if (!opponent) return result;
     const { g } = quickSim(run, opponent, fixture);
     if (!g) return result;
+    if (!saveState(run)) return { ...result, stop: 'save', pending: 1 };
     result.played++;
     if (fixture.result.win) result.wins++;
     else result.losses++;
-    if (!saveState(run)) return { ...result, stop: 'save' };
     if (run.phase !== 'season') return { ...result, stop: 'finished' };
     if (fixture.injuryNote) return { ...result, stop: 'injury', injury: fixture.injuryNote };
   }
@@ -706,17 +719,14 @@ function newsCard(run, news) {
   return sec;
 }
 
-const newsFlashShown = new Set();
-
 /** 只有特别重大的比赛才弹号外；每场只弹一次。 */
-function maybeNewsFlash(run) {
+export function maybeNewsFlash(run) {
   if (typeof document !== 'undefined' && document.getElementById('modalRoot')?.classList.contains('is-open')) return;
   const news = latestGameNews(run);
   if (!news || !news.big?.length) return;
   const seen = Array.isArray(run.newsSeen) ? run.newsSeen : [];
   const key = `${run.seasonNo || 1}:${news.entry?.no || 'x'}:${news.big.map((b) => b.kind).join(',')}`;
-  if (seen.includes(key) || newsFlashShown.has(key)) return;
-  newsFlashShown.add(key);
+  if (seen.includes(key)) return;
   seen.push(key);
   run.newsSeen = seen.slice(-80);
   saveState(run);
