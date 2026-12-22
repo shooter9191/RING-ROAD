@@ -1014,59 +1014,6 @@ function passBall(pass) {
   };
 }
 
-// 只错开画面中的人影。战术坐标、碰撞、跑步距离和接球目标仍取原值。
-function spreadSprites(actors, dt, tall, carrier) {
-  const limit = tall ? 23 : 20;
-  for (const r of actors) {
-    // 用实际肩宽和上臂轮廓留空间，不把伸出去的手也算成身体。
-    r.drawRadius = (r.body.shoulderW + r.body.armW + 3) * r.body.ws * SPRITE + (tall ? 1 : 0);
-    r.drawFixed = !!(r.hasBall || r.shooting || r.contesting || r.gather || r.exchange
-      || r.rebStart || r.dive || r.steal || r.screening);
-    // 保留部分上一帧的错位，避免两人交叉时反复换边。
-    r.drawTarget = r.x + (r.drawFixed ? 0 : (r.drawDx || 0) * 0.45);
-  }
-  // 脚下已经错开的人，头和躯干仍可能在同一列。沿横向给后排留出视线。
-  for (let pass = 0; pass < 4; pass++) {
-    for (let i = 0; i < actors.length; i++) {
-      const a = actors[i];
-      for (let j = i + 1; j < actors.length; j++) {
-        const b = actors[j];
-        if (a.drawFixed && b.drawFixed) continue;
-        const dy = Math.abs(b.y - a.y);
-        if (dy >= 67) continue;
-        const dx = b.drawTarget - a.drawTarget;
-        // 最后一轮只分开躯干，避免为了让开手臂又把第三个人挤住。
-        const width = (a.drawRadius + b.drawRadius) * (pass === 3 ? 0.7 : 1);
-        const gap = width * (1 - smooth(36, 67, dy)) - Math.abs(dx);
-        if (gap <= 0) continue;
-        const push = (Math.sign(dx) || Math.sign(b.y - a.y) || 1) * gap;
-        if (!a.drawFixed) a.drawTarget = Math.max(a.x - limit, Math.min(a.x + limit, a.drawTarget - push * (b.drawFixed ? 1 : 0.5)));
-        if (!b.drawFixed) b.drawTarget = Math.max(b.x - limit, Math.min(b.x + limit, b.drawTarget + push * (a.drawFixed ? 1 : 0.5)));
-      }
-    }
-    // 多人围住持球人时，后算的无球碰撞不能把防守人再推到球和脚下标记上。
-    if (carrier) for (const r of actors) {
-      if (r.drawFixed) continue;
-      const dx = r.x - carrier.x;
-      const dy = r.y - carrier.y;
-      // 前排还要给持球人身侧的运球留出空间。
-      const gap = (25 + 6 * smooth(0, 12, dy)) * (1 - smooth(38, 64, Math.abs(dy)));
-      if (gap <= Math.abs(r.drawTarget - carrier.x)) continue;
-      const dir = Math.sign(dx || r.drawTarget - carrier.x || r.y - carrier.y || 1);
-      r.drawTarget = carrier.x + dir * Math.min(limit + Math.abs(dx), gap);
-    }
-  }
-  const step = 1 - Math.exp(-dt * 12);
-  for (const r of actors) {
-    const offset = r.drawDx || 0;
-    const target = r.drawFixed ? 0 : Math.max(0, Math.min(W, r.drawTarget)) - r.x;
-    // 接球、掩护时逐渐回到动作原位，避免换位的一帧横跳。
-    const maxStep = (r.drawFixed ? 145 : 110) * dt;
-    const delta = (target - offset) * (r.drawFixed ? 1 : step);
-    r.drawDx = offset + Math.max(-maxStep, Math.min(maxStep, delta));
-  }
-}
-
 /** 传球、投篮飞行时按景深遮挡，持球时只保留动作本身的背后运球遮挡。 */
 export function ballBehind(rec, ball, inHand = false) {
   return !!(!inHand && rec && ball && Number.isFinite(ball.groundY) && rec.y > ball.groundY);
@@ -2085,9 +2032,9 @@ function drawUniform(g, rec, j, b, sty, look, dir, scale, bodyWidth, cacheParts 
   let tiles;
   if (cacheParts && realSurface(g) && g.globalAlpha === 1) {
     const prev=rec.pieceSet;
-    if(!prev || prev.id!==id || prev.num!==rec.num || prev.color!==rec.color || prev.kit!==rec.uniform || prev.look!==look) {
+    if(!prev || prev.id!==id || prev.num!==rec.num || prev.color!==rec.color || prev.kit!==rec.uniformKey || prev.look!==look) {
       if(prev)for(const entry of Object.values(prev.tiles))entry?.image?.close?.();
-      rec.pieceSet={id,num:rec.num,color:rec.color,kit:rec.uniform,look,tiles:Object.create(null)};
+      rec.pieceSet={id,num:rec.num,color:rec.color,kit:rec.uniformKey,look,tiles:Object.create(null)};
     }
     tiles=rec.pieceSet.tiles;
   }
@@ -3064,7 +3011,7 @@ export function createPixelCourt(host, opts = {}) {
           x: 320 + (side === 'us' ? -1 : 1) * [69, 28, 45, 15, 21][i], y: [191, 277, 149, 106, 222][i],
           tx: 320, ty: 240, dir: 1,
           phase: (hashStr(p.id) % 100) / 20, gait: 0, vx: 0, vy: 0,
-          pose: null, moving: false, defending: false, onBall: false,
+          pose: null, moving: false, defending: false, onBall: false, drawDx:0,
           shooting: false, contesting: false, hasBall: false,
           ball: null, lastBall: null, headTop: null,
           move: null, lastMove: '', moveCount: 0, nextMoveBounce: 0,
@@ -3073,12 +3020,16 @@ export function createPixelCourt(host, opts = {}) {
       }
       rec.p = p;
       rec.num = p.num;
-      rec.look = lookOf(p);
+      // 同人可换时期或虚拟脸。只在同步时比较派生外观，不让等价的新对象废掉球鞋/球衣瓦片。
+      const look = lookOf(p), lookKey = JSON.stringify([p.sourceId || p.id, look]);
+      if (lookKey !== rec.lookKey) {
+        rec.lookKey=lookKey; rec.look=look;
+        rec.style=styleOf(look); rec.body=bodyOf(look);
+      }
       rec.action = actionProfile(p, rec.look);
-      rec.style = styleOf(rec.look);
-      rec.body = bodyOf(rec.look);
       rec.color = side === 'us' ? state.colors.us : state.colors.them;
       rec.uniform = state.uniforms?.[side];
+      rec.uniformKey = state.uniformKeys?.[side];
       rec.dark = shade(rec.color, -0.42);
     }
     for (const [key, rec] of state.players) {
@@ -3843,6 +3794,7 @@ export function createPixelCourt(host, opts = {}) {
 
   function setColors(us, them, label, themAlt, uniforms) {
     state.uniforms = uniforms;
+    state.uniformKeys = {us:JSON.stringify(uniforms?.us),them:JSON.stringify(uniforms?.them)};
     let opp = them || '#3d6fb5';
     if (colorDist(us, opp) < 70 && themAlt && colorDist(us, themAlt) > colorDist(us, opp) + 20) opp = themAlt;
     if (colorDist(us, opp) < 35) opp = '#e9e6dc';
@@ -3850,6 +3802,7 @@ export function createPixelCourt(host, opts = {}) {
     state.colors.them = uniforms?.them.base || opp;
     for (const rec of state.players.values()) {
       rec.uniform = uniforms?.[rec.side];
+      rec.uniformKey = state.uniformKeys[rec.side];
       rec.color = rec.side === 'us' ? state.colors.us : state.colors.them;
       rec.dark = shade(rec.color, -0.42);
     }
@@ -4228,8 +4181,10 @@ export function createPixelCourt(host, opts = {}) {
       }
       thief.burst = true;
     }
-    spacing(actors, holderNow);
-    if (!state.shot) spreadTargets(actors, holderNow, 28);
+    const press = state.director?.seq.def === 'press';
+    spacing(actors, holderNow, press);
+    if (!state.shot) spreadTargets(actors, holderNow, 28, state.director ?
+      {minX:att>0?326:34, maxX:att>0?606:314, press} : undefined);
     for (const rec of actors) {
       if (rec.drama && now - rec.drama.t0 > rec.drama.dur) rec.drama = null;
       if (rec.drama && !state.transition) { rec.tx = rec.x; rec.ty = rec.y; rec.vx = rec.vy = 0; rec.burst = false; }
@@ -4237,7 +4192,9 @@ export function createPixelCourt(host, opts = {}) {
         rec.tx = rec.x; rec.ty = rec.y;
       }
       const beforeX = rec.x; const beforeY = rec.y;
-      const dx = rec.tx - rec.x; const dy = rec.ty - rec.y;
+      const hold = rec.drama && !state.transition || !state.transition && rec.contesting && now >= rec.contestStart;
+      const goalX=state.shot || hold ? rec.tx : rec.walkX, goalY=state.shot || hold ? rec.ty : rec.walkY;
+      const dx = goalX - rec.x; const dy = goalY - rec.y;
       const dist = Math.hypot(dx, dy);
       if (rec._profileFor !== rec.p) { rec._profileFor = rec.p; rec.speedProfile = athleteProfile(rec.p); }
       const prof = rec.speedProfile;
@@ -4293,12 +4250,12 @@ export function createPixelCourt(host, opts = {}) {
       let moved = Math.hypot(stepX, stepY);
       if (dist <= 1.2) {
         stepX = dx; stepY = dy;
-        rec.x = rec.tx; rec.y = rec.ty;
+        rec.x = goalX; rec.y = goalY;
         rec.vx = 0; rec.vy = 0;
         moved = dist;
       } else if (stepX * dx + stepY * dy >= dist * dist) {
         stepX = dx; stepY = dy;
-        rec.x = rec.tx; rec.y = rec.ty;
+        rec.x = goalX; rec.y = goalY;
         rec.vx = 0; rec.vy = 0;
         moved = dist;
       } else if (moved > 0.001) {
@@ -4516,7 +4473,7 @@ export function createPixelCourt(host, opts = {}) {
 
     const carrier = holder || (state.pass?.t < 0.3 && state.pass.from)
       || (sh && !sh.lob && now < sh.releaseAt && state.players.get(sh.key));
-    spreadSprites(actors, dt, tall, carrier);
+    // 前后排可自然遮挡。身体、脚影、手中的球都留在同一个脚底坐标。
     // 只在近乎同排时优先画持球人，避免鞋子盖住前排球员的脸。
     const layer = r => r.dive || (r.shooting && r.dunk) ? 1e6 : r.y + (r === carrier ? 18 : 0);
     const list = actors.slice().sort((a, b) => layer(a) - layer(b));
@@ -5384,9 +5341,10 @@ export function playClutchShot({
   player, portrait, defender, side, made, blocked = false, points = 2, label = '绝杀',
   usAbbr = 'MAM', themAbbr = 'OPP', usScore = 0, themScore = 0,
   color = '#f2b23c', dark, oppColor = '#3d6fb5', oppDark, uniform, oppUniform,
-  clock = 99, duration = 6300, periodStamp = '',
+  clock = 99, duration = 6300, periodStamp = '', signal,
 } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) { resolve(true); return; }
     if (typeof window !== 'undefined' && window.matchMedia
       && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       resolve();
@@ -5449,10 +5407,13 @@ export function playClutchShot({
     const start = performance.now();
     let done = false;
     let raf = 0;
+    let closeTimer = null;
     const close = (skipped = false) => {
       if (done) return;
       done = true;
       cancelAnimationFrame(raf);
+      clearTimeout(closeTimer);
+      signal?.removeEventListener('abort', onAbort);
       if (skipped) Sfx.stopAll();
       ov.remove();
       if (origin?.isConnected) origin.focus?.({ preventScroll: true });
@@ -5460,6 +5421,8 @@ export function playClutchShot({
       resolve(!!skipped);
     };
     const onKey = (e) => { if (e.key === 'Escape') close(true); };
+    const onAbort = () => close(true);
+    signal?.addEventListener('abort', onAbort, {once:true});
     document.addEventListener('keydown', onKey);
     skip.onclick = () => close(true);
     ov.onclick = (e) => { if (e.target === ov) close(true); };
@@ -5859,7 +5822,7 @@ export function playClutchShot({
       const real = now - start;
       draw(real);
       if (real / span < T_END) raf = requestAnimationFrame(tick);
-      else setTimeout(close, 420);
+      else closeTimer = setTimeout(close, 420);
     };
     raf = requestAnimationFrame(tick);
   });
