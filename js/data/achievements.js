@@ -56,7 +56,7 @@ export function checkAchievements(run) {
   if (stats.sweep) add('sweep');
   if (stats.comeback) add('comeback');
   if ((stats.bestScore || 0) >= 130) add('shootout');
-  if (stats.forty > 0) add('forty');
+  if (stats.forty > 0 || stats.fifty > 0) add('forty');
   if (stats['triple-double'] > 0) add('triple-double');
   if (stats.buzzer > 0) add('buzzer');
   if ((run.roster || []).some((p) => (p.discount || 0) >= 8)) add('bargain');
