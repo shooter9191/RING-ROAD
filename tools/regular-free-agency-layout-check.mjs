@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const src=readFileSync(new URL('../js/screens/season.js',import.meta.url),'utf8');
+const css=readFileSync(new URL('../css/arena-biz.css',import.meta.url),'utf8');
+const panel=src.slice(src.indexOf('function regularFreeAgencyPanel'),src.indexOf('const STORY_GAMES'));
+assert.match(panel,/buyout-card\.regular-fa-card/);
+assert.match(panel,/text: '签下', 'aria-label': `签下 \$\{playerName\(p\)\}`/);
+assert.match(css,/#screen-season \.regular-fa-card\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/);
+assert.match(css,/#screen-season \.regular-fa-card\s*>\s*\.btn\s*\{[^}]*grid-area:\s*1\/2\/3\/3/);
+console.log('✓ 常规赛自由市场专用两列、短按钮和完整无障碍名称，不污染休赛期布局');
