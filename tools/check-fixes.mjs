@@ -229,6 +229,8 @@ console.log('最后一球动作保持');
   ok('防守者起跳到球到筐一直举手', clutchContestPose(tContest - 1, tContest, arrive) === null
     && Math.abs(clutchContestPose(arrive, tContest, arrive) - 0.45) < 1e-9);
   ok('球到筐后才收手', clutchContestPose(arrive + 300, tContest, arrive) === 1);
+  const descending = clutchContestPose(arrive + 130, tContest, arrive);
+  ok('关键球封盖从最高点连续落下', descending > 0.45 && descending < 1);
 }
 
 console.log('最后一球多段动作');

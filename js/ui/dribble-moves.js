@@ -13,7 +13,11 @@ const handPath = (u, hand, switches) => {
   let cur = hand;
   let prev = 0;
   for (const t of switches) {
-    if (uu <= t) return cur * 21 * Math.cos(Math.PI * 0.5 * clamp01((uu - prev) / Math.max(1e-6, t - prev)));
+    if (uu <= t) {
+      const phase = Math.PI * (uu - prev) / (t - prev);
+      // 首段从手边出发。两次换手之间从中线到另一只手，再回到中线。
+      return cur * 21 * (prev === 0 ? Math.cos(phase / 2) : Math.sin(phase));
+    }
     cur = -cur;
     prev = t;
   }
@@ -189,7 +193,7 @@ const MOVES = {
     sample(u, hand) {
       const w = wave(u);
       return {
-        ball: [handPath(u, hand, [0.55]) + hand * 8 * Math.sin(Math.PI * u), arcY(u, 43, 2)],
+        ball: [handPath(u, hand, [0.55]) + hand * 8 * Math.sin(Math.PI * u), arcY(u, 42, 2)],
         hipX: hand * 3 * Math.sin(Math.PI * u), hipY: 3 * w, lean: 0.05 * w,
         headDx: hand * 2 * Math.sin(Math.PI * u), headDy: 0,
         footL: [-3 * w, 0], footR: [3 * w, 0],
