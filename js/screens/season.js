@@ -118,11 +118,11 @@ function regularFreeAgencyPanel(run, onChange) {
   };
   for (const p of regularFreeAgents(run)) {
     const price = regularFreeAgentPrice(run, p);
-    const card = el('div.buyout-card');
+    const card = el('div.buyout-card.regular-fa-card');
     card.append(el('b', { text: `${posLabel(p)} · ${playerName(p)}` }),
       el('span.bo-meta', { text: `综合 ${p.overall} · ${p.age} 岁 · $${money(price)}M` }),
       el('button.btn.btn-outline.btn-sm', {
-        text: `签下 ${playerName(p)}`, disabled: price > run.cap,
+        text: '签下', 'aria-label': `签下 ${playerName(p)}`, disabled: price > run.cap,
         onclick: () => apply(signRegularFreeAgent(run, p.id)),
       }));
     row.append(card);

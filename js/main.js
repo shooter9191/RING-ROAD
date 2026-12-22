@@ -37,7 +37,7 @@ import * as chainScreen from './screens/chain.js';
 import * as changelogScreen from './screens/changelog.js';
 import * as almanacScreen from './screens/almanac.js';
 import * as socialScreen from './screens/social.js';
-import { ensureBracket } from './screens/bracket.js';
+import { ensureBracket, repairPlayoffElimination } from './screens/bracket.js';
 import { Sfx } from './ui/audio.js';
 import { APP_VERSION } from './data/version.js';
 import { loadUnlocked } from './data/achievements.js';
@@ -474,6 +474,7 @@ function resumeRun(slotId = null) {
   if (!s.team || !Array.isArray(s.roster)) { toast('存档损坏', 'bad'); return; }
   requireNick(() => {
     App.state = s;
+    if (repairPlayoffElimination(s)) saveState(s);
     if (['lineup', 'season', 'playoffs', 'bracket', 'result', 'offseason'].includes(s.phase) && ensureDraftClasses(s, DYNASTY_MAX_SEASONS)) saveState(s);
     if (s.phase === 'draft') { App.go('draft'); return; }
     const target = PHASE_SCREEN[s.phase];

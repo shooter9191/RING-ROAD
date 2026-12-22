@@ -3,9 +3,10 @@ import { recordMatchup, rollInjury, tickInjuries } from '../dynasty.js';
 import { winner } from './engine.js';
 import { goalFeedback } from './season-goals.js';
 import { almanacGameEntry, recordAlmanacGame } from './almanac.js';
-import { recordGameRecap } from './game-recaps.js';
+import { gameRecapOf, recordGameRecap } from './game-recaps.js';
 import { consumeGameBuffs } from './social.js';
 import { tacticLedgerOf } from './tactic-ledger.js';
+import { gameMilestones } from './game-milestones.js';
 
 /** 赛后把本场部署的实际结果记下来，给结算页看：不看模型预测，看场上真发生了什么 */
 export function planImpactOf(game) {
@@ -50,7 +51,7 @@ function playoffSeriesSnapshot(info, won) {
   return { roundIndex, gameNo, us, them, finished: us === needs || them === needs };
 }
 
-/** 季后赛对阵页快速模拟已有独立结算；只在这里保存同一场报告，不给第二次赛后效果。 */
+/** 只读比赛事实的战报入口，不另外结算比赛。正式比赛统一走 settleGame。 */
 export function recordPlayoffRecap(run, game, info, won) {
   const id = playoffRecapId(run, info);
   if (!id) return null;
@@ -65,6 +66,9 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   const { season } = run;
   const playoff = !!fixture.playoff;
   if (!playoff && (fixture.result || fixture !== season.games[season.idx])) return null;
+  // 同一赛季同一轮同一场已入账，不能再次消耗增益、记分或掷伤病。
+  const playoffId = playoff ? playoffRecapId(run, playoffInfo) : null;
+  if (playoffId && gameRecapOf(run, playoffId)) return null;
   // 打完一场：消耗掉「下一场」类社媒效果（赛前喊话的进攻加成、力挺/批评的手感）
   consumeGameBuffs(run);
   // 赛后揭晓对手本场计划（教练组解读是否看对，在结算页给答案）
@@ -75,6 +79,9 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   const won = winner(game) === 'us';
   const { us, them } = game.score;
   const stat = run.stats ||= {};
+  for (const milestone of gameMilestones(game)) {
+    if (milestone.side === 'us') stat[milestone.id] = (stat[milestone.id] || 0) + 1;
+  }
   const key = won ? 'wins' : 'losses';
   stat[key] = (stat[key] || 0) + 1;
   stat.bestScore = Math.max(stat.bestScore || 0, us);

@@ -3,13 +3,13 @@ import { el, toast, modal, closeModal, rng } from '../ui/dom.js';
 import { appBar } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
 import { teamProfile } from '../sim/ratings.js';
-import { saveState, simulateStandings, accumulateBox, accumulateTeam, oppSeed } from '../state.js';
+import { saveState, simulateStandings, oppSeed } from '../state.js';
 import { activePool, recordMatchup } from '../dynasty.js';
 import { makeOpponent, createGame, simulateFull, winner } from '../sim/engine.js';
 import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
 import { paletteOf } from '../data/chain-rewards.js';
-import { recordPlayoffRecap } from '../sim/settle-game.js';
+import { settleGame } from '../sim/settle-game.js';
 import { gameRecaps } from '../sim/game-recaps.js';
 
 const ROUNDS = [
@@ -28,6 +28,16 @@ export function quickPlayoffGame(run, team, info, profile) {
   const game = createGame({ run, profile, opponent, home: info.home, seed: (run.seed + info.gameNo * 977) >>> 0 });
   simulateFull(game);
   return game;
+}
+
+// 快模走和临场相同的赛后账本；系列赛结果仍只记一次。
+export function settleQuickPlayoffGame(run, game, info) {
+  const now = currentSeries(run);
+  if (!now || now.roundIndex !== info.roundIndex || now.gameNo !== info.gameNo || now.oppId !== info.oppId) return null;
+  const summary = settleGame(run, game, { playoff: true, home: now.home, oppId: now.oppId }, { playoffInfo: now });
+  if (!summary) return null;
+  recordPlayoffGame(run, winner(game) === 'us');
+  return summary;
 }
 
 export function ensureBracket(run) {
@@ -107,6 +117,12 @@ export function recordPlayoffGame(run, won) {
       const myW = s.a === 'me' ? s.w.a : s.w.b;
       const oppW = s.a === 'me' ? s.w.b : s.w.a;
       if (oppW === 0 && myW >= info.needs) run.stats.sweep = true;
+    } else {
+      // 比赛结果和出局阶段必须在同一次存档中，动画仅负责展示。
+      run.phase = 'result';
+      run.champion = false;
+      run.eliminated = true;
+      run.rewardPending = false;
     }
     return { ended: true, won: s.winner === 'me' };
   }
@@ -167,9 +183,35 @@ function seedOf(run, id) {
   return row ? row.seed : 8;
 }
 
+// 修复旧版动画中退出的坏档：只相信已结束且比分完整的玩家败局。
+export function repairPlayoffElimination(run) {
+  if (!run || !['playoffs', 'bracket', 'result'].includes(run.phase) || !Array.isArray(run.bracket?.rounds)) return false;
+  const lost = run.bracket.rounds.findIndex(round => {
+    const needs = Math.ceil(round.bestOf / 2);
+    return Number.isInteger(needs) && needs >= 3 && (round.series || []).some(s => {
+      if (!s?.done || !s.w || (s.a !== 'me' && s.b !== 'me')) return false;
+      const mineA = s.a === 'me';
+      const myW = mineA ? s.w.a : s.w.b;
+      const oppW = mineA ? s.w.b : s.w.a;
+      return s.winner === (mineA ? s.b : s.a) && Number.isInteger(myW) && myW >= 0 && myW < needs && oppW === needs;
+    });
+  });
+  if (lost < 0) return false;
+  const changed = run.phase !== 'result' || run.eliminated !== true || run.champion !== false
+    || run.bracket.round !== lost || !!run.rewardPending;
+  if (!changed) return false;
+  run.phase = 'result';
+  run.eliminated = true;
+  run.champion = false;
+  run.rewardPending = false;
+  run.bracket.round = lost;
+  return true;
+}
+
 export function render(host, app) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
+  if (repairPlayoffElimination(run)) saveState(run);
   if (run.phase === 'result') { app.go('result'); return; }
   if (run.phase !== 'playoffs') { app.go('season'); return; }
   ensureBracket(run);
@@ -417,16 +459,15 @@ function actionCard(run, info, host, app) {
     quick.disabled = true;
     const g = quickPlayoffGame(run, oppTeam, info, profile);
     const won = winner(g) === 'us';
-    accumulateBox(run, g.box, g.rosters, g.oppName);
-    accumulateTeam(run, g.score.us, g.score.them);
-    recordPlayoffRecap(run, g, info, won);
-    const r = recordPlayoffGame(run, won);
+    const summary = settleQuickPlayoffGame(run, g, info);
+    if (!summary) { render(host, app); return; }
     saveState(run);
+    let displayed = false;
     const done = () => {
+      if (displayed || app.state !== run || app.screen !== 'bracket') return;
+      displayed = true;
       toast(`${won ? '赢' : '输'}了 ${g.score.us}-${g.score.them}`, won ? 'good' : 'bad');
-      if (r.ended) {
-        if (!r.won) { run.phase = 'result'; run.champion = false; run.eliminated = true; saveState(run); app.go('result'); return; }
-      }
+      if (summary.hurt) toast(`${summary.hurt.cn} 伤停 ${summary.hurt.injury} 场`, 'bad');
       // 走 render 而不是 paint：render 才会把同轮其他系列赛算完、推进下一轮、弹晋级奖励
       render(host, app);
     };
