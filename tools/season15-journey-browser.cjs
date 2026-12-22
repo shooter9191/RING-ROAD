@@ -13,6 +13,8 @@ async function main(){
    try{const ctx=await b.newContext({viewport:{width:w,height:h},deviceScaleFactor:w<600?2:1,isMobile:w<600,hasTouch:w<600,locale:'zh-CN',timezoneId:'Asia/Shanghai',reducedMotion:'reduce'}),external=[],api=[],errors=[];
      await ctx.route('**/*',rk=>{const q=rk.request(),u=new URL(q.url());if(u.origin!==origin){external.push([q.method(),u.origin]);return rk.abort();}
        if(u.pathname.startsWith('/api/')){api.push([q.method(),u.pathname]);return rk.fulfill({status:403,json:{ok:false,error:'local-only'}});}return rk.continue();});
+     // 将本地项目的正常 API 基址固定在模拟来源。仍显式记录一切请求；不会访问正式榜单。
+     await ctx.addInitScript(()=>{localStorage.setItem('r2r.api',location.origin);});
      const p=await ctx.newPage();p.setDefaultTimeout(40000);p.on('pageerror',err=>errors.push(err.message));
 
      const btn=(t,scope=p)=>scope.getByRole('button',{name:t,exact:typeof t==='string'});
@@ -22,7 +24,10 @@ async function main(){
        hp:APP.state?.season?.midseasonReport??APP.state?.season?.halfReport,record:APP.state?.season?.record}));
      const fit=async label=>{const dims=await p.evaluate(()=>[document.documentElement.scrollWidth,document.documentElement.clientWidth,window.innerWidth]);assert.ok(dims[0]<=dims[1]+1,label+'横溢:'+dims);};
      const dismiss=async()=>{const q=p.locator('#modalRoot.is-open').getByRole('button',{name:/^知道了$|^收下$|^明白了$|^先不发了$/});if(await q.count())await q.first().click();};
-     await p.goto(origin,{waitUntil:'domcontentloaded'});await screen('title');await fit('首页');await p.evaluate(()=>{window.auditRealNow=Date.now;Date.now=()=>419*4294967296+8191;});await p.locator('[data-act=mode-expanded15]').click();
+     await p.goto(origin,{waitUntil:'domcontentloaded'});await screen('title');await fit('首页');
+     await p.locator('[data-act=mode-expanded15]').click();await p.waitForURL(u=>u.searchParams.get('experiment')==='15');await screen('title');
+     assert.ok(await p.locator('[data-act=return-standard]').isVisible(),'实验空间须能返回十场正式首页');
+     await p.evaluate(()=>{window.auditRealNow=Date.now;Date.now=()=>419*4294967296+8191;});await p.locator('[data-act=mode-expanded15]').click();
      const nick=p.locator('#modalRoot input');await nick.fill('试玩教练');await nick.press('Enter');await screen('team');await p.evaluate(()=>{Date.now=window.auditRealNow;});await btn('定下队名').click();
      await screen('system');await p.locator('#screen-system .sp-card').first().click();await btn('进入选秀').click();await screen('draft');
      for(let k=0;k<8;k++){const id=await p.evaluate(()=>{const r=APP.state;return r.draft.hand.map((c,i)=>({i,price:c.price})).filter(c=>r.cap-c.price>=(7-r.roster.length)*4).sort((a,b)=>b.price-a.price)[0]?.i;});

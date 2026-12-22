@@ -9,6 +9,7 @@ assert.ok(['expanded15','classic10'].includes(mode));
 const count=Number(seedArg), years=Number(seasonArg), expanded=mode==='expanded15', len=expanded?15:10;
 assert.ok(Number.isInteger(count)&&count>0&&Number.isInteger(years)&&years>0&&years<=15);
 const get=p=>import(pathToFileURL(resolve(dir,p)).href);
+globalThis.location=new URL(expanded?'http://127.0.0.1/?experiment=15':'http://127.0.0.1/');
 globalThis.document={querySelector:()=>null};
 let requests=0;globalThis.fetch=async()=>{requests++;throw Error('online request from offline playtest');};
 const S=await get('js/state.js'), D=await get('js/dynasty.js'), B=await get('js/screens/bracket.js');
