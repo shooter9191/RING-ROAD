@@ -209,7 +209,7 @@ test('integrated two-season trade-to-box: Iverson played, Haywood did not enter 
     r.roster=ALL_PLAYERS.filter(p=>p.id===personIdOf(p)&&personIdOf(p)!==person).slice(0,8).map(p=>({...p,price:6,contract:3}));
     autoLineup(r);initLeague(r);for(const p of ALL_PLAYERS)r.league.debut[p.id]=personIdOf(p)===person?9:1;
     seedContracts(r);buildSchedule(r);
-    if(r.season.games.length!==15){t.skip('需要完整15场赛程组才能按原抽签赛历跑此跨组验收');return;}
+    assert.equal(r.season.games.length,15,'正式组合须重现完整赛程和真实签位');
     r.season.standings=[...other.map((p,i)=>({id:p.id,seed:i+1,w:14-i,l:i+1})),{id:'me',seed:16,w:2,l:13}];
     const results=n=>{for(let i=0;i<n;i++)r.season.games[i].result={us:100,them:i<2?98:105,win:i<2};r.season.idx=n;r.season.record={w:2,l:n-2};};
     results(7);assert.equal(executeTrade(r,{teamId:team.id,outPickIds:['9-R1-me'],inPickIds:['9-R2-'+team.id]}).done,true);
