@@ -74,6 +74,27 @@ test('draft selection, actual owner, edition ID and minutes: no reunion for inju
   right.owner='retired';assert.ok(has());
 });
 
+test('self-drafted box survives an outgoing trade, but absent draft, trade or box evidence cannot recreate it',()=>{
+  const r=fixture(9), id='p105-rookie', team=r.season.games[6].oppId;
+  const rookie=r.roster[0];Object.assign(rookie,{id,cn:'艾弗森'});
+  for(let i=0;i<4;i++)play(r);
+  const box=play(r,102,93,{us:[{id,name:rookie.cn,sec:1464,pts:12}],them:[]});
+  play(r);play(r);
+  const highlight=save=>season15Story(save).highlights.find(h=>h.id==='rookie-box');
+  const before=highlight(r);
+  assert.equal(before.recapId,'s9-r5');assert.match(before.detail,/24.4 分钟，得 12 分/);
+  r.roster.shift();
+  const move={seasonNo:9,teamId:team,outIds:[id],inIds:['vet2']};
+  r.trades={history:[move]};r.league.aiRosters={[team]:[rookie]};
+  assert.deepEqual(highlight(JSON.parse(JSON.stringify(r))),before);
+  rookie.ownDraftSeason=8;assert.equal(highlight(r),undefined);rookie.ownDraftSeason=9;
+  rookie.id='p105-veteran';assert.equal(highlight(r),undefined);rookie.id=id;
+  move.outIds=[];assert.equal(highlight(r),undefined);move.outIds=[id];
+  move.seasonNo=8;assert.equal(highlight(r),undefined);move.seasonNo=9;
+  box.players.us[0].sec=0;assert.equal(highlight(r),undefined);box.players.us[0].sec=1464;
+  r.gameRecaps=r.gameRecaps.filter(x=>x!==box);assert.equal(highlight(r),undefined);
+});
+
 test('15-game recap keeps exact source only for an opposing real rookie; no 10-game schema change',()=>{
   for(const exp of [false,true]){
     const r=fixture();if(!exp) delete r.seasonFormat;

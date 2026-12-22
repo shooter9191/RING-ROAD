@@ -142,7 +142,15 @@ function nextFixture(run, year, n, stage, standings, picks, facts, oldSeries) {
 // 不靠球衣号码、同名、席位 o0 或当前归属还原过去。对手行没有来源ID或没出场，不写“旧将登场”。
 function highlightsOf(run, year, facts, picks, main) {
   const out=[];
-  const rookies=new Set(list(run.roster).filter(p=>p?.ownDraftSeason===year).map(p=>p.id));
+  const draftedHere=p=>p?.ownDraftSeason===year && text(p.id);
+  const rookies=new Set(list(run.roster).filter(draftedHere).map(p=>p.id));
+  // 交易后的卡仍保留本队选秀季标记。与同季成交的送出卡 ID 对账，不把换来过的普通新秀写成自选。
+  for (const move of list(run.trades?.history)) {
+    if (move?.seasonNo!==year || !text(move.teamId)) continue;
+    const sent=list(move.outIds);
+    for (const p of list(run.league?.aiRosters?.[move.teamId]))
+      if (draftedHere(p) && sent.includes(p.id)) rookies.add(p.id);
+  }
   const recent=facts.slice().reverse();
   for (const e of recent) {
     if (main.id==='pick-thread' && main.recapId && main.recapId===e.box?.id) continue; // 这段已在主线读过。
