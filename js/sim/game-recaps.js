@@ -1,5 +1,6 @@
 // 展示层快照，与手动社媒动态分开计数。只读结算时已有的数据。
 import { gameNews } from './news.js';
+import { archiveJerseyGames } from './jersey-keepsake.js';
 
 const LIMIT = 20;
 const BOX_FIELDS = ['pts', 'ast', 'stl', 'blk', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'to', 'pf', 'sec'];
@@ -114,6 +115,7 @@ export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger
     tacticLedger: tacticLedger ? structuredClone(tacticLedger) : null,
   };
   run.gameRecaps = [item, ...recent].slice(0, LIMIT);
+  archiveJerseyGames(run, item, recent);
   return item;
 }
 

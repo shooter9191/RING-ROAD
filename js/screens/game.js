@@ -21,6 +21,7 @@ import { matchUniforms } from '../data/uniforms.js';
 import { createPixelCourt } from '../ui/court-pixel.js';
 import { playerFace } from '../ui/photo.js';
 import { replayFinalShot } from '../ui/final-shot.js';
+import { configurePair, pairStyle, pairStyleLabel } from '../sim/pair-play.js';
 import {
   createGame, simulate, nextQuarter, substitute, autoSubs, timeout as callTimeout,
   setTactic, clockText, boxRows, winner, OFF_TACTICS, DEF_TACTICS, onCourtOf, makeOpponent,
@@ -118,7 +119,9 @@ export function render(host, app, payload = {}) {
   const opp = payload.playoff
     ? playoffOpponent(run, team)
     : makeOpponent(team, activePool(run, team.id), oppSeed(run, gIdx));
-  const plan = payload.playoff ? null : (PLAN_BY_ID[run.season.games[gIdx]?.plan] || null);
+  const plan = payload.playoff
+    ? (Object.hasOwn(PLAN_BY_ID, payload.seriesPlanId) ? PLAN_BY_ID[payload.seriesPlanId] : null)
+    : (PLAN_BY_ID[run.season.games[gIdx]?.plan] || null);
   // 背靠背：开局体力 -12%
   const fatigue = payload.playoff ? 0 : (sched.b2b ? 0.12 : 0);
   // 季后赛种子按轮次/场次/对手派生；常规赛口径不变（gIdx 在季后赛是固定值，不能拿来派生）。
@@ -523,7 +526,12 @@ function pushFeed(c, evs) {
   for (const e of evs) {
     if (!e || !e.text) continue;
     const stamp = e.q ? `<span class="ft">${e.q > 4 ? `OT${e.q - 4}` : `Q${e.q}`} ${clockText(e.clock || 0)}</span>` : '';
-    feed.prepend(el(`div.feed-line${e.sig ? '.is-sig' : ''}`, { html: `${stamp}${e.sig ? `<span class="sig-tag">招牌技</span>` : ''}${colorize(e)}` }));
+    const line = el(`div.feed-line${e.sig ? '.is-sig' : ''}`, { html: `${stamp}${e.sig ? `<span class="sig-tag">招牌技</span>` : ''}${colorize(e)}` });
+    if (e.pair) {
+      const label = el('strong', { text: e.pair.label + '：' });
+      if (line.firstChild) line.firstChild.after(label); else line.prepend(label);
+    }
+    feed.prepend(line);
   }
   while (feed.children.length > 9) feed.lastElementChild.remove();
 }
@@ -725,14 +733,16 @@ async function fastForwardTo(c, target, stopAtClutch) {
   const replayed = new Set();
   for (const cue of shown) {
     if (c.skip || c.skipped || c.wantTimeout) break;
-    if ((!cue.sig && !followSave) || !cue.onCourt) continue;
+    const showPair = cue.pair && ['make', 'miss'].includes(cue.kind) && !c.auto && c.pairHighlightQ !== g.q;
+    if ((!cue.sig && !followSave && !showPair) || !cue.onCourt) continue;
+    if (showPair) c.pairHighlightQ = g.q;
     followSave = !!(cue.sig && cue.offensiveBoard);
     const five = side => g.rosters[side].filter(p => cue.onCourt[side].includes(p.id));
     c.court.update({ us: five('us'), them: five('them') });
     c.cut = true;
     playCourtEvents(c, [cue], true);
     if (!(await waitCourt(c, () => {
-      if (cue.sig) {
+      if (cue.sig || showPair) {
         pushFeed(c, [cue]);
         replayed.add(cue.clock);
       }
@@ -741,7 +751,7 @@ async function fastForwardTo(c, target, stopAtClutch) {
   c.cut = true;
   updateBoard(c);
   updateLineups(c);
-  pushFeed(c, evs.filter(e => !e.sig || !replayed.has(Math.max(0, e.clock))));
+  pushFeed(c, evs.filter(e => (!e.sig && !e.pair) || !replayed.has(Math.max(0, e.clock))));
   const banner = bigPlay(c, shown, before, scoreMilestone(c));
   if (banner) showBanner(c, banner);
   if (!c.skipped) playSounds(c, evs, before);
@@ -1151,6 +1161,8 @@ function showBreak(c, { timeout = false } = {}) {
   }
   card.append(focus);
   card.append(focusNote);
+  const pair = pairPicker(g, timeout);
+  card.append(pair.box);
 
   const actions = el('div.pc-actions');
   const to = el('button.btn.btn-outline', { html: `叫暂停 <span class="sub">剩 ${g.timeouts.us}</span>` });
@@ -1166,7 +1178,7 @@ function showBreak(c, { timeout = false } = {}) {
     }
   };
   const subs = el('button.btn.btn-outline', { text: '调整轮换' });
-  subs.onclick = () => openSubs(c);
+  subs.onclick = () => openSubs(c, pair.refresh);
 
   const next = el('button.btn.btn-primary.btn-xl', {
     text: timeout ? '继续比赛' : g.q >= 4 ? '打完最后十二分钟' : `开始第 ${g.q + 1} 节`,
@@ -1178,12 +1190,64 @@ function showBreak(c, { timeout = false } = {}) {
     }
     // nextQuarter 会把 focus 清掉，所以在这之后再设定
     if (picked) g.focus = picked;
+    pair.apply();
     playBlock(c);
   };
   if (!timeout) actions.append(to);
   actions.append(subs, next);
   card.append(actions);
   panel.append(card);
+}
+
+function pairPicker(g, duringQuarter) {
+  const current = duringQuarter && g.pairCall?.quarter === g.q ? g.pairCall : null;
+  let handlerId = current?.handlerId || '';
+  let partnerId = current?.partnerId || '';
+  const box = el('details.break-pair');
+  box.open = !!current;
+  box.append(el('summary.focus-label', { text: '双人挡拆（选填）' }));
+  const fields = el('div.pair-fields');
+  const note = el('p.focus-note', { 'aria-live': 'polite' });
+  const reset = el('button.btn.btn-outline.btn-sm', { text: '取消双人挡拆', type: 'button' });
+  box.append(fields, note, reset);
+
+  function refresh() {
+    const players = onCourtOf(g, 'us');
+    if (!players.some(p => p.id === handlerId)) handlerId = '';
+    if (!players.some(p => p.id === partnerId)) partnerId = '';
+    fields.innerHTML = '';
+    const picker = (label, value, forbidden, setter, suffix) => {
+      const control = el('label');
+      control.append(el('span.focus-label', { text: label }));
+      const select = el('select', { 'aria-label': label });
+      select.append(el('option', { value: '', text: '请选择' }));
+      for (const p of players) select.append(el('option', { value: p.id, text: p.cn + suffix(p), disabled: p.id === forbidden }));
+      select.value = value;
+      select.disabled = players.length < 2;
+      select.onchange = () => {
+        setter(select.value);
+        refresh();
+        // 重绘后把键盘焦点还给对应下拉框。
+        Array.from(fields.querySelectorAll('select')).find(n => n.getAttribute('aria-label') === label)?.focus();
+      };
+      control.append(select);
+      fields.append(control);
+    };
+    picker('持球发起', handlerId, partnerId, (id) => { handlerId = id; }, () => '');
+    picker('掩护搭档', partnerId, handlerId, (id) => { partnerId = id; }, p => ' · ' + pairStyleLabel(pairStyle(p)));
+    const player = players.find(p => p.id === partnerId);
+    note.textContent = handlerId && player
+      ? player.cn + '：' + pairStyleLabel(pairStyle(player)) + '。两人同场时约每四次我方进攻执行一次，只在本节有效。'
+      : '选两名在场球员。搭档决定顺下还是外弹；任何一人下场时暂停执行。';
+    reset.hidden = !handlerId && !partnerId;
+  }
+
+  reset.onclick = () => { handlerId = partnerId = ''; refresh(); fields.querySelector('select')?.focus(); };
+  refresh();
+  return { box, refresh, apply() {
+    if (current && current.handlerId === handlerId && current.partnerId === partnerId) return;
+    if (current || (handlerId && partnerId)) configurePair(g, handlerId, partnerId);
+  } };
 }
 
 function tacticPicker(c, kind) {
