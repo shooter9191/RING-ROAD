@@ -100,6 +100,44 @@
   #screen-team .ts-sec .chip { min-height: 44px; }
 }
 
+/* 建队一栏布局：保留一个确认按钮。底部留白让最后的说明和焦点控件能完整滚出来。 */
+#screen-team .ts-chosen-name { display: none; }
+@media (max-width: 900px) {
+  #screen-team .teamsetup {
+    --ts-action-space: calc(7rem + env(safe-area-inset-bottom));
+    padding-bottom: var(--ts-action-space);
+  }
+  #screen-team .ts-form button { scroll-margin-bottom: var(--ts-action-space); }
+  #screen-team .ts-actions {
+    position: fixed; z-index: 25; inset: auto 0 0;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px;
+    margin: 0;
+    padding: 8px max(14px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    border-top: 1px solid var(--rb-line); background: linear-gradient(var(--rb-panel), var(--rb-night2));
+  }
+  #screen-team .ts-actions .ts-note {
+    grid-column: 1; grid-row: 1; min-width: 0; margin: 0; max-width: none;
+    color: var(--rb-muted); font-size: 12px; line-height: 1.45;
+  }
+  #screen-team .ts-chosen-name {
+    display: block; color: var(--rb-ivory); font-size: 16px; line-height: 1.35; overflow-wrap: anywhere;
+  }
+  #screen-team .ts-actions .btn-xl {
+    grid-column: 2; grid-row: 1; width: auto; min-width: 0; min-height: 48px;
+    padding: 8px 16px; justify-content: center;
+    /* 仍随队色。深色字在已提亮的队色渐变上可读，不因紫金等配色变成白字。 */
+    --rb-on-gold: var(--rb-night);
+    --rb-gold-deep: var(--rb-gold);
+  }
+  #screen-team .ts-sec .chip.is-on { --ap-ink: var(--rb-night); --rb-on-gold: var(--rb-night); }
+
+  /* 只扩建队及其球衣试穿弹窗的触区，不改球衣图案或其他页面。 */
+  #screen-team .ts-sec :is(.chip, .palette), #screen-team .kit-open,
+  #screen-team .ts-stage .kr-fit button,
+  body[data-screen="team"] .kit-room :is(button, select) { min-width: 44px; min-height: 44px; }
+  #screen-team .ts-stage .ts-jersey { inset: 0 0 58px; height: calc(100% - 68px); }
+}
+
 @media (max-width: 760px) {
   /* 比赛控制区：倍速键和操作键全部可点，控制条换行后仍不遮内容 */
   #screen-game .gamewrap { padding-bottom: calc(126px + env(safe-area-inset-bottom)); }
