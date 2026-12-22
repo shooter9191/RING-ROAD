@@ -16,7 +16,7 @@
     "test:batch2": "node tools/trap-rotation-check.mjs && node tools/pick-value-and-free-market-check.mjs && node tools/pledge-receipt-check.mjs && node tools/responsive-fast-forward-check.mjs && node tools/playback-wake-check.mjs && node tools/round2-handoff-check.mjs",
     "test:batch3": "node tools/broadcast-clock-check.mjs && node tools/broadcast-jank-check.mjs && node tools/offseason-mobile-guard-check.mjs && node tools/final-whistle-check.mjs && node tools/court-render-cache-check.mjs",
     "test:audit27": "node tools/save-mixed-check.mjs && node tools/save-backup-rescue-check.mjs && node tools/release-gate-check.mjs && node tools/audit-gameplay-check.mjs && node tools/market-rules-audit-check.mjs && node tools/audit-opponents-evidence-check.mjs && node tools/archive-facts-check.mjs",
-    "test:season15": "node tools/season15-compat-check.mjs && node --test tools/season15-story-check.mjs && node tools/season15-dynasty-check.mjs expanded15 2 3",
+    "test:season15": "node tools/season15-league-check.mjs && node tools/season15-compat-check.mjs && node --test tools/season15-story-check.mjs && node tools/season15-dynasty-check.mjs expanded15 2 3",
     "check:online": "node tools/online-live-check.mjs",
     "check:release": "node tools/release.mjs check",
     "release:sync": "node tools/release.mjs sync",
