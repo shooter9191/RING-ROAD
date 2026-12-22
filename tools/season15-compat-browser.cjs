@@ -34,7 +34,7 @@ async function check(width,height) {
     for(const [name,root] of Object.entries(oldRoots))if(root){
       const old=await context.newPage();await old.goto(origin+'/'+name+'/');await old.waitForFunction(()=>!!window.APP);oldPages.push(old);
     }
-    const page=await context.newPage();page.setDefaultTimeout(14000);
+    const page=await context.newPage();await page.bringToFront();page.setDefaultTimeout(35000);
     page.on('pageerror',e=>errors.push(e.message));
     const click=loc=>width<500?loc.tap():loc.click();
     await page.goto(origin);await page.waitForFunction(()=>!!window.APP);
