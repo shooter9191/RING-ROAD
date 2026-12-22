@@ -1237,17 +1237,17 @@ console.log('✓ 速率档案、卡位防抽搐与空位快出手');
     { tx: 400, ty: 200, holding: false },
   ];
   spreadTargets(p, null, 28);
-  assert.ok(Math.hypot(p[0].tx - p[1].tx, (p[0].ty - p[1].ty) * 0.8) >= 27.9, '同点目标自动拉开');
+  assert.ok(Math.hypot(p[0].walkX - p[1].walkX, (p[0].walkY - p[1].walkY) * 0.8) >= 27.9, '同点目标自动拉开');
   const q = [
     { tx: 400, ty: 200, holding: true },
     { tx: 400, ty: 200, holding: false },
   ];
   spreadTargets(q, q[0], 28);
   assert.deepEqual([q[0].tx, q[0].ty], [400, 200], '持球目标不被挤走');
-  assert.ok(Math.hypot(q[0].tx - q[1].tx, (q[0].ty - q[1].ty) * 0.8) >= 27.9, '对面让开持球目标');
+  assert.ok(Math.hypot(q[0].walkX - q[1].walkX, (q[0].walkY - q[1].walkY) * 0.8) >= 27.9, '对面让开持球目标');
 }
 
-// 同一列的前后排错开显示，世界坐标、持球位置和战术目标保持不变。
+// 同列站定时允许按景深自然遮挡；脚底、头、运球和标签仍在同一坐标系。
 for (const tall of [false, true]) for (const hz of [30, 60, 120]) {
   const { state, player, tick, cancelPlay } = court(hz, undefined, { tall });
   const holder = player('a0'), front = player('b0');
@@ -1259,24 +1259,24 @@ for (const tall of [false, true]) for (const hz of [30, 60, 120]) {
   let last = 0;
   for (let i = 0; i < hz / 2; i++) {
     tick();
-    assert.ok(Math.abs(front.drawDx - last) <= 110 / hz + 1e-6, '错位速度不随刷新率突变');
+    assert.equal(front.drawDx, 0, '站定的前排不能为了避开后排轮廓而平移');
     assert.equal(holder.drawDx, 0, '原地运球不挪动持球人');
     last = front.drawDx;
   }
   assert.deepEqual([front.x, front.y, front.tx, front.ty], [490, 206, 490, 206]);
-  assert.ok(Math.abs(last) > (tall ? 20 : 16), '前排给持球人让出视线');
+  assert.equal(last, 0);
   const head = jointsOf(front.pose, front.body).head;
   assert.ok(Math.abs(front.headTop[0] - front.x - last - head[0] * .62 * front.body.ws * front.dir) < 1e-6, '名牌随画面中的头部移动');
   front.tx = front.x = 504;
   for (let i = 0; i < hz / 2; i++) tick();
-  assert.ok(front.x + front.drawDx - holder.x >= 30, '前排错开时给持球人身侧的运球留出空间');
+  assert.equal(front.x + front.drawDx - holder.x, 14, '球员显示位置是实际脚底，不为避让运球额外横移');
   front.tx = front.x = 550;
   for (let i = 0; i < hz; i++) tick();
   assert.ok(Math.abs(front.drawDx) < 0.1, '离开拥挤区后恢复正常显示');
   cancelPlay();
   assert.ok([...state.players.values()].every(r => r.drawDx === 0), '快进清掉上一回合的错位');
 }
-console.log('✓ 桌面和手机的前后排错位、持球位置及名牌对齐');
+console.log('✓ 桌面和手机的前后排站位、持球位置及名牌对齐');
 
 // 在同一个镜头中记录地面绘制，检查脚影跟随实际落点，离地时消失。
 {
