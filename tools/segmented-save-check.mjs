@@ -1,7 +1,7 @@
 // 真正走 state.js 的公开存取、兼容迁移、修订、应急/导出；不拿单个索引大小代替整库。
 // 内存 Web Storage 仅用于可靠注入配额与提交点失败；浏览器耗时另行实测。
 import assert from 'node:assert/strict';
-import { SAVE_KEY as key, newRun, loadState, listSaveSlots, saveState, reserveSaveSlot,
+import { SAVE_KEY as key, LEGACY_SAVE_KEY, newRun, loadState, listSaveSlots, saveState, reserveSaveSlot,
   activateSaveSlot, deleteSaveSlot, clearSave, exportSaveData, parseSaveExport, importSaveData,
   pendingSaveFailure, recoverSaveToEmptySlot, exportUnsavedRun } from '../js/state.js';
 
@@ -45,9 +45,9 @@ const k1=key+'.body.s1.'+head().slots[0].body;
 const headerBefore=store.get(key);
 const unaffected=[...store].filter(([k])=>k!==k1);
 reads.length=writes.length=0; run.team.name='本槽热写';assert.ok(saveState(run));
-assert.deepEqual(writes,[k1]);assert.ok(reads.every(k=>k===key||k===k1),'热写不可读取其他五槽');
+assert.deepEqual(writes,[k1]);assert.ok(reads.every(k=>k===key||k===k1||k===LEGACY_SAVE_KEY),'热写不可读取其他五槽');
 assert.equal(store.get(key),headerBefore);for(const [k,v] of unaffected)assert.equal(store.get(k),v);
-reads.length=0;assert.equal(loadState().team.name,'本槽热写');assert.ok(reads.every(k=>k===key||k===k1),'继续游戏只读活动槽');
+reads.length=0;assert.equal(loadState().team.name,'本槽热写');assert.ok(reads.every(k=>k===key||k===k1||k===LEGACY_SAVE_KEY),'继续游戏只读活动槽');
 const stale=loadState(), fresh=loadState();fresh.team.name='另一标签进度';assert.ok(saveState(fresh));
 stale.team.name='不能覆盖';assert.equal(saveState(stale),false);assert.equal(pendingSaveFailure(stale).reason,'conflict');
 const currentDisk=new Map(store),emergency=exportUnsavedRun(stale);assert.ok(parseSaveExport(JSON.stringify(emergency)).ok);

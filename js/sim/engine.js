@@ -14,6 +14,9 @@ import { opponentPlanFor, opponentTacticsFor } from '../data/scouting.js';
 import { attackRoleOf } from './roles.js';
 import { baseThreeTendency, tacticalThreeTendency } from './shot-tendency.js';
 import { STEAL_KEYS, pressureBonus, pickShotContest } from './defensive-signatures.js';
+import { ROTATION_SEATS, namedOpponentCard, rotationFits, isUsableOpponent } from './opponent-rotation.js';
+import { observeDeficit } from './score-evidence.js';
+import { challengePlayer } from './challenge-lineups.js';
 import { personIdOf, playerName } from '../data/player-editions.js';
 import { tacticSnapshot, recordTacticPossession, resetQuarterLedger } from './tactic-ledger.js';
 import { signatureOf } from '../data/signatures.js';
@@ -85,9 +88,8 @@ const DEF_TEMPO = { man: 1, zone: 1.02, double: 1.02, switch: 1, press: 0.94 };
 export function teamFromSnapshot(entry) {
   const ps = (entry.players || []).slice(0, 8);
   const players = ps.map((p, i) => ({
-    id: 'c' + i, faceId: p.faceId,
-    cn: p.cn || `挑战球员 ${i + 1}`,
-    pos: p.pos || POS_ORDER[Math.min(4, i)], altPos: p.altPos,
+    ...challengePlayer({ ...p, cn:p.cn || `挑战球员 ${i + 1}` }, i, true),
+    pos: p.pos || ROTATION_SEATS[i],
     r: { off: 70, def: 70, play: 70, reb: 70, phys: 70, clutch: 70, ...(p.r || {}) },
     num: p.num ?? i + 1,
     usage: i === 0 ? 1.5 : i < 5 ? 1 : 0.7,
@@ -97,7 +99,7 @@ export function teamFromSnapshot(entry) {
     players.push({
       id: 'c' + i,
       cn: `挑战球员 ${i + 1}`,
-      pos: POS_ORDER[Math.min(4, i)],
+      pos: ROTATION_SEATS[i],
       r: { off: 70, def: 70, play: 70, reb: 70, phys: 70, clutch: 70 },
       num: i + 1,
       usage: i < 5 ? 1 : 0.7,
@@ -107,7 +109,6 @@ export function teamFromSnapshot(entry) {
   const avg = (k) => five.reduce((s, p) => s + p.r[k], 0) / five.length;
   const off = Math.round(avg('off'));
   const def = Math.round(avg('def'));
-  const styleMap = { high: '单', mid: '磨', low: '传' };
   const style = avg('play') >= avg('off') ? '传' : avg('reb') >= avg('off') ? '磨' : '单';
   return {
     name: entry.name || '挑战王朝',
@@ -115,7 +116,7 @@ export function teamFromSnapshot(entry) {
     color: '#8a63c9',
     off, def,
     pace: clamp(99 + (avg('phys') - 78) * 0.25, 88, 114),
-    style: styleMap.high || style,
+    style,
     players,
     star: players[0].cn,
     tactics: { off: styleToOffTactic(style), def: 'man' },
@@ -139,10 +140,11 @@ function promoteOpponentRookie(players, pool) {
     const rating = overallOf(rookie.r);
     const starter = seats.filter(({ p, i }) => i > 0 && i < 5 && !p.realRookie && positionsOf(rookie).includes(POS_ORDER[i])).sort(ascending)[0];
     const reserves = seats.filter(({ p, i }) => i >= 5 && !p.realRookie).sort(ascending);
-    const matching = reserves.find(({ p }) => !p.sourceId || overlap(rookie, p));
+    // 生成的后场、侧翼、内线各有职责。无来源的角色席不是任意位置，真实持有人也不能挤掉唯一后卫。
+    const matching = reserves.find(({p,i}) => p.rosterOrigin==='rotation' ? rotationFits(rookie,i,positionsOf) : overlap(rookie,p));
     const fitsStarter = seats.some(({ p, i }) => i < 5 && overlap(rookie, p));
     // 有同位置的替补，允许有一定能力差的新秀来争养成席。没有同位置替补时门槛更严格。
-    const reserve = matching || reserves[0];
+    const reserve = matching || reserves.find(({p})=>p.rosterOrigin==='named');
     const reserveFloor = reserve ? Math.max(matching ? 68 : 72, overallOf(reserve.p.r) - (matching ? 7 : 5)) : Infinity;
     const chosen = starter && rating >= Math.max(75, overallOf(starter.p.r) + 2) ? starter
       : fitsStarter && rating >= reserveFloor ? reserve : null;
@@ -165,12 +167,13 @@ export function makeOpponent(team, pool, seed) {
   const players = [];
   for (let i = 0; i < 8; i++) {
     // 同一个人不能占两个位置（不同时期版本也算同一个人）
-    let found = pool.find((p) => p.en === names[i] && !usedPersons.has(personIdOf(p)));
+    let found = namedOpponentCard(team, pool, names[i], usedPersons, personIdOf);
+    const named = !!found;
     if (found) usedPersons.add(personIdOf(found));
-    const slotPos = POS_ORDER[Math.min(4, i)];
+    const slotPos = ROTATION_SEATS[i];
     // 名字对不上就按位置从池子里挑一个没用过的真人——别再叫「角色球员 N」
     if (!found) {
-      const cands = pool.filter((p) => positionsOf(p).includes(slotPos) && !usedPersons.has(personIdOf(p)) && p.overall >= base - 12 && !p.edition?.estimated);
+      const cands = pool.filter((p) => rotationFits(p, i, positionsOf) && isUsableOpponent(p) && !usedPersons.has(personIdOf(p)) && p.overall >= base - 12 && !p.edition?.estimated);
       const alt = cands.length ? cands[Math.floor(r() * cands.length)] : null;
       if (alt) { found = alt; usedPersons.add(personIdOf(alt)); }
     }
@@ -187,7 +190,7 @@ export function makeOpponent(team, pool, seed) {
           clutch: clamp(base + drift + (i === 0 ? 4 : 0) + jitter(), 40, 98),
         };
     players.push({
-      id: 'o' + i,
+      id: 'o' + i, rosterOrigin: named ? 'named' : 'rotation',
       // 比赛用席位编号隔离同名对手，美术资源用原始球员编号。
       sourceId: found?.id, faceId: found?.faceId,
       personId: found ? personIdOf(found) : undefined,
@@ -250,10 +253,10 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
     return out;
   };
   const ours = (profile.starters || []).map((p) => ({
-    id: p.id, personId: personIdOf(p), faceId: p.faceId, cn: playerName(p), pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, stats: p.stats, usage: 1, injured: !!p.injury, resting: isResting(p),
+    id: p.id, ...(p.sourceId ? {sourceId:p.sourceId} : {}), personId: personIdOf(p), faceId: p.faceId, cn: playerName(p), pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, stats: p.stats, usage: 1, injured: !!p.injury, resting: isResting(p),
   }));
   const bench = (profile.bench || []).map((p) => ({
-    id: p.id, personId: personIdOf(p), faceId: p.faceId, cn: playerName(p), pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, stats: p.stats, usage: 0.85, injured: !!p.injury, resting: isResting(p),
+    id: p.id, ...(p.sourceId ? {sourceId:p.sourceId} : {}), personId: personIdOf(p), faceId: p.faceId, cn: playerName(p), pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, stats: p.stats, usage: 0.85, injured: !!p.injury, resting: isResting(p),
   }));
 
   const game = {
@@ -263,7 +266,7 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
     q: 1,
     clock: 720,
     stage: 'playing', // playing | break | clutch | final
-    score: { us: 0, them: 0 },
+    score: { us: 0, them: 0 }, maxUsDeficit: 0,
     quarters: [],
     cur: { us: 0, them: 0 },
     timeouts: { us: 3, them: 3 },
@@ -607,7 +610,6 @@ function simPossessionCore(game, side, r, replay) {
     const trap = attemptNo === 1 && !pairShot ? readTrap(game, side, off, def, first, r) : null;
     const outletPass = trap?.decision === 'pass';
     const shooter = outletPass ? off.find(p => p.id === trap.outletId) : first;
-    const noteTrap = ev => trap ? { ...ev, trap, text: trapPrefix(trap, off) + ev.text } : ev;
     const isPutback = shooter === putbackBy;
     putbackBy = null;
     const st = game.state[shooter.id];
@@ -623,6 +625,9 @@ function simPossessionCore(game, side, r, replay) {
     const threeProb = tacticalThreeTendency(baseThreeTendency(shooter), threeBias);
     const isThree = pairShot ? pairShot.style === 'pop' : !isPutback && r() < threeProb;
 
+    // 不改接球人的真实出手倾向。被放掉的内线若选择外弹投三分，落位、战报要一起跟出手走。
+    if (outletPass && isThree && trap.lane === 'cut') trap.lane = 'space';
+    const noteTrap = ev => trap ? { ...ev, trap, text: trapPrefix(trap, off) + ev.text } : ev;
     const base = isThree ? 0.356 : 0.512;
     // 三分大队真的更会投三分：这让「收缩护框」对付射手队时变成赌博
     const sharp = side === 'them' && game.oppStyle === '投' && isThree ? 0.012 : 0;
@@ -906,7 +911,7 @@ function possessionSequence(game, side, ev) {
 
   if (ev.trap) {
     const t = ev.trap, by = ev.shotBy || ev.by;
-    return { ...meta, handler: t.coreId, shooter: by, trap: t, flank: rr() < 0.5 ? -1 : 1,
+    return { ...meta, def: 'double', handler: t.coreId, shooter: by, trap: t, flank: rr() < 0.5 ? -1 : 1,
       play: t.decision === 'pass' ? 'trap_outlet' : 'trap_hold',
       steps: [
         ...(t.decision === 'pass' ? [{ type: 'pass', from: t.coreId, to: t.outletId }] : []),
@@ -1015,9 +1020,11 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
     const side = nextSide(game);
     countCorePossession(game, side);
     const beforeShot = game.score[side];
+    observeDeficit(game);
     const replay = {};
     const ev = simPossession(game, side, r, replay);
     if (!ev) break;
+    observeDeficit(game);
     ev.onCourt = onCourtNow(); // 结算时的十人，不是此球结束后的换人名单
     const other = side === 'us' ? 'them' : 'us';
     // 关键两分钟：选「强攻篮下」会把节奏拖慢，「抢三分」会把节奏拉快
@@ -1186,12 +1193,22 @@ export function autoSubs(game, side) {
     .sort((a, b) => a.st - b.st)[0];
   if (!weakest || weakest.st > 0.62) return [];
   const outP = game.rosters[side].find((p) => p.id === weakest.id);
-  // 同位置优先
-  const samePos = bench.filter((p) => positionsOf(p).some((x) => positionsOf(outP).includes(x)));
-  const cand = (samePos.length ? samePos : bench)
+  // 自动换人先要真的换上更有体力的人。保留体力消耗、节间恢复、双核保护和手动换人的原规则。
+  const last = game.lastAutoSwap?.[side];
+  const fresh = bench.filter(p => {
+    const gain = game.state[p.id].stamina - weakest.st;
+    if (gain <= 1e-8) return false; // 同一屏连点不能在同样疲劳的两人之间来回翻。
+    const reverse = last && last.q === game.q && game.posCount - last.at <= 18
+      && last.out === p.id && last.in === weakest.id;
+    // 下一检查点就推翻上一换：只有体能已明显反转（约一轮18回合消耗）才有意义。
+    return !reverse || gain >= 0.10;
+  });
+  const samePos = fresh.filter(p => positionsOf(p).some(x => positionsOf(outP).includes(x)));
+  const cand = (samePos.length ? samePos : fresh)
     .sort((a, b) => (b.r.def + b.r.off) - (a.r.def + a.r.off))[0];
   if (!cand) return [];
   if (!substitute(game, side, weakest.id, cand.id)) return [];
+  (game.lastAutoSwap ||= {})[side] = { q: game.q, at: game.posCount, out: weakest.id, in: cand.id };
   return [{ out: outP.cn, in: cand.cn }];
 }
 

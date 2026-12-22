@@ -1,3 +1,5 @@
+import { namedOpponentCard } from './sim/opponent-rotation.js';
+import { captureChallengeLineup } from './sim/challenge-lineups.js';
 // 王朝引擎：老化、退役、合同、选秀、休赛期、下一季。
 // 这里只动「名单和赛季状态」，比赛引擎一行不碰。
 
@@ -16,19 +18,19 @@ import { buildSchedule, ROSTER_SIZE } from './state.js';
 import { creditTeamCareer, rememberTeamDeparture, restoreTeamCareer } from './sim/team-career.js';
 import { endPledges, freezePledgeRegular, pledgeDeparture, rememberRookieClass, settlePledgeSeason } from './sim/dynasty-pledges.js';
 import { gameRecapOf } from './sim/game-recaps.js';
-import { isRankedRun } from './data/challenges.js';
+import { DYNASTY_MAX_SEASONS, isRankedRun, withinSigningRating } from './data/challenges.js';
 import { scheduleRotationContext } from './sim/schedule-rotation.js';
 import { advanceSocialSeason, marketStarFreeAgents, capLimit, socialCapBonus, marketDiscount } from './sim/social.js';
 import { entryAgeOf, ensureTrades } from './sim/market.js';
 import { settleDraftFollowups } from './sim/draft-followups.js';
 import { removeFromTradeRosters } from './sim/player-ownership.js';
-import { ensurePickAssets, recordDraftPick, initDraftState, userDraftSlot, finishDraftWithRealRookies } from './sim/draft-assets.js';
+import { ensurePickAssets, recordDraftPick, initDraftState, userDraftSlot, finishDraftOnDeparture } from './sim/draft-assets.js';
 
 const BASE_CAP = 140;
 const DIMS = ['off', 'def', 'play', 'reb', 'phys', 'clutch'];
 
 /** 一个王朝最多打多少季：15 季（每年休赛期都可以提前收官） */
-export const DYNASTY_MAX_SEASONS = 15;
+export { DYNASTY_MAX_SEASONS };
 
 /** 王朝分数：穹顶上所有球衣的队史评分之和 */
 export function dynastyScore(run) {
@@ -201,7 +203,7 @@ export function leagueStarBoard(run, stats = run.stats) {
   for (const t of seasonTeams(run)) {
     let best = null;
     for (const n of (t.five || [])) {
-      const p = ALL_PLAYERS.find((x) => x.en === n);
+      const p = namedOpponentCard(t, ALL_PLAYERS, n, new Set(), personIdOf);
       if (p && (!best || overallOf(p.r) > overallOf(best.r))) best = p;
     }
     if (!best) continue;
@@ -473,8 +475,9 @@ export function isActive(run, p) {
   if (!p) return false;
   if ((run.retiredIds || []).includes(p.id)) return false;
   const season = run.seasonNo || 1;
-  const d = run.league?.debut?.[p.id] ?? 1;
-  const u = run.league?.until?.[p.id] ?? DYNASTY_MAX_SEASONS;
+  const person = personIdOf(p); // 旧档可能只记录过本人；时期自己的日期优先。
+  const d = run.league?.debut?.[p.id] ?? run.league?.debut?.[person] ?? 1;
+  const u = run.league?.until?.[p.id] ?? run.league?.until?.[person] ?? DYNASTY_MAX_SEASONS;
   return d <= season && season <= u;
 }
 
@@ -554,41 +557,13 @@ export function runOffseason(run) {
   // 记下老化前的纸面实力，休赛期结束好对比
   run.paperBefore = Math.round(teamProfile(run).overall * 10) / 10;
 
-  // 最强赛季快照：挑战王朝用的是这一套阵容
-  if (!run.bestSeason || run.paperBefore >= (run.bestSeason.paper || 0)) {
-    run.bestSeason = {
-      seasonNo: run.seasonNo || 1,
-      paper: run.paperBefore,
-      w: run.season.record.w,
-      l: run.season.record.l,
-      champion: !!run.champion,
-      players: (run.roster || []).map((p) => ({
-        cn: p.cn, faceId: faceIndex(p) ?? undefined, pos: p.pos, altPos: p.altPos, num: p.num,
-        r: { ...p.r },
-        overall: Math.round((p.overall || overallOf(p.r)) * 10) / 10,
-        age: p.age,
-      })),
-    };
-  }
-
-  // 历史最强阵容：留前 3 套，挑战王朝时可以挑一套出战
-  {
-    const snapshot = {
-      seasonNo: run.seasonNo || 1,
-      paper: run.paperBefore,
-      w: run.season.record.w,
-      l: run.season.record.l,
-      players: (run.roster || []).map((p) => ({
-        id: p.id, faceId: faceIndex(p) ?? undefined, cn: p.cn, pos: p.pos, altPos: p.altPos, num: p.num, age: p.age,
-        r: { ...p.r },
-        overall: Math.round((p.overall || overallOf(p.r)) * 10) / 10,
-      })),
-    };
-    const list = (run.savedLineups || []).filter((x) => x.seasonNo !== snapshot.seasonNo);
-    list.push(snapshot);
-    list.sort((a, b) => b.paper - a.paper);
-    run.savedLineups = list.slice(0, 3);
-  }
+  // 老化、退役或流动之前：按同一份真实首发和替补阵容同时记入挑战记录及本地柜。
+  const snapshot = { seasonNo:run.seasonNo || 1, paper:run.paperBefore, w, l, champion:!!run.champion,
+    players:captureChallengeLineup(run) };
+  if (!run.bestSeason || run.paperBefore >= (run.bestSeason.paper || 0)) run.bestSeason = snapshot;
+  const saved = (run.savedLineups || []).filter(x => x.seasonNo !== snapshot.seasonNo);
+  saved.push(snapshot);
+  run.savedLineups = saved.sort((a,b) => b.paper-a.paper).slice(0,3);
 
   developTrackedRookies(run, shouldRetire);
   const aged = [];
@@ -848,6 +823,7 @@ export function signingPrice(run, player, rookie = false) {
 
 /** 只读报价：先检查选秀权、球员归属、指定裁员和净薪资，再允许一次性签约。 */
 export function signingQuote(run, player, { rookie = false, market = false, cutId = null, replace = false, overCap = false } = {}) {
+  if (!withinSigningRating(run, player)) return { ok: false, msg: '本局赛制不允许签下该评分的球员' };
   const slot = userDraftSlot(run.offseason);
   const validPick = rookie && slot?.owner === 'me' && (run.league?.picks || []).some((p) => p.id === slot.assetId && p.owner === 'me')
     && run.offseason.rookies?.some((p) => p.id === player.id);
@@ -940,7 +916,7 @@ export function signPlayer(run, player, options = {}) {
 /** 进入下一季：赛季状态全部重置，名单和年龄带过去 */
 export function startNextSeason(run) {
   if ((run.seasonNo || 1) >= DYNASTY_MAX_SEASONS) return run;
-  finishDraftWithRealRookies(run);
+  finishDraftOnDeparture(run);
   rememberRookieClass(run);
   settleDraftFollowups(run, run.offseason, { leaving: true });
   const rotation = isRankedRun(run) ? scheduleRotationContext(run) : undefined;

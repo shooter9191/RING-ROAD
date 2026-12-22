@@ -5,6 +5,8 @@ import { goalFeedback } from './season-goals.js';
 import { almanacGameEntry, recordAlmanacGame } from './almanac.js';
 import { gameRecapOf, recordGameRecap } from './game-recaps.js';
 import { consumeGameBuffs } from './social.js';
+import { deficitEvidence } from './score-evidence.js';
+import { recoverOpponentRookies } from './real-rookie-draft.js';
 import { tacticLedgerOf } from './tactic-ledger.js';
 import { gameMilestones } from './game-milestones.js';
 
@@ -87,16 +89,11 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   const key = won ? 'wins' : 'losses';
   stat[key] = (stat[key] || 0) + 1;
   stat.bestScore = Math.max(stat.bestScore || 0, us);
-  if (won) {
-    let margin = 0;
-    for (const q of game.quarters) {
-      margin += q.us - q.them;
-      if (margin <= -12) stat.comeback = true;
-    }
-  }
+  if (won && deficitEvidence(game).deficit >= 12) stat.comeback = true;
   accumulateBox(run, game.box, game.rosters, game.oppName);
   accumulateTeam(run, us, them);
   const injuries = tickInjuries(run, game.box);
+  recoverOpponentRookies(run, fixture.oppId);
   const hurt = rollInjury(run, (game.seed ^ (us * 31 + them * 17)) >>> 0, playoff);
   const summary = { ...injuries, hurt, feedback: '', recapId: null };
   const evidence = { planImpact: run.lastPlanImpact, tacticLedger: run.lastTacticLedger };

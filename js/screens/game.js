@@ -9,6 +9,7 @@ import { saveState, afterDurableSave, oppSeed } from '../state.js';
 import { activePool, refreshLineup, prepareGameLineup } from '../dynasty.js';
 import { settleGame } from '../sim/settle-game.js';
 import { regularGameSeed } from '../sim/regular-game-seed.js';
+import { challengePlayer, hasChallengeOrder } from '../sim/challenge-lineups.js';
 import { gameMilestones } from '../sim/game-milestones.js';
 import { regularRosterMissing } from '../sim/regular-free-agency.js';
 import { gameRecapOf, recapTeamTotals } from '../sim/game-recaps.js';
@@ -198,9 +199,8 @@ function startExhibition(host, app, run, entry) {
 /** 用某个历史阵容打表演赛：造一个临时 run，不动真存档 */
 function tempRunFromLineup(run, lineup) {
   const players = lineup.players.map((p, i) => ({
-    ...p,
+    ...challengePlayer(p, i),
     r: { ...p.r },
-    id: p.id || `snap${i}`,
     price: 0,
     contract: 1,
     salary: 0,
@@ -213,7 +213,8 @@ function tempRunFromLineup(run, lineup) {
     peakOvr: p.overall,
   }));
   const temp = { ...run, roster: players, lineup: { starters: [], bench: [] } };
-  refreshLineup(temp);
+  if (hasChallengeOrder(players)) temp.lineup = { starters:players.slice(0,5).map(p=>p.id), bench:players.slice(5).map(p=>p.id) };
+  else refreshLineup(temp);
   return temp;
 }
 
@@ -373,7 +374,7 @@ function paintShell(c) {
   courtPanel.append(cpHead, courtHost, c.bannerEl, benchRow);
   // 手机竖屏用 4:3 取景（镜头更近、小人更大），宽屏还是 16:9
   c.court = createPixelCourt(courtHost, {
-    tall: window.matchMedia('(max-width: 680px)').matches,
+    responsive: true,
     onDunk: side => showBanner(c, { text: side === 'us' ? '暴扣！' : '对手暴扣', cls: side }),
   });
   const uniforms = matchUniforms(run, paletteOf(run), team, sched.home);
@@ -1141,10 +1142,14 @@ function showBreak(c, { timeout = false } = {}) {
   extra.append(planPick);
 
   // 对位：指定谁去防对面第一得分点；只有他在场时生效，换下就回到全队平均防守
-  const oppCore = trapCore(g, 'them', onCourtOf(g, 'them'));
-  let matchupNote = null;
-  if (oppCore) {
-    const mrow = el('div.focus-row.break-matchup-row');
+  const mrow = el('div.focus-row.break-matchup-row');
+  const matchupNote = el('p.focus-note');
+  const paintMatchup = () => {
+    const oppCore = trapCore(g, 'them', onCourtOf(g, 'them'));
+    mrow.innerHTML = '';
+    matchupNote.textContent = '';
+    mrow.hidden = !oppCore;
+    if (!oppCore) return;
     mrow.append(el('span.focus-label', { text: `谁防对面核心` }));
     mrow.append(el('span.focus-sub', { text: `${oppCore.cn}（${Math.round(oppCore.r.off)}）` }));
     for (const p of onCourtOf(g, 'us')) {
@@ -1157,21 +1162,20 @@ function showBreak(c, { timeout = false } = {}) {
         setMatchup(g, cancel ? null : oppCore.id, cancel ? null : p.id);
         mrow.querySelectorAll('.focus-chip').forEach((x) => x.classList.remove('is-on'));
         if (!cancel) chip.classList.add('is-on');
-        if (matchupNote) matchupNote.textContent = cancel ? '对位已取消' : `已安排 ${p.cn} 主防 ${oppCore.cn}；他不在场时回到全队平均防守`;
+        matchupNote.textContent = cancel ? '对位已取消' : `已安排 ${p.cn} 主防 ${oppCore.cn}；他不在场时回到全队平均防守`;
         toast(cancel ? '已取消核心对位' : `已安排 ${p.cn} 主防 ${oppCore.cn}`, 'good');
       };
       mrow.append(chip);
     }
-    extra.append(mrow);
-    matchupNote = el('p.focus-note');
     if (g.matchup?.oppId === oppCore.id && g.matchup?.usId) {
       const who = onCourtOf(g, 'us').find((p) => p.id === g.matchup.usId);
       matchupNote.textContent = who
         ? `已安排 ${who.cn} 主防 ${oppCore.cn}；他不在场时回到全队平均防守`
         : '指定的防守人不在场，对位暂时失效';
     }
-    extra.append(matchupNote);
-  }
+  };
+  paintMatchup();
+  extra.append(mrow, matchupNote);
 
   // 对手布置不再明牌：只展示教练组的解读，准确度由社媒档位决定
   const intel = el('div.break-intel');
@@ -1195,33 +1199,41 @@ function showBreak(c, { timeout = false } = {}) {
   }
 
   // 这一节主打谁：只倾斜球权，不加命中——喂给手热的人是赚，喂错是亏
-  let picked = null;
+  let picked = timeout ? g.focus || null : null;
   const focus = el('div.focus-row');
-  focus.append(el('span.focus-label', { text: timeout ? '接下来主打' : '这一节主打' }));
-  const allOnCourt = onCourtOf(g, 'us');
-  const byRole = allOnCourt.slice().sort((a, b) => {
-    const aa = attackRoleOf(a), bb = attackRoleOf(b);
-    return bb.usage * b.r.off - aa.usage * a.r.off;
-  });
-  const hotOne = allOnCourt.slice().sort((a, b) => g.state[b.id].hot - g.state[a.id].hot || b.r.off - a.r.off)
-    .find((p) => !byRole.slice(0, 2).includes(p));
-  const onCourt = [byRole[0], byRole[1], hotOne || byRole[2]].filter(Boolean)
-    .filter((p, i, arr) => arr.indexOf(p) === i);
   const focusNote = el('p.focus-note');
-  for (const p of onCourt) {
-    const hot = g.state[p.id].hot;
-    const chip = el('button.focus-chip');
-    chip.append(el('b', { text: p.cn }));
-    const role = attackRoleOf(p);
-    chip.append(el('span', { text: hot >= 0.35 ? '🔥 手热' : hot <= -0.35 ? '❄ 手冷' : `火力 ${Math.round(p.r.off)} · ${role.name}` }));
-    chip.onclick = () => {
-      picked = picked === p.id ? null : p.id;
-      focus.querySelectorAll('.focus-chip').forEach((x) => x.classList.toggle('is-on', x === chip && !!picked));
-      focusNote.textContent = picked && !['star', 'second'].includes(role.key)
+  const paintFocus = () => {
+    focus.innerHTML = '';
+    focusNote.textContent = '';
+    focus.append(el('span.focus-label', { text: timeout ? '接下来主打' : '这一节主打' }));
+    const allOnCourt = onCourtOf(g, 'us');
+    if (picked && !allOnCourt.some(p => p.id === picked)) picked = null;
+    const byRole = allOnCourt.slice().sort((a, b) => {
+      const aa = attackRoleOf(a), bb = attackRoleOf(b);
+      return bb.usage * b.r.off - aa.usage * a.r.off;
+    });
+    const hotOne = allOnCourt.slice().sort((a, b) => g.state[b.id].hot - g.state[a.id].hot || b.r.off - a.r.off)
+      .find((p) => !byRole.slice(0, 2).includes(p));
+    const onCourt = [byRole[0], byRole[1], hotOne || byRole[2], ...byRole].filter(Boolean)
+      .filter((p, i, arr) => arr.indexOf(p) === i);
+    for (const p of onCourt) {
+      const hot = g.state[p.id].hot;
+      const chip = el('button.focus-chip' + (picked === p.id ? '.is-on' : ''));
+      chip.append(el('b', { text: p.cn }));
+      const role = attackRoleOf(p);
+      chip.append(el('span', { text: hot >= 0.35 ? '🔥 手热' : hot <= -0.35 ? '❄ 手冷' : `火力 ${Math.round(p.r.off)} · ${role.name}` }));
+      const hint = !['star', 'second'].includes(role.key)
         ? `${p.cn} 是${role.name}，主打会多喂球，但球权有上限，不会抢成主攻` : '';
-    };
-    focus.append(chip);
-  }
+      if (picked === p.id) focusNote.textContent = hint;
+      chip.onclick = () => {
+        picked = picked === p.id ? null : p.id;
+        focus.querySelectorAll('.focus-chip').forEach((x) => x.classList.toggle('is-on', x === chip && !!picked));
+        focusNote.textContent = picked ? hint : '';
+      };
+      focus.append(chip);
+    }
+  };
+  paintFocus();
   extra.append(focus);
   extra.append(focusNote);
   const pair = pairPicker(g, timeout);
@@ -1241,7 +1253,7 @@ function showBreak(c, { timeout = false } = {}) {
     }
   };
   const subs = el('button.btn.btn-outline', { text: '调整轮换' });
-  subs.onclick = () => openSubs(c, pair.refresh);
+  subs.onclick = () => openSubs(c);
 
   const next = el('button.btn.btn-primary.btn-xl', {
     text: timeout ? '继续比赛' : g.q >= 4 ? '打完最后十二分钟' : `开始第 ${g.q + 1} 节`,
@@ -1252,7 +1264,7 @@ function showBreak(c, { timeout = false } = {}) {
       announceOppChange(c);
     }
     // nextQuarter 会把 focus 清掉，所以在这之后再设定
-    if (picked) g.focus = picked;
+    g.focus = picked && onCourtOf(g, 'us').some(p => p.id === picked) ? picked : null;
     pair.apply();
     playBlock(c);
   };
@@ -1268,6 +1280,10 @@ function showBreak(c, { timeout = false } = {}) {
     const key=selection();
     if(key!==selected){selected=key;c.court.refreshDecision?.();}
   };
+  // 抽屉「调整轮换」和主控栏「换人」走同一个入口；确实换过人才重建名单。
+  card.addEventListener('break-rotation-change', () => {
+    paintMatchup(); paintFocus(); pair.refresh(); changed();
+  });
   card.addEventListener('click',changed);card.addEventListener('change',changed);
 }
 
@@ -1528,6 +1544,7 @@ function runClutch(c, plan, shooterId) {
 
 function openSubs(c, onClose = null) {
   const g = c.game;
+  const rotationBefore = g.onCourt.us.join('|');
   const box = el('div.subs');
   const hint = el('p.pc-foot', { text: '先点场上一个人，再点板凳上的替补。换完不用关窗口，可以接着换。' });
   box.append(hint);
@@ -1596,7 +1613,11 @@ function openSubs(c, onClose = null) {
   };
 
   renderLists();
-  modal({ title: '调整轮换', body: box, actions: [{ label: '完成', kind: 'btn-primary' }], onClose });
+  modal({ title: '调整轮换', body: box, actions: [{ label: '完成', kind: 'btn-primary' }], onClose: () => {
+    onClose?.();
+    if (rotationBefore !== g.onCourt.us.join('|'))
+      document.querySelector('#gamePanel .break-card')?.dispatchEvent(new Event('break-rotation-change'));
+  } });
   // 把自动轮换按钮放到标题旁边
   document.querySelector('.modal .modal-actions')?.prepend(auto);
 }
@@ -1626,9 +1647,8 @@ function bookFinal(c) {
   if (c.exhibition || c.bill || c.game.stage !== 'final' || c.app.state !== c.run) return;
   const { run, game, poInfo } = c;
   const summary = poInfo ? settlePlayoffFinal(run, game, poInfo) : settleGame(run, game, c.sched);
-  const nextGame = poInfo && summary && run.phase === 'playoffs' && !run.rewardPending
-    && run.bracket.round === poInfo.roundIndex;
-  const screen = run.phase === 'result' ? 'result' : nextGame ? 'game' : run.phase === 'playoffs' ? 'bracket' : 'season';
+  // 同轮也要交还赛前决策：下一场的伤员、部署和临场/快模都在对阵页选。
+  const screen = run.phase === 'result' ? 'result' : run.phase === 'playoffs' ? 'bracket' : 'season';
   // 先挂账单，再尝试落盘。配额不足或旧标签冲突时，保护页重试的是同一份结果，不再掷伤病。
   c.bill = { summary, screen, saved: !summary };
   if (!summary) return;
@@ -1807,14 +1827,10 @@ function finishGame(c, won, { openRecap = false } = {}) {
   if (feedback) toast(feedback);
   const proceed = () => {
     if (c.app.state !== run) return;
-    if (screen === 'game') {
-      const next = currentSeries(run);
-      if (next) toast(`系列赛 ${next.myW}-${next.oppW} · 下一场第 ${next.gameNo} 场（${next.home ? '主场' : '客场'}）`);
-    }
-    c.app.go(screen, screen === 'game' ? { playoff: true } : undefined);
+    c.app.go(screen);
   };
   if (openRecap && recapId) {
-    const backLabel = screen === 'game' ? '继续下一场' : screen === 'result' ? '去赛季结算' : screen === 'bracket' ? '回到对阵' : '回到赛季';
+    const backLabel = screen === 'result' ? '去赛季结算' : screen === 'bracket' ? '回到对阵' : '回到赛季';
     c.app.go('social', { tab: 'game-recaps', recapId, backLabel, onBack: proceed });
   } else proceed();
 }

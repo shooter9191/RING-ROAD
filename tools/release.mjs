@@ -7,6 +7,7 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildManifest, missingPaths, verifyTarget, gateRelease } from './release-gate.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(ROOT);
@@ -17,7 +18,6 @@ const STATE_FILE = join(ROOT, '.git', 'ring-road-release.json');
 const PROJECT = 'ring-road';
 const PROD_ALIAS = 'https://ring-road-13k.pages.dev';
 const PREVIEW_ALIAS = 'https://preview.ring-road-13k.pages.dev';
-const KEEP_ASSETS = ['index.html', 'js/data/version.js', 'css/style.css', 'js/main.js'];
 const started = Date.now();
 
 const log = (...args) => console.log(...args);
@@ -25,7 +25,6 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const die = message => { throw new Error(message); };
 const elapsed = () => ((Date.now() - started) / 1000).toFixed(1);
 const short = sha => String(sha || '').slice(0, 7);
-const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const gitBlobSha = bytes => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 
 function git(args, { binary = false } = {}) {
@@ -60,7 +59,7 @@ function loadState() {
 }
 
 function saveState(state) {
-  writeFileSync(STATE_FILE, JSON.stringify({ ...state, updatedAt: new Date().toISOString() }, null, 2) + '\n');
+  writeFileSync(STATE_FILE, JSON.stringify({ ...loadState(), ...state, updatedAt: new Date().toISOString() }, null, 2) + '\n');
 }
 
 let githubToken;
@@ -219,7 +218,7 @@ function runChecked(title, command, args, { keep = 4 } = {}) {
 async function publishIfNeeded(info) {
   let { remote, local, state } = info;
   if (local.tree === remote.tree) {
-    saveState({ ...(state || {}), remoteSha: remote.sha, remoteTree: remote.tree, localTree: local.tree, version: local.version });
+    saveState({ remoteSha: remote.sha, remoteTree: remote.tree, localTree: local.tree, version: local.version });
     return remote.sha;
   }
   if (!state || remote.sha !== state.remoteSha || remote.tree !== state.localTree) {
@@ -292,50 +291,14 @@ function deployBranch(branch, sha, version) {
   return url;
 }
 
-async function verifyRemote(base, asset, expected, revision) {
-  let last = '无响应';
-  for (let attempt = 0; attempt < 10; attempt++) {
-    try {
-      const response = await fetch(`${base}/${asset}?release=${revision}`, {
-        headers: { 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(20000),
-      });
-      if (!response.ok) last = `HTTP ${response.status}`;
-      else {
-        const bytes = Buffer.from(await response.arrayBuffer());
-        const actual = sha256(bytes);
-        if (actual === expected) return true;
-        last = `${actual.slice(0, 10)} ≠ ${expected.slice(0, 10)}`;
-      }
-    } catch (error) { last = error.message; }
-    if (attempt < 9) await sleep(Math.min(4000, 800 + attempt * 500));
-  }
-  log(`  ✗ ${base}/${asset}：${last}`);
-  return false;
+// 还能验证旧版发布后删除的文件；以后用上一次生产实测清单，并保留 Git 迁移前的删除记录。
+function previousRuntimePaths(state){
+  const removed=git(['log','--no-renames','--format=','--diff-filter=D','--name-only','-z','HEAD','--','js','css','assets','index.html','share.jpg'],{binary:true}).toString('utf8').split('\0').filter(Boolean);
+  return [...(state?.lastProductionFiles||[]),...removed];
 }
-
-async function verifyLive({ sha, local, state, productionUrl, previewUrl }) {
-  const assets = new Set(KEEP_ASSETS);
-  for (const file of changedFiles(state.localTree, local.tree)) {
-    const abs = join(ROOT, 'dist', ...file.path.split('/'));
-    if (file.status !== 'D' && existsSync(abs) && statSync(abs).isFile()) assets.add(file.path);
-  }
-  const checks = [...assets].filter(file => existsSync(join(ROOT, 'dist', ...file.split('/'))));
-  const expected = new Map(checks.map(file => [file, sha256(readFileSync(join(ROOT, 'dist', ...file.split('/'))))]));
-  const targets = [];
-  if (productionUrl) targets.push([PROD_ALIAS, productionUrl]);
-  if (previewUrl) targets.push([PREVIEW_ALIAS, previewUrl]);
-  for (const [alias, url] of targets) {
-    for (const base of [alias, url]) {
-      const failed = [];
-      for (const asset of checks) if (!(await verifyRemote(base, asset, expected.get(asset), sha))) failed.push(asset);
-      if (failed.length) die(`线上校验失败：${base}（${failed.join(', ')}）`);
-      log(`  ✓ ${base}  ${checks.length} 个资源 SHA-256 与 dist 一致`);
-    }
-  }
-  return checks.length;
-}
-
 async function release() {
+  const prodOnly=flags.has('--prod-only'), previewOnly=flags.has('--preview-only');
+  if(prodOnly&&previewOnly)die('--prod-only 与 --preview-only 不能同时用。');
   let info = await inspect();
   await showStatus(info);
   if (!['synced', 'local-ahead'].includes(info.kind)) {
@@ -351,36 +314,41 @@ async function release() {
 
   // 测试期间别人也可能推送；发布前再查一次，绝不拿旧基线上传。
   const fresh = await inspect();
+  if(fresh.local.dirty || fresh.local.head!==info.local.head || fresh.local.tree!==info.local.tree)die('测试期间本地源码已变化，请重测；本次不上传。');
   const baseline = info.state || loadState();
   if (fresh.remote.sha !== info.remote.sha && fresh.local.tree !== fresh.remote.tree) {
     die(`测试期间 GitHub main 已前进到 ${short(fresh.remote.sha)}，本次不上传。先运行 npm run release:sync。`);
   }
   info = { ...fresh, state: fresh.local.tree === fresh.remote.tree && fresh.remote.sha !== baseline?.remoteSha && fresh.state ? fresh.state : baseline };
   if (fresh.local.tree === fresh.remote.tree) info.state = { ...(fresh.state || baseline || {}), remoteSha: fresh.remote.sha, remoteTree: fresh.remote.tree, localTree: fresh.local.tree };
-  const sha = await publishIfNeeded(info);
-  const local = localInfo();
-  if (local.dirty) die('构建后出现未提交的源码改动，停止部署。');
-
-  const prodOnly = flags.has('--prod-only');
-  const previewOnly = flags.has('--preview-only');
-  if (prodOnly && previewOnly) die('--prod-only 与 --preview-only 不能同时用。');
-  let previewUrl = null;
-  let productionUrl = null;
-  if (!prodOnly) {
-    previewUrl = deployBranch('preview', sha, local.version);
-    log(`▶ 预览已上传 ${previewUrl}`);
-  }
-  if (!previewOnly) {
-    productionUrl = deployBranch('main', sha, local.version);
-    log(`▶ 生产已上传 ${productionUrl}`);
-  }
-  const checked = await verifyLive({ sha, local, state: loadState(), productionUrl, previewUrl });
-  const deploy = {
-    version: local.version, sha, checkedAssets: checked, at: new Date().toISOString(),
-    ...(productionUrl ? { production: { url: PROD_ALIAS, deployment: productionUrl } } : {}),
-    ...(previewUrl ? { preview: { url: PREVIEW_ALIAS, deployment: previewUrl } } : {}),
-  };
-  saveState({ ...loadState(), sha: undefined, lastDeploy: deploy });
+  const local=localInfo();
+  if(local.dirty || local.tree!==info.local.tree)die('构建后待发布源码有变化，停止。');
+  const dir=join(ROOT,'dist'),manifest=buildManifest(dir),history=loadState(),removed=missingPaths(manifest,previousRuntimePaths(history));
+  const checked=Object.keys(manifest.files).length;
+  const result=await gateRelease({
+    mode:prodOnly?'production':previewOnly?'preview':'both',tree:local.tree,revision:local.head,
+    manifest,removed,receipt:history?.verifiedPreview,previewAlias:PREVIEW_ALIAS,prodAlias:PROD_ALIAS,
+    deploy:(branch,rev)=>{const url=deployBranch(branch,rev,local.version);log('▶ '+branch+' 已上传 '+url);return url;},
+    verify:async(base,m,deleted)=>{
+      const read=async(base,asset)=>{
+        const url=new URL(asset.split('/').map(encodeURIComponent).join('/'),base+'/');url.searchParams.set('release',m.id);
+        const res=await fetch(url,{headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(20000)});
+        return {status:res.status,type:res.headers.get('content-type')||'',bytes:Buffer.from(await res.arrayBuffer())};
+      };
+      await verifyTarget(base,m,deleted,read);log('  ✓ '+base+'：'+checked+' 个实际运行文件，'+deleted.length+' 个删除项');
+    },
+    assertUnchanged:()=>{const now=localInfo();if(now.dirty||now.head!==local.head||buildManifest(dir).id!==manifest.id)die('预览前后源码或构建文件已变化，停止。');},
+    rememberPreview:verifiedPreview=>saveState({verifiedPreview}),
+    publish:async()=>{
+      const now=await remoteInfo();
+      if(now.sha!==info.remote.sha)die('预览期间 GitHub main 已变化，请先同步；生产未上传。');
+      return publishIfNeeded(info);
+    },
+  });
+  const {sha,preview:previewUrl,production:productionUrl}=result;
+  const deploy={version:local.version,sha,checkedAssets:checked,checkedDeletions:removed.length,at:new Date().toISOString(),
+    preview:{url:PREVIEW_ALIAS,deployment:previewUrl},...(productionUrl?{production:{url:PROD_ALIAS,deployment:productionUrl}}:{})};
+  saveState({lastDeploy:deploy,...(productionUrl?{lastProductionFiles:Object.keys(manifest.files)}:{})});
   log('');
   log(`✓ 发布完成 v${local.version} · ${sha}`);
   if (productionUrl) log(`  生产 ${PROD_ALIAS}（部署 ${productionUrl}）`);

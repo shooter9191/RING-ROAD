@@ -55,7 +55,7 @@ const fake = {
   quarters: [{ us: 25, them: 25 }],
   box: { [me.id]: { pts: testPts, orb: 4, drb: 6, ast: 5, stl: 1, blk: 1 } },
   rosters: { us: run.roster.slice() },
-  lastAttempt: { kind: 'make', clock: 0, side: 'us', pts: 2, by: me.id },
+  lastAttempt: { kind: 'make', q:4, clock: 0, side: 'us', pts: 2, by: me.id, score:{us:101,them:100} },
 };
 recordAlmanacGame(run, fake, run.season.games[1], { won: true, oppName: '测试队' });
 summary = almanacSummary(run);

@@ -3,7 +3,7 @@ import { el } from '../ui/dom.js';
 import { editionKits } from '../data/edition-kits.js';
 import { jerseyName, kitPreview } from '../ui/kit-preview.js';
 import { appBar, sectionTitle } from '../ui/chrome.js';
-import { PERSON_EDITIONS, editionsOf, personIdOf, editionShort, editionStatLine, archiveEditionLabel } from '../data/player-editions.js';
+import { PERSON_EDITIONS, editionsOf, personIdOf, editionShort, editionStatLine, archiveEditionLabel, archiveEra, archiveProse } from '../data/player-editions.js';
 import { playerFace } from '../ui/photo.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { overallOf, posLabel, positionsOf } from '../sim/ratings.js';
@@ -16,7 +16,7 @@ import { attackRoleOf } from '../sim/roles.js';
 import { kitGallery } from '../ui/kit-guide.js';
 
 const ERA_LABEL = {
-  '1960s': '60 年代', '1970s': '70 年代', '1980s': '80 年代', '1990s': '90 年代',
+  '1950s': '50 年代', '1960s': '60 年代', '1970s': '70 年代', '1980s': '80 年代', '1990s': '90 年代',
   '2000s': '00 年代', '2010s': '10 年代', '2020s': '20 年代', rookie: '新秀', fa: '老将', walkon: '落选秀',
 };
 const POS5 = ['PG', 'SG', 'SF', 'PF', 'C'];
@@ -66,7 +66,7 @@ export function render(host, app, { from, origin, view } = {}) {
   const catalog = persons.map(p => {
     const versions = editionsOf(p.personId);
     return {
-      p, positions: positionsOf(p), eras: new Set(versions.map(v => v.era)),
+      p, versions, positions: positionsOf(p), eras: new Set(versions.map(archiveEra).filter(Boolean)),
       names: [nameKey(p.cn), nameKey(p.en)], best: Math.max(...versions.map(v => overallOf(v.r))),
     };
   }).sort((a, b) => b.best - a.best);
@@ -110,7 +110,7 @@ export function render(host, app, { from, origin, view } = {}) {
     const inTeam = versions.some((v) => rosterIds.has(v.id));
     if (inTeam) card.classList.add('in-team');
     const top = el('div.cx-top');
-    const outfit = editionKits(versions.find(v => rosterIds.has(v.id)) || p);
+    const outfit = editionKits(p);
     const uniform = outfit.options[outfit.initial].kit;
     top.append(el('span.cx-num', { text: '#' + outfit.number }));
     top.append(el('span.cx-pos', { text: posLabel(p) }));
@@ -118,7 +118,8 @@ export function render(host, app, { from, origin, view } = {}) {
     const portrait = playerFace(p, { cls:'collection-face', num:false, uniform, number:outfit.number });
     card.append(top, portrait);
     card.append(el('b.cx-name', { text: p.cn }));
-    card.append(el('span.cx-era', { text: `${ERA_LABEL[p.era] || p.era_cn || p.era} · ${(p.teams || []).join(' ') || '—'}` }));
+    const history = editionStatLine(p);
+    card.append(el('span.cx-era', { text: [ERA_LABEL[archiveEra(p)] || '年代未核实', history.season, history.teams?.join(' / ')].filter(Boolean).join(' · ') }));
     if (versions.length > 1) {
       const eds = el('div.cx-editions');
       for (const v of versions) {
@@ -149,7 +150,8 @@ export function render(host, app, { from, origin, view } = {}) {
     let card = cards.get(p.id);
     if (!card) {
       card = el('div.cx-card.is-pending', { role: 'button', tabindex: 0 });
-      card.dataset.playerId = p.id;
+      card.dataset.playerId = personIdOf(p);
+      card.dataset.editionId = p.id;
       const n = editionsOf(p.personId).length;
       card.setAttribute('aria-label', p.cn + ' 球员详情' + (n > 1 ? '（' + n + ' 个时期版本）' : ''));
       card.append(el('b.cx-name', { text: p.cn }));
@@ -163,7 +165,7 @@ export function render(host, app, { from, origin, view } = {}) {
           switchView(true, team);
           kits.focus({ preventScroll: true });
           tabs.scrollIntoView({ block: 'start' });
-        }, card);
+        }, card, state.era !== 'ALL');
       };
       card.onclick = open;
       card.onkeydown = e => {
@@ -181,7 +183,7 @@ export function render(host, app, { from, origin, view } = {}) {
       (state.pos === 'ALL' || x.positions.includes(state.pos))
       && (state.era === 'ALL' || x.eras.has(state.era))
       && (!key || x.names.some(n => n.includes(key)))
-    ).map(x => x.p);
+    ).map(x => state.era === 'ALL' ? x.p : x.versions.find(v => archiveEra(v) === state.era));
     counter.textContent = rows.length + ' 人';
     // 复用原卡，保留已加载的头像；详情的前后顺序始终取本次匹配集。
     list.replaceChildren(...(rows.length ? rows.map(cardFor) : [empty]));
@@ -218,7 +220,7 @@ export function render(host, app, { from, origin, view } = {}) {
   for (const [k, label] of eras) {
     eraRow.append(chip(label, state.era === k, () => { state.era = k; repaint(); }));
   }
-  chips.append(searchBox, posRow, eraRow);
+  chips.append(searchBox, posRow, eraRow, el('small.cx-era-rule', { text: '按赛季开始年份划分；未核实赛季不归入具体年代。' }));
   chips.append(el('div.cx-meta', {}, [counter]));
 
   function repaint() {
@@ -294,7 +296,7 @@ function fmtStat(v) {
   return Number.isFinite(v) ? String(v) : '—';
 }
 
-function openPlayer(rows, index, count, rosterIds, showKits, opener) {
+function openPlayer(rows, index, count, rosterIds, showKits, opener, filteredEra = false) {
   if (document.querySelector('.pd-overlay')) return;
   let i = index;
   let vi = -1;
@@ -354,7 +356,7 @@ function openPlayer(rows, index, count, rosterIds, showKits, opener) {
     if (currentPerson !== personIdOf(row)) {
       currentPerson = personIdOf(row);
       // 默认选中队里已有的版本，否则选基础/经典版本。
-      vi = Math.max(0, versions.findIndex((v) => rosterIds.has(v.id)));
+      vi = Math.max(0, versions.findIndex(v => filteredEra ? v.id === row.id : rosterIds.has(v.id)));
     }
     if (vi < 0 || vi >= versions.length) vi = 0;
     const p = versions[vi];
@@ -395,7 +397,7 @@ function openPlayer(rows, index, count, rosterIds, showKits, opener) {
 
     const copy = el('div.pd-copy');
     copy.append(el('p.pd-eyebrow', {
-      html: `<i></i>PLAYER FILE · ${ERA_LABEL[p.era] || p.era_cn || p.era}`,
+      html: `<i></i>PLAYER FILE · ${ERA_LABEL[archiveEra(p)] || '年代未核实'}`,
     }));
     if (versions.length > 1) {
       const tabs = el('div.pd-era-tabs', { role: 'tablist', 'aria-label': `${p.cn} 时期版本` });
@@ -494,7 +496,7 @@ function openPlayer(rows, index, count, rosterIds, showKits, opener) {
     function choose(index) {
       const { kit } = outfit.options[index];
       const kind = kit.label || (outfit.champion ? '冠军款' : '队色款');
-      label.textContent = [outfit.team, '#' + outfit.number, kind].join(' · ');
+      label.textContent = [!statLine.source && p.edition?.estimated ? '模拟队色 · ' + outfit.team : outfit.team, '#' + outfit.number, kind].join(' · ');
       showSide(kit);
       [...choices.children].forEach((btn,k) => btn.setAttribute('aria-pressed',String(k === index)));
       stageApi?.setUniform(kit);
@@ -517,16 +519,15 @@ function openPlayer(rows, index, count, rosterIds, showKits, opener) {
     stage.append(stageHead, wardrobe, stageCanvas, stageFoot);
     side.append(stage);
     const era = p.edition;
-    if (!era?.estimated && p.blurb && !era.intro) {
-      side.append(el('h3.pd-h', { text: '生涯' }), el('p.pd-blurb', { text: p.blurb }));
-    }
-    if (!era?.estimated && (era?.tagline || era?.highlights?.length)) {
-      side.append(el('h3.pd-h', { text: era.label || '时期档案' }));
-      if (era.tagline) side.append(el('p.pd-era-tagline', { text: era.tagline }));
-      if (era.intro) side.append(el('p.pd-blurb.pd-era-intro', { text: era.intro }));
-      if (era.highlights && era.highlights.length) {
+    const story = archiveProse(p);
+    if (story.bio) side.append(el('h3.pd-h', { text: era?.estimated ? '时期说明' : '生涯' }), el('p.pd-blurb', { text: story.bio }));
+    if (!era?.estimated && (story.tagline || story.intro || story.highlights.length)) {
+      side.append(el('h3.pd-h', { text: era?.label || '时期档案' }));
+      if (story.tagline) side.append(el('p.pd-era-tagline', { text: story.tagline }));
+      if (story.intro) side.append(el('p.pd-blurb.pd-era-intro', { text: story.intro }));
+      if (story.highlights.length) {
         const list = el('ul.pd-era-list');
-        for (const h of era.highlights) list.append(el('li', { text: h }));
+        for (const h of story.highlights) list.append(el('li', { text: h }));
         side.append(list);
       }
     }

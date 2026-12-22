@@ -74,7 +74,7 @@ try {
     const f=await open('fill');
     const list=page.locator('.market-list button.market-player');
     assert.equal(await list.count(),6);
-    const start=await page.evaluate(()=>JSON.stringify([window.APP.state,localStorage.getItem('r2r.save')]));
+    const start=await page.evaluate(()=>JSON.stringify([window.APP.state,localStorage.getItem('r2r.save.current')]));
     await page.getByRole('button',{name:'查看全部 8 人'}).click(); assert.equal(await list.count(),8);
     await page.getByRole('button',{name:'收回到推荐'}).click(); assert.equal(await list.count(),6);
     await page.getByRole('combobox',{name:'筛选位置'}).selectOption('PG'); assert.equal(await list.count(),2);
@@ -85,13 +85,13 @@ try {
     assert.ok(await locked.evaluate(n=>n.disabled), await cuts.innerHTML());
     await cuts.selectOption(f.run.roster[0].id);
     assert.equal(await list.count(),1); assert.match(await list.innerText(),/双能卫七号/); assert.match(await list.innerText(),/换后剩 \$0.0M/);
-    assert.equal(await page.evaluate(()=>JSON.stringify([window.APP.state,localStorage.getItem('r2r.save')])),start);
+    assert.equal(await page.evaluate(()=>JSON.stringify([window.APP.state,localStorage.getItem('r2r.save.current')])),start);
     await page.locator('.off-fa-filters').scrollIntoViewIfNeeded(); await fits('.off-fa-filters'); await shot('fa-filter');
     await list.click();
     const modal=page.getByRole('dialog',{name:'满员签约 · 选择裁员'});
     assert.ok(await modal.getByRole('radio',{name:'选择'+f.run.roster[0].cn+'离队'}).isChecked());
     await modal.getByRole('button',{name:'取消',exact:true}).click();
-    assert.equal(await page.evaluate(()=>JSON.stringify([window.APP.state,localStorage.getItem('r2r.save')])),start);
+    assert.equal(await page.evaluate(()=>JSON.stringify([window.APP.state,localStorage.getItem('r2r.save.current')])),start);
     await list.click(); await modal.getByRole('button',{name:'确认裁员并签约'}).click();
     assert.deepEqual(await page.evaluate(()=>[window.APP.state.cap,window.APP.state.roster.length,window.APP.state.roster.some(p=>p.id==='ops-fa-6')]),[0,8,true]);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));

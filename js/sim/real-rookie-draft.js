@@ -125,11 +125,30 @@ export function developRealRookie(p, nextAge, r) {
   return result;
 }
 
+// AI 真人以选秀权属档为准；市场名单是视图副本，不要给原队/同名时期卡重复扣伤停。
+function syncMedicalCopy(run, right) {
+  const row = run.league?.aiRosters?.[right.owner]?.find(p => p.id === right.player.id);
+  if (row) Object.assign(row, { injury:right.player.injury || 0, playHurt:false });
+}
+export function recoverOpponentRookies(run, opponentId) {
+  if (!opponentId) return;
+  for (const right of Object.values(run.league?.rookieRights || {})) {
+    const p=right.player;
+    if (right.owner!==opponentId || !p?.realRookie || !(p.injury>0)) continue;
+    p.injury=Math.max(0,p.injury-1); p.playHurt=false;
+    syncMedicalCopy(run,right);
+  }
+}
+
 export function developTrackedRookies(run, shouldRetire) {
   const season = run.seasonNo || 1;
   for (const right of Object.values(run.league?.rookieRights || {})) {
     if (['me', 'draft', 'retired'].includes(right.owner)) continue;
     const p = right.player;
+    if (p.lastLeagueDevelopment === season) continue;
+    p.lastLeagueDevelopment = season;
+    // 非本队没有逐场模拟完整赛程。已完成一个休赛期无需继续背着上季的伤停；不虚记出场。
+    if (p.injury || p.playHurt) { p.injury=0; p.playHurt=false; syncMedicalCopy(run,right); }
     const r = rng((run.seed ^ (season * 2654435761) ^ hash(p.id)) >>> 0);
     p.age += 1;
     p.r = developRealRookie(p, p.age, r);

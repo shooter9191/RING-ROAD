@@ -1,4 +1,6 @@
+import { buzzerEvidence } from './score-evidence.js';
 import { boxRows } from './engine.js';
+import { boxFive, isTripleDouble, isFiveByFive } from './box-feats.js';
 
 // 按投篮方视角判断。严禁把追分球、罚球后的上一球或加时前的出手说成绝杀。
 export function shotLabel(shot, score) {
@@ -24,17 +26,17 @@ export function gameMilestones(g) {
   for (const side of ['us', 'them']) {
     for (const { p, b } of boxRows(g, side)) {
       if (!b) continue;
-      const reb = b.orb + b.drb;
+      const line = boxFive(b), reb = line.reb;
       const who = side === 'us' ? p.cn : `${p.cn}（对手）`;
-      if (b.pts >= 10 && reb >= 10 && b.ast >= 10) out.push({ id: 'triple-double', side, text: `${who} 三双` });
+      if (isTripleDouble(line)) out.push({ id: 'triple-double', side, text: `${who} 三双` });
       else if (b.pts >= 20 && reb >= 20) out.push({ id: 'twenty-twenty', side, text: `${who} 20+20` });
       if (b.pts >= 50) out.push({ id: 'fifty', side, text: `${who} 50+` });
       else if (b.pts >= 40) out.push({ id: 'forty', side, text: `${who} 40+` });
-      if (b.stl >= 5 && b.blk >= 5) out.push({ id: 'five-by-five', side, text: `${who} 5x5` });
+      if (isFiveByFive(line)) out.push({ id: 'five-by-five', side, text: `${who} 5x5` });
     }
   }
   const shot = g.lastAttempt;
-  if (shot && shot.kind === 'make' && shot.side === 'us' && shot.clock <= 1 && shotLabel(shot, g.score) === '绝杀') {
+  if (shot && shot.kind === 'make' && shot.side === 'us' && buzzerEvidence(g, g.score, 1)?.decisive) {
     out.push({ id: 'buzzer', side: 'us', text: '压哨绝杀' });
   }
   return out;

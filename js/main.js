@@ -241,8 +241,7 @@ function modeModal(kind) {
     title = '每日 / 每周挑战';
     const today = dailyChallenge();
     const daily = dailyStatus(today.dailyKey);
-    const saved = loadState();
-    const resume = saved?.period?.type === 'daily' && saved.period.key === today.dailyKey && saved.phase !== 'result';
+    const resumable=listSaveSlots().filter(e=>e.run.period?.type==='daily' && e.run.period.key===today.dailyKey && !['result','legacy'].includes(e.run.phase));
     const week = weeklyChallenge();
     body.append(el('p.mode-lead', { text: '同一期、同一套条件。盲选组队，打完按种子榜计分。' }));
     const periodGrid = el('div.mode-pick-grid');
@@ -258,7 +257,10 @@ function modeModal(kind) {
       card.append(top, el('h4', { text: ch.name }), rule);
       if (opt.act === 'daily') {
         card.append(el('p.ch-note', { text: '开局扣 1 次，续玩不扣。每天只取最高分，本机零点重置。' }));
-        if (resume) card.append(el('button.period-board', { text: '继续今日存档', 'data-act': 'resume-daily' }));
+        for(const e of resumable)card.append(el('button.period-board',{
+          text:'继续今日存档 · 槽 '+e.id.slice(1)+' · '+(e.run.team?.name||'球队'),'data-act':'resume-daily',
+          'data-slot':e.id,'data-revision':e.run.saveRevision,'data-day':today.dailyKey,
+        }));
       }
       card.append(start, board);
       return card;
@@ -480,9 +482,9 @@ function helpModal() {
 // 存档里的阶段名 → 界面名（季后赛存的是 playoffs，界面叫 bracket）
 const PHASE_SCREEN = { team: 'team', draft: 'draft', lineup: 'lineup', season: 'season', playoffs: 'bracket', bracket: 'bracket', result: 'result', offseason: 'offseason', legacy: 'legacy', system: 'system' };
 
-function resumeRun(slotId = null) {
-  const s = slotId ? activateSaveSlot(slotId) : loadState();
-  if (!s) { toast(slotId ? '这个存档暂时打不开' : '还没有存档', slotId ? 'bad' : ''); return; }
+function resumeRun(slotId = null, expectedRevision) {
+  const s = slotId ? activateSaveSlot(slotId,expectedRevision) : loadState();
+  if (!s) { toast(slotId ? (expectedRevision?'存档已变化，请重新选择。':'这个存档暂时打不开') : '还没有存档', slotId ? 'bad' : ''); return; }
   // 只校验结构：刚开局（第一签之前）名单本来就是空的，那是合法存档
   if (!s.team || !Array.isArray(s.roster)) { toast('存档损坏', 'bad'); return; }
   requireNick(() => {
@@ -520,7 +522,10 @@ function wireTitle() {
     else if (act === 'mode-period') { Sfx.unlock(); Sfx.tick(); modeModal('period'); }
     else if (act === 'mode-casual') { Sfx.unlock(); Sfx.tick(); modeModal('casual'); }
     else if (act === 'profile') editManager();
-    else if (act === 'resume-daily') { closeModal(); resumeRun(); }
+    else if (act === 'resume-daily') {
+      if(btn.dataset.day!==dailyChallenge().dailyKey){toast('已经是新的一天，请重新打开今日挑战。','bad');return;}
+      closeModal();resumeRun(btn.dataset.slot,btn.dataset.revision);
+    }
     else if (act === 'daily' || act === 'weekly') {
       Sfx.unlock();
       Sfx.tick();

@@ -1,4 +1,4 @@
-// 本地两个 dist，都走真实球场、同一份 871943 赛果；人工喂 RAF 时间戳，不是实机帧率测试。
+// 本地两个 dist，都走真实球场、同一种子 871943 的真实包夹/后撤步回合；人工喂 RAF 时间戳，不是实机帧率测试。
 // CHROMIUM=/path/to/chrome node tools/low-frame-court-browser.mjs BASE_DIST NEW_DIST
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -75,7 +75,8 @@ async function trace(p) {
       court.setPaused(true);host.remove();
       records.push({kind:cue.sig||'包夹分球',q:cue.q,clock:cue.clock,rate,gap:+gap.toFixed(2),frames,wallMs:Math.round(frames*gap),pausedNoJump,pauseDiff,depth,stop,events});
     }
-    return {score:source.score,records};
+    const fromBox=Object.fromEntries(['us','them'].map(side=>[side,source.rosters[side].reduce((sum,p)=>sum+(source.box[p.id]?.pts||0),0)]));
+    return {score:source.score,quarters:source.quarters,fromBox,records};
   });
 }
 const A=await serve(base),B=await serve(next);let browser;
@@ -86,7 +87,10 @@ try {
     const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3});
     await context.route('**/*',r=>new URL(r.request().url()).origin!==s.url?r.abort():r.continue());
     const p=await context.newPage();await p.goto(s.url);await p.waitForFunction(()=>window.APP);await p.evaluate(()=>document.fonts.ready);
-    const data=await trace(p);all[label]=data;assert.deepEqual(data.score,{us:131,them:103});
+    const data=await trace(p);all[label]=data;
+    // 名单/时期变化会改变未打过的比赛；事件时间轴及同一动作仍逐项比较，比分由两份实际记录独立核对。
+    assert.ok(data.quarters.length>=4);assert.deepEqual(data.score,data.quarters.reduce((s,q)=>({us:s.us+q.us,them:s.them+q.them}),{us:0,them:0}));
+    assert.deepEqual(data.score,data.fromBox);
     for(const x of data.records){
       assert.ok(x.stop&&x.pausedNoJump,JSON.stringify(x));const shot=x.events.indexOf('shot'),release=x.events.indexOf('release'),impact=x.events.findIndex(e=>e.startsWith('sound:'));
       assert.ok(shot>=0&&release>shot&&impact>release,JSON.stringify(x));

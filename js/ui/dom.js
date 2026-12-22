@@ -91,13 +91,33 @@ export function closeModal() {
   }
 }
 
-export function modal({ title, body, actions = [], wide = false, dismissible = true, onClose = null }) {
+export function modal({ title, body, actions = [], wide = false, dismissible = true, onClose = null, trapFocus = false }) {
   const root = $('#modalRoot');
   if (!root) return { close() {}, box: null, root: null };
   if (activeModalClose) closeModal();
 
-  const onKey = (e) => {
-    if (dismissible && e.key === 'Escape') { e.preventDefault(); close(); }
+  const opener = trapFocus ? document.activeElement : null;
+  const focusable = () => Array.from(box.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex]'))
+    .filter(n => n.tabIndex >= 0 && !n.disabled && !n.closest('[hidden],[inert]') && n.getClientRects().length);
+  const focusFirst = () => (focusable()[0] || box).focus({ preventScroll:true });
+  const onFocus = e => { if (!box.contains(e.target)) focusFirst(); };
+  const onKey = e => {
+    if (dismissible && e.key === 'Escape') {
+      e.preventDefault();
+      if (trapFocus) e.stopImmediatePropagation();
+      close(); return;
+    }
+    if (!trapFocus) return;
+    if (e.key === 'Tab') {
+      const nodes = focusable(), current = document.activeElement;
+      const edge = e.shiftKey ? nodes[0] : nodes[nodes.length - 1];
+      if (current === edge || !nodes.includes(current)) {
+        e.preventDefault();
+        (nodes[e.shiftKey ? nodes.length - 1 : 0] || box).focus({ preventScroll:true });
+      }
+    } else if ((e.key === 'Enter' || e.key === ' ') && !box.contains(e.target)) {
+      e.preventDefault(); e.stopImmediatePropagation(); focusFirst();
+    }
   };
   let closed = false;
   const close = () => {
@@ -106,9 +126,11 @@ export function modal({ title, body, actions = [], wide = false, dismissible = t
     root.classList.remove('is-open');
     root.innerHTML = '';
     document.body.classList.remove('modal-open');
-    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('keydown', onKey, trapFocus);
+    if (trapFocus) document.removeEventListener('focusin', onFocus, true);
     if (activeModalClose === close) activeModalClose = null;
     if (onClose) { try { onClose(); } catch (e) { /* 关闭回调出错不该影响弹窗 */ } }
+    else if (opener?.isConnected) opener.focus({ preventScroll:true });
   };
 
   const box = el('div.modal' + (wide ? '.modal-wide' : ''));
@@ -127,7 +149,11 @@ export function modal({ title, body, actions = [], wide = false, dismissible = t
   root.append(box);
   root.classList.add('is-open');
   document.body.classList.add('modal-open');
-  document.addEventListener('keydown', onKey);
+  document.addEventListener('keydown', onKey, trapFocus);
+  if (trapFocus) {
+    box.tabIndex = -1; box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true'); box.setAttribute('aria-label',title);
+    document.addEventListener('focusin', onFocus, true); focusFirst();
+  }
   root.onclick = (e) => { if (dismissible && e.target === root) close(); };
   activeModalClose = close;
   return { close, box, root };

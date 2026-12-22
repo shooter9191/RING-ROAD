@@ -5,6 +5,8 @@ import { hashStr } from '../ui/hash.js';
 import { ensureSocial, SOCIAL_BASE_FOLLOWERS, SHORT_MODE_FOLLOWERS } from '../sim/social.js';
 
 const BASE_CAP = 140;
+/** 王朝（含无期限标记的旧档）最多可打的赛季数。 */
+export const DYNASTY_MAX_SEASONS = 15;
 
 // 年代编码跟球员池一致：1960s / 1990s / 2010s …
 const ERA_RANGES = {
@@ -162,6 +164,12 @@ export function isRankedRun(run) {
 /** 新开的单赛季局（娱乐局 / 挑战）；旧档没有这个标记，照常打完 */
 export function singleSeasonRun(run) {
   return run?.singleSeason === true;
+}
+
+/** 可以兑现选秀签的最后一季。无短局标记的旧王朝仍按 15 季。 */
+export function lastPlayableSeason(run) {
+  if (run?.period) return Math.min(DYNASTY_MAX_SEASONS, run.period.sprint || 1);
+  return singleSeasonRun(run) ? 1 : DYNASTY_MAX_SEASONS;
 }
 
 /** 结算后还能不能进休赛期继续打王朝 */
@@ -343,6 +351,12 @@ export function isUnlocked(ch, cleared = loadCleared()) {
   return cleared.has(ch.requires);
 }
 
+/** 「无超巨」限制进入玩家球队的评分；年代条件则明确只约束选秀池。 */
+export function withinSigningRating(run, player) {
+  const max = run?.draftFilter?.maxOvr;
+  return max == null || (player.overall ?? overallOf(player.r)) <= max;
+}
+
 /** 当前选秀池允许的球员 */
 export function filterPool(run, pool) {
   const f = run.draftFilter;
@@ -353,7 +367,7 @@ export function filterPool(run, pool) {
     out = out.filter((p) => names.includes(p.era));
   }
   if (f.maxOvr) {
-    out = out.filter((p) => (p.overall ?? overallOf(p.r)) <= f.maxOvr);
+    out = out.filter((p) => withinSigningRating(run, p));
   }
   return out;
 }

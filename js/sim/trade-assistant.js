@@ -1,5 +1,6 @@
 // 交易助手：按位置/能力找目标，组合双方球员与选秀签；所有方案仍交给 evaluateTrade 终审。
 import { seasonTeams } from '../data/teams.js';
+import { withinSigningRating } from '../data/challenges.js';
 import { overallOf, positionsOf } from './ratings.js';
 import { playerTradeValue, pickTradeValue, tradesLeft } from './market.js';
 import { publicPickMarket } from './public-pick-market.js';
@@ -89,7 +90,7 @@ export function recommendTrades(run, options = {}) {
   const bestByTarget = new Map();
 
   for (const team of seasonTeams(run)) {
-    const theirRoster = rosters[team.id] || [];
+    const theirRoster = (rosters[team.id] || []).filter(p => withinSigningRating(run, p));
     const theirPicks = ownedPicks(run, team.id);
     const incomingPackages = playerPackages(theirRoster).filter((pkg) => pkg.count > 0 && pkg.players.some(qualifies));
     if (!incomingPackages.length) continue;

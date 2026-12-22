@@ -2955,9 +2955,10 @@ function drawHoopFront(g, side, flash, kick) {
  * opts.tall：竖屏手机用 4:3 的画幅（640×480）并把镜头推近，小人更大、上下留白更少。
  */
 export function createPixelCourt(host, opts = {}) {
-  const tall = !!opts.tall;
-  const VH = tall ? 480 : H;               // 画面高度（世界坐标不变，只是取景更紧）
-  const ZOOM = tall ? 1.5 : 1.3;
+  const viewport = opts.responsive ? globalThis.matchMedia?.('(max-width: 680px) and (orientation: portrait)') : null;
+  let tall = viewport ? viewport.matches : !!opts.tall;
+  let VH = tall ? 480 : H;               // 画面高度（世界坐标不变，只是取景更紧）
+  let ZOOM = tall ? 1.5 : 1.3;
   const CAMY = 164;
   const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   const canvas = el('canvas.court-pixel' + (tall ? '.is-tall' : ''), { width: W * RS, height: VH * RS });
@@ -3008,6 +3009,33 @@ export function createPixelCourt(host, opts = {}) {
     cutFade: 0,           // 快进后切回比赛时用短暂黑场遮住瞬移
   };
 
+  // 屏幕旋转不推进比赛，也不启动额外 RAF。保留未拉伸的最近完整帧，
+  // 下一次正常绘制会使用新的原生取景；连续暂停旋转总是取原图，避免反复缩放失真。
+  let frozenView = null;
+  function releaseFrozenView() {
+    if (frozenView) { frozenView.image.width = 0; frozenView = null; }
+  }
+  function reframe() {
+    const next = viewport.matches;
+    if (next === tall) return;
+    if (!frozenView) {
+      const image = canvas.ownerDocument.createElement('canvas');
+      image.width = canvas.width; image.height = canvas.height;
+      image.getContext('2d',{alpha:false}).drawImage(canvas,0,0);
+      frozenView = { image, view:state.view && {...state.view} };
+    }
+    tall = next; VH = tall ? 480 : H; ZOOM = tall ? 1.5 : 1.3;
+    canvas.height = VH * RS; canvas.classList.toggle('is-tall', tall);
+    const {image,view} = frozenView;
+    const k = Math.min(canvas.width / image.width, canvas.height / image.height);
+    const x = (canvas.width - image.width*k)/2, y = (canvas.height - image.height*k)/2;
+    g.fillStyle = '#07090c'; g.fillRect(0,0,canvas.width,canvas.height);
+    g.drawImage(image,x,y,image.width*k,image.height*k);
+    if (view) state.view = {z:view.z*k,ox:view.ox*k+x/RS,oy:view.oy*k+y/RS};
+    updateNameTags();
+  }
+  viewport?.addEventListener?.('change', reframe);
+
   function releasePlayer(r){
     if(r.pieceSet)for(const item of Object.values(r.pieceSet.tiles))item?.image?.close?.();
     r.pieceSet=null;
@@ -3015,6 +3043,7 @@ export function createPixelCourt(host, opts = {}) {
   }
   function dispose(){
     stopFrames();
+    viewport?.removeEventListener?.('change', reframe); releaseFrozenView();
     environment.floor?.image?.close?.();environment.floor=null;
     for(const img of environment.crowd?.layers||[])img?.close?.();environment.crowd=null;
     for(const img of Object.values(environment.hoops||{}))img?.close?.();environment.hoops=null;
@@ -4425,6 +4454,7 @@ export function createPixelCourt(host, opts = {}) {
 
     // 慢帧只补人物与传接的短步，不补画人/地板，不重复触发落筐声和完成事件。
     if (!present) return;
+    if (frozenView) releaseFrozenView();
     dt = frameElapsed ?? dt; // 镜头、篮网与画面余波按完整绘制间隔衰减。
 
     // 镜头：跟着进攻半场缓慢横移，有球在空中的时候轻轻推近；扣篮时往篮下推、砸筐那一下震一震

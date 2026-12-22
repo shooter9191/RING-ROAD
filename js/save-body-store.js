@@ -9,7 +9,8 @@ const keyOf = (key, id, token) => key + '.body.' + id + '.' + token;
 const num = n => Number.isFinite(n) ? n : 0;
 function remove(storage, key) { try { storage.removeItem(key); } catch { /* 已发布的目录不受清理失败影响 */ } }
 
-export function openDirectory(storage, key, incoming, { ids, strict, lazy, normalize }) {
+export class DamagedSaveBody extends Error {}
+export function openDirectory(storage, key, incoming, { ids, strict, lazy, normalize, inherit, rescue = false }) {
   const data = { v: 2, activeId: incoming.activeId, slots: [] };
   const snap = { reads: new Map(), refs: new Set(), inline: false };
   snapshots.set(data, snap);
@@ -21,7 +22,12 @@ export function openDirectory(storage, key, incoming, { ids, strict, lazy, norma
       seen.add(item.id);
       const { id, body } = item;
       const entry = { id, updatedAt: num(item.updatedAt) };
-      if (Object.hasOwn(item, 'body')) {
+      if(item.inherited===true){
+        if(!inherit||Object.hasOwn(item,'body')||Object.hasOwn(item,'run'))throw Error('旧槽引用无效');
+        ptr.set(entry,{inherited:true});let loaded;
+        Object.defineProperty(entry,'run',{enumerable:true,get(){if(!loaded){const r=inherit(id);if(!r)throw new DamagedSaveBody('缺少旧槽');loaded=r.run;entry.updatedAt=r.updatedAt;}return loaded;}});
+        if(!lazy)void entry.run;
+      }else if (Object.hasOwn(item, 'body')) {
         if (!validToken(body) || Object.hasOwn(item, 'run')) throw new Error('无效的存档引用');
         const disk = keyOf(key, id, body);
         ptr.set(entry, { disk, body });
@@ -30,18 +36,24 @@ export function openDirectory(storage, key, incoming, { ids, strict, lazy, norma
         Object.defineProperty(entry, 'run', { enumerable: true, get() {
           if (loaded) return loaded;
           const raw = storage.getItem(disk);
-          if (raw == null) throw new Error('缺少存档正文');
-          const saved = JSON.parse(raw);
-          if (!saved || !Number.isFinite(saved.updatedAt) || saved.run?.slotId !== id) throw new Error('存档正文不匹配');
-          const run = normalize(saved.run, id, saved.updatedAt);
-          snap.reads.set(disk, raw);
+          snap.reads.set(disk,raw); // 损坏/缺失也是需要在救援确认前重新核对的原值
+          if(raw==null)throw new DamagedSaveBody('缺少存档正文');
+          let saved,run;
+          try{saved=JSON.parse(raw);
+            if(!saved||!Number.isFinite(saved.updatedAt)||saved.run?.slotId!==id)throw Error();
+            run=normalize(saved.run,id,saved.updatedAt);
+          }catch{throw new DamagedSaveBody('存档正文损坏或不匹配');}
           entry.updatedAt = Math.max(entry.updatedAt, saved.updatedAt);
           return (loaded = run);
         }});
         if (!lazy) void entry.run;
       } else {
         // 旧信封接近配额时允许逐槽迁移。没能暂存的槽仍完整留在原子替换的目录里。
-        entry.run = normalize(item.run, id, entry.updatedAt);
+        if(rescue){
+          ptr.set(entry,{rawInline:item});
+          Object.defineProperty(entry,'run',{enumerable:true,get(){try{const run=typeof structuredClone==='function'?structuredClone(item.run):JSON.parse(JSON.stringify(item.run));return normalize(run,id,entry.updatedAt);}catch{throw new DamagedSaveBody('内联正文损坏');}}});
+          if(!lazy)void entry.run;
+        }else entry.run = normalize(item.run, id, entry.updatedAt);
         snap.inline = true;
       }
       data.slots.push(entry);
@@ -77,6 +89,18 @@ function sweepInterrupted(storage, key, observed) {
     }
   } catch { /* 清理失败不阻挡存档 */ }
 }
+// 给显式救援保留被替换的原始文字（即使它不是合法 JSON），不要从修复后的 run 反推。
+export function damagedOriginals(storage,data,ids){
+  const rows=[];
+  for(const entry of data.slots){
+    if(!ids.includes(entry.id))continue;
+    const p=ptr.get(entry);
+    if(p?.inherited)continue; // 跨版只读原件不动
+    if(p?.disk)rows.push({id:entry.id,body:p.body,raw:storage.getItem(p.disk)});
+    else if(p?.rawInline)rows.push({id:entry.id,inline:p.rawInline});
+  }
+  return rows;
+}
 export function hasInlineBodies(data) { return !!snapshots.get(data)?.inline; }
 
 export function bodiesUnchanged(storage, data) {
@@ -88,7 +112,7 @@ export function bodiesUnchanged(storage, data) {
 // 与旧实现一样，Web Storage 没有跨标签原子 CAS，写前尽可能晚地复核。
 export function updateBody(storage, key, previous, entry, observed, isCurrent) {
   const p = ptr.get(previous);
-  if (!p) return false;
+  if (!p || p.inherited || p.rawInline) return false;
   sweepInterrupted(storage, key, observed);
   const raw = JSON.stringify({ updatedAt: entry.updatedAt, run: entry.run });
   if (!isCurrent(observed)) throw new Error('保存期间数据已改变');
@@ -97,14 +121,14 @@ export function updateBody(storage, key, previous, entry, observed, isCurrent) {
   return true;
 }
 
-export function writeEnvelope(storage, key, data, observed, isCurrent, token, compactOnly = false) {
+export function writeEnvelope(storage, key, data, observed, isCurrent, token, compactOnly = false, meta = {}) {
   const old = snapshots.get(observed);
   const publish = raw => {
     if (!isCurrent(observed)) throw new Error('提交前存档已变化');
     storage.setItem(key, raw);
   };
   if (!old && (data.slots.length < 2 || (observed.__observedRaw?.length || 0) < LIMIT)) {
-    publish(JSON.stringify(data));
+    publish(JSON.stringify({ ...data, ...meta }));
     return;
   }
 
@@ -113,6 +137,8 @@ export function writeEnvelope(storage, key, data, observed, isCurrent, token, co
   try {
     const slots = data.slots.map(e => {
       const existing = ptr.get(e);
+      if(existing?.rawInline)return existing.rawInline;
+      if(existing?.inherited) return {id:e.id,updatedAt:e.updatedAt,inherited:true};
       if (existing) {
         kept.add(existing.disk);
         return { id: e.id, updatedAt: e.updatedAt, body: existing.body };
@@ -129,11 +155,11 @@ export function writeEnvelope(storage, key, data, observed, isCurrent, token, co
     });
     if (compactOnly && !staged.length) return; // 没有迁移进展，不重写目录
     for (const disk of staged) if (storage.getItem(disk) == null) throw new Error('暂存正文丢失');
-    publish(JSON.stringify({ v: old || staged.length ? 3 : 2, activeId: data.activeId, slots }));
+    publish(JSON.stringify({ v: old || staged.length ? 3 : 2, activeId: data.activeId, slots, ...meta }));
   } catch (err) {
     for (const disk of staged) remove(storage, disk);
     if (!old && isQuota(err)) { // 大旧库空间不足：尝试原 v2 单键原子替换，失败时旧库仍在
-      publish(JSON.stringify(data));
+      publish(JSON.stringify({ ...data, ...meta }));
       return;
     }
     throw err;

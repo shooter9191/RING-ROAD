@@ -59,7 +59,7 @@ assert.equal(savedPlayoffPlan(restored, { ...second, gameNo: 3 }), null);
 assert.equal(savedPlayoffPlan(restored, { ...second, roundIndex: 1 }), null);
 assert.equal(savedPlayoffPlan(restored, { ...second, oppId: 'other' }), null);
 assert.equal(savedPlayoffPlan({ ...restored, seasonNo: 3 }, second), null);
-assert.equal(playoffPrepFor(restored, first, 'pack-paint'), null);
+assert.equal(playoffPrepFor(restored, first, 'pack-paint')?.planId, 'pack-paint', 'G1没有前场提醒，但仍可主动部署');
 
 const profile = teamProfile(restored);
 const compare = (choice) => {

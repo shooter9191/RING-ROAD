@@ -62,7 +62,7 @@ const clock=createReplayClock(doc);assert.equal(clock(0,50,2.5),125);assert.equa
 doc.hidden=true;doc.dispatchEvent(new Event('visibilitychange'));assert.equal(clock(40,70,2.5),null);
 doc.hidden=false;doc.dispatchEvent(new Event('visibilitychange'));assert.equal(clock(70,140,2.5),0,'短暂后台也不补演');assert.equal(clock(140,180,2.5),100);
 const g=simulateFull(actualGame());
-assert.deepEqual(g.score,{us:131,them:103});
+assert.deepEqual(g.score,g.quarters.reduce((s,q)=>({us:s.us+q.us,them:s.them+q.them}),{us:0,them:0}),'实际对手随王朝阵容变化，终场必须等于所有节次的真实累计');
 const examples=[
   g.highlightEvents.find(e=>e.kind==='make'&&!e.sig&&e.trap?.decision==='pass'),
   g.highlightEvents.find(e=>e.kind==='make'&&e.sig==='后撤步'),

@@ -9,12 +9,12 @@ import {
 } from './market.js';
 import { ensurePickAssets, isPickExpired, syncDraftSlots, advanceDraft } from './draft-assets.js';
 import { publicPickMarket } from './public-pick-market.js';
-import { isRankedRun } from '../data/challenges.js';
+import { isRankedRun, withinSigningRating } from '../data/challenges.js';
 import { ROSTER_SIZE } from '../state.js';
 import { recordDraftPickTrade, settleDraftFollowups } from './draft-followups.js';
 import { repairTradeRosterOwnership, removeFromTradeRosters } from './player-ownership.js';
 import { tradeDiscount } from './social.js';
-import { maybeRetireJersey, recomputeCap, refreshLineup, updateOffseasonExpiring } from '../dynasty.js';
+import { isActive, maybeRetireJersey, recomputeCap, refreshLineup, updateOffseasonExpiring } from '../dynasty.js';
 import { bumpDex } from '../ui/dex.js';
 import { rememberTeamDeparture, restoreTeamCareer } from './team-career.js';
 import { rookieRightsOf, realRookiesOwnedBy, setRookieRights } from './real-rookie-draft.js';
@@ -24,11 +24,7 @@ export const MAX_TRADE_PLAYERS = 3;
 export const MAX_TRADE_PICKS = 3;
 
 function isActiveInPool(run, p) {
-  const season = run.seasonNo || 1;
-  if ((run.retiredIds || []).includes(p.id) || rookieRightsOf(run, p)) return false;
-  const d = run.league?.debut?.[p.id] ?? 1;
-  const u = run.league?.until?.[p.id] ?? 50;
-  return d <= season && season <= u;
+  return isActive(run, p) && !rookieRightsOf(run, p);
 }
 
 /** 把历史球员变成有市场年龄/合同的可交易对象。明确的新秀和末期卡按时期；其余仍按原市场规则。 */
@@ -110,11 +106,12 @@ const sumValue = (players, picks, market) => players.reduce((s, p) => s + player
   + picks.reduce((s, p) => s + pickTradeValue(p, market), 0);
 
 const currentTradeSalary = (p) => p.realRookie ? p.price ?? p.salary ?? 0 : p.salary ?? p.price ?? 0;
-const receivedPrice = (run, p) => Math.round(currentTradeSalary(p) * (1 - (tradeDiscount(run) || 0)) * 10) / 10;
+export const incomingTradePrice = (run, p, discount = tradeDiscount(run) || 0) =>
+  Math.round(currentTradeSalary(p) * (1 - discount) * 10) / 10;
 
 export function effectiveIncomingSalary(run, players) {
   const d = tradeDiscount(run) || 0;
-  return players.reduce((s, p) => s + currentTradeSalary(p) * (1 - d), 0);
+  return players.reduce((s, p) => s + incomingTradePrice(run, p, d), 0);
 }
 
 export function offerPlayers(run, offer, side) {
@@ -162,11 +159,12 @@ export function buildOffers(run) {
   let mixedUsed = false;
   for (const team of teams) {
     if (!mine.length) break;
+    const eligible = (rosters[team.id] || []).filter(p => withinSigningRating(run, p));
     let best = null;
     for (const out of mine) {
       if (usedOut.has(out.id)) continue;
       const outValue = playerTradeValue(out);
-      for (const gain of (rosters[team.id] || [])) {
+      for (const gain of eligible) {
         if (usedIn.has(gain.id)) continue;
         if (run.roster.some((p) => p.id !== out.id && personIdOf(p) === personIdOf(gain))
             || (rosters[team.id] || []).some((p) => p.id !== gain.id && personIdOf(p) === personIdOf(out))) continue;
@@ -183,7 +181,7 @@ export function buildOffers(run) {
     // 每组问价最多一笔不等人数的报价。先过估值，再确认至少有一种合法裁员选法。
     if (!mixedUsed && isRankedRun(run) && ['season', 'offseason'].includes(run.phase)) {
       const my = mine.filter((p) => !usedOut.has(p.id));
-      const their = (rosters[team.id] || []).filter((p) => !usedIn.has(p.id));
+      const their = eligible.filter((p) => !usedIn.has(p.id));
       const pairs = (list) => list.flatMap((p, i) => list.slice(i + 1).map((q) => [p, q]));
       const choices = [];
       const collect = (outs, ins) => {
@@ -248,6 +246,7 @@ export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds
   const inPicks = inPickIds.map((id) => (run.league.picks || []).find((p) => p.id === id && p.owner === teamId)).filter(Boolean);
   if (outPlayers.length !== outIds.length) reasons.push('送出的球员不在你的名单里');
   if (inPlayers.length !== inIds.length) reasons.push('对方名单里没有这名球员');
+  if (inPlayers.some(p => !withinSigningRating(run, p))) reasons.push('本局赛制不允许换入该评分的球员');
   if (outPicks.length !== outPickIds.length) reasons.push('送出的选秀签已不属于你');
   if (inPicks.length !== inPickIds.length) reasons.push('对方已不持有这个选秀签');
   if (outPlayers.some((p) => p.locked)) reasons.push('锁定球员不能送出，先去阵容页解锁');
@@ -266,7 +265,7 @@ export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds
   const cutNeeded = isRankedRun(run) ? Math.max(0, newCount - ROSTER_SIZE) : 0;
   const incomingIds = new Set(inIds);
   const cutOptions = grossRoster.filter((p) => !p.locked).map((p) => ({
-    id: p.id, cn: p.cn, pos: p.pos, price: incomingIds.has(p.id) ? receivedPrice(run, p) : p.price ?? 0,
+    id: p.id, cn: p.cn, pos: p.pos, price: incomingIds.has(p.id) ? incomingTradePrice(run, p) : p.price ?? 0,
   }));
   const chosenCuts = new Set(cutIds);
   const cutPlayers = cutOptions.filter((p) => chosenCuts.has(p.id));
@@ -310,7 +309,7 @@ export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds
 // 预演与成交共用名单和长约价格；预演不拨选秀签、不占额度，也不触发球衣或图鉴。
 function tradeRoster(run, check) {
   const incoming = check.inPlayers.map((p) => {
-    const price = receivedPrice(run, p);
+    const price = incomingTradePrice(run, p);
     return restoreTeamCareer(run, {
       ...p, r: { ...p.r }, price, traded: true, market: false,
       contract: p.realRookie ? p.contract : 3, teamSeasons: 0, teamPts: 0, teamTitles: 0,
