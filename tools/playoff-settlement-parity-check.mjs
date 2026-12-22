@@ -16,7 +16,10 @@ const social=ensureSocial(run);
 social.buffs.team={kind:'off',games:1,off:4};social.buffs.players[run.roster[0].id]={games:2,form:.25};social.buffs.chem={games:2,chem:-1};run.roster[0].injury=2;
 const copy=structuredClone(run);const info=bracket.currentSeries(run);
 const g=bracket.quickPlayoffGame(run,findTeam(info.oppId),info,teamProfile(run));
-const scoring=Object.values(g.box).find(b=>b.side==='us'&&b.sec>0);scoring.pts=40;
+// 本用例验证恰好一项 40+ 成就：给一个人 40 分，同时排除队友碰巧也拿 40+。
+const scoring=Object.values(g.box).filter(b=>b.side==='us'&&b.sec>0);
+for (const row of scoring) row.pts=Math.min(row.pts,39);
+scoring[0].pts=40;
 const hash=JSON.stringify(g.box);
 assert.equal(typeof bracket.settleQuickPlayoffGame,'function','快模需要共用正式结算入口');
 const quick=bracket.settleQuickPlayoffGame(run,g,info);
