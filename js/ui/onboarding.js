@@ -1,6 +1,7 @@
 // 新手引导：从首页或玩法说明里主动打开。
-// 四步：建队 → 选人看什么 → 一场比赛怎么指挥 → 长期怎么玩。
+// 先打一回合或看原有四步指南。只有明确选“开始标准局”才交给正常开档流程。
 import { el, modal, closeModal } from './dom.js';
+import { showDrill } from './coach-drill.js';
 
 const KEY = 'r2r.onboarded';
 
@@ -61,15 +62,43 @@ export function showOnboarding({ force = false } = {}) {
   const nav = el('div.ob-nav');
   body.append(card, dots, nav);
 
-  const m = modal({ title: '新手引导', body, actions: [], wide: true, dismissible: true });
-  const head = m.box.querySelector('h3');
-  if (head) head.textContent = '60 秒上手';
+  const trigger = document.activeElement;
+  const m = modal({ title: '60 秒上手', body, actions: [], wide: true, dismissible: true,
+    onClose: () => { if (trigger?.isConnected) trigger.focus({ preventScroll: true }); } });
+  if (!m.box) return m;
+  m.box.setAttribute('role', 'dialog');
+  m.box.setAttribute('aria-modal', 'true');
+  m.box.setAttribute('aria-label', '60 秒上手');
+  // 弹窗里只移动本地焦点，不让 Tab 误触后面的继续存档或开新局。
+  m.box.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const tabs = [...m.box.querySelectorAll('button:not(:disabled)')];
+    const first = tabs[0], last = tabs.at(-1);
+    if (tabs.length && e.shiftKey && (document.activeElement === first || !tabs.includes(document.activeElement))) {
+      e.preventDefault(); last.focus();
+    } else if (tabs.length && !e.shiftKey && document.activeElement === last) {
+      e.preventDefault(); first.focus();
+    }
+  });
+  const start = () => {
+    markOnboarded();
+    closeModal();
+    document.querySelector('[data-act="mode-standard"]')?.click();
+  };
+  const drill = () => {
+    body.dataset.mode = 'drill';
+    dots.hidden = true;
+    showDrill({ card, nav, guide: () => { step = 0; paint(); }, start, leave: closeModal });
+  };
 
   function paint() {
+    body.dataset.mode = 'guide';
+    dots.hidden = false;
     const s = STEPS[step];
     card.innerHTML = '';
     card.append(el('div.ob-icon', { text: s.icon }));
-    card.append(el('h4', { text: s.title }));
+    const heading = el('h4', { text: s.title, tabindex: '-1' });
+    card.append(heading);
     const ul = el('ul.ob-lines');
     for (const line of s.lines) {
       const li = el('li');
@@ -92,10 +121,7 @@ export function showOnboarding({ force = false } = {}) {
     });
     next.onclick = () => {
       if (step === STEPS.length - 1) {
-        markOnboarded();
-        closeModal();
-        const start = document.querySelector('[data-act="mode-standard"]');
-        if (start) start.click();
+        start();
         return;
       }
       step += 1;
@@ -105,8 +131,9 @@ export function showOnboarding({ force = false } = {}) {
     const skip = el('button.btn.btn-ghost.btn-sm', { text: '跳过，直接玩' });
     skip.onclick = () => { markOnboarded(); closeModal(); };
     nav.append(skip);
+    heading.focus({ preventScroll: true });
   }
 
-  paint();
+  drill();
   return m;
 }

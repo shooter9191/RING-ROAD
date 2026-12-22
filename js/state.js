@@ -1,6 +1,7 @@
 // 存档与流程：盲选、阵容、赛程、交易、季后赛，全部塞进一个可 JSON 化的对象。
 // 随机数一律走 seeded rng，读档后重开会得到一样的牌。
 
+import { openDirectory, bodiesUnchanged, hasInlineBodies, updateBody, writeEnvelope, clearEnvelope } from './save-body-store.js';
 import { rng, shuffle, clamp, randInt, pick } from './ui/dom.js';
 import { POS_ORDER, scoutLine, identityClue, teamProfile, overallOf, fitFactor, positionsOf } from './sim/ratings.js';
 import { LEGEND_TEAMS, CITIES, NICKNAMES, PALETTES } from './data/league.js';
@@ -397,7 +398,7 @@ export function finalizeRegular(run) {
 
 /* ------------------------------------------------------------------ 存档 */
 
-// 同一份存档键存放多槽信封；旧单档 v1 在首次读取时就地迁入 s1。
+// v1 单档读入 s1；v2 小库保留单键，大多槽保存在 v3 目录和独立正文里。
 function validRun(s) {
   return !!s && s.v === 1 && Array.isArray(s.roster) && typeof s.seed === 'number'
     && Number.isFinite(s.seed) && !!s.team && !!s.season && !!s.lineup;
@@ -447,13 +448,24 @@ function observed(data, raw) {
   Object.defineProperty(data, '__observedRaw', { value: raw, enumerable: false });
   return data;
 }
-function stillCurrent(data) { return localStorage.getItem(SAVE_KEY) === data.__observedRaw; }
+function stillCurrent(data) { return bodiesUnchanged(localStorage, data) && localStorage.getItem(SAVE_KEY) === data.__observedRaw; }
+function writeSaves(data, baseline = data, compactOnly = false) { writeEnvelope(localStorage, SAVE_KEY, data, baseline, stillCurrent, newSaveToken, compactOnly); }
+function normalizeStoredRun(run, id, updatedAt) {
+  if (!validRun(run)) throw new Error('Invalid slot data');
+  run.slotId = id;
+  stampLegacy({ id, updatedAt, run });
+  repairVeteranAges(run);
+  return run;
+}
 // localStorage 不提供原子 CAS；在写入前再检查原值，尽量缩小跨标签同时写入的窗口。
-function readSaves({ strict = false } = {}) {
+function readSaves({ strict = false, lazy = false } = {}) {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw === null || raw === undefined) return observed(emptySaves(), raw);
     const data = JSON.parse(raw);
+    if (data?.v === 3) return observed(openDirectory(localStorage, SAVE_KEY, data, {
+      ids: SAVE_SLOT_IDS, strict, lazy, normalize: normalizeStoredRun,
+    }), raw);
     if (data?.v === 2 && Array.isArray(data.slots)) {
       const kept = [];
       for (const e of data.slots) {
@@ -461,9 +473,7 @@ function readSaves({ strict = false } = {}) {
           if (strict) throw new Error('Invalid slot data');
           continue;
         }
-        e.run.slotId = e.id;
-        stampLegacy(e);
-        repairVeteranAges(e.run); // 旧版年轻暮年卡就地修正，幂等
+        normalizeStoredRun(e.run, e.id, e.updatedAt);
         e.updatedAt = Number.isFinite(e.updatedAt) ? e.updatedAt : 0;
         kept.push(e);
       }
@@ -520,13 +530,14 @@ export function listSaveSlots({ strict = false } = {}) {
 export function saveState(run, { activate = true, notify = true } = {}) {
   if (!validRun(run)) return false;
   try {
-    const data = readSaves({ strict: true });
+    const data = readSaves({ strict: true, lazy: true });
     const reserved = reservations.get(run);
     const id = reserved?.id || (SAVE_SLOT_IDS.includes(run.slotId) ? run.slotId
       : SAVE_SLOT_IDS.find((x) => !data.slots.some((e) => e.id === x)));
     if (!id) return failSave(run, 'full', activate, notify);
     const at = data.slots.findIndex((e) => e.id === id);
-    const current = data.slots[at]?.run;
+    const previous = data.slots[at];
+    const current = previous?.run;
     const same = (a, b) => current?.saveInstanceId === a && current?.saveRevision === b;
     if (reserved) {
       // 新局确认覆盖与实际持久化之间，其他标签可能改动该槽。
@@ -537,13 +548,18 @@ export function saveState(run, { activate = true, notify = true } = {}) {
     const saveInstanceId = reserved || !run.saveInstanceId ? newSaveToken() : run.saveInstanceId;
     const saveRevision = newSaveToken();
     const entry = { id, updatedAt: Date.now(), run: { ...run, slotId: id, saveInstanceId, saveRevision } };
-    if (at >= 0) data.slots[at] = entry;
-    else data.slots.push(entry);
-    data.slots.sort((a, b) => SAVE_SLOT_IDS.indexOf(a.id) - SAVE_SLOT_IDS.indexOf(b.id));
-    if (activate || !data.activeId) data.activeId = id;
-    const encoded = JSON.stringify(data);
-    if (!stillCurrent(data)) return failSave(run, 'storage', activate, notify);
-    localStorage.setItem(SAVE_KEY, encoded);
+    const keepCursor = data.activeId && (!activate || data.activeId === id);
+    const savedBody = !reserved && keepCursor && updateBody(localStorage, SAVE_KEY, previous, entry, data, stillCurrent);
+    if (!savedBody) {
+      if (at >= 0) data.slots[at] = entry;
+      else data.slots.push(entry);
+      data.slots.sort((a, b) => SAVE_SLOT_IDS.indexOf(a.id) - SAVE_SLOT_IDS.indexOf(b.id));
+      if (activate || !data.activeId) data.activeId = id;
+      writeSaves(data);
+    } else if (hasInlineBodies(data)) {
+      // 本槽已经安全落盘。若还有大旧槽未搬，利用可用余量继续分槽，不改变刚保存的结果。
+      try { writeSaves(data, data, true); } catch { /* 下次再试 */ }
+    }
     // 只有成功写入后，才更新内存修订号；失败可以原样重试。
     Object.assign(run, { slotId: id, saveInstanceId, saveRevision });
     reservations.delete(run);
@@ -567,18 +583,23 @@ export function recoverSaveToEmptySlot(run) {
   return false;
 }
 
-/** 读取当前槽；v1 单档会先迁移到 v2 信封。 */
+/** 读取当前槽；v1 单档先迁入 v2，v3 目录优先只读活动正文。 */
 export function loadState() {
   try {
     // 只读恢复完好槽；残损信封不能写回，避免把被过滤的记录覆盖。
-    const data = readSaves();
-    const entry = data.slots.find((e) => e.id === data.activeId) || data.slots[0];
-    if (!entry) return null;
-    entry.run.slotId = entry.id;
-    repairInitialContracts(entry.run);
-    repairVeteranAges(entry.run);
-    // 修复过的档随下一次显式存盘写回；只读不会抢其他标签的修订号。
-    return entry.run;
+    const data = readSaves({ lazy: true });
+    const active = data.slots.find(e => e.id === data.activeId);
+    for (const entry of [active, ...data.slots.filter(e => e !== active)]) {
+      if (!entry) continue;
+      try {
+        const run = entry.run; // 大多槽只读当前正文；损坏时尝试下一个完好槽，不写回
+        run.slotId = entry.id;
+        repairInitialContracts(run);
+        repairVeteranAges(run);
+        return run;
+      } catch { /* 保留残损槽，继续找可恢复的进度 */ }
+    }
+    return null;
   } catch (e) {
     return null;
   }
@@ -594,9 +615,7 @@ export function activateSaveSlot(id) {
       data.activeId = id;
       entry.updatedAt = Date.now();
       entry.run.slotId = id;
-      const encoded = JSON.stringify(data);
-      if (!stillCurrent(data)) return null;
-      localStorage.setItem(SAVE_KEY, encoded);
+      writeSaves(data);
     }
     repairInitialContracts(entry.run);
     return entry.run;
@@ -615,9 +634,7 @@ export function deleteSaveSlot(id, expectedRevision) {
     if (data.activeId === id) {
       data.activeId = [...data.slots].sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id || null;
     }
-    const encoded = JSON.stringify(data);
-    if (!stillCurrent(data)) return false;
-    localStorage.setItem(SAVE_KEY, encoded);
+    writeSaves(data);
     return true;
   } catch (e) {
     return false;
@@ -625,7 +642,7 @@ export function deleteSaveSlot(id, expectedRevision) {
 }
 
 export function clearSave() {
-  try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }
+  try { clearEnvelope(localStorage, SAVE_KEY, SAVE_SLOT_IDS); } catch (e) { /* ignore */ }
 }
 
 /* ---------------------------------------------------------- 存档导出/导入 */
@@ -778,9 +795,7 @@ export function importSaveData(payload) {
     for (const id of earnedKits(slots.map(s=>s.run))) archive.add(id);
     if (archive.size > size) localStorage.setItem(KIT_KEY, JSON.stringify([...archive]));
     try {
-      const encoded = JSON.stringify({ v: 2, activeId, slots });
-      if (!stillCurrent(current)) throw new Error('Save changed while importing');
-      localStorage.setItem(SAVE_KEY, encoded);
+      writeSaves({ v: 2, activeId, slots }, current);
     } catch (error) {
       if (archive.size > size) {
         if (before === null) localStorage.removeItem(KIT_KEY);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build archive records, or --spacing to build separate game-role tags from the same CSV."""
+"""Build the archive, or separate simulation data (--spacing / --shot-mix) from the same CSV."""
 import csv
 import hashlib
 import json
@@ -43,9 +43,22 @@ def spacing_season(row):
                                   (attempts >= 2 and pct >= .40))
 
 
-def main(csv_path, spacing_only=False):
+def shot_mix_percent(row):
+    # This edition's 3PA/FGA, not 3P%. Don't invent zeroes in pre-line or missing records.
+    if row["lg"] == "BAA" or (row["lg"] == "NBA" and row["season"] < 1980):
+        return None
+    values = [row[k] for k in ("g", "fga_per_game", "x3pa_per_game")]
+    if any(v in ("", "NA") for v in values):
+        return None
+    games, fga, three = map(float, values)
+    if games < 20 or fga < 3 or not 0 <= three <= fga:
+        return None
+    return int(100 * three / fga + 0.5)
+
+
+def main(csv_path, mode=None):
     digest = hashlib.sha256(csv_path.read_bytes()).hexdigest()
-    if spacing_only and digest != SPACING_CSV_HASH:
+    if mode and digest != SPACING_CSV_HASH:
         raise ValueError("Use the pinned CSV from docs/EDITION_HISTORY.md for game-role tags")
     by_name, by_slug = defaultdict(set), defaultdict(list)
     with csv_path.open(encoding="utf-8", newline="") as f:
@@ -69,6 +82,7 @@ def main(csv_path, spacing_only=False):
 
     records = {}
     spacing_ids = []
+    shot_mix = {}
     for p in cards:
         ed = p["edition"]
         rows = rows_by_person[p["personId"]]
@@ -103,7 +117,12 @@ def main(csv_path, spacing_only=False):
         if len(selected) != 1 or not teams or len(set(teams)) != len(teams):
             raise ValueError(f"Unresolved season for {p['id']} ({year}): {teams}")
         r = selected[0]
-        if spacing_only:
+        if mode == "--shot-mix":
+            pct = shot_mix_percent(r)
+            if pct is not None:
+                shot_mix[p["id"]] = pct
+            continue
+        if mode == "--spacing":
             if spacing_season(r):
                 spacing_ids.append(p["id"])
             continue
@@ -112,7 +131,21 @@ def main(csv_path, spacing_only=False):
                             int(r["age"]), teams,
                             [None if v in ("NA", "") else float(v) for v in values]]
 
-    if spacing_only:
+    if mode == "--shot-mix":
+        pairs = [f"{eid!r}: {pct}" for eid, pct in sorted(shot_mix.items())]
+        lines = [
+            "// 球员本时期 3PA/FGA 的百分比（取整）：只用于选出手，不是三分命中率，也不是五外资格。",
+            "// 生成：python3 tools/build-edition-history.py --shot-mix <docs/EDITION_HISTORY.md 中的固定 CSV>。",
+            "// 至少 20 场且场均出手 ≥3；无三分线、缺记录或推演时期不借用别的卡。",
+            "export const EDITION_THREE_SHARE = {",
+        ]
+        for i in range(0, len(pairs), 5):
+            lines.append("  " + ", ".join(pairs[i:i+5]) + ",")
+        (ROOT / "js/data/shot-mix-editions.js").write_text("\n".join(lines + ["};", ""]), encoding="utf-8")
+        print(f"{len(shot_mix)} edition shot mixes")
+        return
+
+    if mode == "--spacing":
         ids = sorted(spacing_ids)
         lines = [
             "// 五外玩法的「时期外线威胁」名单。独立于图鉴，不读取生涯统计或基础球员 ID。",
@@ -140,6 +173,6 @@ def main(csv_path, spacing_only=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 and not (len(sys.argv) == 3 and sys.argv[1] == "--spacing"):
-        sys.exit("Usage: python3 tools/build-edition-history.py [--spacing] '/path/to/Player Per Game.csv'")
-    main(Path(sys.argv[-1]), spacing_only=sys.argv[1] == "--spacing")
+    if len(sys.argv) != 2 and not (len(sys.argv) == 3 and sys.argv[1] in ("--spacing", "--shot-mix")):
+        sys.exit("Usage: python3 tools/build-edition-history.py [--spacing|--shot-mix] '/path/to/Player Per Game.csv'")
+    main(Path(sys.argv[-1]), mode=sys.argv[1] if len(sys.argv) == 3 else None)

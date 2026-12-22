@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sfx } from '../js/ui/audio.js';
 import { createPlay, separatePlayers, spreadTargets } from '../js/ui/court-play.js';
 import { createGame, makeOpponent, simulateFull, teamFromSnapshot } from '../js/sim/engine.js';
-import { newRun, autoLineup } from '../js/state.js';
+import { newRun } from '../js/state.js';
 import { teamProfile } from '../js/sim/ratings.js';
 import { LEGEND_TEAMS } from '../js/data/league.js';
 import { PLAY_BOOK } from '../js/ui/playbook.js';
@@ -342,8 +342,10 @@ console.log('✓ 双向背打、碰撞缓冲、卡位与前后场篮板');
   const seen = new Set();
   for (let seed = 1; seed <= 12; seed++) {
     const run = newRun({ seed });
-    run.roster = ['p127','p074','p099','p062','p025','p082','p047','p114'].map(id => ({ ...POOL.find(p => p.id === id) }));
-    autoLineup(run);
+    const ids = ['p127','p074','p099','p062','p025','p082','p047','p114'];
+    run.roster = ids.map(id => ({ ...POOL.find(p => p.id === id) }));
+    // 此处验四位球员的招牌都能进入转播，不是验自动选首发。让他们真的首发。
+    run.lineup = { starters: ids.slice(0, 5), bench: ids.slice(5) };
     const opponent = makeOpponent(LEGEND_TEAMS[seed % LEGEND_TEAMS.length], POOL, seed * 19);
     const game = simulateFull(createGame({ run, profile: teamProfile(run), opponent, seed }));
     for (const e of game.highlightEvents) {

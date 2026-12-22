@@ -1,4 +1,5 @@
 // 入口：界面切换、全局状态、标题页。
+import { readingRouter } from './ui/reading-router.js';
 import { $, $$, el, toast, modal, closeModal } from './ui/dom.js';
 import { refreshCover, editManager, confirmNewRun, requireNick } from './ui/cover.js';
 import { ALL_PLAYERS } from './data/player-editions.js';
@@ -29,15 +30,9 @@ import * as gameScreen from './screens/game.js';
 import * as bracketScreen from './screens/bracket.js';
 import * as tradeScreen from './screens/trade.js';
 import * as resultScreen from './screens/result.js';
-import * as statsScreen from './screens/stats.js';
 import * as offseasonScreen from './screens/offseason.js';
 import * as legacyScreen from './screens/legacy.js';
 import * as challengeScreen from './screens/challenge.js';
-import * as codexScreen from './screens/codex.js';
-import * as chainScreen from './screens/chain.js';
-import * as changelogScreen from './screens/changelog.js';
-import * as almanacScreen from './screens/almanac.js';
-import * as socialScreen from './screens/social.js';
 import { ensureBracket, repairPlayoffElimination } from './screens/bracket.js';
 import { Sfx } from './ui/audio.js';
 import { APP_VERSION } from './data/version.js';
@@ -54,17 +49,28 @@ const SCREENS = {
   bracket: bracketScreen,
   trade: tradeScreen,
   result: resultScreen,
-  stats: statsScreen,
+  stats: () => import('./screens/stats.js'),
   offseason: offseasonScreen,
   legacy: legacyScreen,
   challenge: challengeScreen,
-  codex: codexScreen,
-  chain: chainScreen,
-  changelog: changelogScreen,
-  almanac: almanacScreen,
-  social: socialScreen,
+  codex: () => import('./screens/codex.js'),
+  chain: () => import('./screens/chain.js'),
+  changelog: () => import('./screens/changelog.js'),
+  almanac: () => import('./screens/almanac.js'),
+  social: () => import('./screens/social.js'),
 };
 
+
+// 仅次要阅读页延迟加载；比赛、结算、换人和核心导航仍同步执行。
+const requestReadingScreen = readingRouter(SCREENS, name =>
+  document.querySelector(`link[data-screen-style="${name}"]`), (name, attempt) => {
+    // Chrome 会在本页记住一次失败的模块请求。仅在用户重试时换 URL，保留构建的 v 参数。
+    const spec = './screens/' + name + '.js';
+    const url = new URL(typeof import.meta.resolve === 'function'
+      ? import.meta.resolve(spec) : spec, import.meta.url);
+    url.searchParams.set('rrRetry', String(attempt));
+    return import(url.href);
+  });
 
 const TICKER = [
   ['96 公牛', '72 胜的常规赛怪物'],
@@ -90,8 +96,11 @@ export const App = {
   go(name, payload) {
     if (deferSaveNavigation(() => this.go(name, payload))) return;
     const target = document.getElementById('screen-' + name);
-    if (this.screen === 'game' && target) gameScreen.leaveGame();
     if (!target) { toast('这个界面还在施工：' + name, 'bad'); return; }
+    const waiting = requestReadingScreen(name, () => this.go(name, payload),
+      () => toast('此页未载入，请检查网络后重试。仍打不开时，先保存进度再刷新。', 'bad'));
+    if (waiting) return waiting;
+    if (this.screen === 'game') gameScreen.leaveGame();
     // 抽屉开着就走了（节间面板、关键三分钟、终场）：这个标记会一直留在 body 上，
     // 下一场手机上底部操作栏会被它藏掉。每次换界面都清一次。
     document.body.classList.remove('panel-open');

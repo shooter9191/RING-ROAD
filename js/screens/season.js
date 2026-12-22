@@ -22,7 +22,7 @@ import { marketSummary, fmtFans } from '../sim/social.js';
 import { playerName } from '../data/player-editions.js';
 import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
-import { STORIES, STORY_BY_ID, applyStoryEffect } from '../data/stories.js';
+import { STORY_GAMES, seasonStory, resolveStory } from '../sim/season-stories.js';
 import { playerFace } from '../ui/photo.js';
 import { latestGameNews, gameNews } from '../sim/news.js';
 import { tradesLeft, tradeLimitReached } from '../sim/market.js';
@@ -41,7 +41,7 @@ function paint(host, app) {
   const run = app.state;
   host.innerHTML = '';
   const tradeOpen = canTrade(run);
-  maybeStory(run);
+  const story = prepareStory(run);
   const kind = runKind(run);
   const step = kind === 'daily' || kind === 'weekly'
     ? `${kind === 'daily' ? '每日挑战' : '每周冲刺'} · 第 ${run.seasonNo || 1} / ${run.period?.sprint || 1} 季`
@@ -86,7 +86,7 @@ function paint(host, app) {
 
   if (next) {
     if (regularRosterMissing(run)) left.append(regularFreeAgencyPanel(run, () => paint(host, app)));
-    if (run.storyPending) left.append(storyCard(run, host, app));
+    if (story) left.append(storyCard(run, story, host, app));
     left.append(nextCard(run, profile, next, host, app, idx));
     const socialHint = seasonSocialHint(run, app);
     if (socialHint) left.append(socialHint);
@@ -94,6 +94,8 @@ function paint(host, app) {
     left.append(finishedCard(run, host, app));
   }
 
+  const notes = (run.storyLog || []).filter((r) => r.seasonNo === (run.seasonNo || 1) && r.change?.text);
+  if (notes.length) left.append(storyNotes(notes));
   left.append(scheduleList(run, idx));
   wrap.append(left);
 
@@ -137,35 +139,31 @@ function regularFreeAgencyPanel(run, onChange) {
   return section;
 }
 
-const STORY_GAMES = [1, 4, 7];
-
-/** 在赛季中段冒一条故事；一季最多三次 */
-function maybeStory(run) {
-  const idx = run.season.idx;
-  // 上一场的故事没选就往前走了：过期作废，别挂在新一场头上
-  if (run.storyPending && run.storyPending.idx !== idx) {
-    run.storyPending = null;
+/** 只把故事编号放进存档。医务室、阵容或赛程已经变化时以当前实况为准。 */
+function prepareStory(run) {
+  const story = seasonStory(run);
+  const old = run.storyPending;
+  if (old?.key !== story?.key || old?.id !== story?.id) {
+    run.storyPending = story ? { key: story.key, id: story.id, idx: story.idx, seasonNo: story.seasonNo } : null;
     saveState(run);
   }
-  if (!STORY_GAMES.includes(idx)) return;
-  if (run.storyPending) return;
-  const key = `${run.seasonNo || 1}:${idx}`;
-  if ((run.storyLog || []).some((s) => s.key === key)) return;
-  const seed = ((run.seed || 1) ^ (idx * 2654435761) ^ ((run.seasonNo || 1) * 97)) >>> 0;
-  const story = STORIES[seed % STORIES.length];
-  run.storyPending = { key, id: story.id, idx, seasonNo: run.seasonNo || 1 };
-  saveState(run);
+  return story;
 }
 
-function storyCard(run, host, app) {
-  const pending = run.storyPending;
-  const story = pending && STORY_BY_ID[pending.id];
-  if (!story) { run.storyPending = null; return el('div'); }
+function storyNotes(entries) {
+  const note = el('details.match-scout.story-notes');
+  note.append(el('summary', { text: `本季更衣室手记 · ${entries.length} 条` }));
+  for (const e of entries) {
+    note.append(el('p.story-body', { text: `第 ${e.idx + 1} 场前 · ${e.option}：${e.change.text}。` }));
+  }
+  return note;
+}
 
+function storyCard(run, story, host, app) {
   const sec = el('section.story');
   const head = el('div.story-head');
   head.append(el('span.story-tag', { text: story.tag }));
-  head.append(el('span.story-when', { text: `第 ${pending.idx + 1} 场前` }));
+  head.append(el('span.story-when', { text: `第 ${story.idx + 1} 场前` }));
   sec.append(head);
   sec.append(el('h3', { text: story.title }));
   sec.append(el('p.story-body', { text: story.body }));
@@ -174,18 +172,21 @@ function storyCard(run, host, app) {
   for (const opt of story.options) {
     const b = el('button.story-opt');
     b.append(el('b', { text: opt.label }));
-    b.append(el('span', { text: opt.sub }));
+    b.append(el('span', { text: opt.change.text }));
     b.onclick = () => {
-      applyStoryEffect(run, opt.effect);
-      run.storyLog = run.storyLog || [];
-      run.storyLog.push({
-        key: pending.key, id: story.id, option: opt.label,
-        seasonNo: pending.seasonNo, idx: pending.idx,
-      });
-      run.storyPending = null;
+      if (app.state !== run || !sec.isConnected) return;
+      const receipt = resolveStory(run, story, opt.key);
+      if (!receipt) {
+        paint(host, app);
+        return;
+      }
+      // 只有写盘成功（或用户恢复存档后）才提示“已兑现”。
       saveState(run);
-      toast(opt.reply, 'good');
-      paint(host, app);
+      afterDurableSave(run, () => {
+        if (app.state !== run || !host.isConnected || !sec.isConnected) return;
+        toast(receipt.change.text, 'good');
+        paint(host, app);
+      });
     };
     opts.append(b);
   }

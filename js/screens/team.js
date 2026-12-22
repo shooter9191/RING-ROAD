@@ -142,8 +142,11 @@ export function render(host, app) {
     saveState(run);
     app.go('system');
   };
-  actions.append(go);
-  actions.append(el('p.ts-note', { text: '下一步，确定核心位置和打法。' }));
+  // 手机上这是唯一的确认条。选项和预览照常保留，长页面里也能确认自己选中的队名。
+  const chosenName = el('strong.ts-chosen-name');
+  actions.append(go, el('p.ts-note', {}, [
+    chosenName, el('span', { text: '下一步：选体系' }),
+  ]));
   form.append(actions);
 
   grid.append(form);
@@ -152,6 +155,7 @@ export function render(host, app) {
 
   function sync() {
     const t = run.team;
+    chosenName.textContent = t.city + t.name;
     const pal = paletteOf(run);
     const skinNow = activeSkin(loadChain());
     skinNote.hidden = !skinNow;
@@ -184,11 +188,17 @@ export function render(host, app) {
       <div><dt>英文</dt><dd>${t.cityEn} ${t.nameEn}</dd></div>
       <div><dt>缩写</dt><dd>${t.abbr}</dd></div>`;
 
-    host.querySelectorAll('.chips .chip').forEach((c) => c.classList.remove('is-on'));
-    host.querySelectorAll('.palettes .palette').forEach((c) => c.classList.remove('is-on'));
-    host.querySelector(`.chips .chip[data-id="${CITIES.find((c) => c.name === t.city)?.id}"]`)?.classList.add('is-on');
-    host.querySelectorAll('.chips')[1]?.querySelector(`.chip[data-id="${NICKNAMES.find((n) => n.name === t.name)?.id}"]`)?.classList.add('is-on');
-    host.querySelector(`.palette[data-id="${t.palette.id}"]`)?.classList.add('is-on');
+    for (const [row, id] of [
+      [cityRow, CITIES.find((c) => c.name === t.city)?.id],
+      [nameRow, NICKNAMES.find((n) => n.name === t.name)?.id],
+      [colorRow, t.palette.id],
+    ]) {
+      for (const chip of row.children) {
+        const on = chip.dataset.id === id;
+        chip.classList.toggle('is-on', on);
+        chip.setAttribute('aria-pressed', String(on));
+      }
+    }
   }
 
   sync();

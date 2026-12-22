@@ -5,6 +5,7 @@ import { el, toast, rng, clamp, modal } from '../ui/dom.js';
 import { appBar, money, sectionTitle } from '../ui/chrome.js';
 import { playerFace } from '../ui/photo.js';
 import { kitThumbnail } from '../ui/kit-preview.js';
+import { payrollPanel, reviewSigning } from '../ui/offseason-finance.js';
 import { retiredUniform } from '../data/uniforms.js';
 import { overallOf, teamProfile, posLabel } from '../sim/ratings.js';
 import { saveState, ROSTER_SIZE } from '../state.js';
@@ -20,7 +21,7 @@ import {
 import { negotiationPanel } from './social.js';
 import {
   resign, release, signPlayer, startNextSeason, canStartSeason, recomputeCap, refreshLineup,
-  renewalQuote, nextCap, marketMul,
+  renewalQuote, nextCap, signingPrice,
   maybeRetireJersey, JERSEY_THRESHOLD, endDynasty, DYNASTY_MAX_SEASONS, flushHonors,
 } from '../dynasty.js';
 
@@ -249,14 +250,13 @@ function resignStep(run, off, host, app) {
   const sec = el('section.off-sec');
   const exp = (run.roster || []).filter((p) => off.expiring.includes(p.id));
   const quotes = exp.map(p => renewalQuote(run, p));
-  const leftAll = Math.round((run.cap - quotes.reduce((s, q) => s + q.delta, 0)) * 10) / 10;
   sec.append(el('h2.market-title', {}, ['合同续约', el('small', { text: exp.length + ' 人到期' })]));
   if (!exp.length) {
     sec.append(el('p.off-empty', { text: '所有合同已处理' }));
+    sec.append(payrollPanel(run, exp));
     return sec;
   }
-  sec.append(overCapBar(run, off, host, app));
-  sec.append(el('p.renew-all', { text: `全部续约后${leftAll < 0 ? '超帽' : '剩余'} $${money(Math.abs(leftAll))}M` }));
+  sec.append(payrollPanel(run, exp), overCapBar(run, off, host, app));
   exp.forEach((p, i) => {
     const { price, left } = quotes[i];
     const row = playerRow(p, 'div');
@@ -385,6 +385,15 @@ function lotteryStep(run, off, night, host, app) {
   return sec;
 }
 
+function pickRookie(run, off, p, host, app) {
+  reviewSigning(run, p, { rookie: true }, (res) => {
+    toast(res.cut ? `${p.cn} 加入，${res.cut.cn} 被裁` : `${p.cn} 加入球队`, 'good');
+    off.step = userPicksLeft(off) > 0 ? 'draft' : 'fill';
+    saveState(run);
+    paint(host, app);
+  });
+}
+
 function draftStep(run, off, host, app) {
   if (!off.draft) return legacyDraftStep(run, off, host, app);
   // 旧档可能带着交易前的棋盘快照：进选秀页先与资产表同步并推进 AI 签。
@@ -440,8 +449,8 @@ function draftStep(run, off, host, app) {
   sec.append(header);
 
   const full = run.roster.length >= ROSTER_SIZE;
-  const weakest = full ? run.roster.slice().sort((a, b) => a.overall - b.overall)[0] : null;
-  sec.append(el('p.draft-terms', { text: '新秀合同 6.5 折，25 岁前持续成长；越晚选越要接受别人挑剩的，也可能捡到隐藏成长的宝。' + (full && weakest ? '名单已满，选中将裁掉' + weakest.cn + '。' : '') }));
+  sec.append(el('p.draft-terms', { text: '新秀合同 6.5 折，25 岁前持续成长；越晚选越要接受别人挑剩的，也可能捡到隐藏成长的宝。' + (full ? '名单已满，点选新秀后由你决定谁离队。' : '') }));
+  if (!full) sec.append(overCapBar(run, off, host, app));
   const list = el('div.draft-list');
   const rookies = (off.rookies || []).slice(0, 6);
   for (const ph of (off.rookies || [])) {
@@ -456,7 +465,7 @@ function draftStep(run, off, host, app) {
     top.append(el('b', { text: p.cn }));
     top.append(el('span.dc-ovr', { text: String(Math.round(p.overall)) }));
     card.append(top);
-    const money2 = money(Math.round(p.salary * 0.65 * 2) / 2);
+    const money2 = money(signingPrice(run, p, true));
     const reports = run.scoutReports || (run.scoutReports = {});
     const rep = reports[p.id];
     if (!flagged) {
@@ -504,14 +513,7 @@ function draftStep(run, off, host, app) {
       card.append(report);
       if (rep) card.append(el('span.dc-fee-note', { text: '侦察费已扣工资帽，签不签都不退。' }));
     }
-    card.onclick = () => {
-      const res = signPlayer(run, p, { rookie: true, replace: full, overCap: !!off.overCap });
-      if (!res.ok) { toast(res.msg, 'bad'); return; }
-      toast(res.cut ? `${p.cn} 加入，${res.cut.cn} 被裁` : `${p.cn} 加入球队`, 'good');
-      saveState(run);
-      off.step = userPicksLeft(off) > 0 ? 'draft' : 'fill';
-      paint(host, app);
-    };
+    card.onclick = () => pickRookie(run, off, p, host, app);
     list.append(card);
   }
   sec.append(list);
@@ -523,13 +525,13 @@ function legacyDraftStep(run, off, host, app) {
   // 上季排名越差，签位越靠前（16 队：倒数第一拿状元）
   const pickNo = Math.max(1, Math.min(16, 17 - (run.season.seed || 8)));
   const full = run.roster.length >= ROSTER_SIZE;
-  const weakest = full ? run.roster.slice().sort((a, b) => a.overall - b.overall)[0] : null;
   sec.append(sectionTitle('选秀大会', '第 ' + pickNo + ' 顺位 · 剩余 ' + (off.picksLeft || 0) + ' 个签'));
   if (!off.picksLeft) {
     sec.append(el('p.off-empty', { text: '今年的签已经用完了。' }));
     return sec;
   }
-  sec.append(el('p.draft-terms', { text: '新秀合同 6.5 折，25 岁前持续成长。' + (full && weakest ? '名单已满，选中将裁掉' + weakest.cn + '。' : '') }));
+  sec.append(el('p.draft-terms', { text: '新秀合同 6.5 折，25 岁前持续成长。' + (full ? '名单已满，点选新秀后由你决定谁离队。' : '') }));
+  if (!full) sec.append(overCapBar(run, off, host, app));
   const list = el('div.draft-list');
   const rookies = (off.rookies || []).slice(0, 6);
   // 球探标记的人初始评分往往很低，排不进前六——单独摆出来，给不赌的机会
@@ -546,7 +548,7 @@ function legacyDraftStep(run, off, host, app) {
     top.append(el('b', { text: p.cn }));
     top.append(el('span.dc-ovr', { text: String(Math.round(p.overall)) }));
     card.append(top);
-    const money2 = money(Math.round(p.salary * 0.65 * 2) / 2);
+    const money2 = money(signingPrice(run, p, true));
     const reports = run.scoutReports || (run.scoutReports = {});
     const rep = reports[p.id];
     if (!flagged) {
@@ -596,15 +598,7 @@ function legacyDraftStep(run, off, host, app) {
       // 侦察费是花掉的工资帽，不会因为你最后没签他而退
       if (rep) card.append(el('span.dc-fee-note', { text: '侦察费已扣工资帽，签不签都不退。' }));
     }
-    card.onclick = () => {
-      const res = signPlayer(run, p, { rookie: true, replace: full, overCap: !!off.overCap });
-      if (!res.ok) { toast(res.msg, 'bad'); return; }
-      toast(res.cut ? `${p.cn} 加入，${res.cut.cn} 被裁` : `${p.cn} 加入球队`, 'good');
-      saveState(run);
-      // 还有签位就留在选秀这步，别逼人再点回来
-      off.step = (off.picksLeft || 0) > 0 && run.roster.length < ROSTER_SIZE ? 'draft' : 'fill';
-      paint(host, app);
-    };
+    card.onclick = () => pickRookie(run, off, p, host, app);
     list.append(card);
   }
   sec.append(list);
@@ -615,29 +609,27 @@ function fillStep(run, off, host, app) {
   const sec = el('section.off-sec');
   const need = ROSTER_SIZE - run.roster.length;
   sec.append(el('h2.market-title', { text: '自由球员' }));
-  if (need <= 0) {
-    sec.append(el('p.off-empty', { text: '八个人齐了。' }));
-    return sec;
-  }
+  const full = need <= 0;
+  if (full) sec.append(el('p.draft-terms', { text: '八人名单已满。仍可看自由市场；签人前由你决定谁离队。' }));
   const market = marketSummary(run);
   const controls = overCapBar(run, off, host, app);
   controls.prepend(el('span', { text: market.tier.name + (market.discount ? ' · 签约价已减 ' + Math.round(market.discount * 100) + '%' : '') }));
   sec.append(controls);
-  const faPrice = (p) => Math.round(p.salary * marketMul(run) * (1 - market.discount) * 2) / 2;
   const list = el('div.market-list');
   const visibleFa = [
     ...(off.fa || []).filter((p) => p.marketStar),
     ...(off.fa || []).filter((p) => !p.marketStar),
   ].slice(0, 6);
   for (const p of visibleFa) {
-    const price = faPrice(p);
+    const price = signingPrice(run, p);
     const gap = Math.round((price - run.cap) * 10) / 10;
     const card = playerRow(p, 'button', p.marketStar ? '★ 球星来投' : p.undrafted ? '落选新秀' : p.freshEntrant ? '本季新登场' : '');
     const values = card.lastElementChild;
     values.append(el('span', { text: `$${money(price)}M` }));
-    if (gap > 0) values.append(el('small', { text: (off.overCap ? '超帽 ' : '差 ') + '$' + money(gap) + 'M' }));
+    if (full) values.append(el('small', { text: '选择替换' }));
+    else if (gap > 0) values.append(el('small', { text: (off.overCap ? '超帽 ' : '差 ') + '$' + money(gap) + 'M' }));
     card.onclick = () => {
-      if (gap > 0 && !off.overCap) {
+      if (!full && gap > 0 && !off.overCap) {
         const bar = host.querySelector('.off-bar');
         bar.querySelector('.market-alert')?.remove();
         const alert = el('div.market-alert', { role: 'status' }, [
@@ -649,16 +641,20 @@ function fillStep(run, off, host, app) {
         card.classList.add('is-selected');
         return;
       }
-      const res = signPlayer(run, p, { overCap: !!off.overCap });
-      if (!res.ok) { toast(res.msg, 'bad'); return; }
-      toast(`${p.cn} 签约`, 'good');
-      saveState(run);
-      paint(host, app);
+      reviewSigning(run, p, { market: true }, (res) => {
+        toast(res.cut ? `${p.cn} 签约，${res.cut.cn} 离队` : `${p.cn} 签约`, 'good');
+        saveState(run);
+        paint(host, app);
+      });
     };
     list.append(card);
   }
   sec.append(list);
 
+  if (full) {
+    if (!visibleFa.length) sec.append(el('p.off-empty', { text: '本季自由市场没有待签球员。' }));
+    return sec;
+  }
   // 兜底：钱花光了也得能把名单凑满，不然开不了下一季
   const walk = el('div.walkon-box');
   walk.append(el('b', { text: '钱花光了？签落选秀凑数' }));

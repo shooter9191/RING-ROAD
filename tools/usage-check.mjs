@@ -5,6 +5,7 @@ import { newRun, autoLineup } from '../js/state.js';
 import { teamProfile } from '../js/sim/ratings.js';
 import { makeOpponent, createGame, simulateFull, winner } from '../js/sim/engine.js';
 import { attackRoleOf } from '../js/sim/roles.js';
+import { EDITION_THREE_SHARE } from '../js/data/shot-mix-editions.js';
 
 let failed = 0;
 function ok(name, cond, extra = '') {
@@ -17,6 +18,8 @@ const poolRoles = new Set(POOL.map((p) => attackRoleOf(p).key));
 ok('六种进攻角色都能推导出来', [...poolRoles].every((k) => roleKeys.has(k)) && poolRoles.size >= 5, [...poolRoles].join(','));
 
 const stats = {};
+const stretchSample = { fga: 0, tpa: 0, expected: 0 };
+const bigMix = { high: { fga: 0, tpa: 0 }, low: { fga: 0, tpa: 0 } };
 const top = { star: 0, second: 0, creator: 0, big: 0, glue: 0, stretch: 0 };
 let totalUs = 0, totalThem = 0, topTotal = 0, ties = 0, bad = 0;
 for (let i = 0; i < 80; i++) {
@@ -49,6 +52,15 @@ for (let i = 0; i < 80; i++) {
       const s = (stats[role] ??= { fga: 0, tpa: 0, players: 0 });
       s.fga += b.fga;
       s.tpa += b.tpa;
+      const pct = EDITION_THREE_SHARE[p.sourceId || p.id];
+      if (typeof pct === 'number') {
+        if (role === 'stretch') {
+          stretchSample.fga += b.fga; stretchSample.tpa += b.tpa;
+          stretchSample.expected += b.fga * pct / 100;
+        }
+        const group = pct >= 30 ? bigMix.high : pct <= 10 ? bigMix.low : null;
+        if (group && (p.pos === 'PF' || p.pos === 'C')) { group.fga += b.fga; group.tpa += b.tpa; }
+      }
       if (b.fga && (!best || b.pts > best.pts)) best = { role, pts: b.pts };
     }
     if (best) { top[best.role]++; topTotal++; }
@@ -65,7 +77,15 @@ ok('蓝领和纯组织后卫很少拿队内得分王', (top.glue + top.creator) 
 ok('主攻/副攻占队内得分王多数', (top.star + top.second) / Math.max(1, topTotal) >= 0.6, `${top.star + top.second}/${topTotal}`);
 ok('内线三分出手率明显低于后卫', threeRate('big') < threeRate('creator') * 0.7 && threeRate('big') < threeRate('second') * 0.7,
   `big ${threeRate('big').toFixed(2)} creator ${threeRate('creator').toFixed(2)} second ${threeRate('second').toFixed(2)}`);
-ok('空间型内线仍会投三分', threeRate('stretch') >= 0.25, threeRate('stretch').toFixed(2));
+// “空间内线”标签是球权角色，不等于他的每个年代都把 ≥25% 的球投在三分线外。
+// 整组要吻合真实时期的出手量；原先的 25% 护栏保留给确有远投产量的 PF/C，再和低产量组对照。
+const { fga, tpa, expected } = stretchSample;
+const highRate = bigMix.high.tpa / bigMix.high.fga, lowRate = bigMix.low.tpa / bigMix.low.fga;
+ok('有记录的空间角色出手分布贴近其时期样本', fga >= 200 && Math.abs((tpa - expected) / fga) < 0.08,
+  `实测 ${(tpa / fga).toFixed(2)} 对照 ${(expected / fga).toFixed(2)}`);
+ok('高三分产量内线三分占比仍 ≥25%，且显著高于传统内线',
+  bigMix.high.fga >= 200 && bigMix.low.fga >= 200 && highRate >= 0.25 && highRate >= lowRate + 0.15,
+  `高 ${highRate.toFixed(2)} 低 ${lowRate.toFixed(2)}`);
 
 // 同种子临场逐回合与快进结果不变（角色权重不消耗额外随机数）
 {

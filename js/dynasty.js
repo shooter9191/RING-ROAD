@@ -12,12 +12,12 @@ import { retireKit } from './data/uniforms.js';
 import { makeRookieClass, makeFreeAgents } from './data/rookies.js';
 import { ensureDraftClasses } from './sim/draft-classes.js';
 import { rookieRightsOf, setRookieRights, realRookieFreeAgents, realRookiesOwnedBy, canSignRealRookie, developRealRookie, developTrackedRookies, lockedRealRookiePersons } from './sim/real-rookie-draft.js';
-import { buildSchedule } from './state.js';
+import { buildSchedule, ROSTER_SIZE } from './state.js';
 import { creditTeamCareer, rememberTeamDeparture, restoreTeamCareer } from './sim/team-career.js';
 import { gameRecapOf } from './sim/game-recaps.js';
 import { isRankedRun } from './data/challenges.js';
 import { scheduleRotationContext } from './sim/schedule-rotation.js';
-import { advanceSocialSeason, marketStarFreeAgents, capLimit, marketDiscount } from './sim/social.js';
+import { advanceSocialSeason, marketStarFreeAgents, capLimit, socialCapBonus, marketDiscount } from './sim/social.js';
 import { entryAgeOf, ensureTrades } from './sim/market.js';
 import { settleDraftFollowups } from './sim/draft-followups.js';
 import { removeFromTradeRosters } from './sim/player-ownership.js';
@@ -777,7 +777,8 @@ export function nextCap(run) {
   const tax = Math.max(0, -run.cap, run.taxOwed || 0);
   const grown = (run.baseCap || BASE_CAP) + 1.8 - Math.round(tax * 5) / 10;
   const base = Math.round(clamp(grown, 128, 158) * 10) / 10;
-  return { tax, base, limit: Math.round((base + capLimit(run) - (run.baseCap || BASE_CAP)) * 10) / 10 };
+  // 球市加成随队，支线的一季预算不属于下季工资帽。
+  return { tax, base, limit: Math.round((base + socialCapBonus(run)) * 10) / 10 };
 }
 
 /** 续约：花 `p.resignPrice` 留人，合同 3 年 */
@@ -798,6 +799,26 @@ export function resign(run, pid, years = 3, { overCap = false } = {}) {
   return { ok: true, price };
 }
 
+/** 勾选的人续三年；其余到期球员先放走。只对名单副本按界面顺序使用真实的续约/计税规则。 */
+export function renewalPlan(run, keepIds) {
+  const expiring = new Set(run.offseason?.expiring || []);
+  const keep = new Set(keepIds);
+  const fixed = (run.roster || []).filter(p => !expiring.has(p.id));
+  const renewed = (run.roster || []).filter(p => expiring.has(p.id) && keep.has(p.id)).map(p => ({ ...p }));
+  const trial = { ...run, roster: [...fixed, ...renewed], offseason: { ...run.offseason, expiring: renewed.map(p => p.id) } };
+  recomputeCap(trial);
+  for (const p of renewed) resign(trial, p.id, 3, { overCap: true });
+  const forecast = nextCap(trial);
+  const untaxed = nextCap({ ...trial, taxOwed: 0, cap: Math.max(0, trial.cap) });
+  const year = run.seasonNo || 1;
+  const sum = (players, term) => Math.round(players.reduce((n, p) => n + (p.contract >= term ? p.price || 0 : 0), 0) * 10) / 10;
+  const commitments = [];
+  for (let term = 1; term <= 3 && year + term <= DYNASTY_MAX_SEASONS; term++) {
+    commitments.push({ year: year + term, signed: sum(fixed, term), proposed: sum(renewed, term) });
+  }
+  return { left: trial.cap, nextLimit: forecast.limit, taxLoss: Math.round((untaxed.limit - forecast.limit) * 10) / 10, commitments };
+}
+
 /** 放走：从名单里删掉（够格的话球衣照样挂上去） */
 export function release(run, pid) {
   const p = (run.roster || []).find((x) => x.id === pid);
@@ -813,12 +834,23 @@ export function release(run, pid) {
   return { ok: true };
 }
 
-/** 选一个新人（新秀或自由球员），签对应合同；名单满了可以挤掉最弱的一个 */
-export function signPlayer(run, player, { rookie = false, replace = false, overCap = false } = {}) {
+export function signingPrice(run, player, rookie = false) {
+  if (player.walkOn) return 0;
+  const salary = rookie ? player.salary * 0.65 : player.salary * marketMul(run) * (1 - marketDiscount(run));
+  return Math.round(salary * 2) / 2;
+}
+
+/** 只读报价：先检查选秀权、球员归属、指定裁员和净薪资，再允许一次性签约。 */
+export function signingQuote(run, player, { rookie = false, market = false, cutId = null, replace = false, overCap = false } = {}) {
   const slot = userDraftSlot(run.offseason);
   const validPick = rookie && slot?.owner === 'me' && (run.league?.picks || []).some((p) => p.id === slot.assetId && p.owner === 'me')
     && run.offseason.rookies?.some((p) => p.id === player.id);
   if (rookie && run.offseason?.draft && !validPick) return { ok: false, msg: '没有可用的本届选秀签' };
+  if (rookie && run.offseason && !run.offseason.draft &&
+      (!(run.offseason.picksLeft > 0) || !(run.offseason.rookies || []).some(p => p.id === player.id))) {
+    return { ok: false, msg: '选秀签已用完，或球员已被选走' };
+  }
+  if (market && !(run.offseason?.fa || []).some(p => p.id === player.id)) return { ok: false, msg: '这名球员已不在自由市场' };
   if ((run.retiredIds || []).includes(player.id)) return { ok: false, msg: '该球员已退役' };
   if (!canSignRealRookie(run, player, validPick)) return { ok: false, msg: '该真人的选秀签约权不在你手中' };
   if (run.roster.some((p) => p.id === player.id)) return { ok: false, msg: '已经在队里了' };
@@ -827,20 +859,30 @@ export function signPlayer(run, player, { rookie = false, replace = false, overC
     return { ok: false, msg: '同一个球员只能保留一个时期版本，先放走旧版本再签' };
   }
   let cut = null;
-  if ((run.roster || []).length >= 8) {
-    if (!replace) return { ok: false, msg: '名单已经满了（8 人），要用他挤掉一个' };
-    cut = (run.roster || []).slice().sort((a, b) => a.overall - b.overall)[0];
+  if (run.roster.length >= ROSTER_SIZE) {
+    // replace:true 保留给自动模拟；玩家界面只允许传入亲自选定的 cutId。
+    cut = cutId !== null ? run.roster.find(p => p.id === cutId)
+      : replace ? run.roster.filter(p => !p.locked).sort((a, b) => a.overall - b.overall)[0] : null;
+    if (!cut) return { ok: false, msg: '名单已满，请选一名未锁定的队员离队' };
+    if (cut.locked) return { ok: false, msg: '不能裁掉锁定球员' };
+  } else if (cutId !== null) {
+    return { ok: false, msg: '名单已腾出位置，不必裁员，请重新选择' };
   }
-  // 新秀按新秀合同打折：这是王朝补强的主要途径，得让人签得起；老将/自由球员跟着市场行情涨
-  const price = player.walkOn
-    ? 0
-    : (rookie ? Math.round(player.salary * 0.65 * 2) / 2 : Math.round(player.salary * marketMul(run) * (1 - marketDiscount(run)) * 2) / 2);
-  // $0 的人（落选秀）不受工资帽限制——帽爆了也得能把名单凑满
-  // 先核算替换后能用的空间。签不下来时不能裁人或提前触发球衣退役。
+  const price = signingPrice(run, player, rookie);
   const available = Math.round((run.cap + (cut?.price || 0)) * 10) / 10;
-  if (price > 0 && price > available && !overCap) {
-    return { ok: false, msg: `签下他要 $${price}M，可用空间只有 $${available}M。可打开「超帽」，下季工资帽会扣减。` };
+  const left = Math.round((available - price) * 10) / 10;
+  // 免费兜底即使已超帽也能签。
+  if (price > 0 && left < 0 && !overCap) {
+    return { ok: false, left, msg: `签下他还差 $${-left}M。${cut ? '可换一名离队球员，或' : '可'}开启超帽签约。` };
   }
+  return { ok: true, cut, price, left };
+}
+
+export function signPlayer(run, player, options = {}) {
+  const quote = signingQuote(run, player, options);
+  if (!quote.ok) return quote;
+  const { rookie = false } = options;
+  const { cut, price } = quote;
   if (cut) release(run, cut.id);
   // 超帽：超出的部分记成奢侈税，下季工资帽扣回去
   const over = Math.max(0, Math.round((price - Math.max(0, run.cap)) * 10) / 10);
