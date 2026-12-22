@@ -1,4 +1,5 @@
-import { accumulateBox, accumulateTeam, finalizeRegular } from '../state.js';
+import { captureMidpoint } from './season15-midpoint.js';
+import { accumulateBox, accumulateTeam, finalizeRegular, simulateStandings } from '../state.js';
 import { recordMatchup, rollInjury, tickInjuries, freezeRegularAwards } from '../dynasty.js';
 import { winner } from './engine.js';
 import { goalFeedback } from './season-goals.js';
@@ -113,9 +114,10 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   summary.recapId = recordGameRecap(run, `s${run.seasonNo || 1}-r${season.idx + 1}`, { ...entry, streak: run.almanac?.streak }, game, evidence)?.id || null;
   season.record[won ? 'w' : 'l']++;
   season.idx++;
+  captureMidpoint(run, simulateStandings);
   if (season.idx >= season.games.length) {
     finalizeRegular(run);
-    freezeRegularAwards(run);
+    if (run.phase === 'playoffs' || run.phase === 'result') freezeRegularAwards(run);
   }
   summary.feedback = goalFeedback(season);
   return summary;

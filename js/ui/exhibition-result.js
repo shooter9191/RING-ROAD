@@ -1,4 +1,5 @@
 // 表演赛结束弹窗：只有实际收到服务器回执，才显示已上传。
+import { allowsOnlineForFormat } from '../sim/season-format.js';
 import { el, modal } from './dom.js';
 import { submitRecord } from './online.js';
 import { teamLabel } from './player.js';
@@ -50,7 +51,9 @@ export function showExhibitionResult(c, won) {
     }
   };
   retry.addEventListener('click', submit);
-  if (won) body.append(status, retry);
+  const eligible = won && allowsOnlineForFormat(c.run);
+  if (eligible) body.append(status, retry);
+  else if (won) body.append(el('p', { text: '实验表演赛，仅本机显示，不上传战绩。' }));
   const dialog = modal({
     title: won ? '挑战成功' : '挑战失败',
     body,
@@ -58,6 +61,6 @@ export function showExhibitionResult(c, won) {
     dismissible: false,
   });
   // 返回 promise 便于调用方/回归等待真实提交；弹窗允许玩家先回挑战殿堂。
-  if (won) dialog.upload = submit();
+  if (eligible) dialog.upload = submit();
   return dialog;
 }

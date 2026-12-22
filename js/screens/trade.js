@@ -11,7 +11,7 @@ import { renderRumorList } from './social.js';
 import { playerFace } from '../ui/photo.js';
 import { tradeDiscount } from '../sim/social.js';
 import {
-  ensureTrades, tradesLeft, tradeLimitReached, spendTrade, growthLabel, needLabel,
+  ensureTrades, tradesLeft, tradeLimitReached, regularTradeWindow, spendTrade, growthLabel, needLabel,
   playerTradeValue, pickTradeValue, marketAgeOf, entryAgeOf, recommendedSlot, TRADE_LIMIT,
 } from '../sim/market.js';
 import {
@@ -54,12 +54,12 @@ export function render(host, app) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
   ensureTrades(run);
-  // 窗口没开（还没打到第 5 场 / 已经用完 / 常规赛结束）就不让交易
-  if (!tradeLimitReached(run) && !(run.phase === 'season' && run.season.idx >= 5 && run.season.idx < run.season.games.length)) {
+  const window = regularTradeWindow(run);
+  if (!tradeLimitReached(run) && !window.open) {
     host.innerHTML = '';
     const box = el('div.trade.locked');
     box.append(el('h2', { text: '现在还不是交易窗口' }));
-    box.append(el('p', { text: `常规赛打到第 5 场之后窗口才会开。每季常规赛和休赛期合计可交易 ${TRADE_LIMIT} 次。` }));
+    box.append(el('p', { text: `常规赛打完第 ${window.opensAfter} 场后窗口开放。每季常规赛和休赛期合计可交易 ${TRADE_LIMIT} 次。` }));
     const back = el('button.btn.btn-primary', { text: '回到赛季' });
     back.onclick = () => app.go('season');
     box.append(back);
@@ -758,7 +758,7 @@ function buyoutSection(run, onChange) {
     const btn = el('button.btn.btn-outline.btn-sm', { text: tradeLimitReached(run) ? '额度已用完' : bad ? '空间不足' : '签下' });
     btn.disabled = bad || tradeLimitReached(run);
     btn.onclick = () => {
-      if (tradeLimitReached(run) || (run.seasonNo || 1) !== season || !run.roster.includes(weakest)
+      if (!regularTradeWindow(run).open || (run.seasonNo || 1) !== season || !run.roster.includes(weakest)
         || weakest.locked || run.cap - delta < 0 || !buyoutEligible(run, p, lockedRealRookiePersons(run))) return;
       const incoming = restoreTeamCareer(run, {
         ...p, r: { ...p.r }, price: p.salary, bought: true,

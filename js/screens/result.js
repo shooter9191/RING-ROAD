@@ -1,4 +1,7 @@
+import { inExperimentSpace } from '../save-space.js';
+import { seasonDigest } from '../ui/season15-desk.js';
 // 结算：夺冠或者出局，都收尾一次。
+import { isExpandedSeason, allowsOnlineForFormat } from '../sim/season-format.js';
 import { el, toast, modal } from '../ui/dom.js';
 import { playerFace } from '../ui/photo.js';
 import { homeUniform } from '../data/uniforms.js';
@@ -112,7 +115,7 @@ export function render(host, app) {
   const social = marketSummary(run);
 
   // 条件链：拿冠军就算通关，记在本机（解锁下一关）
-  if (champion && run.challenge && run.challenge.id && run.challenge.id !== 'standard') {
+  if (allowsOnlineForFormat(run) && champion && run.challenge && run.challenge.id && run.challenge.id !== 'standard') {
     const before = loadCleared().has(run.challenge.id);
     markCleared(run.challenge.id);
     if (!before) {
@@ -153,7 +156,7 @@ export function render(host, app) {
   wrap.append(hero);
 
   // 单赛季玩法（挑战 / 娱乐局）：夺冠才算通关并点亮徽章；没夺冠就是没通关
-  const badge = champion ? singleBadge(run) : null;
+  const badge = champion && allowsOnlineForFormat(run) ? singleBadge(run) : null;
   const single = singleSeasonRun(run);
   const newBadge = badge ? markBadge(badge.id) : false;
   if (single) {
@@ -180,6 +183,8 @@ export function render(host, app) {
     stats.append(cell);
   }
   wrap.append(stats);
+  const deskSummary = seasonDigest(run);
+  if (deskSummary) wrap.append(deskSummary);
   const fans = el('p.report-fans', { text: social.tier.name + ' · ' + fmtFans(social.followers) });
   if (!socialGain.skipped && socialGain.gain) {
     fans.append(el('b', { text: (socialGain.gain > 0 ? '+' : '−') + fmtFans(Math.abs(socialGain.gain)) }));
@@ -274,7 +279,7 @@ export function render(host, app) {
 
   // 成就
   const fresh = checkAchievements(run);
-  const all = loadUnlocked();
+  const all = isExpandedSeason(run) ? run.achievements || [] : loadUnlocked();
   const achSec = el('section.res-ach');
   if (fresh.length) {
     achSec.append(el('p.ach-fresh', { text: `本次新解锁 ${fresh.length} 个：${fresh.map((a) => a.name).join('、')}` }));
@@ -326,7 +331,7 @@ export function render(host, app) {
     }));
   }
 
-  const again = el('button.btn.btn-outline', { text: '重开一局' });
+  const again = el('button.btn.btn-outline', { text: isExpandedSeason(run) ? '重开 15 场实验王朝' : '重开一局' });
   again.onclick = () => {
     // 每日 / 每周 / 挑战赛的种子是固定的，回标题重新入口，别用随机种子顶掉
     if (fixedChallenge) {
@@ -337,7 +342,7 @@ export function render(host, app) {
     }
     confirmNewRun((o = {}) => {
       if (!archive(run, champion)) return false;
-      const next = newRun({ mode: run.mode || 'blind' });
+      const next = newRun({ mode: run.mode || 'blind', seasonFormat: run.seasonFormat });
       applyChallenge(next, CHALLENGE_BY_ID.standard);
       next.phase = 'team';
       if (!reserveSaveSlot(next, { replaceSlot: o.replaceSlot })) { toast('6 个存档位都满了，请先选一档覆盖', 'bad'); return false; }
@@ -397,6 +402,7 @@ const posting = new WeakSet();
 
 /** 每日（第 1 季）/ 每周（第 5 季）种子榜自动提交 */
 export function maybeSubmitPeriod(run, champion, app = null) {
+  if (inExperimentSpace() || !allowsOnlineForFormat(run)) return;
   const p = run.period;
   if (!p || !p.key) return;
   if (run.periodPosted?.[p.type] === true || posting.has(run)) return;
@@ -457,6 +463,11 @@ export function maybeSubmitPeriod(run, champion, app = null) {
 }
 
 function archive(run, champion) {
+  if (isExpandedSeason(run)) {
+    if (run.experimentArchivedSeason === run.seasonNo) return !pendingSaveFailure(run);
+    run.experimentArchivedSeason = run.seasonNo;
+    return saveState(run, { activate: false });
+  }
   if (run.__archived) return !pendingSaveFailure(run);
   const recorded = pushRecord({
     archiveKey: run.saveInstanceId ? `${run.saveInstanceId}|season|${run.seasonNo || 1}` : undefined,

@@ -1,3 +1,4 @@
+import { allowsOnlineForFormat, regularSeasonLength } from '../sim/season-format.js';
 // 所有王朝共用解锁记录与历史款星标，个人设计随各自的球队保存。
 export const SPECIAL_KITS = [
   { id: 'crown', name: '首冠黑金', goal: '拿下总冠军', cut: 'west', base: '#161b25', trim: '#f6ba44', num: '#ffe196', neck: 'split', pants: 'regular', print: 'shadow' },
@@ -11,16 +12,17 @@ export const SPECIAL_KITS = [
 ];
 
 export const KIT_KEY = 'r2r.kit-collection.v1';
-const perfect = (w,l) => w === 10 && l === 0;
+const perfect = (w,l,goal = 10) => w === goal && l === 0;
 
 export function kitProgress(run = {}) {
   const years = new Set();
   const { w,l } = run.season?.record || {};
-  let undefeated = perfect(w,l);
+  const target = regularSeasonLength(run);
+  let undefeated = perfect(w,l,target);
   const history = Array.isArray(run.history) ? run.history : [];
   for (const season of history) {
     if (season?.champion && Number.isInteger(season.seasonNo)) years.add(season.seasonNo);
-    if (perfect(season?.w,season?.l)) undefeated = true;
+    if (perfect(season?.w,season?.l,target)) undefeated = true;
   }
   // 休赛期的 history 可能已包含本季，按季号去重。不同局之间不能拼连冠。
   if (run.champion) years.add(run.seasonNo || 1);
@@ -73,6 +75,7 @@ export function starKit(id, on) {
 export function earnedKits(runs) {
   const earned = new Set();
   for (const run of runs) {
+    if (!allowsOnlineForFormat(run)) continue;
     const progress = kitProgress(run);
     for (const {id} of SPECIAL_KITS) if (progress[id]) earned.add(id);
   }
@@ -86,6 +89,7 @@ export function collectKits(runs, records = [], achievements = []) {
   for (const id of earnedKits(runs)) have.add(id);
   if (Array.isArray(achievements) && achievements.includes('champion')) have.add('crown');
   for (const r of records) {
+    if (!allowsOnlineForFormat(r)) continue;
     if (r?.champion) have.add('crown');
     if (r?.wins > 0) have.add('dawn');
     if (perfect(r?.wins, r?.losses)) have.add('perfect');

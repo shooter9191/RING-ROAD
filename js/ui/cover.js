@@ -1,4 +1,6 @@
+import { inExperimentSpace } from '../save-space.js';
 // 标题页只从真实存档和当日规则生成摘要。切回标题页时重新读取。
+import { isExpandedSeason } from '../sim/season-format.js';
 import { $, el, modal, toast } from './dom.js';
 import { loadNick, saveNick, teamLabel, nickValid, NICK_MIN, NICK_MAX } from './player.js';
 import { loadState, listSaveSlots, SAVE_SLOT_LIMIT } from '../state.js';
@@ -12,7 +14,7 @@ const PHASES = {
 };
 
 function summary(run) {
-  return `${teamLabel(run)} · 第 ${run.seasonNo || 1} 季 · ${PHASES[run.phase] || '建队'}`;
+  return `${isExpandedSeason(run) ? '15 场实验 · ' : ''}${teamLabel(run)} · 第 ${run.seasonNo || 1} 季 · ${PHASES[run.phase] || '建队'}`;
 }
 
 export function refreshCover() {
@@ -87,7 +89,7 @@ export function requireNick(action, opts = {}) {
 export function editManager() {
   managerModal({
     title: '经理签名',
-    note: '经理名会显示在球队名称前，也会用于排行榜。保存后标题页和榜单会立刻更新。',
+    note: inExperimentSpace() ? '经理名显示在球队名称前。实验成绩只在本档，不进正式榜。' : '经理名会显示在球队名称前，也会用于排行榜。保存后标题页和榜单会立刻更新。',
     actionLabel: '保存',
     cancel: true,
   });
@@ -100,5 +102,5 @@ export function confirmNewRun(start) {
       if (listSaveSlots({ strict: true }).length < SAVE_SLOT_LIMIT) { start({ replaceSlot: null }); return; }
     } catch { toast('无法读取现有存档，未开新局', 'bad'); return; }
     openSaveSlots({ mode: 'replace', onReplace: (slotId) => start({ replaceSlot: slotId }) });
-  });
+  }, inExperimentSpace() ? { note:'经理名用于本机球队显示。这个 15 场实验王朝不上正式榜。' } : {});
 }

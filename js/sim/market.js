@@ -1,16 +1,19 @@
 // 市场估值：能力是即战力，年龄是未来。身价只决定工资，交易价还要看成长窗口。
 import { hashStr } from '../ui/hash.js';
 import { rng } from '../ui/dom.js';
+import { isExpandedSeason, tradeWindowAfter } from './season-format.js';
 import { overallOf, POS_CN, positionsOf } from './ratings.js';
 
 export const GROWTH_END_AGE = 27;
 export const TRADE_LIMIT = 3;
 
+const tradesUsed = t => Number.isInteger(t?.count) ? t.count : t?.done ? 1 : 0;
+
 /** 全季（常规赛 + 休赛期）共享 3 次交易。旧档的 done 只代表做过一次，折成已用 1 次。 */
 export function ensureTrades(run) {
   if (!run.trades) run.trades = { done: false, offers: [], bought: [], count: 0, history: [] };
   const t = run.trades;
-  if (!Number.isInteger(t.count)) t.count = t.done ? 1 : 0;
+  if (!Number.isInteger(t.count)) t.count = tradesUsed(t);
   if (!Array.isArray(t.offers)) t.offers = [];
   if (!Array.isArray(t.bought)) t.bought = [];
   if (!Array.isArray(t.history)) t.history = [];
@@ -25,6 +28,23 @@ export function tradesLeft(run) {
 
 export function tradeLimitReached(run) {
   return tradesLeft(run) <= 0;
+}
+
+/** 场数是已完成的常规赛，不是将要打的场次。交易桌、社媒与快进共用同一时点。 */
+export function regularTradeWindow(run) {
+  const opensAfter = tradeWindowAfter(run);
+  const idx = run?.season?.idx ?? 0;
+  const total = run?.season?.games?.length ?? 0;
+  const inWindow = run?.phase === 'season' && idx >= opensAfter && idx < total;
+  const available = run?.phase === 'season' && tradesUsed(run.trades) < TRADE_LIMIT;
+  // 旧赛历可以保存自定义的快进停点；它从来不是提前交易的凭证。十五场以统一的 G7 为准。
+  const marked = !isExpandedSeason(run) ? run?.season?.games?.findIndex(g => g.tradeAfter) : -1;
+  const stop = marked >= 0 ? marked + 1 : opensAfter;
+  return {
+    opensAfter,
+    inWindow, open: available && inWindow,
+    nextStop: available && idx < stop && stop < total ? stop : total,
+  };
 }
 
 export function spendTrade(run, incoming = [], record = null) {

@@ -7,6 +7,7 @@ import { applyTeamTheme } from '../ui/theme.js';
 import { CITIES, NICKNAMES, PALETTES } from '../data/league.js';
 import { saveState, CAP, ROSTER_SIZE } from '../state.js';
 import { runKind, runLabel } from '../data/challenges.js';
+import { isExpandedSeason, regularSeasonLength, tradeWindowAfter } from '../sim/season-format.js';
 import { paletteOf, dropActiveSkin, loadChain, activeSkin } from '../data/chain-rewards.js';
 
 export function render(host, app) {
@@ -130,6 +131,8 @@ export function render(host, app) {
         ? `${name}：盲选，${run.period.sprint === 1 ? '只打 1 季' : `打 ${run.period.sprint} 季`}，按种子榜计分，打完即结束。`
         : `${kind === 'casual' ? '娱乐局（自选）' : '挑战（盲选）'} · ${name}：单赛季，拿到总冠军才算通关（有专属成就和徽章），不计入王朝排行榜。`,
     }));
+  } else if (isExpandedSeason(run)) {
+    length.append(el('p.ts-note', { text: `实验王朝：每季 ${regularSeasonLength(run)} 场常规赛，打完第 ${tradeWindowAfter(run)} 场开放交易。王朝最多 15 季；战绩只留本机，不上正式榜。` }));
   } else {
     length.append(el('p.ts-note', { text: '标准局：一个王朝最多 15 季，每年休赛期都可以提前收官；按穹顶总分上王朝排行榜。' }));
   }

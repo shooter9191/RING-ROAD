@@ -1,10 +1,13 @@
+import { hasSeasonDesk, stageRail, scheduleGroups, arrangeNext, midseasonPaper, seasonDigest } from '../ui/season15-desk.js';
+import { tradeWindowAfter } from '../sim/season-format.js';
+import { season15Story } from '../sim/season15-story.js';
 import { opponentProvenance } from '../ui/opponent-provenance.js';
 // 常规赛：10 场，赛程 + 排名 + 下一场对手 + 赛前侦察。点进去才是临场指挥。
 import { el, toast, modal } from '../ui/dom.js';
 import { appBar, sectionTitle, money } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
 import { teamProfile, overallOf, posLabel, isResting } from '../sim/ratings.js';
-import { simulateStandings, saveState, buildSchedule, oppSeed, pendingSaveFailure, afterDurableSave } from '../state.js';
+import { expandedSettlementBlocked, simulateStandings, saveState, buildSchedule, oppSeed, pendingSaveFailure, afterDurableSave } from '../state.js';
 import { leagueHeadlines } from '../sim/league-life.js';
 import { makeOpponent, winner, createGame, simulateFull } from '../sim/engine.js';
 import { settleGame } from '../sim/settle-game.js';
@@ -27,23 +30,36 @@ import { playerName } from '../data/player-editions.js';
 import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
 import { STORY_GAMES, seasonStory, resolveStory } from '../sim/season-stories.js';
+import { isExpandedSeason as expandedBatch } from '../sim/season-format.js';
 import { playerFace } from '../ui/photo.js';
 import { latestGameNews, gameNews } from '../sim/news.js';
-import { tradesLeft, tradeLimitReached } from '../sim/market.js';
+import { tradesLeft, tradeLimitReached, regularTradeWindow } from '../sim/market.js';
 import { regularRosterMissing, regularFreeAgents, regularFreeAgentPrice, signRegularFreeAgent, signRegularWalkOn } from '../sim/regular-free-agency.js';
 
 export function render(host, app) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
   if (run.phase === 'lineup' || run.phase === 'draft') { app.go(run.phase); return; }
-  if (!run.season.games.length) buildSchedule(run);
+  if (!run.season.games.length && !(expandedBatch(run) && run.season.idx > 0)) buildSchedule(run);
   paint(host, app);
-  maybeNewsFlash(run);
+  if (!hasSeasonDesk(run)) maybeNewsFlash(run);
 }
 
 function paint(host, app) {
   const run = app.state;
   host.innerHTML = '';
+  if (expandedBatch(run) && run.season.idx > 0 && !run.season.games[run.season.idx] && expandedSettlementBlocked(run)) {
+    const card = el('section.next-game.done', { role: 'alert' });
+    card.append(el('h2', { text: '赛季暂时无法结算' }),
+      el('p', { text: '这份存档的赛果或最终排名不完整，不能确定是否晋级。当前进度保留，不会补算比分。' }),
+      el('p', { text: '如有完整备份，可回标题打开「我的存档」。先导出现有进度，再导入之前的备份。' }),
+      el('button.btn.btn-outline', { text: '回标题', onclick: () => app.go('title') }));
+    host.append(el('div.season', {}, [card]));
+    return;
+  }
+  const expanded = hasSeasonDesk(run);
+  const rows = expanded ? simulateStandings(run) : null;
+  const desk = expanded ? season15Story(run, { standings: rows }) : null;
   const tradeOpen = canTrade(run);
   const story = prepareStory(run);
   const kind = runKind(run);
@@ -59,23 +75,26 @@ function paint(host, app) {
       { label: '阵容', onClick: () => app.go('lineup') },
       { label: '数据', onClick: () => app.go('stats') },
       { label: '社媒', onClick: () => { saveState(run); app.go('social'); } },
-      tradeOpen ? { label: `发起交易 · 剩 ${tradesLeft(run)} 笔`, onClick: () => app.go('trade') } : null,
+      tradeOpen ? { label: expanded ? '交易' : `发起交易 · 剩 ${tradesLeft(run)} 笔`, onClick: () => app.go('trade') } : null,
     ].filter(Boolean),
     onExit: () => { saveState(run); app.go('title'); },
   }));
 
   const profile = teamProfile(run);
-  const wrap = el('div.season');
-  if (tradeOpen) wrap.append(tradeBanner(run, app));
+  const wrap = el('div.season' + (expanded ? '.s15-season' : ''));
+  if (!expanded && tradeOpen) wrap.append(tradeBanner(run, app));
   const goal = goalPanel(run, () => paint(host, app));
-  if (goal) wrap.append(goal);
+  if (!expanded && goal) wrap.append(goal);
   const lastNews = latestGameNews(run);
-  if (lastNews) wrap.append(newsCard(run, lastNews));
+  if (!expanded && lastNews) wrap.append(newsCard(run, lastNews));
 
   // 左：赛程
   const left = el('div.se-main');
   const idx = run.season.idx;
   const next = run.season.games[idx];
+
+  if (expanded && next) left.append(stageRail(run));
+  let formStrip;
 
   // 近 5 场状态条：连胜/连败一眼看出来
   const recent = run.season.games.slice(Math.max(0, idx - 5), idx).filter((g) => g.result);
@@ -85,32 +104,46 @@ function paint(host, app) {
     for (const { result } of recent) strip.append(el('i' + (result.win ? '.w' : '.l'), { text: result.win ? '胜' : '负' }));
     const wins = recent.filter((g) => g.result.win).length;
     strip.append(el('b', { text: `${wins}-${recent.length - wins}` }));
-    left.append(strip);
+    if (expanded) formStrip = strip; else left.append(strip);
   }
 
   if (next) {
     if (regularRosterMissing(run)) left.append(regularFreeAgencyPanel(run, () => paint(host, app)));
-    if (story) left.append(storyCard(run, story, host, app));
-    left.append(nextCard(run, profile, next, host, app, idx));
+    if (!expanded && story) left.append(storyCard(run, story, host, app));
+    const match = nextCard(run, profile, next, host, app, idx);
+    if (expanded) {
+      const isMidpoint = idx === tradeWindowAfter(run);
+      const report = midseasonPaper(run, tradeOpen ? () => app.go('trade') : null);
+      const requiredGoal = !goalProgress(run.season) ? goal : null;
+      arrangeNext(match, run, desk, {requiredGoal, report:isMidpoint ? report : null});
+      left.append(match);
+      if (tradeOpen && (!isMidpoint || !report)) left.append(tradeBanner(run, app));
+      if (!isMidpoint && report) left.append(report);
+      if (story) left.append(storyCard(run, story, host, app));
+      if (goal && !requiredGoal) left.append(goal);
+      if (formStrip) left.append(formStrip);
+    } else left.append(match);
     const socialHint = seasonSocialHint(run, app);
     if (socialHint) left.append(socialHint);
   } else {
     left.append(finishedCard(run, host, app));
+    if (expanded) { const digest = seasonDigest(run); if (digest) left.append(digest); }
   }
 
   const notes = (run.storyLog || []).filter((r) => r.seasonNo === (run.seasonNo || 1) && r.change?.text);
   if (notes.length) left.append(storyNotes(notes));
   left.append(scheduleList(run, idx));
+  if (expanded && lastNews) left.append(newsCard(run, lastNews));
   wrap.append(left);
 
   // 右：球市卡 + 排名
-  const side = standings(run, profile);
+  const side = standings(run, profile, rows);
   const pledge = pledgePanel(run, () => paint(host, app));
   if (pledge) side.prepend(pledge);
   side.insertBefore(marketCard(run, app), side.firstChild);
   wrap.append(side);
   host.append(wrap);
-  maybeFirstLossPrompt(run, app);
+  if (!expanded) maybeFirstLossPrompt(run, app);
 }
 
 function regularFreeAgencyPanel(run, onChange) {
@@ -455,8 +488,9 @@ function nextCard(run, profile, game, host, app, idx) {
   }
 
   // 交易窗口：还没开的时候先预告一句
-  if (run.season.idx < 5 && !tradeLimitReached(run)) {
-    card.append(el('p.ng-note.ng-trade-soon', { text: '交易窗口：打完第 5 场开放。' }));
+  const windowAfter = tradeWindowAfter(run);
+  if (run.season.idx < windowAfter && !tradeLimitReached(run)) {
+    card.append(el('p.ng-note.ng-trade-soon', { text: `交易窗口：打完第 ${windowAfter} 场开放。` }));
   }
   return card;
 }
@@ -537,11 +571,9 @@ function scoutPanel(run, team, game, report, profile, host, app, bench) {
   return box;
 }
 
-/** 交易窗口：第 5 场之后打开，全季额度用完或常规赛结束就关闭 */
-export function canTrade(run) {  if (!run || !run.season) return false;
-  if (tradeLimitReached(run)) return false;
-  if (run.phase !== 'season') return false;
-  return run.season.idx >= 5 && run.season.idx < (run.season.games || []).length;
+/** 与交易桌、社媒和快进使用同一条已完赛场数规则。 */
+export function canTrade(run) {
+  return regularTradeWindow(run).open;
 }
 
 function tradeBanner(run, app) {
@@ -571,11 +603,7 @@ function quickSim(run, team, game) {
 }
 
 function fastForwardTarget(run) {
-  const { idx, games } = run.season;
-  // tradeAfter 随赛程保存；兼容没有这个标记的旧档。
-  const milestone = games.findIndex((game) => game.tradeAfter);
-  const tradeWindow = milestone < 0 ? 5 : milestone + 1;
-  return idx < tradeWindow && tradeWindow < games.length && !tradeLimitReached(run) ? tradeWindow : games.length;
+  return regularTradeWindow(run).nextStop;
 }
 
 /** 下一个还没选过的支线抉择位置；快进不能替玩家跳过它。 */
@@ -585,6 +613,8 @@ function nextStoryStop(run) {
   return STORY_GAMES.find((g) => g > idx && !logged.has(`${run.seasonNo || 1}:${g}`)) ?? Infinity;
 }
 
+// 十五场第7场交易和第8场赛前决定可以相撞。老档仍沿用原有的显式待选凭据。
+const batchNeedsDecision = run => run.storyPending || (expandedBatch(run) && seasonStory(run));
 const batches = new WeakSet();
 const idleBatch = stop => ({ played: 0, wins: 0, losses: 0, stop });
 
@@ -597,7 +627,7 @@ function* batchSteps(run, start) {
   if (!start || season.games[season.idx] !== start || start.result) return { ...result, stop: 'stale' };
   if (regularRosterMissing(run)) return { ...result, stop: 'roster' };
   if (!goalProgress(season)) return { ...result, stop: 'goal' };
-  if (run.storyPending) return { ...result, stop: 'story' };
+  if (batchNeedsDecision(run)) return { ...result, stop: 'story' };
   if ((run.roster || []).some(p => p.injury > 0)) return { ...result, stop: 'injury' };
 
   const from = season.idx, storyStop = nextStoryStop(run);
@@ -610,7 +640,7 @@ function* batchSteps(run, start) {
     const fixture = season.games[season.idx];
     if (run.phase !== 'season' || run.season !== season || season.idx !== from + result.played
         || !fixture || fixture !== expected || fixture.result) return { ...result, stop: 'stale' };
-    if (run.storyPending) return { ...result, stop: 'story' };
+    if (batchNeedsDecision(run)) return { ...result, stop: 'story' };
     if ((run.roster || []).some(p => p.injury > 0)) return { ...result, stop: 'injury' };
     if (regularRosterMissing(run)) return { ...result, stop: 'roster' };
     const opponent = findTeam(fixture.oppId);
@@ -668,7 +698,8 @@ function afterGame(run, host, app) {
 
 function scheduleList(run, idx) {
   const sec = el('section.se-sched');
-  sec.append(sectionTitle('赛程', '十场定成败。前八名进季后赛。'));
+  const grouped = hasSeasonDesk(run) ? scheduleGroups(run) : null;
+  sec.append(sectionTitle('赛程', grouped ? '15 场分三段。前八名进季后赛。' : '十场定成败。前八名进季后赛。'));
   const list = el('div.sched-list');
   const gp = goalProgress(run.season);
   run.season.games.forEach((g, i) => {
@@ -691,9 +722,9 @@ function scheduleList(run, idx) {
       text: g.result ? `${g.result.us} - ${g.result.them}` : (i === idx ? '待战' : '—'),
     }));
     if (g.result) row.append(el('span.sr-tag' + (g.result.win ? '.w' : '.l'), { text: g.result.win ? '胜' : '负' }));
-    list.append(row);
+    (grouped ? grouped[Math.floor(i / 5)].list : list).append(row);
   });
-  sec.append(list);
+  if (grouped) sec.append(...grouped.map(g => g.wrap)); else sec.append(list);
   return sec;
 }
 
@@ -743,8 +774,8 @@ function marketCard(run, app) {
   return card;
 }
 
-function standings(run, profile) {
-  const rows = simulateStandings(run);
+function standings(run, profile, tableRows = null) {
+  const rows = tableRows || simulateStandings(run);
   const side = el('aside.se-side');
   side.append(sectionTitle('联盟排名', '常规赛结束前八进季后赛'));
   const table = el('div.standings');
@@ -798,7 +829,7 @@ function standings(run, profile) {
     }
     side.append(box);
   }
-  side.append(el('p.st-note', { text: `你现在的纸面实力 ${Math.round(profile.overall)}。常规赛只打 10 场，一场的分量很重。` }));
+  side.append(el('p.st-note', { text: `你现在的纸面实力 ${Math.round(profile.overall)}。${hasSeasonDesk(run) ? '常规赛打 15 场，15 个对手各见一次。' : '常规赛只打 10 场，一场的分量很重。'}` }));
   return side;
 }
 

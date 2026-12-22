@@ -4,10 +4,12 @@ import { playerFace } from '../ui/photo.js';
 import { money, sectionTitle } from '../ui/chrome.js';
 import { saveState } from '../state.js';
 import { latestGameNews } from '../sim/news.js';
+import { season15Story } from '../sim/season15-story.js';
+import { season15SocialNote } from '../ui/season15-report.js';
 import { paletteOf, loadChain, activeTitle } from '../data/chain-rewards.js';
 import { checkAchievements } from '../data/achievements.js';
 import { personalityOf } from '../data/personalities.js';
-import { tradeLimitReached } from '../sim/market.js';
+import { regularTradeWindow } from '../sim/market.js';
 import { draftIntel } from '../sim/draft-intel.js';
 import { draftFollowups, rememberDraftIntel } from '../sim/draft-followups.js';
 import { draftFollowupPanel, openSocialStats, socialStatTargets, socialStatsLinks } from '../ui/social-followups.js';
@@ -389,6 +391,11 @@ function paint(host, app, tab = '动态', selected, route = {}) {
   const postButton = postControls(run, social, refresh);
 
   const mainCol = el('div.soc-main');
+  if (tab === '动态') {
+    const report = season15SocialNote(season15Story(run), recapId =>
+      paint(host, app, 'game-recaps', selectedId, { ...route, recapId }));
+    if (report) mainCol.append(report);
+  }
   const roster = run.roster || [];
   const news = latestGameNews(run);
   const last = latestSocialGame(run);
@@ -451,7 +458,7 @@ function paint(host, app, tab = '动态', selected, route = {}) {
   const offers = run.trades?.offers?.length ? run.trades.offers : null;
   renderRumorList(rumorBox, run, offers, refresh);
   rumorsSec.append(rumorBox);
-  if (run.phase === 'season' && run.season?.idx >= 5 && !tradeLimitReached(run)) {
+  if (regularTradeWindow(run).open) {
     rumorsSec.append(el('button.btn.btn-ghost.btn-sm', {
       text: '去交易市场看完整报价',
       onclick: () => { saveState(run); app.go('trade'); },

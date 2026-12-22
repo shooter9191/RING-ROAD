@@ -14,7 +14,7 @@ import { retireKit } from './data/uniforms.js';
 import { makeRookieClass, makeFreeAgents } from './data/rookies.js';
 import { ensureDraftClasses } from './sim/draft-classes.js';
 import { rookieRightsOf, setRookieRights, realRookieFreeAgents, realRookiesOwnedBy, canSignRealRookie, developRealRookie, developTrackedRookies, lockedRealRookiePersons } from './sim/real-rookie-draft.js';
-import { buildSchedule, ROSTER_SIZE } from './state.js';
+import { buildSchedule, expandedSettlementBlocked, ROSTER_SIZE } from './state.js';
 import { creditTeamCareer, rememberTeamDeparture, restoreTeamCareer } from './sim/team-career.js';
 import { endPledges, freezePledgeRegular, pledgeDeparture, rememberRookieClass, settlePledgeSeason } from './sim/dynasty-pledges.js';
 import { gameRecapOf } from './sim/game-recaps.js';
@@ -536,6 +536,7 @@ export function resignPriceOf(run, p) {
 
 /** 赛季结束：记账 → 老化 → 退役 → 合同到期 */
 export function runOffseason(run) {
+  if (expandedSettlementBlocked(run)) return null;
   // 防重复进休赛期：连点「进入休赛期」不该让人多老一岁、历史多一条
   if (run.offseason) return run.offseason;
   settlePledgeSeason(run);

@@ -1,6 +1,6 @@
 import { el, modal, toast } from './dom.js';
 import { saveState } from '../state.js';
-import { GOALS, SKILLS, selectGoal, goalProgress, claimTraining } from '../sim/season-goals.js';
+import { goalsFor, SKILLS, selectGoal, goalProgress, claimTraining } from '../sim/season-goals.js';
 import { posLabel } from '../sim/ratings.js';
 
 const value = (n) => String(Math.round(n * 10) / 10);
@@ -14,7 +14,7 @@ export function goalPanel(run, refresh) {
     box.append(el('h3', {}, ['赛季目标', el('span', { text: '开局前选一个' })]));
     box.append(el('p', { text: '选一个本季目标。首战开打后锁定；达成后可以指定一名球员特训一次。' }));
     const picks = el('div.sg-picks');
-    for (const item of GOALS) {
+    for (const item of goalsFor(run)) {
       const pick = el('button.sg-pick', { 'aria-pressed': 'false' });
       pick.append(el('b', { text: item.name }), el('span', { text: item.rule }), el('em', { text: `+${item.bonus}` }));
       pick.onclick = () => {
@@ -33,7 +33,7 @@ export function goalPanel(run, refresh) {
   if (choosing) {
     box.append(el('p', { text: `已选「${goal.name}」· 首战开打前可以改；达成后让一名球员特训 +${goal.bonus}。` }));
     const picks = el('div.sg-picks');
-    for (const item of GOALS) {
+    for (const item of goalsFor(run)) {
       const pick = el('button.sg-pick', { 'aria-pressed': String(item.id === goal.id) });
       pick.append(el('b', { text: item.name }), el('span', { text: item.rule }), el('em', { text: `+${item.bonus}` }));
       pick.onclick = () => {

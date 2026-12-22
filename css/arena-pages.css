@@ -2142,3 +2142,74 @@ details.story-notes .story-body{margin:10px 0;color:var(--rb-on-dark);overflow-w
 .scout-reserves{margin:7px 0;color:var(--muted);font-size:12px}
 .scout-reserves summary{min-height:32px;cursor:pointer;line-height:32px}
 .scout-reserves p{margin:3px 0;line-height:1.6}
+
+/* 只作用于主动新建的15场实验。临场/快模留在文流，不遮侦察、伤停、报价或系统安全区。
+   旧版队色开关会在根节点重定义金色；球衣/队徽仍用实际队色，实验的首要操作遵循夜场联赛金。 */
+#screen-season:has(.s15-season){--rb-gold:#f7ba46;--rb-gold-hi:#ffe19a;--rb-gold-deep:#bf7a20;--rb-on-gold:#211605}
+.s15-rail{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;list-style:none;margin:0 0 10px;padding:0}
+.s15-rail li{display:flex;align-items:baseline;justify-content:space-between;gap:4px;min-width:0;padding:7px 10px;
+  border-top:2px solid var(--rb-line2);background:var(--rb-panel);color:var(--rb-muted);font:600 13px/1.4 var(--rb-sans)}
+.s15-rail li[aria-current]{border-color:var(--rb-gold);background:var(--rb-panel3);color:var(--rb-gold-hi)}
+.s15-rail b{color:inherit}.s15-rail span{font:600 12px/1.35 var(--rb-sans);font-variant-numeric:tabular-nums}
+.s15-season .s15-match-lead p{color:var(--rb-on-dark);line-height:1.55;margin:8px 0;font-size:14px;overflow-wrap:anywhere}
+.s15-season .s15-match-lead .s15-medical{color:var(--rb-gold-hi);font-size:13px}
+.s15-season .se-main>.se-goal,.s15-season .se-main>.trade-window-entry,.s15-season .s15-midpoint,.s15-season .se-form{margin-block:12px}
+.s15-stage{margin:0 0 6px;border:1px solid var(--rb-line2);background:var(--rb-panel);overflow-wrap:anywhere}
+.s15-stage[open]{border-color:var(--rb-line)}.s15-stage .sched-list{margin:0}
+.s15-stage>summary,.s15-paper>summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 12px;cursor:pointer;list-style:none}
+.s15-stage>summary::-webkit-details-marker,.s15-paper>summary::-webkit-details-marker{display:none}
+.s15-stage>summary{color:var(--rb-on-dark)}.s15-stage>summary[aria-current]{color:var(--rb-gold-hi)}
+.s15-stage>summary span,.s15-paper>summary span{margin-inline-start:auto;font-size:12px;font-variant-numeric:tabular-nums}
+.s15-stage>summary::after,.s15-paper>summary::after{content:'▾';font:600 16px/1 var(--rb-sans);flex:none}
+.s15-stage[open]>summary::after,.s15-paper[open]>summary::after{content:'▴'}
+.s15-paper[data-theme="paper"]{min-width:0;margin:14px 0;padding:0 14px 0;border:1px solid var(--rb-rule);border-top:2px solid var(--rb-vermilion);
+  background:var(--rb-paper);color:var(--rb-ink);text-align:left;overflow-wrap:anywhere}
+.s15-paper[data-theme="paper"]>summary{padding-inline:0;color:var(--rb-ink)}
+.s15-paper[data-theme="paper"]>summary b{font:800 18px/1.35 var(--rb-serif);color:var(--rb-ink)}
+.s15-paper[data-theme="paper"]>summary span{font:600 13px/1.4 var(--rb-sans);color:var(--rb-ink2)}
+.s15-paper[open]>summary{border-bottom:1px solid var(--rb-rule)}
+.s15-paper[data-theme="paper"] p{margin:8px 0;color:var(--rb-ink2);font:500 14px/1.6 var(--rb-sans);max-width:68ch}
+.s15-paper[data-theme="paper"] h3{margin:13px 0 5px;color:var(--rb-vermilion);font:750 16px/1.4 var(--rb-serif)}
+.s15-paper-btn{padding:6px 14px;min-height:44px;margin:2px 0 10px;border:1px solid var(--rb-ink);border-radius:2px;
+ color:var(--rb-paper);background:var(--rb-ink);font:700 14px var(--rb-sans)}
+:is(.s15-season,.s15-paper) :is(button,summary):focus-visible{outline:2px solid var(--rb-gold);outline-offset:2px}
+.s15-paper[data-theme="paper"] :focus-visible{outline:2px solid var(--rb-vermilion);outline-offset:2px}
+@media(max-width:700px),(max-height:520px) and (orientation:landscape){
+  #screen-season:has(.s15-season) .appbar,#screen-season .s15-season :is(.ng-team,.ng-head,.st-name){min-width:0}
+  #screen-season:has(.s15-season) :is(button,summary){min-height:44px;min-width:44px;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+  #screen-season .s15-season .ng-team b{white-space:normal;overflow-wrap:anywhere}
+  #screen-season .s15-season .ng-head{gap:5px;margin-bottom:5px}
+  #screen-season .s15-season .ng-actions{gap:6px;flex-wrap:wrap;margin-top:7px}
+  #screen-season .s15-season .ng-actions>.btn{min-height:46px;min-width:0;max-width:none}
+  #screen-season .s15-season .sg-picks{grid-template-columns:1fr}
+  #screen-season .s15-season .sg-pick>span{min-width:0}
+  #screen-season .s15-season .sr-opp{min-width:0;overflow-wrap:anywhere}
+  #screen-season .s15-season .s15-midpoint{padding-inline:10px}
+  .s15-rail{margin-bottom:6px}.s15-rail li{padding:5px 6px}
+  .s15-stage>summary,.s15-paper>summary{column-gap:5px}
+  .s15-stage>summary strong,.s15-paper>summary b{min-width:0}
+}
+@media(max-height:520px) and (orientation:landscape){
+  #screen-season .s15-season{padding-block-start:6px}
+  #screen-season .s15-season .next-game{padding-block:7px}
+  #screen-season .s15-season .ng-body{padding:0;gap:6px}
+  #screen-season .s15-season .next-game .ng-team .mini-badge{height:42px;width:48px;margin:0}
+  #screen-season .s15-season .next-game .mini-badge span{font-size:19px}
+  #screen-season .s15-season .ng-vs span{font-size:22px}
+  #screen-season .s15-season .ng-team{gap:1px}
+}
+@media(max-width:700px),(max-height:520px) and (orientation:landscape){
+  #screen-season:has(.s15-season) .appbar-right button.btn {min-height:44px}
+}
+@media(min-width:540px) and (max-height:520px) and (orientation:landscape){
+  #screen-season:has(.s15-season) .appbar{display:grid;grid-template-columns:minmax(96px,1fr) minmax(250px,2fr);
+    align-items:center;gap:0 12px;padding:2px max(12px,env(safe-area-inset-right)) 3px max(12px,env(safe-area-inset-left))}
+  #screen-season:has(.s15-season) .appbar .appbar-brand{grid-column:1;grid-row:1}
+  #screen-season:has(.s15-season) .appbar .appbar-right{grid-column:2;grid-row:1;order:0;width:100%;flex-wrap:nowrap;justify-content:flex-end;border:0;margin:0;gap:3px}
+  #screen-season:has(.s15-season) .appbar .capbar{grid-column:1/-1;grid-row:2;display:flex;align-items:center;gap:12px;order:0;min-width:0;max-width:none;width:100%;padding:0;margin:0}
+  #screen-season:has(.s15-season) .appbar .capbar :is(.capbar-top,.capbar-sub){margin:0;gap:5px;white-space:nowrap}
+  #screen-season:has(.s15-season) .appbar .capbar .capbar-top b{font-size:14px}
+  #screen-season:has(.s15-season) .appbar .capbar-track{margin:0;flex:1}
+  #screen-season .s15-season .next-game .ng-head{margin:0}
+  #screen-season .s15-season .next-game .ng-body{padding-block:0}
+}
