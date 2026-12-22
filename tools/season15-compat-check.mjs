@@ -20,7 +20,8 @@ globalThis.localStorage = {
   setItem: (k,v) => store.set(k,String(v)),
   removeItem: k => store.delete(k),
 };
-globalThis.location = new URL('http://127.0.0.1/');
+const route = experimental => {globalThis.location = new URL('http://127.0.0.1/'+(experimental?'?experiment=15':''));};
+test.beforeEach(()=>route(false));
 globalThis.fetch = async (url,opt={}) => {
   if (opt.method === 'POST') posts.push(String(url));
   return new Response(JSON.stringify({ok:true,rank:2,top:[],records:[]}), {
@@ -44,6 +45,7 @@ test('无标记老档不迁移；仅请求新建15场盲选分支才写明确标
   assert.ok(S.saveState(r));
   assert.ok(!Object.hasOwn(S.loadState(),'seasonFormat'));
 
+  route(true);
   const n = S.newRun({mode:'blind',seed:2,seasonFormat:'expanded15'});
   assert.equal(n.seasonFormat,'expanded15');
   assert.ok(!Object.hasOwn(S.newRun({seasonFormat:'other'}),'seasonFormat'));
@@ -63,6 +65,7 @@ test('混合/应急备份仅实验版能读；正式备份仍为v2，不凭10场
   S.saveState(o);
   const standard=S.exportSaveData();
   assert.equal(standard.formatVersion,2);
+  route(true);
   const x=experiment(845);
   x.champion=true;
   assert.ok(S.reserveSaveSlot(x)&&S.saveState(x));
@@ -88,6 +91,8 @@ test('混合/应急备份仅实验版能读；正式备份仍为v2，不凭10场
   assert.equal(S.importSaveData(input.payload).ok,true);
   assert.equal(S.loadState().seasonFormat,'expanded15');
   assert(!kitArchive().has('crown'));
+  assert.equal(S.listSaveSlots().find(e=>e.run.seed===412),undefined);
+  route(false);
   assert.equal(S.listSaveSlots().find(e=>e.run.seed===412).run.seasonFormat,undefined);
   assert.equal(S.parseSaveExport(JSON.stringify(standard)).ok,true);
 });
@@ -97,7 +102,7 @@ test('实验王朝不进正式补传队列，手动补传/每日/每周/正式�
   const x=experiment(), o=make(80);
   x.legacy={score:999,seasons:5,titles:1};
   x.bestSeason={seasonNo:4,w:10,l:5,players:[]};
-  S.saveState(x);
+  route(true);assert.ok(S.saveState(x));assert.deepEqual(pendingDynasties(),[]);route(false);
   o.legacy={score:15,seasons:1};
   assert.ok(S.reserveSaveSlot(o)&&S.saveState(o));
   assert.deepEqual(pendingDynasties().map(r=>r.seed),[80]);
@@ -147,15 +152,15 @@ test('首页有直接可发现的明确实验入口且旧4种入口全部保留'
 test('六槽已满不抢旧档、两种档都可另存；损坏救援的实验备份不降级', async () => {
   store.clear();
   for (let i=1;i<=6;i++) {
-    const r=i===2?experiment(2):make(i);
+    route(true);const r=experiment(i);
     r.heavy='test'.repeat(50000);
     assert.ok(S.reserveSaveSlot(r));assert.ok(S.saveState(r));
   }
   const baseline=JSON.stringify([...store]);
   assert.ok(!S.reserveSaveSlot(experiment(7)));
   assert.equal(JSON.stringify([...store]),baseline);
-  const full=S.exportSaveData(), header=JSON.parse(store.get(S.SAVE_KEY));
-  const broken=S.SAVE_KEY+'.body.s1.'+header.slots.find(e=>e.id==='s1').body;
+  const full=S.exportSaveData(), header=JSON.parse(store.get(S.saveDirectoryKey()));
+  const broken=S.saveDirectoryKey()+'.body.s1.'+header.slots.find(e=>e.id==='s1').body;
   store.set(broken,'damaged');
   const healthy=S.exportHealthySlots();
   assert.equal(healthy.seasonFormat,'expanded15');
@@ -175,7 +180,7 @@ test('旧档休赛期进入下一年仍 10 场；实验身份跨季/导入/继�
   const {startNextSeason,initLeague}=await import('../js/dynasty.js');
   for(const seed of [8,29,75]){
     for (const next of [make, experiment]){
-      store.clear();const r=next(seed);
+      store.clear();route(next===experiment);const r=next(seed);
       initLeague(r);S.buildSchedule(r);r.phase='offseason';
       assert.ok(S.saveState(r));const saved=S.loadState();
       const after=startNextSeason(saved);

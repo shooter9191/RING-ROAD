@@ -539,7 +539,7 @@ function readSaves({ strict = false, lazy = false, rescue = false } = {}) {
       }
       return observed(data, raw);
     }
-    if (!validRun(data)) throw new Error('Invalid save');
+    if (!validRun(data) || !sameSaveSpace(data)) throw new Error('Invalid save');
     repairInitialContracts(data);
     repairVeteranAges(data);
     data.slotId = 's1';
@@ -775,6 +775,7 @@ export function exportSaveData() {
 
 // 只打包一份未写盘的 run；导入界面会明确提示该文件将替换全部槽。
 export function exportUnsavedRun(run) {
+  if (!validRun(run) || !sameSaveSpace(run)) throw new Error('不能在其他区域导出这份存档');
   const id = SAVE_SLOT_IDS.includes(run.slotId) ? run.slotId : 's1';
   const slots = SAVE_SLOT_IDS.map(slot => slot === id
     ? { id, updatedAt: Date.now(), run: JSON.parse(JSON.stringify(run)) }
@@ -1073,7 +1074,7 @@ export function leagueLeaders(run, limit = 10) {
 }
 
 export function pushRecord(rec) {
-  if (!allowsOnlineForFormat(rec)) return true; // 实验季只保留在自己的 history / legacy，不挤占正式档案上限。
+  if (inExperimentSpace() || !allowsOnlineForFormat(rec)) return true; // 实验季只保留在自己的 history / legacy，不挤占正式档案上限。
   try {
     const raw = localStorage.getItem(RECORD_KEY);
     const list = raw ? JSON.parse(raw) : [];

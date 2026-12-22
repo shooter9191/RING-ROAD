@@ -18,12 +18,15 @@ const expedition=S.exportSaveData();assert.equal(expedition.formatVersion,3);ass
 assert.equal(S.parseSaveExport(JSON.stringify(standard)).ok,false);
 route(false);assert.deepEqual(rows(),[110]);const before=snapshot();assert.equal(S.saveState(x),false);assert.equal(S.reserveSaveSlot(x),null);assert.equal(S.parseSaveExport(JSON.stringify(expedition)).ok,false);assert.equal(snapshot(),before);
 route(true);const fromExp=S.parseSaveExport(JSON.stringify(expedition));assert.ok(fromExp.ok);route(false);assert.equal(S.importSaveData(fromExp.payload).ok,false);
-route(true);let rr=S.loadState();const next=D.startNextSeason(rr);assert.equal(next.season.games.length,15);assert.ok(S.saveState(next));D.endDynasty(next);assert.ok(S.saveState(next));assert.deepEqual(R.pendingDynasties(),[]);
+route(true);
+const net=await import('../js/ui/online.js');for(const submit of [net.submitScore,net.submitRecord,net.submitChallenge,net.submitDaily])assert.equal((await submit({})).ok,false);
+let rr=S.loadState();const next=D.startNextSeason(rr);assert.equal(next.season.games.length,15);assert.ok(S.saveState(next));D.endDynasty(next);assert.ok(S.saveState(next));assert.deepEqual(R.pendingDynasties(),[]);
 route(false);for(const dir of [process.env.RR_OLD_032,process.env.RR_OLD_029].filter(Boolean)){
  const get=p=>import(pathToFileURL(resolve(dir,p)).href);const old=await get('js/state.js'),oldRecovery=await get('js/ui/recover.js');
  assert.ok(!(old.listSaveSlots?.()||[]).some(e=>e.run.seed===961));assert.notEqual(old.loadState()?.seed,961);assert.ok(!oldRecovery.pendingDynasties().some(r=>r.seed===961));
- if(old.parseSaveExport){const unchanged=snapshot();assert.equal(old.parseSaveExport(JSON.stringify(expedition)).ok,false);assert.equal(snapshot(),unchanged);}
+ if(old.parseSaveExport){const unchanged=snapshot();assert.equal(old.parseSaveExport(JSON.stringify(expedition)).ok,false);assert.equal(old.parseSaveExport(JSON.stringify(standard)).ok,true);assert.equal(snapshot(),unchanged);}
  const oldRun=old.loadState()||make(29,false,old);if(oldRun.phase!=='offseason')oldRun.phase='offseason';const oldD=await get('js/dynasty.js');const newYear=oldD.startNextSeason(oldRun);assert.equal(newYear.season.games.length,10);assert.ok(old.saveState(newYear)!==false);
+ const oldBackup=old.exportSaveData();const imported=S.parseSaveExport(JSON.stringify(oldBackup));assert.ok(imported.ok,imported.error);assert.ok(S.importSaveData(imported.payload).ok);assert.equal(S.loadState().season.games.length,10);
  route(true);assert.equal(S.loadState().seed,961);assert.equal(S.loadState().season.games.length,15);route(false);
 }
 function mixedBackup(){

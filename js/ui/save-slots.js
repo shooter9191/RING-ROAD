@@ -1,3 +1,4 @@
+import { inExperimentSpace, spaceName } from '../save-space.js';
 // 多存档槽：查看、切换、删除；满槽开新局时也在这里选要覆盖的旧档。
 import { isExpandedSeason } from '../sim/season-format.js';
 import { el, modal, closeModal, toast } from './dom.js';
@@ -117,14 +118,14 @@ export function openSaveSlots(opts = {}) {
   };
 
   const askImport = (parsed) => {
-    const scope = parsed.experimental ? '这份备份含有 15 场实验存档，只能在实验版使用。' : '';
+    const scope = parsed.experimental || inExperimentSpace() ? '只处理当前'+spaceName()+'区。'+(parsed.skippedOtherSpace ? '另一区的 '+parsed.skippedOtherSpace+' 个存档不导入，不会被覆盖；保留原文件，可切换区域后单独导入。' : '另一区的存档不会改变。') : '';
     const when = scope + (parsed.exportedAt ? `文件导出于 ${parsed.exportedAt.slice(0, 10)}。` : '');
     modal({
       title: parsed.rescue?'只救援这些槽位？':'导入存档？',
       body: el('p', {
         text: parsed.rescue
           ? when+'将从备份恢复：'+parsed.targets.map(x=>'备份 '+x.from+' → 本机 '+x.to).join('，')+'。本机完好槽（'+(parsed.protected.join('、')||'无')+'）不会被覆盖。只恢复这些进度，不更改收藏；被替换的损坏原件会在本机保留。'
-          : `${when}文件里有 ${parsed.imported} 个存档。导入会整体替换当前全部 ${SAVE_SLOT_LIMIT} 个槽位`
+          : `${when}文件里有 ${parsed.imported} 个存档。导入会整体替换当前${spaceName()}区全部 ${SAVE_SLOT_LIMIT} 个槽位`
           + (parsed.overwritten ? `，现在的 ${parsed.overwritten} 个存档会被覆盖或清空，` : '，')
           + '确认后不能撤销。球衣星标和特别版解锁记录会与本机收藏合并。建议先导出当前存档。',
       }),
@@ -186,7 +187,7 @@ export function openSaveSlots(opts = {}) {
     summary.append(
       el('p.saves-lead', { text: replaceMode
         ? '六个存档位都满了。选一档让给这局新游戏；没被选中的存档原样保留。'
-        : '标准局、娱乐局、挑战链、每日/每周挑战各有自己的进度。每一档都能随时回来继续，不会互相覆盖。' }),
+        : inExperimentSpace() ? '这六格专属于 15 场实验王朝。新开、删除和导入只影响实验存档，正式存档不变。' : '标准局、娱乐局、挑战链、每日/每周挑战各有自己的进度。每一档都能随时回来继续，不会互相覆盖。' }),
       el('span.saves-count', { text: `${entries.length} / ${SAVE_SLOT_LIMIT} 已使用` }),
     );
     body.append(summary);
@@ -265,7 +266,7 @@ export function openSaveSlots(opts = {}) {
 
   paint();
   const dialog = modal({
-    title: replaceMode ? '选择要覆盖的存档' : '我的存档',
+    title: replaceMode ? '选择要覆盖的存档' : (inExperimentSpace() ? '我的实验存档' : '我的存档'),
     body, wide: true,
     actions: [{ label: replaceMode ? '取消' : '回到标题' }],
     onClose: () => opts.onClose?.(),

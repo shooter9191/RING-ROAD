@@ -1,3 +1,4 @@
+import { inExperimentSpace } from '../save-space.js';
 // 本地成绩补传：如果某个王朝在本地还有完整数据（当前存档的 legacy，或者历史记录里带 legacy 的），
 // 但没成功上传过，就把它们找出来重新提交。修签名 bug 之前打出的王朝全靠这个捞回来。
 import { allowsOnlineForFormat, isExpandedSeason } from '../sim/season-format.js';
@@ -32,6 +33,7 @@ function sameRun(a, b) {
 
 /** 本地所有「已完成但没确认上传」的王朝，已成功的部分不重传。 */
 export function pendingDynasties() {
+  if (inExperimentSpace()) return [];
   const out = [];
   try {
     for (const entry of listSaveSlots()) {
@@ -69,7 +71,7 @@ export function dynastyUploadKey(row, seasonNo, name) {
 
 /** 返回两个独立回执；任一必要的提交失败都保留补传入口。 */
 export async function reupload(row) {
-  if (!allowsOnlineForFormat(row)) return { ok: false, msg: '实验王朝不上正式榜' };
+  if (inExperimentSpace() || !allowsOnlineForFormat(row)) return { ok: false, msg: '实验王朝不上正式榜' };
   const name = row.name || '';
   const L = row.legacy || {};
   const flags = uploadProgress(row);
@@ -123,6 +125,7 @@ function applyProgress(row, result, archive = false) {
 
 /** 成功回执只写回匹配身份的槽或历史记录；不会修改同槽换档后的新王朝。 */
 export function markUploaded(p, result, activeRun = null) {
+  if (inExperimentSpace()) return;
   if (!result.scoreSubmitted && !result.challengeSubmitted) return;
   try {
     const entry = listSaveSlots().find(e => (p.from !== 'save' || e.id === p.slotId) && sameRun(p, e.run));

@@ -1,3 +1,4 @@
+import { inExperimentSpace, spaceURL } from './save-space.js';
 // 入口：界面切换、全局状态、标题页。
 import { readingRouter } from './ui/reading-router.js';
 import { $, $$, el, toast, modal, closeModal } from './ui/dom.js';
@@ -124,6 +125,7 @@ export const App = {
   },
   /** 陈列柜：用挑战码开一关（同一关、同一选秀种子）；不带码就是普通开这一关。 */
   startChainStage(stageId, opts = {}) {
+    if (inExperimentSpace()) return false;
     if (!isChainStage(stageId) || !CHALLENGE_BY_ID[stageId]) { toast('没有这一关', 'bad'); return false; }
     if (opts.code) {
       const parsed = parseChainCode(opts.code);
@@ -136,6 +138,7 @@ export const App = {
   },
   /** 铁链四连：四关全通后，从陈列柜开打或继续下一关。 */
   startChainGauntlet() {
+    if (inExperimentSpace()) return false;
     const chain = loadChain();
     if (!isChainComplete(chain)) { toast('先把四关都通了，再开铁链', 'bad'); return false; }
     confirmNewRun((o = {}) => {
@@ -148,13 +151,15 @@ export const App = {
 };
 
 function startRun(mode = 'blind', challengeId = 'standard', opts = {}) {
+  if (inExperimentSpace() && (mode !== 'blind' || challengeId !== 'standard')) return false;
+  if (!inExperimentSpace() && opts.seasonFormat === 'expanded15') return false;
   const ch = challengeId === 'daily'
     ? dailyChallenge()
     : challengeId === 'weekly'
       ? weeklyChallenge()
       : (CHALLENGE_BY_ID[challengeId] || CHALLENGE_BY_ID.standard);
   const run = newRun({ mode, seed: opts.seed != null ? opts.seed : ch.seed,
-    seasonFormat: challengeId === 'standard' ? opts.seasonFormat : undefined });
+    seasonFormat: inExperimentSpace() ? 'expanded15' : undefined });
   applyChallenge(run, ch);
   if (opts.code) run.chainCode = opts.code;
   if (opts.gauntletIndex != null) run.chainGauntlet = { index: opts.gauntletIndex };
@@ -468,7 +473,7 @@ function helpModal() {
     body: `<p style="margin-bottom:8px"><b style="color:#e9e7e1">1 · 建队</b>　先起城市、队名、配色。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">2 · 选体系</b>　七套体系各有核心位置（比如「双塔内线」的核心是大前/中锋），核心位置的签位会开出更强的牌。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">3 · 按位置选秀</b>　$${loadState()?.baseCap || CAP}M 工资帽，依次选 1 号位到 5 号位，再补三个替补（内线/锋线/后卫）。前两签是核心、中间是绿叶、最后三签是板凳。签满后统一揭晓。</p>
-           <p style="margin-bottom:8px"><b style="color:#e9e7e1">4 · 常规赛 10 场</b>　分节临场指挥，第 5 场之后开交易窗口。</p>
+           <p style="margin-bottom:8px"><b style="color:#e9e7e1">4 · 常规赛</b>　正式王朝 10 场，第 5 场后开交易窗口；独立实验 15 场，第 7 场后开窗，不上正式榜。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">5 · 季后赛</b>　8 强 → 半决赛 → 总决赛（七战四胜，主场 2-2-1-1-1）。第四节最后三分钟内分差不超过 9 分，可指定关键战术和出手人。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">6 · 休赛期（王朝）</b>　球员每年老一岁，30 岁后开始掉、33 岁往后随时退役；合同到期要续约；选秀补新人；还能做一笔交易。名单和年龄会一路带进下一季。</p>
            <p><b style="color:#e9e7e1">7 · 王朝结算</b>　标准局（盲选）一个王朝最多 15 季，每年休赛期都可以提前收尾，穹顶总分上王朝排行榜。每日 1 季、每周 5 季是盲选短赛程，上种子榜。挑战（条件链，只能盲选）和娱乐局（自选：自由组队 / 紧箍咒 / 年代 / 无超巨）都是单赛季，夺冠才算通关并点亮徽章。挑战链每过一关会掉一枚链环，还送称号、球队皮肤、篮球皮肤和冠军特刊——全是收藏和外观，不加任何数值。</p>
@@ -497,7 +502,7 @@ function resumeRun(slotId = null, expectedRevision) {
     App.go(target && SCREENS[target] ? target : (s.roster.length ? 'season' : 'draft'));
   }, {
     actionLabel: '保存并继续',
-    note: '旧存档还没有经理名。补一个再继续：球队名前缀和排行榜都会用这个名字。',
+    note: inExperimentSpace() ? '补一个本机显示的经理名，继续实验存档。这一局不进正式榜。' : '旧存档还没有经理名。补一个再继续：球队名前缀和排行榜都会用这个名字。',
   });
 }
 
@@ -514,12 +519,15 @@ function wireTitle() {
     if (menu.open && (!menu.contains(e.target) || (btn && btn.dataset.act !== 'sound'))) menu.open = false;
     if (!btn) return;
     const act = btn.dataset.act;
+    if (act === 'return-standard') { location.assign(spaceURL(false)); return; }
+    if (inExperimentSpace() && ['mode-standard','mode-challenge','mode-period','mode-casual','mode-run','daily','weekly','rank','daily-board','weekly-board','resume-daily','chain-room'].includes(act)) return;
     if (act === 'mode-standard') {
       Sfx.unlock();
       Sfx.tick();
       confirmNewRun((o = {}) => startRun('blind', 'standard', { replaceSlot: o.replaceSlot }));
     }
     else if (act === 'mode-expanded15') {
+      if (!inExperimentSpace()) { location.assign(spaceURL(true)); return; }
       Sfx.unlock(); Sfx.tick();
       confirmNewRun((o = {}) => startRun('blind', 'standard', { replaceSlot: o.replaceSlot, seasonFormat: 'expanded15' }));
     }
@@ -580,7 +588,21 @@ function wireTitle() {
 
 function boot() {
   installSaveRecovery(App);
-  collectKits(listSaveSlots().map(slot => slot.run), loadRecords(), loadUnlocked());
+  if (inExperimentSpace()) {
+    const title = $('#screen-title');
+    for (const act of ['mode-standard','mode-challenge','mode-period','mode-casual','rank','chain-room','records','onboard']) {
+      title.querySelector('[data-act="'+act+'"]')?.remove();
+    }
+    title.querySelector('.cover-lead').textContent = '15 场实验王朝 · 独立六个存档位。继续或新开，只在本机保存，不上正式榜。';
+    const button=title.querySelector('[data-act="mode-expanded15"]');
+    button.querySelector('b').textContent='新开 15 场实验王朝';
+    button.classList.add('mode-entry-primary');
+    button.after(el('button.mode-entry',{type:'button','data-act':'return-standard',text:'返回正式王朝'}));
+    title.querySelector('#saveSlotsBtn span').textContent='实验存档';
+    title.querySelector('.cover-resume b').textContent='继续上次实验';
+  } else {
+    collectKits(listSaveSlots().map(slot => slot.run), loadRecords(), loadUnlocked());
+  }
   refreshCover();
   const verEl = document.getElementById('appVersion');
   if (verEl) verEl.textContent = `v${APP_VERSION}`;
@@ -615,7 +637,7 @@ function boot() {
     App.go('codex', { from:'title', view:'kits' });
     return;
   }
-  if (q.get('dev') === '1') {
+  if (!inExperimentSpace() && q.get('dev') === '1') {
     if (!startRun(q.get('mode') === 'free' ? 'free' : 'blind', q.get('challenge') || 'standard')) return;
     // ?fill=1 时自动选完 8 个人，便于直接看后面的界面
     if (q.get('fill') === '1') {
