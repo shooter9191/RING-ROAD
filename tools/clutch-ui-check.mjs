@@ -4,6 +4,9 @@ import { render, blockBanner, turnoverBanner } from '../js/screens/game.js';
 import { Sfx } from '../js/ui/audio.js';
 import { autoLineup, buildSchedule, newRun } from '../js/state.js';
 import { POOL } from '../js/data/players.js';
+import { findTeam } from '../js/data/teams.js';
+import { quickSim } from '../js/screens/season.js';
+import { simulateFull } from '../js/sim/engine.js';
 
 const noop = () => {};
 const ink = new Proxy({ createLinearGradient: () => ({ addColorStop: noop }) }, {
@@ -72,6 +75,40 @@ function start() {
 }
 
 const button = label => body.querySelectorAll('button').find(b => b.textContent?.startsWith(label));
+// 两个真实入口打开同一份中盘存档。把临场刚创建的比赛副本交给和快模相同的委托，
+// 比较每节、技术统计及真实场上事件，不把教练中途换阵或亲自指挥后的结果也强求相同。
+{
+  const prior = newRun({ seed: 4812 });
+  prior.phase = 'season';
+  prior.system = 'twin-towers';
+  prior.roster = structuredClone(POOL.slice(0, 8));
+  autoLineup(prior);
+  buildSchedule(prior);
+  for (const fixture of prior.season.games.slice(0, 2)) {
+    assert.ok(quickSim(prior, findTeam(fixture.oppId), fixture).g);
+  }
+  const idx = prior.season.idx;
+  assert.equal(idx, 2);
+  const firstGame = prior.season.games[0];
+  prior.season.games[idx].plan = 'pack-paint';
+  prior.season.games[idx].b2b = true;
+  const liveRun = structuredClone(prior), quickRun = structuredClone(prior);
+  render(body, { state: liveRun }, { gameIndex: idx });
+  const live = simulateFull(structuredClone(window.__GAME__));
+  const fixture = quickRun.season.games[idx];
+  const { g: fast } = quickSim(quickRun, findTeam(fixture.oppId), fixture);
+  assert.equal(live.seed, fast.seed, '同一场常规赛不能按临场/快模入口另抽种子');
+  assert.equal(fast.seed, (prior.seed + idx * 31) >>> 0, '保留原快模与侦察序列');
+  assert.equal(live.oppPlanId, fast.oppPlanId);
+  assert.deepEqual(live.score, fast.score);
+  assert.deepEqual(live.quarters, fast.quarters);
+  assert.deepEqual(live.box, fast.box);
+  assert.deepEqual(live.highlightEvents, fast.highlightEvents);
+  assert.deepEqual(quickRun.season.games[0].result, firstGame.result);
+  assert.deepEqual(liveRun.season.games[0].result, firstGame.result);
+  console.log('✓ 同一场常规赛：临场/快模种子、隐藏计划、同指令逐节/球员统计/回合事件一致，已结算比分不改');
+}
+
 {
   const game = start();
   button('快').click();

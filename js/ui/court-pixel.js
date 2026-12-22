@@ -3043,11 +3043,16 @@ export function createPixelCourt(host, opts = {}) {
   let courtTime = performance.now();
   let previousFrame;
   let playbackRate = 1;
-  let paused = false;
+  let paused = false, frame = null, frameGeneration = 0;
   function setPaused(value) {
     if (paused === value) return;
     previousFrame = undefined;
     paused = value;
+    if (paused) {
+      frameGeneration++;
+      if (frame !== null) globalThis.cancelAnimationFrame?.(frame);
+      frame = null;
+    } else startCourtFrames();
     tagLayer.classList.toggle('is-paused', paused);
     updateNameTags();
   }
@@ -3335,7 +3340,7 @@ export function createPixelCourt(host, opts = {}) {
     state.loose = null;
     state.pass = null;
     const hoop = HOOPS[state.attackRight ? 'right' : 'left'];
-    const motion = shot?.sigDefender ? null : motionKey(shot?.sig);
+    const motion = seq.trap || shot?.sigDefender ? null : motionKey(shot?.sig); // 包夹的实际传球不可被招牌送球编排覆盖
     const route = motion && signaturePass(motion, state[seq.side], shot);
     if (route && motion !== 'mailman_roll') shot.teamFinish = true;
     const assist = motion === 'magic_pass' || motion === 'jokic_hub';
@@ -4707,16 +4712,21 @@ export function createPixelCourt(host, opts = {}) {
 
   state.ballHolder = null;
 
-  function loop(now) {
-    if (!paused) {
+  // 每段播放只保留一个 RAF。暂停时消掉已排的帧；迟到的旧回调不能重启循环。
+  function startCourtFrames() {
+    const mine = ++frameGeneration;
+    function loop(now) {
+      if (mine !== frameGeneration || paused) return;
+      frame = null;
       const elapsed = previousFrame == null ? 0 : Math.max(0, now - previousFrame);
       previousFrame = now;
       courtTime += Math.min(80, elapsed * playbackRate);
       tick(courtTime);
+      if (canvas.isConnected && !paused && mine === frameGeneration) frame = requestAnimationFrame(loop);
     }
-    if (canvas.isConnected) requestAnimationFrame(loop);
+    frame = requestAnimationFrame(loop);
   }
-  requestAnimationFrame(loop);
+  startCourtFrames();
 
   return {
     state,

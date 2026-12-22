@@ -8,6 +8,7 @@ import {
   marketAgeOf, youngAgeOf, TRADE_LIMIT,
 } from './market.js';
 import { ensurePickAssets, isPickExpired, syncDraftSlots, advanceDraft } from './draft-assets.js';
+import { publicPickMarket } from './public-pick-market.js';
 import { isRankedRun } from '../data/challenges.js';
 import { ROSTER_SIZE } from '../state.js';
 import { recordDraftPickTrade, settleDraftFollowups } from './draft-followups.js';
@@ -105,8 +106,8 @@ export function ownedPicks(run, owner) {
     .sort((a, b) => a.year - b.year || a.round - b.round || String(a.orig).localeCompare(String(b.orig)));
 }
 
-const sumValue = (players, picks) => players.reduce((s, p) => s + playerTradeValue(p), 0)
-  + picks.reduce((s, p) => s + pickTradeValue(p), 0);
+const sumValue = (players, picks, market) => players.reduce((s, p) => s + playerTradeValue(p), 0)
+  + picks.reduce((s, p) => s + pickTradeValue(p, market), 0);
 
 const currentTradeSalary = (p) => p.realRookie ? p.price ?? p.salary ?? 0 : p.salary ?? p.price ?? 0;
 const receivedPrice = (run, p) => Math.round(currentTradeSalary(p) * (1 - (tradeDiscount(run) || 0)) * 10) / 10;
@@ -280,8 +281,9 @@ export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds
     if (persons.has(pid)) reasons.push(`同一个球员只能保留一个时期版本：${p.cn}`);
     persons.add(pid);
   }
-  const outValue = sumValue(outPlayers, outPicks);
-  const inValue = sumValue(inPlayers, inPicks);
+  const market = outPicks.length || inPicks.length ? publicPickMarket(run) : null;
+  const outValue = sumValue(outPlayers, outPicks, market);
+  const inValue = sumValue(inPlayers, inPicks, market);
   const ask = inValue * AI_MARKUP;
   const gap = Math.max(0, ask - outValue);
   const accepted = inValue > 0 && outValue + 1e-9 >= ask;

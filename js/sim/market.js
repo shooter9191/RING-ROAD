@@ -155,12 +155,21 @@ export function playerTradeValue(p) {
   return Math.pow(1.105, o - 70) * ageMultiplier(age);
 }
 
-// 选秀签起始价值（Posture B）：首轮约等于能进轮换的年轻人，次轮只是添头。
-// 没有末位保护/互换；签位归属与年份由选秀资产表记录。
+// 无公开比赛时首轮起价一致；次轮保持原价，不按顺位或届别调价。
 export const PICK_VALUE = { 1: 1.25, 2: 0.42 };
 
-export function pickTradeValue(pick) {
-  return PICK_VALUE[pick?.round] || 0;
+export function pickTradeValue(pick, market) {
+  if (pick?.round !== 1 || !market) return PICK_VALUE[pick?.round] || 0;
+  const number = market.draftYear === pick.year && market.numbers.get(`1:${pick.orig}`);
+  if (Number.isInteger(number) && number >= 1 && number <= 16) return (185 - (number - 1) * 8) / 100;
+  const form = market.standings.get(pick.orig); // 原队决定签位；易主不重估。
+  if (!form || !(form.w + form.l)) return PICK_VALUE[1];
+  const games = form.w + form.l;
+  const far = pick.year > market.season + 1;
+  const signal = (form.l - form.w) / (games + 4); // 一场胜负不等于提前锁定顺位。
+  // 远期少信本季战绩，也折掉等待成本；同一队在顺位都未定时，不会因为战绩好反而远期更贵。
+  const discount = far ? 0.15 * games / (games + 4) : 0;
+  return Math.round((PICK_VALUE[1] - discount + 0.60 * signal * (far ? 0.85 : 1)) * 100) / 100;
 }
 
 /** 换入目标打哪个位置最合适：先看首发缺口，再看现有位置契合。 */

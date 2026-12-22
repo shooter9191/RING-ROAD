@@ -10,6 +10,7 @@ import { teamLabel } from '../ui/player.js';
 import { uploadRow, uploadProgress, reupload, markUploaded } from '../ui/recover.js';
 import { buildDynastyCard, shareCard } from '../ui/share-card.js';
 import { raftersScene } from '../ui/rafters.js';
+import { pledgePanel } from '../ui/dynasty-pledges.js';
 import { capLimit } from '../sim/social.js';
 import { checkAchievements } from '../data/achievements.js';
 import { paletteOf } from '../data/chain-rewards.js';
@@ -76,6 +77,8 @@ function paint(host, app) {
   chips.append(chip('球衣', L.jerseys));
   chips.append(chip('最高单件', L.best ? `${L.best} 分` : '—'));
   wrap.append(chips);
+  const pledge = pledgePanel(run, null, { paper: true });
+  if (pledge) wrap.append(pledge);
 
   // 自动上传：不用手动点，名字直接用首页取的那个（「老郑的西雅图猛犸」）
   const form = el('div.lg-upload');

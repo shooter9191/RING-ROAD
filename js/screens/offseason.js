@@ -6,6 +6,8 @@ import { appBar, money, sectionTitle } from '../ui/chrome.js';
 import { playerFace } from '../ui/photo.js';
 import { kitThumbnail } from '../ui/kit-preview.js';
 import { payrollPanel, reviewSigning } from '../ui/offseason-finance.js';
+import { pledgePanel } from '../ui/dynasty-pledges.js';
+import { freeMarketFilters } from '../ui/offseason-market.js';
 import { retiredUniform } from '../data/uniforms.js';
 import { overallOf, teamProfile, posLabel } from '../sim/ratings.js';
 import { saveState, ROSTER_SIZE } from '../state.js';
@@ -21,7 +23,7 @@ import {
 import { negotiationPanel } from './social.js';
 import {
   resign, release, signPlayer, startNextSeason, canStartSeason, recomputeCap, refreshLineup,
-  renewalQuote, nextCap, signingPrice,
+  renewalQuote, nextCap, signingPrice, signingQuote,
   maybeRetireJersey, JERSEY_THRESHOLD, endDynasty, DYNASTY_MAX_SEASONS, flushHonors,
 } from '../dynasty.js';
 
@@ -95,6 +97,10 @@ function paint(host, app) {
   const wrap = el('div.offseason');
   wrap.append(stepBar(run, off, host, app));
   if (off.step === 'summary') wrap.append(head(run));
+  if (off.step === 'summary' || off.step === 'ready') {
+    const pledge = pledgePanel(run);
+    if (pledge) wrap.append(pledge);
+  }
   wrap.append(body(run, off, host, app));
   host.append(wrap);
   host.append(footer(run, off, host, app));
@@ -616,17 +622,16 @@ function fillStep(run, off, host, app) {
   controls.prepend(el('span', { text: market.tier.name + (market.discount ? ' · 签约价已减 ' + Math.round(market.discount * 100) + '%' : '') }));
   sec.append(controls);
   const list = el('div.market-list');
-  const visibleFa = [
-    ...(off.fa || []).filter((p) => p.marketStar),
-    ...(off.fa || []).filter((p) => !p.marketStar),
-  ].slice(0, 6);
-  for (const p of visibleFa) {
+  const marketCard = (p, cut) => {
     const price = signingPrice(run, p);
     const gap = Math.round((price - run.cap) * 10) / 10;
     const card = playerRow(p, 'button', p.marketStar ? '★ 球星来投' : p.undrafted ? '落选新秀' : p.freshEntrant ? '本季新登场' : '');
     const values = card.lastElementChild;
     values.append(el('span', { text: `$${money(price)}M` }));
-    if (full) values.append(el('small', { text: '选择替换' }));
+    if (cut) {
+      const q = signingQuote(run, p, { market: true, cutId: cut.id, overCap: true });
+      values.append(el('small', { text: !q.ok ? '当前不可签' : (q.left >= 0 ? '换后剩 ' : '换后超帽 ') + '$' + money(Math.abs(q.left)) + 'M' }));
+    } else if (full) values.append(el('small', { text: '选择替换' }));
     else if (gap > 0) values.append(el('small', { text: (off.overCap ? '超帽 ' : '差 ') + '$' + money(gap) + 'M' }));
     card.onclick = () => {
       if (!full && gap > 0 && !off.overCap) {
@@ -645,16 +650,19 @@ function fillStep(run, off, host, app) {
         toast(res.cut ? `${p.cn} 签约，${res.cut.cn} 离队` : `${p.cn} 签约`, 'good');
         saveState(run);
         paint(host, app);
-      });
+      }, cut?.id);
     };
-    list.append(card);
-  }
-  sec.append(list);
+    return card;
+  };
+  const filters = freeMarketFilters(run, ({ players, cut, needsCut, total }) => {
+    list.replaceChildren(...players.map(p => marketCard(p, cut)));
+    if (!players.length && !needsCut) list.append(el('p.off-empty', {
+      text: total ? '没人符合这组条件，试试别的位置或放宽工资限制。' : '本季自由市场没有待签球员。',
+    }));
+  });
+  sec.append(filters, list);
 
-  if (full) {
-    if (!visibleFa.length) sec.append(el('p.off-empty', { text: '本季自由市场没有待签球员。' }));
-    return sec;
-  }
+  if (full) return sec;
   // 兜底：钱花光了也得能把名单凑满，不然开不了下一季
   const walk = el('div.walkon-box');
   walk.append(el('b', { text: '钱花光了？签落选秀凑数' }));

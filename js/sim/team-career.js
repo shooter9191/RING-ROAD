@@ -1,5 +1,6 @@
 // 同一张卡在同一季可能离队、归队多次。赛季技术统计本身是累计值，
 // 因此队史只补尚未结转的差额，不因为换队或回档而重复记分。
+import { pledgeDeparture } from './dynasty-pledges.js';
 const FIELDS = { pts: 'teamPts', reb: 'teamReb', ast: 'teamAst' };
 
 export function creditTeamCareer(run, p) {
@@ -19,6 +20,7 @@ export function creditTeamCareer(run, p) {
 }
 
 export function rememberTeamDeparture(run, p) {
+  pledgeDeparture(run, p.id);
   creditTeamCareer(run, p);
   const ledger = run.teamCareerArchive ||= {};
   ledger[p.id] = {

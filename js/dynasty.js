@@ -14,6 +14,7 @@ import { ensureDraftClasses } from './sim/draft-classes.js';
 import { rookieRightsOf, setRookieRights, realRookieFreeAgents, realRookiesOwnedBy, canSignRealRookie, developRealRookie, developTrackedRookies, lockedRealRookiePersons } from './sim/real-rookie-draft.js';
 import { buildSchedule, ROSTER_SIZE } from './state.js';
 import { creditTeamCareer, rememberTeamDeparture, restoreTeamCareer } from './sim/team-career.js';
+import { endPledges, freezePledgeRegular, pledgeDeparture, rememberRookieClass, settlePledgeSeason } from './sim/dynasty-pledges.js';
 import { gameRecapOf } from './sim/game-recaps.js';
 import { isRankedRun } from './data/challenges.js';
 import { scheduleRotationContext } from './sim/schedule-rotation.js';
@@ -42,6 +43,8 @@ export function canEndDynasty(run) {
 
 /** 收尾：结算数据打包，供结算页和排行榜使用 */
 export function endDynasty(run) {
+  if (!run.offseason && run.phase === 'result') settlePledgeSeason(run);
+  endPledges(run);
   const jerseys = (run.retiredJerseys || []).slice().sort((a, b) => b.score - a.score);
   const score = dynastyScore(run);
   const c = run.career || { w: 0, l: 0, titles: 0, seasons: 0 };
@@ -256,6 +259,7 @@ function regularAwardCandidates(run, stats) {
 // 常规赛最后一场已入账时冻结奖项。季后赛改变阵容加成和场均数据，
 // 但不能改写常规赛荣誉。
 export function freezeRegularAwards(run) {
+  freezePledgeRegular(run);
   if (!Array.isArray(run.season?.regularAwards)) {
     const awards = regularAwardsOf(run);
     if (awards) run.season.regularAwards = awards;
@@ -531,6 +535,7 @@ export function resignPriceOf(run, p) {
 export function runOffseason(run) {
   // 防重复进休赛期：连点「进入休赛期」不该让人多老一岁、历史多一条
   if (run.offseason) return run.offseason;
+  settlePledgeSeason(run);
   // 交易次数全季共享（常规赛 + 休赛期）：进休赛期不清零，下一季开打才重置
   ensureTrades(run);
   const r = rng((run.seed ^ (0x9e3779b9 * ((run.seasonNo || 1) + 1))) >>> 0);
@@ -621,6 +626,7 @@ export function runOffseason(run) {
     const retire = shouldRetire(p, r);
     aged.push({ pid: p.id, faceId: p.faceId, cn: p.cn, pos: posLabel(p), age: p.age, before, after: p.overall, retire, contract: p.contract, seasons: p.teamSeasons });
     if (retire) {
+      pledgeDeparture(run, p.id, true);
       const jersey = maybeRetireJersey(run, p);
       if (jersey) honored.push(jersey);
       retired.push(p.id);
@@ -903,6 +909,7 @@ export function signPlayer(run, player, options = {}) {
     peakOvr: player.overall,
   });
   claimJerseyNumber(run, entry);
+  if (rookie && run.offseason && isRankedRun(run)) entry.ownDraftSeason = (run.seasonNo || 1) + 1;
   run.roster.push(entry);
   removeFromTradeRosters(run, [entry.id]);
   setRookieRights(run, entry, 'me');
@@ -934,6 +941,7 @@ export function signPlayer(run, player, options = {}) {
 export function startNextSeason(run) {
   if ((run.seasonNo || 1) >= DYNASTY_MAX_SEASONS) return run;
   finishDraftWithRealRookies(run);
+  rememberRookieClass(run);
   settleDraftFollowups(run, run.offseason, { leaving: true });
   const rotation = isRankedRun(run) ? scheduleRotationContext(run) : undefined;
   run.seasonNo = (run.seasonNo || 1) + 1;

@@ -1,12 +1,13 @@
 // 比赛界面：分节推进 + 节间决策 + 最后三分钟的临场选择。
 import { hashStr } from '../ui/hash.js';
-import { el, toast, modal, sleep } from '../ui/dom.js';
+import { el, toast, modal } from '../ui/dom.js';
 import { appBar } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
 import { teamProfile, posLabel } from '../sim/ratings.js';
 import { saveState, oppSeed } from '../state.js';
 import { activePool, refreshLineup, prepareGameLineup } from '../dynasty.js';
 import { settleGame } from '../sim/settle-game.js';
+import { regularGameSeed } from '../sim/regular-game-seed.js';
 import { gameMilestones } from '../sim/game-milestones.js';
 import { regularRosterMissing } from '../sim/regular-free-agency.js';
 import { recapTeamTotals } from '../sim/game-recaps.js';
@@ -22,6 +23,9 @@ import { createPixelCourt } from '../ui/court-pixel.js';
 import { playerFace } from '../ui/photo.js';
 import { replayFinalShot } from '../ui/final-shot.js';
 import { configurePair, pairStyle, pairStyleLabel } from '../sim/pair-play.js';
+import { coreRotationPanel } from '../ui/core-rotation.js';
+import { setCorePlan } from '../sim/core-rotation.js';
+import { trapCore } from '../sim/trap-read.js';
 import {
   createGame, simulate, nextQuarter, substitute, autoSubs, timeout as callTimeout,
   setTactic, clockText, boxRows, winner, OFF_TACTICS, DEF_TACTICS, onCourtOf, makeOpponent,
@@ -30,8 +34,9 @@ import {
 import { attackRoleOf } from '../sim/roles.js';
 import { tacticLedgerLines } from '../sim/tactic-ledger.js';
 
+import { waitForPlayback, wakePlayback } from '../ui/playback-wake.js';
+
 let ctx = null;
-let ambWatch = 0;
 
 /**
  * 这场比赛还在不在屏幕上。
@@ -67,25 +72,24 @@ function announceOppChange(c) {
 }
 
 export function leaveGame() {
-  if (!ctx) return;
-  ctx.dead = true;
-  clearInterval(ambWatch);
-  clearTimeout(ctx.bannerTimer);
-  ctx.court.setPaused(true);
-  ctx.host.innerHTML = '';
+  const c = ctx;
+  if (!c) return;
+  ctx = null;
+  c.dead = true;
+  wakePlayback(c);
+  clearTimeout(c.bannerTimer);
+  clearTimeout(c.finalCrowdTimer);
+  clearTimeout(c.finalAmbienceTimer);
+  c.court?.setPaused(true);
+  c.barObserver?.disconnect();
+  c.host.innerHTML = '';
   Sfx.stopAll();
 }
 
-/** 观众席底噪：开场铺上，人离开比赛界面（或这一局作废）就收 */
-function startAmbienceWatch(c) {
+// 新场和离场都走显式生命周期，不用 600ms 定时探测球场还在不在。
+function startAmbience() {
   Sfx.startAmbience();
   Sfx.setAmbience(0.3);
-  clearInterval(ambWatch);
-  ambWatch = setInterval(() => {
-    if (alive(c)) return;
-    clearInterval(ambWatch);
-    Sfx.stopAmbience();
-  }, 600);
 }
 
 export function render(host, app, payload = {}) {
@@ -124,10 +128,10 @@ export function render(host, app, payload = {}) {
     : (PLAN_BY_ID[run.season.games[gIdx]?.plan] || null);
   // 背靠背：开局体力 -12%
   const fatigue = payload.playoff ? 0 : (sched.b2b ? 0.12 : 0);
-  // 季后赛种子按轮次/场次/对手派生；常规赛口径不变（gIdx 在季后赛是固定值，不能拿来派生）。
-  const gameSeed = payload.playoff ? playoffGameSeed(run, poInfo) : (run.seed + gIdx * 8191) >>> 0;
+  // 季后赛由轮次、场次和对手派生；常规赛沿用同一场的侦察与快模序列。
+  const gameSeed = payload.playoff ? playoffGameSeed(run, poInfo) : regularGameSeed(run, gIdx);
   const game = createGame({ run, profile, opponent: opp, home, seed: gameSeed, plan, fatigue });
-  if (ctx) ctx.dead = true; // 上一局还没打完就又开了一局：让它的推进循环停手
+  if (ctx) leaveGame(); // 包括暂停在等待信号的旧比赛
   ctx = { host, app, run, profile, sched, gIdx, team, game, busy: false, done: false, logs: [], poInfo, speed: 1 };
   window.__GAME__ = game;
 
@@ -147,7 +151,7 @@ export function render(host, app, payload = {}) {
     },
   }));
   paintShell(ctx);
-  startAmbienceWatch(ctx);
+  startAmbience();
   const injurySubs = [...(injuryInfo?.subs || []), ...(game.injurySubs || [])];
   if (injurySubs.length) toast(`${injurySubs.map((s) => `${s.out} 伤停，${s.in} 顶上`).join('；')}`, '');
   if (onCourtOf(game, 'us').some(p => p.resting)) toast('可出场球员不足五人，部分伤员只能应急上场', 'bad');
@@ -171,7 +175,7 @@ function startExhibition(host, app, run, entry) {
   const opp = teamFromSnapshot(entry);
   const seed = (run.seed ^ hashStr(entry.id || entry.name || 'x')) >>> 0;
   const game = createGame({ run: base, profile, opponent: opp, home: true, seed });
-  if (ctx) ctx.dead = true;
+  if (ctx) leaveGame();
   ctx = {
     host, app, run: base, profile, sched: { home: true, exhibition: true },
     gIdx: -1, team: opp, game, busy: false, done: false, logs: [], poInfo: null,
@@ -193,7 +197,7 @@ function startExhibition(host, app, run, entry) {
     },
   }));
   paintShell(ctx);
-  startAmbienceWatch(ctx);
+  startAmbience();
   playBlock(ctx, { first: true });
 }
 
@@ -364,7 +368,10 @@ function paintShell(c) {
     if (bar) document.documentElement.style.setProperty('--appbar-h', `${bar.offsetHeight}px`);
   };
   syncBar();
-  if (bar && window.ResizeObserver) new ResizeObserver(syncBar).observe(bar);
+  if (bar && window.ResizeObserver) {
+    c.barObserver = new ResizeObserver(syncBar);
+    c.barObserver.observe(bar);
+  }
 
   // 实时战报：手机上默认只露最近三条，点一下展开
   const feed = el('div.feed', { id: 'feed' });
@@ -586,6 +593,7 @@ const SPEEDS = [
 
 function pausePlayback(c, paused) {
   c.paused = paused;
+  wakePlayback(c); // 继续、跳节、叫暂停和换人共用同一唤醒点
   c.court.setPaused(paused);
   c.pauseBtn.textContent = paused ? '继续' : '暂停';
   c.pauseBtn.classList.toggle('is-on', paused);
@@ -604,15 +612,15 @@ function setSpeed(c, i) {
 /** 等 ms 毫秒；暂停期间不走表，玩家退出这局就返回 false */
 async function wait(c, ms) {
   let left = ms;
-  while (left > 0 || c.paused) {
-    if (!alive(c)) return false;
-    if (c.skip || c.wantTimeout) break;
-    if (c.paused) { await sleep(40); continue; }
-    const step = Math.min(left, 40);
-    await sleep(step);
-    left -= step;
+  while (alive(c)) {
+    if (c.skip || c.wantTimeout) return true;
+    if (c.paused) { await waitForPlayback(c); continue; }
+    if (left <= 0) return true;
+    const since = performance.now();
+    if (await waitForPlayback(c, left)) left = 0;
+    else left = Math.max(0, left - (performance.now() - since));
   }
-  return alive(c);
+  return false;
 }
 
 /** 球场这一回合还没演完（走位、传球、出手、落地都算） */
@@ -638,8 +646,9 @@ function showHandler(c, s) {
 /** 等球场把当前回合演完；玩家暂停/跳过/退出时立刻收手 */
 async function waitCourt(c, report, cue) {
   let stage, since, phase;
-  while (alive(c) && courtBusy(c)) {
-    if (c.paused) { await sleep(40); continue; }
+  while (alive(c)) {
+    if (c.paused) { await waitForPlayback(c); continue; }
+    if (!courtBusy(c)) break;
     // 慢速换边、掩护再回传可能超过 15 秒。只在同一动作卡住时兜底。
     const s = c.court.state;
     if (cue?.sig && (s.loose?.save || s.director?.thief || s.pass?.motion || (s.shot && !cue.offensiveBoard))) {
@@ -657,7 +666,7 @@ async function waitCourt(c, report, cue) {
     const current = s.pass || s.director?.curBeat || s.director || s.shot || s.transition || s.loose || s.queue[0];
     if (changed || stage !== current) { stage = current; since = s.lastFrame ?? 0; syncPossession(c); }
     if (s.lastFrame - since > 15000) { c.court.cancelPlay(); break; }
-    await sleep(32);
+    await waitForPlayback(c, 32);
   }
   if (alive(c)) {
     report?.();
@@ -1078,7 +1087,7 @@ function showBreak(c, { timeout = false } = {}) {
   card.append(planPick);
 
   // 对位：指定谁去防对面第一得分点；只有他在场时生效，换下就回到全队平均防守
-  const oppCore = onCourtOf(g, 'them').slice().sort((a, b) => b.r.off - a.r.off)[0];
+  const oppCore = trapCore(g, 'them', onCourtOf(g, 'them'));
   let matchupNote = null;
   if (oppCore) {
     const mrow = el('div.focus-row.break-matchup-row');
@@ -1459,6 +1468,9 @@ function openSubs(c, onClose = null) {
   const box = el('div.subs');
   const hint = el('p.pc-foot', { text: '先点场上一个人，再点板凳上的替补。换完不用关窗口，可以接着换。' });
   box.append(hint);
+  const starters = g.rosters.us.filter(p => g.rotationStarters.includes(p.id));
+  box.append(coreRotationPanel({ starters, bench: g.rosters.us.filter(p => !g.rotationStarters.includes(p.id)),
+    plan: g.coreRotation?.plan, live: () => g.coreRotation, change: plan => setCorePlan(g, plan) }));
   const grid = el('div.subs-grid');
   box.append(grid);
 
@@ -1551,9 +1563,9 @@ async function showFinal(c) {
 
   if (!c.skipped) {
     Sfx.horn();
-    setTimeout(() => { if (alive(c)) Sfx.crowd(1, 1.6); }, 300);
+    c.finalCrowdTimer = setTimeout(() => { if (alive(c)) Sfx.crowd(1, 1.6); }, 300);
     Sfx.setAmbience(1);
-    setTimeout(() => { if (alive(c)) Sfx.stopAmbience(); }, 5000);
+    c.finalAmbienceTimer = setTimeout(() => { if (alive(c)) Sfx.stopAmbience(); }, 5000);
   }
   const panel = document.getElementById('gamePanel');
   panel.innerHTML = '';
