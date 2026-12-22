@@ -369,11 +369,13 @@
   background: #061318;
 }
 
-#screen-game .court-pixel {
+#screen-game .court-pixel-wrap .court-pixel {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 16 / 9;
+  /* 由实际画布宽高决定纵横比；不要用另一个断点把篮球拉椭圆。 */
+  aspect-ratio: auto;
+  min-height: 0;
   background: #061318;
   border: 0;
   border-radius: 0;
@@ -1031,7 +1033,6 @@
   #screen-game .cp-bench { padding: 7px 10px; gap: 5px; font-size: 10.5px; }
   #screen-game .bench-pill { padding: 2px 6px; min-height: 24px; font-size: 10.5px; }
   #screen-game .cp-banner { top: 122px; padding: 7px 20px; }
-  #screen-game .court-pixel, #screen-game .court-pixel-wrap .court-pixel { aspect-ratio: 4 / 3; min-height: 180px; }
   #screen-game .feed-box::before { content: "LIVE  /  赛况战报"; padding: 8px 12px; font-size: 10px; }
   #screen-game .gamewrap .feed-toggle {
     display: block;

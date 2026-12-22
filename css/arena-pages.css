@@ -2085,3 +2085,60 @@ body[data-screen=title] .modal-root .modal a:hover{color:#fff}
 .modal .ob-dots i.is-on{width:22px;background:var(--rb-gold);border-radius:0}
 .modal .ob-nav .btn-ghost.btn-sm{color:var(--rb-faint);font-size:12px}
 .modal .ob-nav .btn-ghost.btn-sm:hover{color:var(--rb-gold-hi);background:transparent!important}
+/* 练一球：可在标题页安全重来的夜场战术台，移动端按钮换行而不缩小。 */
+/* 已有王朝也可练习，不必先删档或绕进规则说明。 */
+#screen-title .cover-copy .cover-guide{display:inline-flex;min-height:44px}
+.ob-body [hidden]{display:none!important}
+.ob-body[data-mode="drill"] .ob-card{padding:16px 18px 18px 22px}
+.ob-body .drill-score{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;padding:10px 0;border-block:1px solid var(--rb-line);color:var(--rb-muted);font-size:13px}
+.ob-body .drill-score strong{font:800 30px/1 var(--rb-num);font-variant-numeric:tabular-nums;color:var(--rb-gold-hi);white-space:nowrap}
+.ob-body .drill-lead,.ob-body .drill-read,.ob-body .drill-hint,.ob-body .drill-call{margin:9px 0;color:var(--rb-on-dark);font-size:14px;line-height:1.55}
+.ob-body .drill-read,.ob-body .drill-hint{color:var(--rb-muted);font-size:13px}
+.ob-body .drill-call{font-weight:700;color:var(--rb-gold-hi)}
+.ob-body .drill-choice{margin-top:12px;color:var(--rb-ivory);font-size:14px}
+.ob-body .drill-options,.ob-body .ob-nav{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ob-body .drill-options{margin-top:5px}
+.ob-body .drill-options .btn,.ob-body .ob-nav .btn{min-height:44px}
+.ob-body .drill-options [aria-pressed="true"]{border-color:var(--rb-gold)!important;background:var(--rb-gold)!important;color:var(--rb-on-gold)!important}
+.ob-body .drill-options [aria-pressed="true"]::before{content:'✓';margin-inline-end:4px}
+.ob-body :is(.drill-options,.ob-nav) button:focus-visible{outline:2px solid var(--rb-gold);outline-offset:3px}
+.ob-body h4:focus:not(:focus-visible){outline:none}
+/* 更衣室是经营抉择，不随球队配色把按钮和医务信息染色。 */
+#screen-season .story{background:var(--rb-panel);border:1px solid var(--rb-line);border-top:2px solid var(--rb-gold);border-radius:2px}
+#screen-season .story-tag{color:var(--rb-gold-hi);border-color:var(--rb-line);background:var(--rb-panel2)}
+#screen-season .story-when{font:600 12px/1.45 var(--rb-sans);color:var(--rb-muted);letter-spacing:0}
+#screen-season .story-body{color:var(--rb-on-dark)}
+#screen-season .story-opt{min-height:44px;background:var(--rb-panel2);border:1px solid var(--rb-line)}
+#screen-season .story-opt b{color:var(--rb-ivory)}
+#screen-season .story-opt span{font:500 12px/1.45 var(--rb-sans);color:var(--rb-muted);letter-spacing:0}
+#screen-season .story-opt:is(:hover,:focus-visible){border-color:var(--rb-gold);background:var(--rb-panel3)}
+#screen-season .story-opt:focus-visible{outline:2px solid var(--rb-gold);outline-offset:3px}
+details.story-notes .story-body{margin:10px 0;color:var(--rb-on-dark);overflow-wrap:anywhere}
+@media(max-width:540px){
+ .ob-body[data-mode="drill"] .ob-nav{justify-content:flex-start}
+ .ob-body[data-mode="drill"] .ob-card{padding:11px 12px 12px 15px}
+ .ob-body .drill-score strong{font-size:26px}
+ .ob-body .drill-options .btn,.ob-body .ob-nav .btn{font-size:13px;padding:7px 10px}
+}
+
+/* 跨季承诺在夜场办公桌签署，只把已结的承诺记入队史。 */
+.pledge-book {
+  min-width:0; margin:10px 0; padding:14px 16px; text-align:left; overflow-wrap:anywhere;
+  color:var(--rb-ivory); border:1px solid var(--rb-line); background:var(--rb-panel);
+  line-height:1.55; font-size:14px;
+}
+.pledge-book h3 { margin:0 0 6px; color:inherit; font:800 18px/1.4 var(--rb-sans); }
+.pledge-book p { margin:5px 0; color:var(--rb-muted); }
+.pledge-book summary { min-height:44px; padding:10px 0; cursor:pointer; font-weight:750; color:var(--rb-gold-hi); }
+.pledge-form select { display:block; width:100%; min-height:44px; margin:8px 0; padding:6px 10px;
+  font:inherit; color:var(--rb-on-dark); background:var(--rb-panel2); border:1px solid var(--rb-line); }
+.pledge-form .btn { min-height:44px; margin-top:6px; }
+.pledge-entry { border-top:1px solid var(--rb-line2); padding:7px 0; }
+.pledge-stamp { display:inline-block; margin-left:8px; color:var(--rb-gold-hi); font-size:12px; font-weight:750; }
+.pledge-book :focus-visible { outline:2px solid var(--rb-gold); outline-offset:2px; }
+
+.scout-five .sf-source{display:block;margin-top:2px;font:500 .72rem/1.25 var(--rb-sans);letter-spacing:0;color:var(--p-muted,var(--rb-faint));white-space:normal}
+
+.scout-reserves{margin:7px 0;color:var(--muted);font-size:12px}
+.scout-reserves summary{min-height:32px;cursor:pointer;line-height:32px}
+.scout-reserves p{margin:3px 0;line-height:1.6}

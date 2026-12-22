@@ -2665,3 +2665,32 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
 .soc-stat-links{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.65rem}
 .soc-stat-links .btn{max-width:100%;white-space:normal}
 [id^="stats-history-"],#stats-player-averages,#stats-opponent-leaders{scroll-margin-top:5rem}
+
+/* 签约小票和已封存的承诺是画报里的记录，不使用操作页的夜场配色。 */
+.signing-book[data-theme="paper"], .pledge-book[data-theme="paper"] {
+  box-sizing:border-box; width:100%; min-width:0; margin:12px 0; padding:12px 16px;
+  background:var(--rb-paper); border:1px solid var(--rb-rule); border-top:3px double var(--rb-ink);
+  color:var(--rb-ink); text-align:left; overflow-wrap:anywhere; font:14px/1.55 var(--rb-sans);
+}
+.signing-book[hidden] { display:none; }
+#screen-lineup .reveal[data-theme="paper"] .reveal-actions .btn-primary {
+  background:var(--rb-ink)!important; color:var(--rb-paper)!important; border-color:var(--rb-ink)!important;
+  box-shadow:3px 3px 0 var(--rb-vermilion)!important;
+}
+.signing-book > summary, .signing-ticket > summary, .pledge-book[data-theme="paper"] summary {
+  min-height:44px; box-sizing:border-box; padding:10px 0; color:var(--rb-ink); cursor:pointer; font-weight:750;
+}
+.signing-book > summary, .pledge-book[data-theme="paper"] h3 { margin:0; font:800 18px/1.4 var(--rb-serif); color:var(--rb-ink); }
+.signing-book .ticket-intro, .pledge-book[data-theme="paper"] p { margin:4px 0 8px; color:var(--rb-ink2); }
+.signing-ticket, .pledge-book[data-theme="paper"] .pledge-entry { border-top:1px solid var(--rb-rule); }
+.signing-ticket dl { margin:0 0 8px; }
+.signing-ticket .ticket-line { display:grid; grid-template-columns:minmax(0,7em) minmax(0,1fr); column-gap:8px; padding:3px 0; }
+.signing-ticket dt { color:var(--rb-ink-muted); }
+.signing-ticket dd { margin:0; color:var(--rb-ink); font-variant-numeric:tabular-nums; }
+.pledge-book[data-theme="paper"] .pledge-stamp { color:var(--rb-vermilion); }
+.signing-book :focus-visible, .pledge-book[data-theme="paper"] :focus-visible { outline:2px solid var(--rb-vermilion); outline-offset:2px; }
+
+/* 终场纸面证据；减少动态时不启动球场，仅呈现与战报一致的末球。 */
+.last-shot-still[data-theme="paper"]{padding:12px 14px;border-inline-start:3px solid var(--p-red);background:var(--p-paper-card);color:var(--p-ink);line-height:1.45;overflow-wrap:anywhere}
+.last-shot-still[data-theme="paper"] p{margin:0;color:var(--p-ink2);font-size:.86rem}
+.last-shot-still[data-theme="paper"] strong{display:block;margin:.3em 0;font:800 1.12rem/1.4 var(--rb-serif)}

@@ -338,6 +338,13 @@ const EDITION_RATING_OVERRIDES = {
   "p194-rookie": { off: 82, def: 56, play: 61, reb: 52, phys: 89, clutch: 64 }, // 新秀主力得分手，改副攻
 };
 
+function estimatedArchiveIntro(kind, record) {
+  const section = kind === 'rookie' ? '新秀赛季' : '所收录联盟的生涯末季';
+  if (!record) return '未核实' + section + '及其效力球队；本卡为游戏推演，不是历史赛季记录。';
+  const [, season, league,, teams] = record;
+  return section + '：' + season + ' · ' + league + ' · ' + teams.join(' / ')
+    + (teams.length > 1 ? '（该季多队合计）' : '') + '。赛季与球队有记录；游戏能力和场均仍是推演值。';
+}
 // 其余球员补齐新秀/暮年两张推演卡；巅峰卡仍是现有基础卡或手写时期卡。
 function generatedCard(base, kind, team, age) {
   const rookie = kind === 'rookie';
@@ -376,15 +383,10 @@ function generatedCard(base, kind, team, age) {
   const salary = Math.min(proportionalSalary, formulaSalary(r, base) + 4);
   const label = rookie ? '新秀时期（推演）' : '暮年时期（推演）';
   const short = rookie ? '新秀（推演）' : '暮年（推演）';
-  const where = team || '原球队';
   const tagline = rookie ? '还没到巅峰，先把天赋带上场。' : '速度慢了半拍，脑子还快一步。';
-  const intro = rookie
-    ? `${base.cn}的新秀时期推演卡：球队按生涯首站记为 ${where}。能力和数据按现有巅峰资料与年龄曲线估算，不是逐季实测。`
-    : `${base.cn}的暮年时期推演卡：球队按生涯末站记为 ${where}。能力和数据按现有巅峰资料与年龄曲线估算，不是逐季实测。`;
-  const highlights = [
-    rookie ? `生涯首站：${where}` : `生涯末站：${where}`,
-    '能力/数据按年龄曲线推演，非逐季实测',
-  ];
+  // 球衣/引擎的球队字段不改；档案只陈述该赛季来源确实列出的球队，不从球员球队数组猜首末站。
+  const intro = estimatedArchiveIntro(kind, history);
+  const highlights = [];
   return {
     ...base,
     id,
@@ -425,6 +427,18 @@ export function editionStatLine(p) {
     number: p.id === 'p100' ? 8 : undefined,
     source: `https://www.basketball-reference.com/players/${id[0]}/${id}.html`,
   };
+}
+
+// 历史展示专用；不改变存档身份、薪资、球风年代或比赛用数据。跨十年赛季按开季年份归档。
+export function archiveEra(p) {
+  const season = EDITION_HISTORY[p.id]?.[1] || (!p.edition?.estimated && p.edition?.season);
+  return typeof season === 'string' && /^\d{4}[-–]\d{2,4}$/.test(season) ? Math.floor(parseInt(season, 10) / 10) * 10 + 's' : '';
+}
+export function archiveProse(p) {
+  const card = ALL_BY_ID[p.id] || p; // 已有存档可能还带旧的首末站推断文字：显示当前资料，不写回。
+  const era = card.edition || {};
+  if (era.estimated) return { bio: estimatedArchiveIntro(era.kind, EDITION_HISTORY[card.id]), tagline: era.tagline || '', intro: '', highlights: [] };
+  return { bio: card.blurb || '', tagline: era.tagline || '', intro: era.intro && era.intro !== card.blurb ? era.intro : '', highlights: era.highlights || [] };
 }
 
 export function archiveEditionLabel(p) {

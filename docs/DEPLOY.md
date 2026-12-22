@@ -11,18 +11,18 @@
 ```bash
 npm run release:sync   # 开工 / 发布前先查：远端有新提交就取下来，本地未提交时不动
 npm run check:release  # 只读：本地 HEAD、GitHub main、上次基线、待发布文件
-npm run release        # 核对基线 → npm test → npm run build → 发布 GitHub main → 上传预览+生产 → 校验线上
+npm run release        # 核对基线 → 测试和构建 → 上传并全量验证预览 → 更新 GitHub main → 上传并全量验证生产
 ```
 
 `npm run release` 的顺序和护栏：
 
 1. 读取 GitHub `main` 最新提交，与本地 `HEAD` 的文件树比较。远端前进了就停止并提示先 `release:sync`；本地与远端都有改动也停止，**绝不覆盖别人的提交**。
 2. 工作区必须干净；先跑完整 `npm test`、再 `npm run build`。测试期间远端若变化，本次不上传。
-3. 只把差异文件传到 GitHub（Git Data API），新 tree 必须和刚测过的本地 tree 相同，再非强制更新 `main`。
-4. `wrangler pages deploy` 上传同一次构建：先预览分支 `preview`，再生产分支 `main`；`--commit-hash` 用真实 GitHub SHA，不用 dirty 标记。
-5. 从生产 / 预览两个正式入口和两个本次部署地址抓取 `index.html`、`version.js` 及本次改动的运行时资源，逐个核对 SHA-256。全部一致才算成功。
+3. 从同一份 `dist/` 递归生成完整清单：HTML、包括动态引入在内的 JS、所有 CSS、字体、图片等资源；不依赖刚同步过的 Git diff。Pages 的 `_headers` 等控制文件不作为可下载资源，只参与本地构建指纹。
+4. 先上传 `preview`，在本次不可变部署地址及预览别名逐个核验所有文件的 SHA-256，同时复核已删除路径。两处任一文件错误、别名滞后或本地内容期间改变，即停止，**不会调用生产上传**。
+5. 预览过关后再次检查 GitHub main，然后才非强制发布 GitHub main、上传同一构建到 `main`，并校验生产部署地址及生产别名。生产上传后的验证若失败会报错，不代表自动回滚。
 
-只发一端时才用 `npm run deploy:prod` 或 `npm run deploy:preview`（仍会走测试、构建和 GitHub 发布）。默认 `npm run release` / `npm run deploy` 两端一起更新。
+`npm run deploy:preview` 只发布并验证预览，不动 GitHub main 或生产；`npm run deploy:prod` 不另传预览，但必须持有同一代码树和构建的预览凭据，并在生产上传前重新完整验证两处预览。可直接运行 `npm run release` 顺序完成两端。
 
 同步基线记在本机 `.git/ring-road-release.json`（不提交、跟这台机器走）。GitHub API 不通时工具会直接报错停下，不会悄悄拿旧版发布。`docs/DEPLOY.md` 和 `AGENTS.md` 是规矩；脚本是执行者。
 

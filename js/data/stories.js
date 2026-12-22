@@ -1,83 +1,54 @@
-// 赛季故事：在赛程之间冒出来的小事件。文案要像这个联盟里发生的事，
-// 不做纯数值弹窗——每个选择都给一个看得见的小后果。
+// 赛季支线的台词和奖励。资格、实际到账数和防重领凭据由 season-stories 判定。
 export const STORIES = [
   {
-    id: 'owner',
-    tag: '老板',
-    title: '老板想见你',
-    body: '老板在训练馆门口等你。他说今年投入不小，想看到点回报，但也可以再给你一点空间。',
+    id: 'owner', tag: '老板', title: '老板来了训练馆',
+    body: ({ hurt }) => `老板看了伤情单：${hurt.cn}还要休息 ${hurt.injury} 场。“补阵容还是借我的医疗组？你开口。”`,
     options: [
-      { label: '再要点空间', sub: '工资帽 +$3.0M', effect: { cap: 3 }, reply: '老板批了。别让他后悔。' },
-      { label: '借医疗组', sub: '伤停最多的人 -2 场', effect: { heal: 2 }, reply: '医疗组今晚加班。' },
+      { label: '要本季预算', cap: 3 },
+      { label: '借医疗组', heal: 2 },
     ],
   },
   {
-    id: 'media',
-    tag: '媒体',
-    title: '早报看衰你们',
-    body: '本地早报把你们排在季后赛门外，还说这套阵容“只有名字好听”。训练馆里的空气不太对。',
+    id: 'media', tag: '媒体', title: '输了球，记者还没走',
+    body: ({ last }) => `采访区的屏幕还停在 ${last.us} 比 ${last.them}。记者问：“下一堂训练课准备练什么？”`,
     options: [
-      { label: '加练防守', sub: '防守训练 +1', effect: { train: { def: 1 } }, reply: '没人说话，但防守轮转快了一拍。' },
-      { label: '关起门聊', sub: '默契训练 +1', effect: { train: { chem: 1 } }, reply: '会开完了，至少大家愿意互相看一眼。' },
+      { label: '练防守轮转', train: 'def' },
+      { label: '合练一堂', train: 'chem' },
     ],
   },
   {
-    id: 'locker',
-    tag: '更衣室',
-    title: '更衣室里有火气',
-    body: '输球之后，两个老将为了一次换防吵了起来。有人摔了毛巾，没人去捡。',
+    id: 'locker', tag: '更衣室', title: '更衣室的灯还亮着',
+    body: ({ last }) => `上一场 ${last.us} 比 ${last.them} 输了。队长留下来等你：把大家叫回来聊聊，还是先让身体缓一缓？`,
     options: [
-      { label: '老将谈话', sub: '默契训练 +1', effect: { train: { chem: 1 } }, reply: '第二天训练，两个人开始互相喊话了。' },
-      { label: '放一天假', sub: '伤停最多的人 -1 场', effect: { heal: 1 }, reply: '休息有时比加练管用。' },
+      { label: '围成一圈聊聊', train: 'chem' },
+      { label: '复盘防守轮转', train: 'def' },
+      { label: '给伤员安排康复', heal: 1 },
     ],
   },
   {
-    id: 'rookie',
-    tag: '新秀',
-    title: '新秀留下来加练',
-    body: '球馆的灯已经关了一半，那个新秀还在练底角三分。投篮教练问你要不要给他开小灶。',
+    id: 'rookie', tag: '新秀', title: '最后一盏训练灯',
+    body: ({ rookie }) => `散场后，${rookie.cn}还没收拾球鞋。这是他的新秀赛季：明早安排全队陪他练什么？`,
     options: [
-      { label: '练进攻', sub: '进攻训练 +1', effect: { train: { off: 1 } }, reply: '他投到球馆管理员来赶人。' },
-      { label: '练体能', sub: '体能训练 +1', effect: { train: { phys: 1 } }, reply: '年轻人第二天还能跑，你有点羡慕。' },
+      { label: '练进攻跑位', train: 'off' },
+      { label: '练折返跑', train: 'phys' },
     ],
   },
   {
-    id: 'fans',
-    tag: '球迷',
-    title: '球迷开放日',
-    body: '球队开放训练，来了两百多个球迷。有人举着牌子，上面写着“今年别让我们等到四月”。',
+    id: 'fans', tag: '球迷', title: '球迷开放日',
+    body: ({ last }) => last?.win
+      ? `上一场 ${last.us} 比 ${last.them} 赢了。开放日的第一位球迷拿着那张记分单，请队员们签名。`
+      : '训练馆打开边门。球迷们等着看一堂公开课，你来定今天的安排。',
     options: [
-      { label: '办一场活动', sub: '工资帽 +$2.0M', effect: { cap: 2 }, reply: '门票和周边卖得不错，老板心情很好。' },
-      { label: '加练默契', sub: '默契训练 +1', effect: { train: { chem: 1 } }, reply: '球迷看了两个小时战术跑位，居然没走。' },
+      { label: '办一场球迷活动', cap: 2 },
+      { label: '公开合练', train: 'chem' },
     ],
   },
   {
-    id: 'rival',
-    tag: '宿敌',
-    title: '宿敌放话',
-    body: '下一场的对手在采访里点了你们的名，说“他们打不了硬仗”。记者把这句话转给了你。',
+    id: 'rival', tag: '宿敌', title: '又要碰这支队',
+    body: ({ rival }) => `下一场对${rival.name}。以前打过 ${rival.w} 胜 ${rival.l} 负，队员们一看赛程就知道该准备什么了。`,
     options: [
-      { label: '加练防守', sub: '防守训练 +1', effect: { train: { def: 1 } }, reply: '训练里没人再漏底角。' },
-      { label: '不回应', sub: '工资帽 +$1.5M', effect: { cap: 1.5 }, reply: '你把报纸折起来，放进抽屉。' },
+      { label: '拆对手的进攻录像', train: 'def' },
+      { label: '办赛前球迷场', cap: 1.5 },
     ],
   },
 ];
-
-export const STORY_BY_ID = Object.fromEntries(STORIES.map((s) => [s.id, s]));
-
-/** 把故事选择的效果落到存档上；效果都要能在界面上看见 */
-export function applyStoryEffect(run, effect) {
-  if (!run || !effect) return;
-  if (effect.cap) run.cap = Math.round((run.cap + effect.cap) * 10) / 10;
-  if (effect.heal) {
-    const hurt = (run.roster || [])
-      .filter((p) => (p.injury || 0) > 0)
-      .sort((a, b) => (b.injury || 0) - (a.injury || 0))[0];
-    if (hurt) hurt.injury = Math.max(0, (hurt.injury || 0) - effect.heal);
-  }
-  if (effect.train && run.training) {
-    for (const [k, v] of Object.entries(effect.train)) {
-      run.training[k] = Math.min(3, (run.training[k] || 0) + v);
-    }
-  }
-}

@@ -1,3 +1,4 @@
+import { SAVE_KEY } from '../js/state.js';
 import assert from 'node:assert/strict';
 import * as screen from '../js/screens/season.js';
 import { POOL } from '../js/data/players.js';
@@ -13,7 +14,7 @@ globalThis.localStorage = {
   setItem(k, v) {
     if (rejectWrite) throw new Error('存储已满');
     store.set(k, v);
-    if (k === 'r2r.save') writes.push(JSON.parse(v).slots[0].run.season.idx);
+    if (k === SAVE_KEY) writes.push(JSON.parse(v).slots[0].run.season.idx);
   },
 };
 

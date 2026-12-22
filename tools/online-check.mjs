@@ -1,3 +1,4 @@
+import { SAVE_KEY } from '../js/state.js';
 // 真实客户端、签名和 Pages handler，存储只在内存里。禁止发外部请求。
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
@@ -99,7 +100,7 @@ const repeated = await submitDaily({ period:'daily', key, name: '小麦的' + sa
   team: saved.team.abbr || '', manager:'小麦', score:880, seasons:1, wins:8, losses:2 });
 assert.ok(repeated.ok && repeated.dup, '同一成绩重试不占次数');
 const setItem = localStorage.setItem;
-localStorage.setItem = (k,v) => { if (k === 'r2r.save') throw Error('full'); setItem(k,v); };
+localStorage.setItem = (k,v) => { if (k === SAVE_KEY) throw Error('full'); setItem(k,v); };
 assert.equal(startDaily({ ...saved, period: { type:'daily', key:'2026-12-18' } }), false);
 localStorage.setItem = setItem;
 assert.equal(dailyStatus('2026-12-18').remaining, 3, '存档失败退回次数');

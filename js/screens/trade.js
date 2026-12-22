@@ -16,14 +16,15 @@ import {
 } from '../sim/market.js';
 import {
   buildOffers, offerPlayers, offerPicks, applyRumorDiscount, evaluateTrade, executeTrade, tradeLineupPreview,
-  ensureLeagueRosters, ownedPicks, marketTeam,
+  ensureLeagueRosters, ownedPicks, marketTeam, incomingTradePrice,
 } from '../sim/trade-market.js';
 import { recommendTrades } from '../sim/trade-assistant.js';
 import { removeFromTradeRosters } from '../sim/player-ownership.js';
 import { pickLabel } from '../sim/draft-assets.js';
-import { renderTradePickInfo, tradePickStandings } from '../ui/trade-pick-card.js';
-import { isRankedRun } from '../data/challenges.js';
-import { DYNASTY_MAX_SEASONS, maybeRetireJersey, updateOffseasonExpiring } from '../dynasty.js';
+import { renderTradePickInfo } from '../ui/trade-pick-card.js';
+import { publicPickMarket } from '../sim/public-pick-market.js';
+import { isRankedRun, withinSigningRating } from '../data/challenges.js';
+import { DYNASTY_MAX_SEASONS, isActive, maybeRetireJersey, updateOffseasonExpiring } from '../dynasty.js';
 import { rememberTeamDeparture, restoreTeamCareer } from '../sim/team-career.js';
 import { tradeQuoteBar } from '../ui/trade-quote-bar.js';
 import { tradeDraft, selectTradeTeam, toggleTradeSide, clearTradeDraft, summarizeTradeSide } from '../ui/trade-workspace-state.js';
@@ -268,7 +269,7 @@ function lineupPreviewPanel(preview, picksOnly) {
   return panel;
 }
 
-export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
+export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {}) {
   const teams = seasonTeams(run);
   const state = tradeDraft(run, teams[0]?.id || '');
   let teamNote = '';
@@ -446,7 +447,7 @@ export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
     state.inIds = state.inIds.filter((id) => (rosters[state.teamId] || []).some((p) => p.id === id));
     const myPicks = ownedPicks(run, 'me');
     const theirPicks = ownedPicks(run, state.teamId);
-    const pickStandings = tradePickStandings(run);
+    const pickMarket = publicPickMarket(run);
     state.outPickIds = state.outPickIds.filter((id) => myPicks.some((p) => p.id === id));
     state.inPickIds = state.inPickIds.filter((id) => theirPicks.some((p) => p.id === id));
     const focused = document.activeElement;
@@ -515,11 +516,11 @@ export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
         run,
         kind: 'out', selected: state.outIds.includes(p.id), locked: !!p.locked,
         onClick: () => { if (p.locked) { toast('锁定球员不能送出，先去阵容页解锁', 'bad'); return; } toggle(state.outIds, p.id, 3, '送出球员'); clearAi(); draw(); },
-      })), myPicks.map((pick) => pickRow(run, pick, 'out', pickStandings, state.outPickIds.includes(pick.id), () => {
+      })), myPicks.map((pick) => pickRow(run, pick, 'out', pickMarket, state.outPickIds.includes(pick.id), () => {
         toggle(state.outPickIds, pick.id, 3, '送出选秀签'); clearAi(); draw();
       })));
     const needs = lineupAssessment(run).needs;
-    const incoming = (rosters[state.teamId] || []).slice().sort((a, b) => {
+    const incoming = (rosters[state.teamId] || []).filter(p => withinSigningRating(run, p)).sort((a, b) => {
       const na = needs.some((x) => positionsOf(a).includes(x)) ? 0 : 1;
       const nb = needs.some((x) => positionsOf(b).includes(x)) ? 0 : 1;
       return na - nb || (b.overall ?? overallOf(b.r)) - (a.overall ?? overallOf(a.r));
@@ -530,9 +531,9 @@ export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
     }, (id) => { const p = theirPicks.find((x) => x.id === id); return p ? pickLabel(run, p) : null; });
     const inSide = sideBox('我想换来', inSummary, 'in',
       incoming.map((p) => assetRow(p, {
-        kind: 'in', selected: state.inIds.includes(p.id), need: needs.some((x) => positionsOf(p).includes(x)), needs,
+        run, kind: 'in', selected: state.inIds.includes(p.id), need: needs.some((x) => positionsOf(p).includes(x)), needs,
         onClick: () => { toggle(state.inIds, p.id, 3, '换入球员'); clearAi(); draw(); },
-      })), theirPicks.map((pick) => pickRow(run, pick, 'in', pickStandings, state.inPickIds.includes(pick.id), () => {
+      })), theirPicks.map((pick) => pickRow(run, pick, 'in', pickMarket, state.inPickIds.includes(pick.id), () => {
         toggle(state.inPickIds, pick.id, 3, '换入选秀签'); clearAi(); draw();
       })));
     const syncSides = () => {
@@ -596,7 +597,9 @@ export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
       submit.onclick = () => reviewTrade(run, proposal, onChange);
       evBox.append(submit);
     }
-    wrap.append(evBox, tradeQuoteBar(proposal, ev, evBox));
+    wrap.append(evBox);
+    const quote = tradeQuoteBar(proposal, ev, evBox);
+    if (quoteDock) quoteDock.replaceChildren(quote); else wrap.append(quote);
     if (focusKey) {
       const replacement = [...wrap.querySelectorAll('[data-trade-focus]')].find((el) => el.dataset.tradeFocus === focusKey);
       replacement?.focus({ preventScroll: true });
@@ -621,6 +624,12 @@ function sideBox(title, sub, kind, players, picks) {
   return { head, caret, body };
 }
 
+function tradeContractLabel(run, p, kind) {
+  const salary = kind === 'in' ? incomingTradePrice(run, p) : p.price ?? p.salary ?? 0;
+  const term = p.realRookie && Number.isInteger(p.contract) ? ` · 剩 ${p.contract} 年` : '';
+  return `$${money(salary)}M${term}`;
+}
+
 function assetRow(p, { run, kind, selected, locked = false, need = false, needs = [], onClick }) {
   const box = el('button.tr-asset' + (selected ? '.is-on' : '') + (locked ? '.is-locked' : '') + (need ? '.is-need' : ''));
   box.type = 'button';
@@ -630,10 +639,10 @@ function assetRow(p, { run, kind, selected, locked = false, need = false, needs 
   box.setAttribute('aria-pressed', String(selected));
   const age = ageOf(p);
   box.append(el('span.tr-pos', { text: posLabel(p) }));
-  box.append(playerFace(p, { cls: 'tr-face', num: false, run }));
+  box.append(playerFace(p, { cls: 'tr-face', num: false, run: kind === 'out' ? run : undefined }));
   const body = el('span.tr-asset-main');
   body.append(el('b', { text: playerName(p) }));
-  body.append(el('small', { text: `综合 ${ovrOf(p)} · ${age} 岁 · $${money(kind === 'out' ? (p.price ?? p.salary ?? 0) : (p.salary ?? 0))}M` }));
+  body.append(el('small', { text: `综合 ${ovrOf(p)} · ${age} 岁 · ${tradeContractLabel(run, p, kind)}` }));
   const tags = el('span.tr-asset-tags');
   tags.append(el('em', { text: growthLabel(age) }));
   if (need) tags.append(el('i', { text: `补强 ${needLabel(recommendedSlot(p, needs))}` }));
@@ -645,14 +654,14 @@ function assetRow(p, { run, kind, selected, locked = false, need = false, needs 
   return box;
 }
 
-function pickRow(run, pick, kind, standings, selected, onClick) {
+function pickRow(run, pick, kind, market, selected, onClick) {
   const b = el('button.tr-pick' + (selected ? '.is-on' : ''));
   b.type = 'button';
   b.dataset.id = pick.id;
   b.dataset.kind = kind;
   b.dataset.tradeFocus = `pick:${kind}:${pick.id}`;
   b.setAttribute('aria-pressed', String(selected));
-  b.append(el('i'), renderTradePickInfo(run, pick, standings), el('em', { text: pickTradeValue(pick).toFixed(2) }));
+  b.append(el('i'), renderTradePickInfo(run, pick, market), el('em', { text: pickTradeValue(pick, market).toFixed(2) }));
   b.onclick = onClick;
   return b;
 }
@@ -662,6 +671,8 @@ export function tradeCard(run, o) {
   const ins = offerPlayers(run, o, 'get');
   const outPicks = offerPicks(run, o, 'give');
   const inPicks = offerPicks(run, o, 'get');
+  if (ins.some(p => !withinSigningRating(run, p)) || outPicks.length !== (o.givePickIds || []).length
+    || inPicks.length !== (o.getPickIds || []).length) return { card: null, btn: null };
   if (!outs.length && !outPicks.length || !ins.length && !inPicks.length) return { card: null, btn: null };
   const card = el('article.offer');
   card.style.setProperty('--from', o.fromColor || 'var(--amber)');
@@ -675,7 +686,7 @@ export function tradeCard(run, o) {
   for (const p of outs) left.append(playerMini(p, '送出', 'out', run));
   for (const p of outPicks) left.append(pickMini(run, p, '送出', 'out'));
   const right = el('div.of-bundle.in');
-  for (const p of ins) right.append(playerMini(p, '换入', 'in'));
+  for (const p of ins) right.append(playerMini(p, '换入', 'in', run));
   for (const p of inPicks) right.append(pickMini(run, p, '换入', 'in'));
   card.append(el('div.of-swap', {}, [left, el('div.of-arrow', { text: '⇄' }), right]));
   const d = tradeDiscount(run) || o.discount || 0;
@@ -693,13 +704,12 @@ export function tradeCard(run, o) {
 }
 
 function playerMini(p, label, kind, run) {
-  const salary = p.price ?? p.salary;
   const age = ageOf(p);
   const box = el('div.pmini.' + kind);
   box.append(el('span.pm-label', { text: label + ' · ' + posLabel(p) }));
-  box.append(playerFace(p, { cls: 'swap-face', num: false, run }));
+  box.append(playerFace(p, { cls: 'swap-face', num: false, run: kind === 'out' ? run : undefined }));
   box.append(el('b', { text: playerName(p) }));
-  box.append(el('span.pm-meta', { text: `综合 ${ovrOf(p)} · ${age} 岁 · $${money(salary ?? 0)}M` }));
+  box.append(el('span.pm-meta', { text: `综合 ${ovrOf(p)} · ${age} 岁 · ${tradeContractLabel(run, p, kind)}` }));
   box.append(el('span.pm-growth' + (age >= 30 ? '.old' : ''), { text: growthLabel(age) }));
   return box;
 }
@@ -707,19 +717,26 @@ function playerMini(p, label, kind, run) {
 function pickMini(run, pick, label, kind) {
   const box = el('div.pmini.pickmini.' + kind);
   box.append(el('span.pm-label', { text: label + ' · 选秀签' }), el('b', { text: pickLabel(run, pick) }));
-  box.append(el('span.pm-meta', { text: `交易估值 ${pickTradeValue(pick).toFixed(2)}` }));
+  box.append(el('span.pm-meta', { text: `交易估值 ${pickTradeValue(pick, publicPickMarket(run)).toFixed(2)}` }));
   return box;
 }
 
+function buyoutEligible(run, p, locked) {
+  const person = personIdOf(p);
+  // 登场/退场是每张时期卡的窗口；退休、真人签约权与队内重名仍按本人判断。
+  return isActive(run, p) && withinSigningRating(run, p) && !rookieRightsOf(run, p) && !locked.has(person)
+    && !(run.retiredIds || []).includes(person) && !run.roster.some(x => personIdOf(x) === person)
+    && (p.salary ?? 0) <= run.cap + 8;
+}
+
+export function buyoutCandidates(run) {
+  const locked = lockedRealRookiePersons(run);
+  return shuffleBy(rngBuyout(run), ALL_PLAYERS.filter(p => buyoutEligible(run, p, locked))).slice(0, 2);
+}
+
 function buyoutSection(run, onChange) {
-  const r = rngBuyout(run);
-  const debut = run.league?.debut || {};
   const season = run.seasonNo || 1;
-  const pool = ALL_PLAYERS.filter((p) => !rookieRightsOf(run, p) && !lockedRealRookiePersons(run).has(personIdOf(p)) && !(run.retiredIds || []).includes(p.id) && !(run.retiredIds || []).includes(personIdOf(p))
-    && (debut[personIdOf(p)] ?? 1) <= season
-    && !run.roster.some((x) => personIdOf(x) === personIdOf(p))
-    && (p.salary ?? 0) <= run.cap + 8);
-  const picks = shuffleBy(r, pool).slice(0, 2);
+  const picks = buyoutCandidates(run);
   const sec = el('section.tr-buyout');
   sec.append(sectionTitle('买断市场', '被裁掉的即战力老将与年轻面孔都能看年龄。签一个替换队里最弱且未锁定的人，同样占 1 次交易额度。'));
   const row = el('div.buyout-row');
@@ -741,7 +758,8 @@ function buyoutSection(run, onChange) {
     const btn = el('button.btn.btn-outline.btn-sm', { text: tradeLimitReached(run) ? '额度已用完' : bad ? '空间不足' : '签下' });
     btn.disabled = bad || tradeLimitReached(run);
     btn.onclick = () => {
-      if (!weakest) return;
+      if (tradeLimitReached(run) || (run.seasonNo || 1) !== season || !run.roster.includes(weakest)
+        || weakest.locked || run.cap - delta < 0 || !buyoutEligible(run, p, lockedRealRookiePersons(run))) return;
       const incoming = restoreTeamCareer(run, {
         ...p, r: { ...p.r }, price: p.salary, bought: true,
         age, contract: age >= 30 ? 2 : 3, teamSeasons: 0, teamPts: 0, teamTitles: 0,

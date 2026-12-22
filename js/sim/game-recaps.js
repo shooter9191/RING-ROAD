@@ -1,5 +1,8 @@
 // 展示层快照，与手动社媒动态分开计数。只读结算时已有的数据。
+import { buzzerEvidence } from './score-evidence.js';
 import { gameNews } from './news.js';
+import { findTeam } from '../data/teams.js';
+import { finalAttemptSnapshot } from './final-attempt.js';
 import { archiveJerseyGames } from './jersey-keepsake.js';
 
 const LIMIT = 20;
@@ -52,9 +55,7 @@ function lastShot(game, entry) {
   if (!name) return null;
   const points = shot.kind === 'make' && (shot.pts === 2 || shot.pts === 3) ? shot.pts : null;
   const scored = shot.score?.us === entry.us && shot.score?.them === entry.them;
-  const other = shot.side === 'us' ? 'them' : 'us';
-  const decisive = points && scored && !shot.andOne && finite(shot.clock) && shot.clock >= 0 && shot.clock <= 3
-    && finite(shot.q) && shot.q >= 4 && entry[shot.side] > entry[other] && entry[shot.side] - points <= entry[other];
+  const decisive = !!buzzerEvidence(game, entry)?.decisive;
   const text = points ? `${name} 命中 ${points} 分球${scored ? `，比分 ${entry.us}-${entry.them}` : ''}`
     : shot.kind === 'miss' ? `${name} 最后一次运动战出手未中` : '';
   return { name, decisive, text, q: shot.q, clock: shot.clock };
@@ -98,6 +99,7 @@ export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger
   const quarters = Array.isArray(entry.quarters) && entry.quarters.every((q) => finite(q?.us) && finite(q?.them))
     ? entry.quarters.map(({ us, them }) => ({ us, them })) : [];
   const shot = lastShot(game, entry);
+  const finalAttempt = finalAttemptSnapshot(game, run, findTeam(entry.oppId));
   const best = bestPlayer(players);
   const scoring = [...players.us, ...players.them].filter((p) => p.name && p.pts >= 50).sort((a, b) => b.pts - a.pts)[0];
   const top = best ? { cn: best.name, pts: best.pts, reb: best.reb, ast: best.ast } : entry.top;
@@ -109,7 +111,9 @@ export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger
   const item = {
     id, seasonNo: entry.seasonNo ?? run.seasonNo, playoff: !!entry.playoff, oppName: entry.oppName || '对手',
     us: entry.us, them: entry.them, win: !!entry.win, title: news.lead,
+    ...(entry.deficitSource === 'possessions' ? {maxUsDeficit:entry.deficit} : {}),
     quarters, players, moments: notableMoments(game, shot),
+    ...(finalAttempt ? { finalAttempt } : {}),
     ...(entry.playoff && series ? { series: { ...series } } : {}),
     planImpact: planImpact ? structuredClone(planImpact) : null,
     tacticLedger: tacticLedger ? structuredClone(tacticLedger) : null,
@@ -165,7 +169,9 @@ export function playoffSeriesSummaries(records) {
         margin += quarter.us - quarter.them;
         deficit = Math.max(deficit,-margin);
       }
-      if (deficit >= 8 && (!comeback || deficit > comeback.deficit)) comeback = { gameNo:index+1, deficit };
+      if (Number.isInteger(game.maxUsDeficit)) deficit = game.maxUsDeficit;
+      if (deficit >= 8 && (!comeback || deficit > comeback.deficit)) comeback = { gameNo:index+1, deficit,
+        ...(Number.isInteger(game.maxUsDeficit) ? {source:'possessions'} : {}) };
     });
     return { finale, games, mvp:seriesMvp(games), comeback };
   });

@@ -1,6 +1,10 @@
 // 存档与流程：盲选、阵容、赛程、交易、季后赛，全部塞进一个可 JSON 化的对象。
 // 随机数一律走 seeded rng，读档后重开会得到一样的牌。
 
+import { openDirectory, DamagedSaveBody, damagedOriginals, bodiesUnchanged, hasInlineBodies, updateBody, writeEnvelope, clearEnvelope } from './save-body-store.js';
+import { CURRENT_SAVE_KEY, LEGACY_SAVE_KEY, legacyArchive, overlayDirectory } from './save-legacy-bridge.js';
+export { LEGACY_SAVE_KEY };
+import { captureSigning } from './sim/signing-receipts.js';
 import { rng, shuffle, clamp, randInt, pick } from './ui/dom.js';
 import { POS_ORDER, scoutLine, identityClue, teamProfile, overallOf, fitFactor, positionsOf } from './sim/ratings.js';
 import { LEGEND_TEAMS, CITIES, NICKNAMES, PALETTES } from './data/league.js';
@@ -17,7 +21,7 @@ import { entryAgeOf, repairInitialContracts, repairVeteranAges } from './sim/mar
 export const CAP = 140;
 export const ROSTER_SIZE = 8;
 export const MIN_PRICE = 4;
-export const SAVE_KEY = 'r2r.save';
+export const SAVE_KEY = CURRENT_SAVE_KEY;
 export const RECORD_KEY = 'r2r.records';
 export const SAVE_SLOT_LIMIT = 6;
 export const SAVE_SLOT_IDS = Array.from({ length: SAVE_SLOT_LIMIT }, (_, i) => `s${i + 1}`);
@@ -230,6 +234,7 @@ export function pickCard(run, pool, i) {
   if (!card) return { ok: false, msg: '没有这张牌' };
   const p = pool.find((x) => x.id === card.pid);
   if (!p) return { ok: false, msg: '球员不存在' };
+  if (!filterPool(run, [p]).length) return { ok: false, msg: '本局赛制不允许选择这名球员' };
   if (run.roster.some((x) => personIdOf(x) === personIdOf(p))) {
     return { ok: false, msg: '同一个球员只能保留一个时期版本' };
   }
@@ -257,6 +262,7 @@ export function pickCard(run, pool, i) {
     peakOvr: Math.round((p.overall || overallOf(p.r)) * 10) / 10,
     locked: false,
   });
+  if (run.mode !== 'free') card.receipt = captureSigning(card, p, idx + 1, run.cap);
   run.draft.used.push(card);
   run.draft.hand = [];
   run.draft.idx = idx + 1;
@@ -397,7 +403,7 @@ export function finalizeRegular(run) {
 
 /* ------------------------------------------------------------------ 存档 */
 
-// 同一份存档键存放多槽信封；旧单档 v1 在首次读取时就地迁入 s1。
+// v1 单档读入 s1；v2 小库保留单键，大多槽保存在 v3 目录和独立正文里。
 function validRun(s) {
   return !!s && s.v === 1 && Array.isArray(s.roster) && typeof s.seed === 'number'
     && Number.isFinite(s.seed) && !!s.team && !!s.season && !!s.lineup;
@@ -447,13 +453,63 @@ function observed(data, raw) {
   Object.defineProperty(data, '__observedRaw', { value: raw, enumerable: false });
   return data;
 }
-function stillCurrent(data) { return localStorage.getItem(SAVE_KEY) === data.__observedRaw; }
+const bridges=new WeakMap(),legacyRecoveries=new WeakMap();
+function stillCurrent(data) {
+  return bodiesUnchanged(localStorage,data) && localStorage.getItem(SAVE_KEY)===data.__observedRaw && (!bridges.has(data)||bridges.get(data).source.unchanged());
+}
+function legacyRevision(b,id){
+  try{return b.source.slots.get(id)?.read()?.run?.saveRevision??null;}
+  catch(e){if(e instanceof DamagedSaveBody)return '!damaged';throw e;}
+}
+function writeSaves(data,baseline=data,compactOnly=false) {
+  const b=bridges.get(baseline);let meta={};
+  if(b){
+    const ids=new Set(data.slots.map(e=>e.id)),hidden=new Set(b.hidden);
+    for(const id of b.source.slots.keys())if(!ids.has(id))hidden.add(id);
+    for(const id of ids)hidden.delete(id);
+    const heads={...b.heads};
+    // 记下被新版接手时旧槽的修订号，不从旧标签窃取或覆盖它的正文。
+    for(const e of data.slots)if(!Object.hasOwn(heads,e.id)&&(!b.inherited.has(e.id)||e!==b.inherited.get(e.id)))heads[e.id]=legacyRevision(b,e.id);
+    meta={legacyHidden:[...hidden],legacyHeads:heads};
+  }
+  writeEnvelope(localStorage,SAVE_KEY,data,baseline,stillCurrent,newSaveToken,compactOnly,meta);
+}
+function normalizeStoredRun(run, id, updatedAt) {
+  if (!validRun(run)) throw new Error('Invalid slot data');
+  run.slotId = id;
+  stampLegacy({ id, updatedAt, run });
+  repairVeteranAges(run);
+  return run;
+}
 // localStorage 不提供原子 CAS；在写入前再检查原值，尽量缩小跨标签同时写入的窗口。
-function readSaves({ strict = false } = {}) {
+function readSaves({ strict = false, lazy = false, rescue = false } = {}) {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
+    let source;
+    try{source=legacyArchive(localStorage,{ids:SAVE_SLOT_IDS,strict,valid:validRun,normalize:normalizeStoredRun,repairSingle:r=>{repairInitialContracts(r);repairVeteranAges(r);}});}
+    catch(err){
+      if(!(err instanceof DamagedSaveBody))throw err; // 浏览器拒绝访问不等于槽位损坏
+      const old=localStorage.getItem(LEGACY_SAVE_KEY);
+      source={broken:true,slots:new Map(),unchanged:()=>localStorage.getItem(LEGACY_SAVE_KEY)===old};
+    }
+    const head=raw==null?null:JSON.parse(raw);
+    if(!source && (head?.slots?.some(e=>e?.inherited)||head?.legacyHeads)){
+      source={absent:true,slots:new Map(),unchanged:()=>localStorage.getItem(LEGACY_SAVE_KEY)==null};
+    }
+    if(source){
+      if(source.broken&&strict&&!lazy&&!rescue)throw new DamagedSaveBody('旧目录损坏');
+      if(head&&(!(head.v===2||head.v===3)||!Array.isArray(head.slots)))throw Error('新版目录损坏');
+      const merged=overlayDirectory(head,source,SAVE_SLOT_IDS);
+      const combined=openDirectory(localStorage,SAVE_KEY,merged,{ids:SAVE_SLOT_IDS,strict,lazy,rescue,normalize:normalizeStoredRun,inherit:id=>source.slots.get(id)?.read()});
+      const inheritedIds=new Set(merged.slots.filter(e=>e?.inherited===true).map(e=>e.id));
+      bridges.set(combined,{source,hidden:merged.hidden,heads:merged.heads,inherited:new Map(combined.slots.filter(e=>inheritedIds.has(e.id)).map(e=>[e.id,e]))});
+      return observed(combined,raw);
+    }
     if (raw === null || raw === undefined) return observed(emptySaves(), raw);
-    const data = JSON.parse(raw);
+    const data = head;
+    if (data?.v === 3 || rescue && data?.v===2) return observed(openDirectory(localStorage, SAVE_KEY, data, {
+      ids: SAVE_SLOT_IDS, strict, lazy, rescue, normalize: normalizeStoredRun,
+    }), raw);
     if (data?.v === 2 && Array.isArray(data.slots)) {
       const kept = [];
       for (const e of data.slots) {
@@ -461,9 +517,7 @@ function readSaves({ strict = false } = {}) {
           if (strict) throw new Error('Invalid slot data');
           continue;
         }
-        e.run.slotId = e.id;
-        stampLegacy(e);
-        repairVeteranAges(e.run); // 旧版年轻暮年卡就地修正，幂等
+        normalizeStoredRun(e.run, e.id, e.updatedAt);
         e.updatedAt = Number.isFinite(e.updatedAt) ? e.updatedAt : 0;
         kept.push(e);
       }
@@ -520,13 +574,22 @@ export function listSaveSlots({ strict = false } = {}) {
 export function saveState(run, { activate = true, notify = true } = {}) {
   if (!validRun(run)) return false;
   try {
-    const data = readSaves({ strict: true });
+    const data = readSaves({ strict: true, lazy: true });
     const reserved = reservations.get(run);
     const id = reserved?.id || (SAVE_SLOT_IDS.includes(run.slotId) ? run.slotId
       : SAVE_SLOT_IDS.find((x) => !data.slots.some((e) => e.id === x)));
     if (!id) return failSave(run, 'full', activate, notify);
     const at = data.slots.findIndex((e) => e.id === id);
-    const current = data.slots[at]?.run;
+    const previous = data.slots[at];
+    const current = previous?.run;
+    const b=bridges.get(data);
+    if(b?.source.broken&&!previous&&!reserved)return failSave(run,'storage',activate,notify);
+    const fork=legacyRecoveries.get(run);
+    if(fork){
+      if(!reserved||!b||b.source.slots.get(fork.id)?.read()?.run?.saveRevision!==fork.revision)return failSave(run,'conflict',activate,notify);
+      b.heads={...b.heads,[fork.id]:fork.revision};
+    }else if(!reserved && b?.source.slots.has(id) && !b.inherited.has(id) &&
+       legacyRevision(b,id)!==(b.heads[id]??null))return failSave(run,'conflict',activate,notify);
     const same = (a, b) => current?.saveInstanceId === a && current?.saveRevision === b;
     if (reserved) {
       // 新局确认覆盖与实际持久化之间，其他标签可能改动该槽。
@@ -537,13 +600,18 @@ export function saveState(run, { activate = true, notify = true } = {}) {
     const saveInstanceId = reserved || !run.saveInstanceId ? newSaveToken() : run.saveInstanceId;
     const saveRevision = newSaveToken();
     const entry = { id, updatedAt: Date.now(), run: { ...run, slotId: id, saveInstanceId, saveRevision } };
-    if (at >= 0) data.slots[at] = entry;
-    else data.slots.push(entry);
-    data.slots.sort((a, b) => SAVE_SLOT_IDS.indexOf(a.id) - SAVE_SLOT_IDS.indexOf(b.id));
-    if (activate || !data.activeId) data.activeId = id;
-    const encoded = JSON.stringify(data);
-    if (!stillCurrent(data)) return failSave(run, 'storage', activate, notify);
-    localStorage.setItem(SAVE_KEY, encoded);
+    const keepCursor = data.activeId && (!activate || data.activeId === id);
+    const savedBody = !reserved && keepCursor && updateBody(localStorage, SAVE_KEY, previous, entry, data, stillCurrent);
+    if (!savedBody) {
+      if (at >= 0) data.slots[at] = entry;
+      else data.slots.push(entry);
+      data.slots.sort((a, b) => SAVE_SLOT_IDS.indexOf(a.id) - SAVE_SLOT_IDS.indexOf(b.id));
+      if (activate || !data.activeId) data.activeId = id;
+      writeSaves(data);
+    } else if (hasInlineBodies(data)) {
+      // 本槽已经安全落盘。若还有大旧槽未搬，利用可用余量继续分槽，不改变刚保存的结果。
+      try { writeSaves(data, data, true); } catch { /* 下次再试 */ }
+    }
     // 只有成功写入后，才更新内存修订号；失败可以原样重试。
     Object.assign(run, { slotId: id, saveInstanceId, saveRevision });
     reservations.delete(run);
@@ -567,36 +635,57 @@ export function recoverSaveToEmptySlot(run) {
   return false;
 }
 
-/** 读取当前槽；v1 单档会先迁移到 v2 信封。 */
+// 两个版本真正改动同一槽时没有安全的自动合并。保留两份原件，只允许明确另存到空槽。
+export function legacySaveBranches() {
+  try{
+    const data=readSaves({strict:true,lazy:true}),b=bridges.get(data);if(!b)return [];
+    const rows=[];
+    for(const e of data.slots){
+      if(b.inherited.has(e.id))continue;
+      const legacy=b.source.slots.get(e.id)?.read()?.run;
+      if(legacy&&legacy.saveRevision!==(b.heads[e.id]??null))rows.push({id:e.id,revision:legacy.saveRevision,run:legacy});
+    }
+    return rows;
+  }catch{return [];}
+}
+export function recoverLegacyBranch(id,revision) {
+  const old=legacySaveBranches().find(e=>e.id===id&&e.revision===revision);if(!old)return false;
+  const run=old.run;legacyRecoveries.set(run,{id,revision});
+  try{return recoverSaveToEmptySlot(run);}finally{legacyRecoveries.delete(run);}
+}
+/** 读取当前槽；v1 单档先迁入 v2，v3 目录优先只读活动正文。 */
 export function loadState() {
   try {
     // 只读恢复完好槽；残损信封不能写回，避免把被过滤的记录覆盖。
-    const data = readSaves();
-    const entry = data.slots.find((e) => e.id === data.activeId) || data.slots[0];
-    if (!entry) return null;
-    entry.run.slotId = entry.id;
-    repairInitialContracts(entry.run);
-    repairVeteranAges(entry.run);
-    // 修复过的档随下一次显式存盘写回；只读不会抢其他标签的修订号。
-    return entry.run;
+    const data = readSaves({ lazy: true });
+    const active = data.slots.find(e => e.id === data.activeId);
+    for (const entry of [active, ...data.slots.filter(e => e !== active)]) {
+      if (!entry) continue;
+      try {
+        const run = entry.run; // 大多槽只读当前正文；损坏时尝试下一个完好槽，不写回
+        run.slotId = entry.id;
+        repairInitialContracts(run);
+        repairVeteranAges(run);
+        return run;
+      } catch { /* 保留残损槽，继续找可恢复的进度 */ }
+    }
+    return null;
   } catch (e) {
     return null;
   }
 }
 
 /** 切换当前槽并返回该档。 */
-export function activateSaveSlot(id) {
+export function activateSaveSlot(id, expectedRevision) {
   try {
-    const data = readSaves({ strict: true });
+    const data = readSaves({ strict: true, lazy: true });
     const entry = data.slots.find((e) => e.id === id);
-    if (!entry) return null;
+    if (!entry || expectedRevision!==undefined&&entry.run.saveRevision!==expectedRevision) return null;
     if (data.activeId !== id) {
       data.activeId = id;
       entry.updatedAt = Date.now();
       entry.run.slotId = id;
-      const encoded = JSON.stringify(data);
-      if (!stillCurrent(data)) return null;
-      localStorage.setItem(SAVE_KEY, encoded);
+      writeSaves(data);
     }
     repairInitialContracts(entry.run);
     return entry.run;
@@ -615,9 +704,7 @@ export function deleteSaveSlot(id, expectedRevision) {
     if (data.activeId === id) {
       data.activeId = [...data.slots].sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id || null;
     }
-    const encoded = JSON.stringify(data);
-    if (!stillCurrent(data)) return false;
-    localStorage.setItem(SAVE_KEY, encoded);
+    writeSaves(data);
     return true;
   } catch (e) {
     return false;
@@ -625,7 +712,7 @@ export function deleteSaveSlot(id, expectedRevision) {
 }
 
 export function clearSave() {
-  try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }
+  try { clearEnvelope(localStorage, SAVE_KEY, SAVE_SLOT_IDS);clearEnvelope(localStorage,LEGACY_SAVE_KEY,SAVE_SLOT_IDS);for(const key of recoveryOriginalFiles())localStorage.removeItem(key); } catch (e) { /* ignore */ }
 }
 
 /* ---------------------------------------------------------- 存档导出/导入 */
@@ -677,6 +764,74 @@ export function exportUnsavedRun(run) {
   return { format: SAVE_EXPORT_FORMAT, formatVersion: SAVE_EXPORT_FORMAT_VERSION,
     exportedAt: new Date().toISOString(), activeId: id, slots, kits,
     checksum: saveChecksum(id, slots, kits) };
+}
+const rescueTickets=new WeakMap(),rescuePrefix=SAVE_KEY+'.recovery.';
+export function recoveryOriginalFiles(){
+  const rows=[];
+  try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k?.startsWith(rescuePrefix))rows.push(k);}
+    return rows.sort().reverse();}catch{return [];}
+}
+export function readRecoveryOriginal(key){
+  if(!recoveryOriginalFiles().includes(key))return null;
+  try{return JSON.parse(localStorage.getItem(key));}catch{return null;}
+}
+function rescueSnapshot() {
+  const current=readSaves({strict:true,lazy:true,rescue:true}),healthy=[],damaged=[];
+  for(const e of current.slots){
+    try{const run=e.run;healthy.push({id:e.id,run,updatedAt:e.updatedAt});}
+    catch(err){if(!(err instanceof DamagedSaveBody))throw err;damaged.push(e.id);}
+  }
+  const unknownLegacy=!!bridges.get(current)?.source.broken;
+  if(!damaged.length&&!unknownLegacy)return null;
+  return {current,healthy,damaged,unknownLegacy};
+}
+export function damagedSaveSummary(){
+  try{const r=rescueSnapshot();return r&&{healthy:r.healthy.map(e=>e.id),damaged:r.damaged,unknownLegacy:r.unknownLegacy};}catch{return null;}
+}
+export function exportHealthySlots(){
+  const r=rescueSnapshot();if(!r||!r.healthy.length)throw Error('没有可确认完好的槽位');
+  const by=new Map(r.healthy.map(e=>[e.id,e])), slots=SAVE_SLOT_IDS.map(id=>by.has(id)?{id,updatedAt:by.get(id).updatedAt,run:JSON.parse(JSON.stringify(by.get(id).run))}:{id,updatedAt:null,run:null});
+  const activeId=by.has(r.current.activeId)?r.current.activeId:r.healthy[0].id,kits=[...kitArchive()];
+  return {format:SAVE_EXPORT_FORMAT,formatVersion:SAVE_EXPORT_FORMAT_VERSION,exportedAt:new Date().toISOString(),activeId,slots,kits,checksum:saveChecksum(activeId,slots,kits)};
+}
+function prepareRescue(occupied,meta){
+  const r=rescueSnapshot();if(!r)return null;
+  const protectedIds=new Set(r.healthy.map(e=>e.id)), available=SAVE_SLOT_IDS.filter(id=>!protectedIds.has(id));
+  const targets=[];
+  for(const s of occupied)if(available.includes(s.id)){targets.push({from:s.id,to:s.id});available.splice(available.indexOf(s.id),1);}
+  if(!targets.length && occupied.length===1 && available.length){ // 单档应急备份：原槽健康时优先找真正空槽
+    const to=available.find(id=>!r.damaged.includes(id));if(to)targets.push({from:occupied[0].id,to});
+  }
+  if(!targets.length)return {ok:false,error:'备份没有可以安全恢复的槽。本机完好存档不会被覆盖。'};
+  const payload={rescue:true};rescueTickets.set(payload,{r,targets:targets.map(t=>({...t})),occupied});
+  return {ok:true,rescue:true,exportedAt:meta.exportedAt,imported:targets.length,overwritten:0,targets,protected:[...protectedIds],payload};
+}
+function importRescue(payload){
+  const ticket=rescueTickets.get(payload);if(!ticket)return {ok:false,error:'救援确认已过期，请重新选择文件。'};
+  const {r,targets,occupied}=ticket;let savedOriginal,originalText;
+  try{
+    if(!stillCurrent(r.current))return {ok:false,error:'确认期间存档已变化，请重新选择文件。'};
+    const entries=[...r.current.slots],protectedIds=new Set(r.healthy.map(e=>e.id)),seen=new Set();
+    for(const {from,to} of targets){
+      if(!SAVE_SLOT_IDS.includes(to)||protectedIds.has(to)||seen.has(to))throw Error('目标槽不可写');seen.add(to);
+      const fromSlot=occupied.find(e=>e.id===from),run=JSON.parse(JSON.stringify(fromSlot.run));
+      run.slotId=to;run.saveInstanceId=newSaveToken();run.saveRevision=newSaveToken();
+      const e={id:to,run,updatedAt:fromSlot.updatedAt||Date.now()},i=entries.findIndex(x=>x.id===to);
+      if(i<0)entries.push(e);else entries[i]=e;
+    }
+    entries.sort((a,b)=>SAVE_SLOT_IDS.indexOf(a.id)-SAVE_SLOT_IDS.indexOf(b.id));
+    const activeId=r.healthy.some(e=>e.id===r.current.activeId)?r.current.activeId:(targets[0]?.to||r.current.activeId);
+    const originals=damagedOriginals(localStorage,r.current,targets.map(x=>x.to).filter(id=>r.damaged.includes(id)));
+    if(originals.length){
+      savedOriginal=rescuePrefix+Date.now().toString(36)+'-'+newSaveToken();
+      originalText=JSON.stringify({format:'ring-road-damaged-original',createdAt:new Date().toISOString(),slots:originals});
+      localStorage.setItem(savedOriginal,originalText);
+    }
+    writeSaves({v:2,activeId,slots:entries},r.current);rescueTickets.delete(payload);
+    return {ok:true,imported:targets.length,activeId,rescue:true};
+  }catch{
+    try{if(savedOriginal&&localStorage.getItem(savedOriginal)===originalText)localStorage.removeItem(savedOriginal);}catch{}
+    return {ok:false,error:'无法安全保留原件或完成写入。原存档未被替换，请检查存储空间再试。'};}
 }
 function saveFingerprint(data) {
   return JSON.stringify(data.slots.map(e => [e.id, e.run.saveInstanceId, e.run.saveRevision]));
@@ -733,7 +888,10 @@ export function parseSaveExport(text) {
   }
   let current;
   try { current = readSaves({ strict: true }); }
-  catch { return { ok: false, error: '无法读取现有存档，导入已取消。' }; }
+  catch {
+    try{const r=prepareRescue(occupied,{exportedAt:typeof data.exportedAt==='string'?data.exportedAt:''});if(r)return r;}catch{}
+    return {ok:false,error:'无法安全确认现有槽位，导入已取消；原件未动。'};
+  }
   return {
     ok: true,
     exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : '',
@@ -745,6 +903,7 @@ export function parseSaveExport(text) {
 
 /** 写入 parseSaveExport 校验通过的 payload，整体替换 6 槽；写失败时原存档保持不变。 */
 export function importSaveData(payload) {
+  if(payload?.rescue)return importRescue(payload);
   if (!payload || !Array.isArray(payload.slots)) return { ok: false, error: '没有可导入的存档数据。' };
   const { kits = [] } = payload;
   if (!validKitArchive(kits)) return { ok:false, error:'球衣收藏数据有误，现有存档没有动。' };
@@ -778,9 +937,7 @@ export function importSaveData(payload) {
     for (const id of earnedKits(slots.map(s=>s.run))) archive.add(id);
     if (archive.size > size) localStorage.setItem(KIT_KEY, JSON.stringify([...archive]));
     try {
-      const encoded = JSON.stringify({ v: 2, activeId, slots });
-      if (!stillCurrent(current)) throw new Error('Save changed while importing');
-      localStorage.setItem(SAVE_KEY, encoded);
+      writeSaves({ v: 2, activeId, slots }, current);
     } catch (error) {
       if (archive.size > size) {
         if (before === null) localStorage.removeItem(KIT_KEY);

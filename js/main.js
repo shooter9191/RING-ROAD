@@ -1,4 +1,5 @@
 // 入口：界面切换、全局状态、标题页。
+import { readingRouter } from './ui/reading-router.js';
 import { $, $$, el, toast, modal, closeModal } from './ui/dom.js';
 import { refreshCover, editManager, confirmNewRun, requireNick } from './ui/cover.js';
 import { ALL_PLAYERS } from './data/player-editions.js';
@@ -29,15 +30,9 @@ import * as gameScreen from './screens/game.js';
 import * as bracketScreen from './screens/bracket.js';
 import * as tradeScreen from './screens/trade.js';
 import * as resultScreen from './screens/result.js';
-import * as statsScreen from './screens/stats.js';
 import * as offseasonScreen from './screens/offseason.js';
 import * as legacyScreen from './screens/legacy.js';
 import * as challengeScreen from './screens/challenge.js';
-import * as codexScreen from './screens/codex.js';
-import * as chainScreen from './screens/chain.js';
-import * as changelogScreen from './screens/changelog.js';
-import * as almanacScreen from './screens/almanac.js';
-import * as socialScreen from './screens/social.js';
 import { ensureBracket, repairPlayoffElimination } from './screens/bracket.js';
 import { Sfx } from './ui/audio.js';
 import { APP_VERSION } from './data/version.js';
@@ -54,17 +49,28 @@ const SCREENS = {
   bracket: bracketScreen,
   trade: tradeScreen,
   result: resultScreen,
-  stats: statsScreen,
+  stats: () => import('./screens/stats.js'),
   offseason: offseasonScreen,
   legacy: legacyScreen,
   challenge: challengeScreen,
-  codex: codexScreen,
-  chain: chainScreen,
-  changelog: changelogScreen,
-  almanac: almanacScreen,
-  social: socialScreen,
+  codex: () => import('./screens/codex.js'),
+  chain: () => import('./screens/chain.js'),
+  changelog: () => import('./screens/changelog.js'),
+  almanac: () => import('./screens/almanac.js'),
+  social: () => import('./screens/social.js'),
 };
 
+
+// 仅次要阅读页延迟加载；比赛、结算、换人和核心导航仍同步执行。
+const requestReadingScreen = readingRouter(SCREENS, name =>
+  document.querySelector(`link[data-screen-style="${name}"]`), (name, attempt) => {
+    // Chrome 会在本页记住一次失败的模块请求。仅在用户重试时换 URL，保留构建的 v 参数。
+    const spec = './screens/' + name + '.js';
+    const url = new URL(typeof import.meta.resolve === 'function'
+      ? import.meta.resolve(spec) : spec, import.meta.url);
+    url.searchParams.set('rrRetry', String(attempt));
+    return import(url.href);
+  });
 
 const TICKER = [
   ['96 公牛', '72 胜的常规赛怪物'],
@@ -90,8 +96,11 @@ export const App = {
   go(name, payload) {
     if (deferSaveNavigation(() => this.go(name, payload))) return;
     const target = document.getElementById('screen-' + name);
-    if (this.screen === 'game' && target) gameScreen.leaveGame();
     if (!target) { toast('这个界面还在施工：' + name, 'bad'); return; }
+    const waiting = requestReadingScreen(name, () => this.go(name, payload),
+      () => toast('此页未载入，请检查网络后重试。仍打不开时，先保存进度再刷新。', 'bad'));
+    if (waiting) return waiting;
+    if (this.screen === 'game') gameScreen.leaveGame();
     // 抽屉开着就走了（节间面板、关键三分钟、终场）：这个标记会一直留在 body 上，
     // 下一场手机上底部操作栏会被它藏掉。每次换界面都清一次。
     document.body.classList.remove('panel-open');
@@ -232,8 +241,7 @@ function modeModal(kind) {
     title = '每日 / 每周挑战';
     const today = dailyChallenge();
     const daily = dailyStatus(today.dailyKey);
-    const saved = loadState();
-    const resume = saved?.period?.type === 'daily' && saved.period.key === today.dailyKey && saved.phase !== 'result';
+    const resumable=listSaveSlots().filter(e=>e.run.period?.type==='daily' && e.run.period.key===today.dailyKey && !['result','legacy'].includes(e.run.phase));
     const week = weeklyChallenge();
     body.append(el('p.mode-lead', { text: '同一期、同一套条件。盲选组队，打完按种子榜计分。' }));
     const periodGrid = el('div.mode-pick-grid');
@@ -249,7 +257,10 @@ function modeModal(kind) {
       card.append(top, el('h4', { text: ch.name }), rule);
       if (opt.act === 'daily') {
         card.append(el('p.ch-note', { text: '开局扣 1 次，续玩不扣。每天只取最高分，本机零点重置。' }));
-        if (resume) card.append(el('button.period-board', { text: '继续今日存档', 'data-act': 'resume-daily' }));
+        for(const e of resumable)card.append(el('button.period-board',{
+          text:'继续今日存档 · 槽 '+e.id.slice(1)+' · '+(e.run.team?.name||'球队'),'data-act':'resume-daily',
+          'data-slot':e.id,'data-revision':e.run.saveRevision,'data-day':today.dailyKey,
+        }));
       }
       card.append(start, board);
       return card;
@@ -471,9 +482,9 @@ function helpModal() {
 // 存档里的阶段名 → 界面名（季后赛存的是 playoffs，界面叫 bracket）
 const PHASE_SCREEN = { team: 'team', draft: 'draft', lineup: 'lineup', season: 'season', playoffs: 'bracket', bracket: 'bracket', result: 'result', offseason: 'offseason', legacy: 'legacy', system: 'system' };
 
-function resumeRun(slotId = null) {
-  const s = slotId ? activateSaveSlot(slotId) : loadState();
-  if (!s) { toast(slotId ? '这个存档暂时打不开' : '还没有存档', slotId ? 'bad' : ''); return; }
+function resumeRun(slotId = null, expectedRevision) {
+  const s = slotId ? activateSaveSlot(slotId,expectedRevision) : loadState();
+  if (!s) { toast(slotId ? (expectedRevision?'存档已变化，请重新选择。':'这个存档暂时打不开') : '还没有存档', slotId ? 'bad' : ''); return; }
   // 只校验结构：刚开局（第一签之前）名单本来就是空的，那是合法存档
   if (!s.team || !Array.isArray(s.roster)) { toast('存档损坏', 'bad'); return; }
   requireNick(() => {
@@ -511,7 +522,10 @@ function wireTitle() {
     else if (act === 'mode-period') { Sfx.unlock(); Sfx.tick(); modeModal('period'); }
     else if (act === 'mode-casual') { Sfx.unlock(); Sfx.tick(); modeModal('casual'); }
     else if (act === 'profile') editManager();
-    else if (act === 'resume-daily') { closeModal(); resumeRun(); }
+    else if (act === 'resume-daily') {
+      if(btn.dataset.day!==dailyChallenge().dailyKey){toast('已经是新的一天，请重新打开今日挑战。','bad');return;}
+      closeModal();resumeRun(btn.dataset.slot,btn.dataset.revision);
+    }
     else if (act === 'daily' || act === 'weekly') {
       Sfx.unlock();
       Sfx.tick();
@@ -577,7 +591,7 @@ function boot() {
   const showErr = (msg) => {
     let box = document.getElementById('jsErr');
     if (!box) {
-      box = el('pre#jsErr');
+      box = el('pre', { id: 'jsErr', role: 'alert' });
       box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;margin:0;padding:12px;max-height:40vh;overflow:auto;background:rgba(120,20,10,.95);color:#fff;font:12px/1.5 monospace;white-space:pre-wrap';
       document.body.append(box);
     }

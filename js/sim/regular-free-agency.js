@@ -1,6 +1,6 @@
 // 常规赛交易少人时，从固定的赛季补签池补齐；不用休赛期状态，也不花交易次数。
 import { makeFreeAgents, makeWalkOn } from '../data/rookies.js';
-import { isRankedRun } from '../data/challenges.js';
+import { isRankedRun, withinSigningRating } from '../data/challenges.js';
 import { personIdOf } from '../data/player-editions.js';
 import { ROSTER_SIZE } from '../state.js';
 import { marketMul, signPlayer } from '../dynasty.js';
@@ -24,7 +24,7 @@ export function regularFreeAgents(run) {
   const pool = makeFreeAgents({ ...run, seed: (run.seed ^ 0x78164401) >>> 0, virtualNameMap: {} }, 6)
     .map((p, i) => ({ ...p, id: `regfa-${season}-${i}`, en: `Season ${season} Free Agent ${i + 1}` }));
   return [...realRookieFreeAgents(run), ...pool.filter((p) => !run.virtualNameMap?.[p.cn])]
-    .filter((p) => !taken.has(personIdOf(p)));
+    .filter((p) => !taken.has(personIdOf(p)) && withinSigningRating(run, p));
 }
 
 export function regularFreeAgentPrice(run, p) {

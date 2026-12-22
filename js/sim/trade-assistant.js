@@ -1,7 +1,9 @@
 // 交易助手：按位置/能力找目标，组合双方球员与选秀签；所有方案仍交给 evaluateTrade 终审。
 import { seasonTeams } from '../data/teams.js';
+import { withinSigningRating } from '../data/challenges.js';
 import { overallOf, positionsOf } from './ratings.js';
 import { playerTradeValue, pickTradeValue, tradesLeft } from './market.js';
+import { publicPickMarket } from './public-pick-market.js';
 import {
   AI_MARKUP, MAX_TRADE_PICKS, MAX_TRADE_PLAYERS, effectiveIncomingSalary, ensureLeagueRosters,
   evaluateTrade, ownedPicks,
@@ -36,24 +38,32 @@ function playerPackages(players, fixedIds = []) {
   return out;
 }
 
-function pickPackages(picks, fixedIds = []) {
+function pickPackages(picks, fixedIds, market) {
   const fixedSet = new Set(fixedIds);
   const fixed = picks.filter((p) => fixedSet.has(p.id));
   const optional = picks.filter((p) => !fixedSet.has(p.id));
-  const rounds = [1, 2].map((r) => optional.filter((p) => p.round === r));
-  const left = MAX_TRADE_PICKS - fixed.length;
-  const out = [];
-  for (let ones = 0; ones <= Math.min(rounds[0].length, left); ones++) {
-    for (let twos = 0; twos <= Math.min(rounds[1].length, left - ones); twos++) {
-      const list = [...fixed, ...rounds[0].slice(0, ones), ...rounds[1].slice(0, twos)];
-      out.push({
-        picks: list, ids: list.map((p) => p.id), count: list.length,
-        value: list.reduce((sum, p) => sum + pickTradeValue(p), 0),
-        roundMask: list.reduce((mask, p) => mask | p.round, 0),
-      });
+  const out = new Map();
+  const cents = new Map(picks.map(p => [p.id, Math.round(100 * pickTradeValue(p, market))]));
+  for (let n = 0; n <= MAX_TRADE_PICKS - fixed.length; n++) {
+    for (const extra of combinations(optional, n)) {
+      const list = [...fixed, ...extra];
+      const sum = list.reduce((s, p) => s + cents.get(p.id), 0);
+      const roundMask = list.reduce((mask, p) => mask | p.round, 0);
+      const key = `${list.length}:${roundMask}:${sum}`;
+      if (!out.has(key)) out.set(key, { ids: list.map(p => p.id), count: list.length, value: sum / 100, roundMask });
     }
   }
-  return out;
+  return [...out.values()];
+}
+
+// 已知要送出的总价时，能换回的最大签价最接近 5% 要价。二分避免签多的球队组合平方增长。
+function bestFit(sorted, ceiling) {
+  let lo = 0, hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (sorted[mid].value <= ceiling + 1e-9) lo = mid + 1; else hi = mid;
+  }
+  return sorted[lo - 1];
 }
 
 /** 返回最多 limit 个可成交方案；anchors(outIds/outPickIds) 固定在方案里，其余由搜索补足。 */
@@ -73,17 +83,20 @@ export function recommendTrades(run, options = {}) {
   if (anchorPlayers.length > MAX_TRADE_PLAYERS || anchorPicks.length > MAX_TRADE_PICKS) return [];
 
   const outPlayers = playerPackages(mine, anchorPlayers.map((p) => p.id));
-  const outPicks = pickPackages(myPicks, anchorPicks.map((p) => p.id));
+  const market = publicPickMarket(run);
+  const outPicks = pickPackages(myPicks, anchorPicks.map((p) => p.id), market);
   const qualifies = (p) => (!position || positionsOf(p).includes(position))
     && (!minOverall || (p.overall ?? overallOf(p.r)) + 1e-9 >= minOverall);
   const bestByTarget = new Map();
 
   for (const team of seasonTeams(run)) {
-    const theirRoster = rosters[team.id] || [];
+    const theirRoster = (rosters[team.id] || []).filter(p => withinSigningRating(run, p));
     const theirPicks = ownedPicks(run, team.id);
     const incomingPackages = playerPackages(theirRoster).filter((pkg) => pkg.count > 0 && pkg.players.some(qualifies));
     if (!incomingPackages.length) continue;
-    const incomingPicks = pickPackages(theirPicks);
+    const incomingPicks = pickPackages(theirPicks, [], market);
+    const offersByMask = [0, 1, 2, 3].map(mask => incomingPicks.filter(p => !(p.roundMask & mask))
+      .sort((a, b) => a.value - b.value || b.count - a.count));
     for (const incoming of incomingPackages) {
       const targets = incoming.players.filter(qualifies).sort((a, b) =>
         playerTradeValue(b) - playerTradeValue(a) || String(a.id).localeCompare(String(b.id)));
@@ -102,9 +115,9 @@ export function recommendTrades(run, options = {}) {
         for (const give of outPicks) {
           if (!(outgoing.count + give.count)) continue;
           const outValue = outgoing.value + give.value;
-          for (const take of incomingPicks) {
-            // 同轮签价值相同，互相交换只是账面配平；只允许一边出签。
-            if (give.roundMask & take.roundMask) continue;
+          // 助手不在报价两侧堆同轮签；玩家仍可在交易桌自行议价。
+          const take = bestFit(offersByMask[give.roundMask], outValue / AI_MARKUP - incoming.value);
+          if (take) {
             const inValue = incoming.value + take.value;
             const ask = inValue * AI_MARKUP;
             if (outValue + 1e-9 < ask) continue;

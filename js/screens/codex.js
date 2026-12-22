@@ -3,7 +3,7 @@ import { el } from '../ui/dom.js';
 import { editionKits } from '../data/edition-kits.js';
 import { jerseyName, kitPreview } from '../ui/kit-preview.js';
 import { appBar, sectionTitle } from '../ui/chrome.js';
-import { PERSON_EDITIONS, editionsOf, personIdOf, editionShort, editionStatLine, archiveEditionLabel } from '../data/player-editions.js';
+import { PERSON_EDITIONS, editionsOf, personIdOf, editionShort, editionStatLine, archiveEditionLabel, archiveEra, archiveProse } from '../data/player-editions.js';
 import { playerFace } from '../ui/photo.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
 import { overallOf, posLabel, positionsOf } from '../sim/ratings.js';
@@ -16,12 +16,16 @@ import { attackRoleOf } from '../sim/roles.js';
 import { kitGallery } from '../ui/kit-guide.js';
 
 const ERA_LABEL = {
-  '1960s': '60 年代', '1970s': '70 年代', '1980s': '80 年代', '1990s': '90 年代',
+  '1950s': '50 年代', '1960s': '60 年代', '1970s': '70 年代', '1980s': '80 年代', '1990s': '90 年代',
   '2000s': '00 年代', '2010s': '10 年代', '2020s': '20 年代', rookie: '新秀', fa: '老将', walkon: '落选秀',
 };
 const POS5 = ['PG', 'SG', 'SF', 'PF', 'C'];
+const observers = new WeakMap();
+const nameKey = (s) => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '')
+  .toLowerCase().replace(/[\s·•.‘’'’‐‑–—-]+/gu, '');
 
 export function render(host, app, { from, origin, view } = {}) {
+  observers.get(host)?.disconnect();
   host.innerHTML = '';
   const run = app.state;
   const dex = loadDex();
@@ -58,89 +62,147 @@ export function render(host, app, { from, origin, view } = {}) {
   head.append(legend);
   wrap.append(head);
 
-  const state = { pos: 'ALL', era: 'ALL' };
+  // 搜索与排序只对本人的各时期做一次索引。每次进入图鉴仍重新读取本档收集状态。
+  const catalog = persons.map(p => {
+    const versions = editionsOf(p.personId);
+    return {
+      p, versions, positions: positionsOf(p), eras: new Set(versions.map(archiveEra).filter(Boolean)),
+      names: [nameKey(p.cn), nameKey(p.en)], best: Math.max(...versions.map(v => overallOf(v.r))),
+    };
+  }).sort((a, b) => b.best - a.best);
+  const state = { pos: 'ALL', era: 'ALL', query: '' };
   const chips = el('div.cx-chips');
   const list = el('div.cx-grid');
-  const counter = el('span.cx-count');
+  const counter = el('span.cx-count', { role: 'status', 'aria-live': 'polite' });
+  const search = el('input.cx-search-input', {
+    type: 'search', 'aria-label': '搜索球员姓名', placeholder: '中文或英文姓名', autocomplete: 'off',
+  });
+  const clear = el('button.cx-search-clear', { type: 'button', text: '清空', disabled: true, 'aria-label': '清空姓名搜索' });
+  const searchBox = el('div.cx-search', {}, [search, clear]);
+  const empty = el('p.cx-empty', { text: '没有符合条件的球员。试试改姓名、位置或年代。' });
+  const cards = new Map();
+  const pending = new WeakMap();
+  let rows = [];
+  // 保留所有匹配者的真实可聚焦卡片；只在卡片接近视口时创建头像、球衣及标签。
+  const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+    for (const entry of entries) if (entry.isIntersecting) fill(entry.target);
+  }, { rootMargin: '500px 0px' }) : null;
+  if (observer) observers.set(host, observer);
+  function fill(card) {
+    const p = pending.get(card);
+    if (!p) return;
+    pending.delete(card);
+    observer?.unobserve(card);
+    card.classList.remove('is-pending');
+    card.replaceChildren();
+    fillCard(card, p);
+  }
 
-  function draw() {
-    const rows = persons
-      .filter((p) => state.pos === 'ALL' || positionsOf(p).includes(state.pos))
-      .filter((p) => state.era === 'ALL' || editionsOf(p.personId).some((v) => v.era === state.era))
-      .slice()
-      .sort((a, b) => {
-        const best = (x) => Math.max(...editionsOf(x.personId).map((v) => overallOf(v.r)));
-        return best(b) - best(a);
-      });
-    counter.textContent = `${rows.length} 人`;
-    list.innerHTML = '';
-    if (!rows.length) {
-      list.append(el('p.cx-empty', { text: '这个筛选条件下没有人。' }));
-      return;
+  function fillCard(card, p) {
+    const versions = editionsOf(p.personId);
+    const personN = versions.reduce((sum, v) => sum + count(v.id), 0);
+    const ovr = Math.round(overallOf(p.r));
+    const n = personN;
+    const frame = frameOf(n);
+    const lit = n > 0;
+    card.classList.add(lit ? 'is-lit' : 'is-dark');
+    if (frame) card.classList.add('frame-' + frame);
+    const inTeam = versions.some((v) => rosterIds.has(v.id));
+    if (inTeam) card.classList.add('in-team');
+    const top = el('div.cx-top');
+    const outfit = editionKits(p);
+    const uniform = outfit.options[outfit.initial].kit;
+    top.append(el('span.cx-num', { text: '#' + outfit.number }));
+    top.append(el('span.cx-pos', { text: posLabel(p) }));
+    top.append(el('b.cx-ovr' + (ovr >= 90 ? '.elite' : ovr >= 84 ? '.star' : ''), { text: String(ovr) }));
+    const portrait = playerFace(p, { cls:'collection-face', num:false, uniform, number:outfit.number });
+    card.append(top, portrait);
+    card.append(el('b.cx-name', { text: p.cn }));
+    const history = editionStatLine(p);
+    card.append(el('span.cx-era', { text: [ERA_LABEL[archiveEra(p)] || '年代未核实', history.season, history.teams?.join(' / ')].filter(Boolean).join(' · ') }));
+    if (versions.length > 1) {
+      const eds = el('div.cx-editions');
+      for (const v of versions) {
+        eds.append(el('span.cx-edition' + (editionShort(v) ? '' : '.is-base') + (count(v.id) > 0 ? '.is-lit' : ''), {
+          text: archiveEditionLabel(v),
+        }));
+      }
+      card.append(eds);
     }
-    rows.forEach((p, idx) => {
-      const versions = editionsOf(p.personId);
-      const personN = versions.reduce((sum, v) => sum + count(v.id), 0);
-      const ovr = Math.round(overallOf(p.r));
-      const n = personN;
-      const frame = frameOf(n);
-      const lit = n > 0;
-      const card = el('div.cx-card' + (lit ? '.is-lit' : '.is-dark') + (frame ? `.frame-${frame}` : ''));
-      card.dataset.playerId = p.id;
-      const inTeam = versions.some((v) => rosterIds.has(v.id));
-      if (inTeam) card.classList.add('in-team');
-      const top = el('div.cx-top');
-      const outfit = editionKits(versions.find(v => rosterIds.has(v.id)) || p);
-      const uniform = outfit.options[outfit.initial].kit;
-      top.append(el('span.cx-num', { text: '#' + outfit.number }));
-      top.append(el('span.cx-pos', { text: posLabel(p) }));
-      top.append(el('b.cx-ovr' + (ovr >= 90 ? '.elite' : ovr >= 84 ? '.star' : ''), { text: String(ovr) }));
-      const portrait = playerFace(p, { cls:'collection-face', num:false, uniform, number:outfit.number });
-      card.append(top, portrait);
+    if (p.traits && p.traits.length) {
+      const tags = el('div.cx-tags');
+      for (const t of p.traits.slice(0, 3)) tags.append(el('span', { text: t }));
+      card.append(tags);
+    }
+    if (lit) {
+      const tag = inTeam ? `${FRAME_LABEL[frame]} ×${n} · 在你队里` : `${FRAME_LABEL[frame]} ×${n}`;
+      card.append(el('span.cx-badge.on', { text: tag }));
+    } else card.append(el('span.cx-badge', { text: '未点亮' }));
+    const chainStages = [...new Set(versions.flatMap((v) => chainUse[v.id] || []))];
+    if (chainStages.length) {
+      const mark = el('span.cx-chain-mark', { title: chainStages.map((id) => CHAIN_REWARDS[id].stageName).join(' / ') });
+      mark.append(el('b', { text: '链' }), ...chainStages.map((id) => el('em', { text: CHAIN_REWARDS[id].numeral })));
+      card.append(mark);
+    }
+  }
+
+  function cardFor(p, idx) {
+    let card = cards.get(p.id);
+    if (!card) {
+      card = el('div.cx-card.is-pending', { role: 'button', tabindex: 0 });
+      card.dataset.playerId = personIdOf(p);
+      card.dataset.editionId = p.id;
+      const n = editionsOf(p.personId).length;
+      card.setAttribute('aria-label', p.cn + ' 球员详情' + (n > 1 ? '（' + n + ' 个时期版本）' : ''));
       card.append(el('b.cx-name', { text: p.cn }));
-      card.append(el('span.cx-era', { text: `${ERA_LABEL[p.era] || p.era_cn || p.era} · ${(p.teams || []).join(' ') || '—'}` }));
-      if (versions.length > 1) {
-        const eds = el('div.cx-editions');
-        for (const v of versions) {
-          eds.append(el('span.cx-edition' + (editionShort(v) ? '' : '.is-base') + (count(v.id) > 0 ? '.is-lit' : ''), {
-            text: archiveEditionLabel(v),
-          }));
-        }
-        card.append(eds);
-      }
-      if (p.traits && p.traits.length) {
-        const tags = el('div.cx-tags');
-        for (const t of p.traits.slice(0, 3)) tags.append(el('span', { text: t }));
-        card.append(tags);
-      }
-      if (lit) {
-        const tag = inTeam ? `${FRAME_LABEL[frame]} ×${n} · 在你队里` : `${FRAME_LABEL[frame]} ×${n}`;
-        card.append(el('span.cx-badge.on', { text: tag }));
-      } else card.append(el('span.cx-badge', { text: '未点亮' }));
-      const chainStages = [...new Set(versions.flatMap((v) => chainUse[v.id] || []))];
-      if (chainStages.length) {
-        const mark = el('span.cx-chain-mark', { title: chainStages.map((id) => CHAIN_REWARDS[id].stageName).join(' / ') });
-        mark.append(el('b', { text: '链' }), ...chainStages.map((id) => el('em', { text: CHAIN_REWARDS[id].numeral })));
-        card.append(mark);
-      }
-      card.tabIndex = 0;
-      card.setAttribute('role', 'button');
-      card.setAttribute('aria-label', `${p.cn} 球员详情${versions.length > 1 ? `（${versions.length} 个时期版本）` : ''}`);
-      const open = () => openPlayer(rows, idx, count, rosterIds, team => {
-        switchView(true,team);
-        kits.focus({ preventScroll:true });
-        tabs.scrollIntoView({ block:'start' });
-      });
+      cards.set(p.id, card);
+      pending.set(card, p);
+      card.onfocus = () => fill(card);
+      const open = () => {
+        const index = rows.indexOf(p);
+        if (index < 0) return;
+        openPlayer(rows, index, count, rosterIds, team => {
+          switchView(true, team);
+          kits.focus({ preventScroll: true });
+          tabs.scrollIntoView({ block: 'start' });
+        }, card, state.era !== 'ALL');
+      };
       card.onclick = open;
-      card.onkeydown = (e) => {
+      card.onkeydown = e => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
       };
-      list.append(card);
-    });
+      observer?.observe(card);
+    }
+    if (idx < 8 || !observer) fill(card);
+    return card;
   }
+
+  function draw() {
+    const key = nameKey(state.query);
+    rows = catalog.filter(x =>
+      (state.pos === 'ALL' || x.positions.includes(state.pos))
+      && (state.era === 'ALL' || x.eras.has(state.era))
+      && (!key || x.names.some(n => n.includes(key)))
+    ).map(x => state.era === 'ALL' ? x.p : x.versions.find(v => archiveEra(v) === state.era));
+    counter.textContent = rows.length + ' 人';
+    // 复用原卡，保留已加载的头像；详情的前后顺序始终取本次匹配集。
+    list.replaceChildren(...(rows.length ? rows.map(cardFor) : [empty]));
+  }
+
+  function applyQuery() {
+    const query = search.value;
+    if (query === state.query) return;
+    state.query = query;
+    clear.disabled = !query;
+    draw();
+  }
+  search.oninput = e => { if (!e.isComposing) applyQuery(); };
+  search.oncompositionend = applyQuery;
+  clear.onclick = () => { search.value = ''; applyQuery(); search.focus({ preventScroll: true }); };
 
   function chip(text, on, onClick) {
     const b = el('button.cx-chip' + (on ? '.is-on' : ''), { text });
+    b.setAttribute('aria-pressed', String(on));
     b.onclick = onClick;
     return b;
   }
@@ -158,7 +220,7 @@ export function render(host, app, { from, origin, view } = {}) {
   for (const [k, label] of eras) {
     eraRow.append(chip(label, state.era === k, () => { state.era = k; repaint(); }));
   }
-  chips.append(posRow, eraRow);
+  chips.append(searchBox, posRow, eraRow, el('small.cx-era-rule', { text: '按赛季开始年份划分；未核实赛季不归入具体年代。' }));
   chips.append(el('div.cx-meta', {}, [counter]));
 
   function repaint() {
@@ -166,7 +228,9 @@ export function render(host, app, { from, origin, view } = {}) {
       row.querySelectorAll('.cx-chip').forEach((c, i) => {
         const isPos = row === posRow;
         const val = isPos ? (i === 0 ? 'ALL' : POS5[i - 1]) : eras[i][0];
-        c.classList.toggle('is-on', (isPos ? state.pos : state.era) === val);
+        const on = (isPos ? state.pos : state.era) === val;
+        c.classList.toggle('is-on', on);
+        c.setAttribute('aria-pressed', String(on));
       });
     });
     draw();
@@ -232,7 +296,7 @@ function fmtStat(v) {
   return Number.isFinite(v) ? String(v) : '—';
 }
 
-function openPlayer(rows, index, count, rosterIds, showKits) {
+function openPlayer(rows, index, count, rosterIds, showKits, opener, filteredEra = false) {
   if (document.querySelector('.pd-overlay')) return;
   let i = index;
   let vi = -1;
@@ -246,12 +310,27 @@ function openPlayer(rows, index, count, rosterIds, showKits) {
   document.body.append(overlay);
   document.body.classList.add('pd-open');
 
-  const lastFocus = document.activeElement;
+  const lastFocus = opener || document.activeElement;
 
   const onKey = (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); close(); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }
+    if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+    if (e.key === 'Tab') {
+      const controls = [...panel.querySelectorAll('button:not(:disabled), a[href]')].filter(n => n.tabIndex >= 0);
+      const first = controls[0], last = controls.at(-1);
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+      return;
+    }
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const eraTabs = e.target.closest?.('.pd-era-tabs');
+    if (eraTabs) {
+      e.preventDefault();
+      const n = eraTabs.children.length;
+      vi = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (vi + (e.key === 'ArrowRight' ? 1 : -1) + n) % n;
+      paint('.pd-era-tab.is-on');
+    } else if (e.key.startsWith('Arrow')) {
+      e.preventDefault(); go(e.key === 'ArrowRight' ? 1 : -1);
+    }
   };
 
   const close = () => {
@@ -263,19 +342,21 @@ function openPlayer(rows, index, count, rosterIds, showKits) {
   };
 
   const go = (delta) => {
+    if (rows.length < 2) return;
     i = (i + delta + rows.length) % rows.length;
     vi = -1;
-    paint();
+    paint(delta < 0 ? '.pd-prev' : '.pd-next');
+    panel.scrollTop = 0;
   };
 
-  function paint() {
+  function paint(focus = '.pd-close') {
     if (stageApi) { stageApi.destroy(); stageApi = null; }
     const row = rows[i];
     const versions = editionsOf(personIdOf(row));
     if (currentPerson !== personIdOf(row)) {
       currentPerson = personIdOf(row);
       // 默认选中队里已有的版本，否则选基础/经典版本。
-      vi = Math.max(0, versions.findIndex((v) => rosterIds.has(v.id)));
+      vi = Math.max(0, versions.findIndex(v => filteredEra ? v.id === row.id : rosterIds.has(v.id)));
     }
     if (vi < 0 || vi >= versions.length) vi = 0;
     const p = versions[vi];
@@ -316,16 +397,16 @@ function openPlayer(rows, index, count, rosterIds, showKits) {
 
     const copy = el('div.pd-copy');
     copy.append(el('p.pd-eyebrow', {
-      html: `<i></i>PLAYER FILE · ${ERA_LABEL[p.era] || p.era_cn || p.era}`,
+      html: `<i></i>PLAYER FILE · ${ERA_LABEL[archiveEra(p)] || '年代未核实'}`,
     }));
     if (versions.length > 1) {
       const tabs = el('div.pd-era-tabs', { role: 'tablist', 'aria-label': `${p.cn} 时期版本` });
       versions.forEach((v, vIdx) => {
         const tab = el('button.pd-era-tab' + (vIdx === vi ? '.is-on' : ''), {
-          type: 'button', role: 'tab', 'aria-selected': String(vIdx === vi),
+          type: 'button', role: 'tab', tabindex: vIdx === vi ? 0 : -1, 'aria-selected': String(vIdx === vi),
           text: `${archiveEditionLabel(v)}${rosterIds.has(v.id) ? ' · 阵中' : ''}`,
         });
-        tab.onclick = () => { vi = vIdx; paint(); };
+        tab.onclick = () => { vi = vIdx; paint('.pd-era-tab.is-on'); };
         tabs.append(tab);
       });
       copy.append(tabs);
@@ -415,7 +496,7 @@ function openPlayer(rows, index, count, rosterIds, showKits) {
     function choose(index) {
       const { kit } = outfit.options[index];
       const kind = kit.label || (outfit.champion ? '冠军款' : '队色款');
-      label.textContent = [outfit.team, '#' + outfit.number, kind].join(' · ');
+      label.textContent = [!statLine.source && p.edition?.estimated ? '模拟队色 · ' + outfit.team : outfit.team, '#' + outfit.number, kind].join(' · ');
       showSide(kit);
       [...choices.children].forEach((btn,k) => btn.setAttribute('aria-pressed',String(k === index)));
       stageApi?.setUniform(kit);
@@ -438,16 +519,15 @@ function openPlayer(rows, index, count, rosterIds, showKits) {
     stage.append(stageHead, wardrobe, stageCanvas, stageFoot);
     side.append(stage);
     const era = p.edition;
-    if (!era?.estimated && p.blurb && !era.intro) {
-      side.append(el('h3.pd-h', { text: '生涯' }), el('p.pd-blurb', { text: p.blurb }));
-    }
-    if (!era?.estimated && (era?.tagline || era?.highlights?.length)) {
-      side.append(el('h3.pd-h', { text: era.label || '时期档案' }));
-      if (era.tagline) side.append(el('p.pd-era-tagline', { text: era.tagline }));
-      if (era.intro) side.append(el('p.pd-blurb.pd-era-intro', { text: era.intro }));
-      if (era.highlights && era.highlights.length) {
+    const story = archiveProse(p);
+    if (story.bio) side.append(el('h3.pd-h', { text: era?.estimated ? '时期说明' : '生涯' }), el('p.pd-blurb', { text: story.bio }));
+    if (!era?.estimated && (story.tagline || story.intro || story.highlights.length)) {
+      side.append(el('h3.pd-h', { text: era?.label || '时期档案' }));
+      if (story.tagline) side.append(el('p.pd-era-tagline', { text: story.tagline }));
+      if (story.intro) side.append(el('p.pd-blurb.pd-era-intro', { text: story.intro }));
+      if (story.highlights.length) {
         const list = el('ul.pd-era-list');
-        for (const h of era.highlights) list.append(el('li', { text: h }));
+        for (const h of story.highlights) list.append(el('li', { text: h }));
         side.append(list);
       }
     }
@@ -468,9 +548,9 @@ function openPlayer(rows, index, count, rosterIds, showKits) {
     body.append(main, side);
 
     const foot = el('div.pd-foot');
-    const prev = el('button.pd-nav', { text: '← 上一位' });
+    const prev = el('button.pd-nav.pd-prev', { text: '← 上一位', disabled: rows.length < 2 });
     prev.onclick = () => go(-1);
-    const next = el('button.pd-nav', { text: '下一位 →' });
+    const next = el('button.pd-nav.pd-next', { text: '下一位 →', disabled: rows.length < 2 });
     next.onclick = () => go(1);
     const counter = el('span.pd-counter', { text: `${i + 1} / ${rows.length}` });
     const closeBtn = el('button.pd-close', { text: '关闭' });
@@ -483,7 +563,7 @@ function openPlayer(rows, index, count, rosterIds, showKits) {
     });
     stageBtn.onclick = () => stageApi?.shoot();
     stageCanvas.onclick = () => stageApi?.shoot();
-    closeBtn.focus({ preventScroll: true });
+    (panel.querySelector(focus) || closeBtn).focus({ preventScroll: true });
   }
 
   overlay.onclick = (e) => { if (e.target === overlay) close(); };

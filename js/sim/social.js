@@ -309,7 +309,9 @@ export function socialCapBonus(run) {
 
 export function capLimit(run) {
   const base = Number.isFinite(run?.baseCap) && run.baseCap > 0 ? run.baseCap : BASE_CAP;
-  return round1(base + socialCapBonus(run));
+  // 本季支线的预算也要经得起交易、签约及休赛期的重算；换季换掉 season 时归零。
+  const storyBonus = run?.season?.storyCapBonus;
+  return round1(base + socialCapBonus(run) + (Number.isFinite(storyBonus) ? storyBonus : 0));
 }
 
 /** 球市等级带来的续约 / 自由球员折扣：每级 1%，最高 4% */

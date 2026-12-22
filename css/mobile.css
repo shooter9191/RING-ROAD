@@ -100,6 +100,44 @@
   #screen-team .ts-sec .chip { min-height: 44px; }
 }
 
+/* 建队一栏布局：保留一个确认按钮。底部留白让最后的说明和焦点控件能完整滚出来。 */
+#screen-team .ts-chosen-name { display: none; }
+@media (max-width: 900px) {
+  #screen-team .teamsetup {
+    --ts-action-space: calc(7rem + env(safe-area-inset-bottom));
+    padding-bottom: var(--ts-action-space);
+  }
+  #screen-team .ts-form button { scroll-margin-bottom: var(--ts-action-space); }
+  #screen-team .ts-actions {
+    position: fixed; z-index: 25; inset: auto 0 0;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px;
+    margin: 0;
+    padding: 8px max(14px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    border-top: 1px solid var(--rb-line); background: linear-gradient(var(--rb-panel), var(--rb-night2));
+  }
+  #screen-team .ts-actions .ts-note {
+    grid-column: 1; grid-row: 1; min-width: 0; margin: 0; max-width: none;
+    color: var(--rb-muted); font-size: 12px; line-height: 1.45;
+  }
+  #screen-team .ts-chosen-name {
+    display: block; color: var(--rb-ivory); font-size: 16px; line-height: 1.35; overflow-wrap: anywhere;
+  }
+  #screen-team .ts-actions .btn-xl {
+    grid-column: 2; grid-row: 1; width: auto; min-width: 0; min-height: 48px;
+    padding: 8px 16px; justify-content: center;
+    /* 仍随队色。深色字在已提亮的队色渐变上可读，不因紫金等配色变成白字。 */
+    --rb-on-gold: var(--rb-night);
+    --rb-gold-deep: var(--rb-gold);
+  }
+  #screen-team .ts-sec .chip.is-on { --ap-ink: var(--rb-night); --rb-on-gold: var(--rb-night); }
+
+  /* 只扩建队及其球衣试穿弹窗的触区，不改球衣图案或其他页面。 */
+  #screen-team .ts-sec :is(.chip, .palette), #screen-team .kit-open,
+  #screen-team .ts-stage .kr-fit button,
+  body[data-screen="team"] .kit-room :is(button, select) { min-width: 44px; min-height: 44px; }
+  #screen-team .ts-stage .ts-jersey { inset: 0 0 58px; height: calc(100% - 68px); }
+}
+
 @media (max-width: 760px) {
   /* 比赛控制区：倍速键和操作键全部可点，控制条换行后仍不遮内容 */
   #screen-game .gamewrap { padding-bottom: calc(126px + env(safe-area-inset-bottom)); }
@@ -236,4 +274,86 @@
 #screen-social .media-photo > span{bottom:auto;border-radius:999px;padding:2px 10px}
 @media (max-width:820px){
   #screen-lineup .sc-face{height:112px;padding-top:14px}
+}
+
+/* 临场转播：桌面保留整条控制台；手机把场上画面与可滚动的辅助信息分开。 */
+#screen-game .cp-status, #screen-game .cp-secondary { display: contents; }
+#screen-game .cp-ctl .cp-speed { order: -1; }
+#screen-game .cp-ctl .cp-more, #screen-game .cp-note[hidden] { display: none; }
+#screen-game .cp-note:not([hidden]) {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 44px;
+  padding: 3px 7px; border: 1px solid #b16c5a; border-radius: 2px; color: #ffb59f;
+  background: var(--rb-night, #10262b); font: 650 12px/1.25 var(--rb-sans); white-space: nowrap;
+}
+.cp-fatigue-detail ul { margin: 12px 0; padding-left: 1.5em; line-height: 1.8; }
+#gamePanel .break-extra > summary {
+  cursor: pointer; padding: 8px 0; color: var(--rb-gold-hi); border-top: 1px solid var(--rb-line);
+  font: 650 13px/1.5 var(--rb-sans);
+}
+#screen-game :is(.cp-more,.cp-note):focus-visible, #gamePanel .break-extra > summary:focus-visible {
+  outline: 2px solid var(--rb-gold-hi); outline-offset: -2px;
+}
+
+@media (max-width: 760px) {
+  #screen-game .gamewrap { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+  body:has(#screen-game.is-active) .toast-root { bottom: calc(64px + env(safe-area-inset-bottom)); }
+  /* 固定一个状态位。紧急人数代替部署/连续得分，展开名单仍能读到这两项。 */
+  #screen-game .cp-head {
+    display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, .9fr);
+    align-items: center; gap: 4px; height: 46px; min-height: 46px; padding: 0 6px;
+  }
+  #screen-game .cp-poss, #screen-game .cp-handler b, #screen-game .cp-status :is(.cp-plan,.cp-run) {
+    min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #screen-game .cp-handler { width: 100%; min-width: 0; }
+  #screen-game .cp-status { display: grid; gap: 1px; justify-items: end; align-content: center; min-width: 0; }
+  #screen-game .cp-status:has(.cp-note:not([hidden])) :is(.cp-plan,.cp-run) { display: none; }
+  #screen-game .cp-status .cp-note:not([hidden]) { min-height: 44px; max-width: 100%; }
+  #screen-game .cp-ctl {
+    display: grid; overflow: visible;
+    grid-template-columns: minmax(44px,1fr) minmax(62px,1.15fr) minmax(66px,1.2fr) minmax(44px,.85fr) minmax(44px,.85fr);
+    align-items: center; gap: 4px;
+    padding: 5px max(6px,env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));
+  }
+  #screen-game .cp-ctl > .cp-btn { width: 100%; min-width: 44px; min-height: 44px; padding: 0 3px; font-size: 12px; white-space: nowrap; }
+  #screen-game .cp-ctl .cp-more { display: inline-flex; align-items: center; justify-content: center; }
+  #screen-game .cp-more[aria-expanded="true"] { color: var(--rb-gold-hi); border-color: var(--rb-gold); }
+  #screen-game .cp-secondary {
+    display: none; position: absolute; right: max(6px,env(safe-area-inset-right)); bottom: calc(100% + 4px);
+    align-items: center; gap: 8px; padding: 6px; max-width: calc(100% - 12px);
+    color: var(--rb-ivory); background: var(--rb-night2,#102b32); border: 1px solid var(--rb-gold-deep);
+  }
+  #screen-game .cp-ctl.more-open .cp-secondary { display: flex; }
+  #screen-game .cp-secondary .cp-btn { min-width: 50px; }
+  #screen-game .cp-bench { padding-block: 4px; row-gap: 3px; }
+  #screen-game .gamewrap .feed-box .feed-toggle { margin-top: 0; }
+  #screen-game .gamewrap .feed.is-open { max-height: min(440px,calc(100dvh - var(--appbar-h,76px) - 120px - env(safe-area-inset-bottom))); }
+
+  /* 只让选择区滚动。主按钮和轮换入口在面板初显、展开、滚到底三种状态都留在屏内。 */
+  #gamePanel .panel-card.break-card {
+    display: flex; flex-direction: column; overflow: hidden;
+    max-height: min(78vh,calc(100vh - 70px));
+    max-height: min(78dvh,calc(100dvh - 70px - env(safe-area-inset-bottom))); padding-bottom: 6px;
+  }
+  #gamePanel .break-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  #gamePanel .break-extra > summary { min-height: 44px; padding: 10px 2px; }
+  #gamePanel .break-card .pc-actions {
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr);
+    margin: 5px 0 0; padding: 5px 0 0; gap: 5px; flex: none; border-top: 1px solid var(--rb-line);
+  }
+  #gamePanel .break-card .pc-actions .btn {
+    min-width: 44px; min-height: 44px; margin: 0; padding: 5px 2px; justify-content: center; text-align: center;
+  }
+  #gamePanel .break-card .pc-actions .btn-primary { background-color: var(--rb-gold); }
+  #gamePanel .break-card :is(.tp,.focus-chip), body[data-screen="game"] .tac-board .tb-pick { min-width: 44px; min-height: 44px; }
+  #gamePanel .break-card :is(.tp b,.tp-edge), body[data-screen="game"] .tac-board :is(.tb-pick b,.tb-edge) { font-size: 12px; }
+}
+
+/* 宽屏仍保留完整控制台和默认展开的安排；短窗口中决策滚动不应把「继续」一起卷走。 */
+@media (min-width: 761px) {
+  #gamePanel .panel-card.break-card { display: flex; flex-direction: column; overflow: hidden; }
+  #gamePanel .break-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  #gamePanel .break-card .pc-actions { flex: none; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--rb-line); }
+  #gamePanel .break-card .pc-actions .btn { min-height: 44px; }
+  #gamePanel .break-card :is(.tp b,.tp-edge), body[data-screen="game"] .tac-board :is(.tb-pick b,.tb-edge) { font-size: 12px; }
 }

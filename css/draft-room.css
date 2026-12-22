@@ -43,6 +43,9 @@
 }
 .draft .slot-dot.is-now { border-color: var(--amber) }
 .draft .slot-dot.is-done { border-color: #70deb1 }
+#screen-draft .hand-scroll-guide { margin: 7px 0 0; color: var(--rb-ink2); font: 600 12px/1.5 var(--rb-sans); }
+#screen-draft .hand-scroll-guide[hidden] { display: none; }
+
 .draft .hand { gap: clamp(8px, .85vw, 14px); flex-wrap: nowrap; padding: 16px 2px 6px }
 .draft .hand .bcard {
   display: flex;

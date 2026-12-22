@@ -1,6 +1,7 @@
-import { el } from './dom.js';
+import { el, toast } from './dom.js';
 import { PLAN_BY_ID } from '../data/scouting.js';
 import { OFF_TACTICS, DEF_TACTICS } from '../sim/engine.js';
+import { hasFinalAttempt } from '../sim/final-attempt.js';
 import { playoffHighlights, playoffSeriesSummaries } from '../sim/game-recaps.js';
 
 const show = n => Number.isFinite(n) ? String(n) : '—';
@@ -63,7 +64,7 @@ function seriesCard(run, summary, jumpTo) {
   const { finale, games, mvp, comeback } = summary;
   const notes = [];
   if (mvp) notes.push(`系列赛最佳：${mvp.name}（${mvp.side === 'us' ? teamName(run) : finale.oppName}） · 合计 ${statLine(mvp)}`);
-  if (comeback) notes.push(`G${comeback.gameNo} 曾在节末落后 ${comeback.deficit} 分，最终逆转。`);
+  if (comeback) notes.push(`G${comeback.gameNo} 曾${comeback.source==='possessions'?'在比赛中':'在节末'}落后 ${comeback.deficit} 分，最终逆转。`);
   return el('section.soc-recap-card', { tabindex: '-1' }, [
     el('div.soc-recap-body', {}, [
       el('h3', { text: `第 ${finale.seasonNo} 季 · ${roundName(finale)}总结 · ${finale.win ? (finale.series.roundIndex === 2 ? '夺冠' : '晋级') : '出局'} · ${seriesScore(finale)}` }),
@@ -80,6 +81,22 @@ function seriesCard(run, summary, jumpTo) {
 function fillBody(body, run, recap) {
   const us = teamName(run);
   const them = recap.oppName || '对手';
+  // 新战报里有整条出手事实才可重看。旧简讯不能由比分、头条或得分最多的人倒推一球。
+  if (hasFinalAttempt(recap.finalAttempt)) {
+    const replay = el('button.btn.btn-outline', { type: 'button', text: '重看最后一球', onClick: async () => {
+      if (replay.disabled) return;
+      replay.disabled = true;
+      try {
+        // 只读纸面战报不为这一个可选按钮加载像素回放模块。
+        const { replayRecordedShot } = await import('./final-shot.js');
+        if (replay.isConnected) await replayRecordedShot(recap.finalAttempt);
+      } catch { toast('回放暂时没有载入，可再点一次。', 'bad'); }
+      finally { replay.disabled = false; if (replay.isConnected) replay.focus?.({ preventScroll: true }); }
+    } });
+    body.append(replay);
+  } else {
+    body.append(el('p.off-empty', { text: '这场没有保留可重播的末次出手。' }));
+  }
   if (recap.playoff) {
     const { best, slump } = playoffHighlights(recap);
     const sideName = p => p.side === 'us' ? us : them;

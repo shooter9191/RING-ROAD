@@ -22,7 +22,11 @@ export function tradeQuoteBar(proposal, evaluation, target) {
     report,
     el('button.btn.btn-outline.btn-sm', {
       type: 'button', text: '看报价', 'aria-controls': target.id,
-      onclick: () => { target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'start' }); },
+      onclick: () => {
+        const bar = target.closest('.screen')?.querySelector('.appbar');
+        if (bar) target.style.scrollMarginBlockStart = Math.ceil(bar.getBoundingClientRect().height + 8) + 'px';
+        target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'start' });
+      },
     }),
   ]);
 }

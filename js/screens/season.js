@@ -1,3 +1,4 @@
+import { opponentProvenance } from '../ui/opponent-provenance.js';
 // 常规赛：10 场，赛程 + 排名 + 下一场对手 + 赛前侦察。点进去才是临场指挥。
 import { el, toast, modal } from '../ui/dom.js';
 import { appBar, sectionTitle, money } from '../ui/chrome.js';
@@ -7,8 +8,11 @@ import { simulateStandings, saveState, buildSchedule, oppSeed, pendingSaveFailur
 import { leagueHeadlines } from '../sim/league-life.js';
 import { makeOpponent, winner, createGame, simulateFull } from '../sim/engine.js';
 import { settleGame } from '../sim/settle-game.js';
+import { regularGameSeed } from '../sim/regular-game-seed.js';
+import { betweenFixtures } from '../ui/between-fixtures.js';
 import { goalProgress } from '../sim/season-goals.js';
 import { goalPanel } from '../ui/season-goals.js';
+import { pledgePanel } from '../ui/dynasty-pledges.js';
 import { maybeFirstLossPrompt, seasonSocialHint } from '../ui/social-guide.js';
 import { paletteOf } from '../data/chain-rewards.js';
 import { guideButton } from '../ui/kit-guide.js';
@@ -22,7 +26,7 @@ import { marketSummary, fmtFans } from '../sim/social.js';
 import { playerName } from '../data/player-editions.js';
 import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
-import { STORIES, STORY_BY_ID, applyStoryEffect } from '../data/stories.js';
+import { STORY_GAMES, seasonStory, resolveStory } from '../sim/season-stories.js';
 import { playerFace } from '../ui/photo.js';
 import { latestGameNews, gameNews } from '../sim/news.js';
 import { tradesLeft, tradeLimitReached } from '../sim/market.js';
@@ -41,7 +45,7 @@ function paint(host, app) {
   const run = app.state;
   host.innerHTML = '';
   const tradeOpen = canTrade(run);
-  maybeStory(run);
+  const story = prepareStory(run);
   const kind = runKind(run);
   const step = kind === 'daily' || kind === 'weekly'
     ? `${kind === 'daily' ? '每日挑战' : '每周冲刺'} · 第 ${run.seasonNo || 1} / ${run.period?.sprint || 1} 季`
@@ -86,7 +90,7 @@ function paint(host, app) {
 
   if (next) {
     if (regularRosterMissing(run)) left.append(regularFreeAgencyPanel(run, () => paint(host, app)));
-    if (run.storyPending) left.append(storyCard(run, host, app));
+    if (story) left.append(storyCard(run, story, host, app));
     left.append(nextCard(run, profile, next, host, app, idx));
     const socialHint = seasonSocialHint(run, app);
     if (socialHint) left.append(socialHint);
@@ -94,11 +98,15 @@ function paint(host, app) {
     left.append(finishedCard(run, host, app));
   }
 
+  const notes = (run.storyLog || []).filter((r) => r.seasonNo === (run.seasonNo || 1) && r.change?.text);
+  if (notes.length) left.append(storyNotes(notes));
   left.append(scheduleList(run, idx));
   wrap.append(left);
 
   // 右：球市卡 + 排名
   const side = standings(run, profile);
+  const pledge = pledgePanel(run, () => paint(host, app));
+  if (pledge) side.prepend(pledge);
   side.insertBefore(marketCard(run, app), side.firstChild);
   wrap.append(side);
   host.append(wrap);
@@ -137,35 +145,31 @@ function regularFreeAgencyPanel(run, onChange) {
   return section;
 }
 
-const STORY_GAMES = [1, 4, 7];
-
-/** 在赛季中段冒一条故事；一季最多三次 */
-function maybeStory(run) {
-  const idx = run.season.idx;
-  // 上一场的故事没选就往前走了：过期作废，别挂在新一场头上
-  if (run.storyPending && run.storyPending.idx !== idx) {
-    run.storyPending = null;
+/** 只把故事编号放进存档。医务室、阵容或赛程已经变化时以当前实况为准。 */
+function prepareStory(run) {
+  const story = seasonStory(run);
+  const old = run.storyPending;
+  if (old?.key !== story?.key || old?.id !== story?.id) {
+    run.storyPending = story ? { key: story.key, id: story.id, idx: story.idx, seasonNo: story.seasonNo } : null;
     saveState(run);
   }
-  if (!STORY_GAMES.includes(idx)) return;
-  if (run.storyPending) return;
-  const key = `${run.seasonNo || 1}:${idx}`;
-  if ((run.storyLog || []).some((s) => s.key === key)) return;
-  const seed = ((run.seed || 1) ^ (idx * 2654435761) ^ ((run.seasonNo || 1) * 97)) >>> 0;
-  const story = STORIES[seed % STORIES.length];
-  run.storyPending = { key, id: story.id, idx, seasonNo: run.seasonNo || 1 };
-  saveState(run);
+  return story;
 }
 
-function storyCard(run, host, app) {
-  const pending = run.storyPending;
-  const story = pending && STORY_BY_ID[pending.id];
-  if (!story) { run.storyPending = null; return el('div'); }
+function storyNotes(entries) {
+  const note = el('details.match-scout.story-notes');
+  note.append(el('summary', { text: `本季更衣室手记 · ${entries.length} 条` }));
+  for (const e of entries) {
+    note.append(el('p.story-body', { text: `第 ${e.idx + 1} 场前 · ${e.option}：${e.change.text}。` }));
+  }
+  return note;
+}
 
+function storyCard(run, story, host, app) {
   const sec = el('section.story');
   const head = el('div.story-head');
   head.append(el('span.story-tag', { text: story.tag }));
-  head.append(el('span.story-when', { text: `第 ${pending.idx + 1} 场前` }));
+  head.append(el('span.story-when', { text: `第 ${story.idx + 1} 场前` }));
   sec.append(head);
   sec.append(el('h3', { text: story.title }));
   sec.append(el('p.story-body', { text: story.body }));
@@ -174,18 +178,21 @@ function storyCard(run, host, app) {
   for (const opt of story.options) {
     const b = el('button.story-opt');
     b.append(el('b', { text: opt.label }));
-    b.append(el('span', { text: opt.sub }));
+    b.append(el('span', { text: opt.change.text }));
     b.onclick = () => {
-      applyStoryEffect(run, opt.effect);
-      run.storyLog = run.storyLog || [];
-      run.storyLog.push({
-        key: pending.key, id: story.id, option: opt.label,
-        seasonNo: pending.seasonNo, idx: pending.idx,
-      });
-      run.storyPending = null;
+      if (app.state !== run || !sec.isConnected) return;
+      const receipt = resolveStory(run, story, opt.key);
+      if (!receipt) {
+        paint(host, app);
+        return;
+      }
+      // 只有写盘成功（或用户恢复存档后）才提示“已兑现”。
       saveState(run);
-      toast(opt.reply, 'good');
-      paint(host, app);
+      afterDurableSave(run, () => {
+        if (app.state !== run || !host.isConnected || !sec.isConnected) return;
+        toast(receipt.change.text, 'good');
+        paint(host, app);
+      });
     };
     opts.append(b);
   }
@@ -260,7 +267,7 @@ function nextCard(run, profile, game, host, app, idx) {
   });
   scout.addEventListener('toggle', () => { scoutOpen.key = scoutKey; scoutOpen.open = scout.open; });
   scout.append(el('summary', { text: '赛前侦察与部署' + (game.plan ? ' · 已部署' : '') }),
-    scoutPanel(run, team, game, report, profile, host, app));
+    scoutPanel(run, team, game, report, profile, host, app, opp.players.slice(5)));
   card.append(scout);
 
   // 伤兵名单：带伤上（82%，赛后伤停 +1 场）还是休养（这场不打，-1 场）——这是要你决定的
@@ -348,13 +355,58 @@ function nextCard(run, profile, game, host, app, idx) {
   if (isRankedRun(run)) {
     const batchActions = el('div.ng-actions');
     const advance = el('button.btn.btn-outline', {
+      'data-fast-forward': '',
       text: fastForwardTarget(run) < run.season.games.length ? '模拟到交易窗口' : '模拟到常规赛结束',
       disabled: hurt.length > 0 || regularRosterMissing(run) > 0,
     });
-    advance.onclick = () => {
-      if (advance.disabled) return;
+    advance.onclick = async () => {
+      if (advance.disabled || batches.has(run)) return;
       advance.disabled = true;
-      const result = fastForwardSeason(run, game);
+      const control = new AbortController();
+      const stop = () => control.abort();
+      const hidden = () => { if (document.hidden) stop(); };
+      const isCurrent = () => app.state === run && app.screen === 'season' && advance.isConnected;
+      let dialog, count, meter, toTitle = false;
+      const wasInert = host.inert;
+      function progress({ played, total, wins, losses }) {
+        if (!dialog) {
+          count = el('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' });
+          meter = el('progress', { max: total, value: 0, 'aria-label': '本段已保存场数' });
+          const body = el('div', {}, [count, meter, el('p.ng-note', {
+            text: '每场结束后先保存。场间可以停止，已经打完的场次不会重算。',
+          })]);
+          host.inert = true; // 暂停背后的单场/阵容操作，保留面板上的停止和离页入口
+          dialog = modal({ title: '逐场模拟', body, onClose: stop, actions: [
+            { label: '停止快进', kind: 'btn-primary', keepOpen: true, onClick: stop },
+            { label: '停止并回标题', keepOpen: true, onClick: () => { toTitle = true; stop(); } },
+          ]});
+          dialog.box?.setAttribute('role', 'dialog');
+          dialog.box?.setAttribute('aria-modal', 'true');
+          dialog.box?.setAttribute('aria-label', '逐场模拟');
+          dialog.box?.querySelector('button')?.focus({ preventScroll: true });
+        }
+        count.textContent = `已保存 ${played} / ${total} 场 · ${wins} 胜 ${losses} 负`;
+        meter.value = played;
+      }
+      document.addEventListener('visibilitychange', hidden);
+      window.addEventListener('pagehide', stop);
+      let result;
+      try {
+        result = await fastForwardResponsive(run, game, { signal: control.signal, isCurrent, progress });
+      } finally {
+        document.removeEventListener('visibilitychange', hidden);
+        window.removeEventListener('pagehide', stop);
+        if (dialog) { dialog.close(); host.inert = wasInert; }
+        advance.disabled = false;
+      }
+      if (!isCurrent() || result.stop === 'left' || result.stop === 'busy') return;
+      if (toTitle) { app.go('title'); return; }
+      if (result.stop === 'cancelled') {
+        afterGame(run, host, app);
+        if (!document.hidden && !document.querySelector('#modalRoot.is-open')) host.querySelector('[data-fast-forward]')?.focus({ preventScroll: true });
+        toast(`快进已停止 · 已保存 ${result.played} 场`);
+        return;
+      }
       if (result.stop === 'goal') {
         advance.disabled = false;
         toast('先从顶部选一个赛季目标');
@@ -410,9 +462,9 @@ function nextCard(run, profile, game, host, app, idx) {
 }
 
 /** 赛前侦察 + 赛前部署：一场一次，用不用都不影响长期数值 */
-function scoutPanel(run, team, game, report, profile, host, app) {
+function scoutPanel(run, team, game, report, profile, host, app, bench) {
   const staff = coachStaffForTier(marketSummary(run).tier.id);
-  const seed = (run.seed + (run.season.idx || 0) * 31) >>> 0;
+  const seed = regularGameSeed(run);
   const hidden = opponentPlanFor(seed, team.style);
   const read = coachRead(hidden.id, seed, staff.id);
 
@@ -433,11 +485,19 @@ function scoutPanel(run, team, game, report, profile, host, app) {
     const star = report.stars.some((s) => s.p.id === p.id);
     const row = el('div.sf-row' + (star ? '.is-star' : ''));
     row.append(el('span.sf-pos', { text: posLabel(p) }));
-    row.append(el('b', { text: playerName(p) }));
+    const who = el('b', { text: playerName(p) });
+    who.append(el('small.sf-source', { text: opponentProvenance(p, team) }));
+    row.append(who);
     row.append(el('span.sf-ovr', { text: String(Math.round(overallOf(p.r))) }));
     five.append(row);
   }
-  box.append(five);
+  box.append(five, el('p.scout-style', { text:'这里是本局预计阵容，不是历史首发名单。「同季效力有据」只表示有该期在这支球队效力的记录。' }));
+  if (bench.length) {
+    const detail=el('details.scout-reserves');
+    detail.append(el('summary',{text:`预计替补 · ${bench.length} 人`}));
+    for (const p of bench) detail.append(el('p',{text:`${posLabel(p)} · ${p.cn} · ${opponentProvenance(p,team)}`}));
+    box.append(detail);
+  }
 
   const style = el('p.scout-style');
   style.innerHTML = `<b>${report.style.text}</b>　${report.style.warn}`;
@@ -503,7 +563,7 @@ function quickSim(run, team, game) {
   const useProfile = teamProfile(run);
   const opp = makeOpponent(team, activePool(run, team.id), oppSeed(run, idx));
   const plan = PLAN_BY_ID[game.plan] || null;
-  const g = createGame({ run, profile: useProfile, opponent: opp, home: game.home, seed: (run.seed + idx * 31) >>> 0, plan, fatigue: game.b2b ? 0.12 : 0 });
+  const g = createGame({ run, profile: useProfile, opponent: opp, home: game.home, seed: regularGameSeed(run, idx), plan, fatigue: game.b2b ? 0.12 : 0 });
   simulateFull(g);
   const w = winner(g);
   const { feedback } = settleGame(run, g, game);
@@ -525,24 +585,35 @@ function nextStoryStop(run) {
   return STORY_GAMES.find((g) => g > idx && !logged.has(`${run.seasonNo || 1}:${g}`)) ?? Infinity;
 }
 
-/** 不播放集锦，不越过伤病、支线抉择、首次开放的交易窗口或季末。 */
-export function fastForwardSeason(run, start = run?.season?.games?.[run.season.idx]) {
-  const result = { played: 0, wins: 0, losses: 0, stop: 'unavailable' };
+const batches = new WeakSet();
+const idleBatch = stop => ({ played: 0, wins: 0, losses: 0, stop });
+
+/** 同一个逐场结算器：同步检查和可交互快进均在相同位置存档、停伤病和支线。 */
+function* batchSteps(run, start) {
+  const result = idleBatch('unavailable');
   const { season } = run || {};
   if (pendingSaveFailure(run)) return { ...result, stop: 'save', pending: 1 };
   if (!season || run.phase !== 'season' || !isRankedRun(run)) return result;
-  const active = season.games[season.idx];
-  if (!active || active !== start || active.result) return { ...result, stop: 'stale' };
+  if (!start || season.games[season.idx] !== start || start.result) return { ...result, stop: 'stale' };
   if (regularRosterMissing(run)) return { ...result, stop: 'roster' };
   if (!goalProgress(season)) return { ...result, stop: 'goal' };
   if (run.storyPending) return { ...result, stop: 'story' };
-  if ((run.roster || []).some((p) => p.injury > 0)) return { ...result, stop: 'injury' };
+  if ((run.roster || []).some(p => p.injury > 0)) return { ...result, stop: 'injury' };
 
-  const storyStop = nextStoryStop(run);
-  const target = Math.min(fastForwardTarget(run), storyStop);
-  while (run.phase === 'season' && season.idx < target) {
+  const from = season.idx, storyStop = nextStoryStop(run);
+  const target = Math.min(fastForwardTarget(run), storyStop), total = target - from;
+  let expected = start;
+  while (season.idx < target) {
+    yield { played: result.played, wins: result.wins, losses: result.losses, total };
+    // 每次从事件循环回来都重新核对同一局、同一场，不能拿旧按钮开下一场。
+    if (pendingSaveFailure(run)) return { ...result, stop: 'save', pending: 1 };
     const fixture = season.games[season.idx];
-    const opponent = fixture && findTeam(fixture.oppId);
+    if (run.phase !== 'season' || run.season !== season || season.idx !== from + result.played
+        || !fixture || fixture !== expected || fixture.result) return { ...result, stop: 'stale' };
+    if (run.storyPending) return { ...result, stop: 'story' };
+    if ((run.roster || []).some(p => p.injury > 0)) return { ...result, stop: 'injury' };
+    if (regularRosterMissing(run)) return { ...result, stop: 'roster' };
+    const opponent = findTeam(fixture.oppId);
     if (!opponent) return result;
     const { g } = quickSim(run, opponent, fixture);
     if (!g) return result;
@@ -552,11 +623,41 @@ export function fastForwardSeason(run, start = run?.season?.games?.[run.season.i
     else result.losses++;
     if (run.phase !== 'season') return { ...result, stop: 'finished' };
     if (fixture.injuryNote) return { ...result, stop: 'injury', injury: fixture.injuryNote };
+    expected = season.games[season.idx];
   }
-  if (season.idx === storyStop && season.idx < fastForwardTarget(run)) {
-    return { ...result, stop: 'story' };
-  }
+  if (season.idx === storyStop && season.idx < fastForwardTarget(run)) return { ...result, stop: 'story' };
   return { ...result, stop: target < season.games.length ? 'trade' : 'finished' };
+}
+
+export function fastForwardSeason(run, start = run?.season?.games?.[run.season.idx]) {
+  if (batches.has(run)) return idleBatch('busy');
+  const steps = batchSteps(run, start);
+  let next;
+  do { next = steps.next(); } while (!next.done);
+  return next.value;
+}
+
+export async function fastForwardResponsive(run, start = run?.season?.games?.[run.season.idx], {
+  signal, isCurrent = () => true, progress = () => {}, yieldTurn = betweenFixtures,
+} = {}) {
+  if (!run) return idleBatch('unavailable');
+  if (batches.has(run)) return idleBatch('busy');
+  batches.add(run);
+  const steps = batchSteps(run, start);
+  try {
+    let step = steps.next();
+    while (!step.done) {
+      const { total, ...saved } = step.value;
+      if (!isCurrent()) return { ...saved, stop: 'left' };
+      if (signal?.aborted) return { ...saved, stop: 'cancelled' };
+      progress({ ...saved, total });
+      await yieldTurn(signal);
+      if (!isCurrent()) return { ...saved, stop: 'left' };
+      if (signal?.aborted) return { ...saved, stop: 'cancelled' };
+      step = steps.next();
+    }
+    return step.value;
+  } finally { steps.return(); batches.delete(run); }
 }
 
 function afterGame(run, host, app) {

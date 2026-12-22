@@ -46,7 +46,7 @@ export function seriesMemory(run, info, opponentName) {
 // 单条本场选择；重新打开同一场仍在，赛季/轮次/对手/场次任一不同则不读取。
 export function playoffPrepFor(run, info, id) {
   const plan = playoffOpeningPlan(id);
-  if (!plan || !Number.isInteger(info?.gameNo) || info.gameNo < 2 || typeof info.oppId !== 'string') return null;
+  if (!plan || !Number.isInteger(info?.gameNo) || info.gameNo < 1 || !Number.isInteger(info.roundIndex) || info.roundIndex < 0 || typeof info.oppId !== 'string') return null;
   return { season: run.seasonNo || 1, round: info.roundIndex, game: info.gameNo, opponent: info.oppId, planId: plan.id };
 }
 

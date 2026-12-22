@@ -1,6 +1,15 @@
 /* =========================================================
    球员图鉴：202 张卡
    ========================================================= */
+/* 姓名与位置 / 年代取交集；纸面页的墨线与字体沿用现有图鉴。 */
+#screen-codex .cx-search{display:flex;align-items:stretch;gap:6px;min-width:0}
+#screen-codex .cx-search-input{flex:1;min-width:0;min-height:44px;padding:8px 10px;border:1px solid var(--rb-ink-muted);border-radius:2px;background:var(--rb-paper);color:var(--rb-ink);font:16px/1.35 var(--rb-sans);color-scheme:light}
+#screen-codex .cx-search-input::placeholder{color:var(--rb-ink-muted)}
+#screen-codex .cx-search-clear{min-height:44px;min-width:52px;padding:6px 9px;border:1px solid var(--rb-rule);border-radius:2px;background:transparent;color:var(--rb-ink);font:600 13px/1.35 var(--rb-sans)}
+#screen-codex .cx-search-clear:disabled{opacity:.5}
+#screen-codex .cx-search :focus-visible{outline:2px solid var(--rb-vermilion);outline-offset:2px}
+#screen-codex .cx-grid .cx-card{content-visibility:auto;contain-intrinsic-block-size:auto 280px}
+#screen-codex .cx-card.is-pending{min-height:280px}
 .cx-topbar{
   display:flex;align-items:center;gap:12px;
   padding:12px clamp(14px,3vw,30px);
