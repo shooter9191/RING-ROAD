@@ -1,3 +1,4 @@
+import { SAVE_KEY } from '../js/state.js';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import { newRun, saveState, loadState, reserveSaveSlot, deleteSaveSlot, listSaveSlots, pendingSaveFailure } from '../js/state.js';
@@ -94,7 +95,7 @@ assert.ok(saveState(blocked));
 const revBefore=blocked.saveRevision;
 blocked.season.idx=5;
 const storeItem=localStorage.setItem;
-localStorage.setItem=(k,v)=>{if(k==='r2r.save') throw Error('full'); storeItem(k,v);};
+localStorage.setItem=(k,v)=>{if(k===SAVE_KEY) throw Error('full'); storeItem(k,v);};
 assert.equal(saveState(blocked),false);
 assert.ok(pendingSaveFailure(blocked));
 localStorage.setItem=storeItem;

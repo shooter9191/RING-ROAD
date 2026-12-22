@@ -517,37 +517,35 @@ function actionCard(run, info, host, app) {
   sub.innerHTML = `${format}。再赢 <b>${info.needs - info.myW}</b> 场就能过关。纸面实力 ${Math.round(profile.overall)}，对面联盟评级 ${Math.round((oppTeam.off + oppTeam.def) / 2)}。`;
   card.append(sub);
   const memory = seriesMemory(run, info, oppTeam.name);
-  let deployment = null;
-  if (memory) {
-    const note = el('p.poa-sub.poa-memory', { text: `教练提醒：${memory.text}` });
-    deployment = el('select', { 'aria-label': '本场赛前部署' });
-    deployment.append(el('option', { value: '', text: '不预设部署' }));
-    for (const p of PLANS) {
-      deployment.append(el('option', { value: p.id, text: p.id === memory.planId ? `沿用：${p.name}` : p.name }));
-    }
-    deployment.value = savedPlayoffPlan(run, info) || '';
-    deployment.onchange = () => {
-      const next = playoffPrepFor(run, info, deployment.value);
-      const previous = run.playoffPrep;
-      if (next) run.playoffPrep = next;
-      else delete run.playoffPrep;
-      if (!saveState(run)) {
-        if (previous) run.playoffPrep = previous;
-        else delete run.playoffPrep;
-        deployment.value = savedPlayoffPlan(run, info) || '';
-        toast('本场部署未保存，请先解决存档问题', 'bad');
-      }
-    };
-    const label = el('label.poa-deployment');
-    label.append(el('span', { text: '本场部署' }), deployment);
-    card.append(note, label);
+  if (memory) card.append(el('p.poa-sub.poa-memory', { text: `教练提醒：${memory.text}` }));
+  // 没有上场材料只能不显示提醒，不能拿走首场的部署选择。
+  const deployment = el('select', { 'aria-label': '本场赛前部署' });
+  deployment.append(el('option', { value: '', text: '不预设部署' }));
+  for (const p of PLANS) {
+    deployment.append(el('option', { value: p.id, text: p.id === memory?.planId ? `沿用：${p.name}` : p.name }));
   }
+  deployment.value = savedPlayoffPlan(run, info) || '';
+  deployment.onchange = () => {
+    const next = playoffPrepFor(run, info, deployment.value);
+    const previous = run.playoffPrep;
+    if (next) run.playoffPrep = next;
+    else delete run.playoffPrep;
+    if (!saveState(run)) {
+      if (previous) run.playoffPrep = previous;
+      else delete run.playoffPrep;
+      deployment.value = savedPlayoffPlan(run, info) || '';
+      toast('本场部署未保存，请先解决存档问题', 'bad');
+    }
+  };
+  const label = el('label.poa-deployment');
+  label.append(el('span', { text: '本场部署' }), deployment);
+  card.append(label);
   const injuries = playoffInjuryPanel(run, () => paint(host, app));
   if (injuries) card.append(injuries);
 
   const actions = el('div.poa-actions');
   const play = el('button.btn.btn-primary.btn-xl', { html: `打第 ${info.gameNo} 场 <svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5l9 7-9 7z" fill="currentColor"/></svg>` });
-  play.onclick = () => app.go('game', { playoff: true, seriesPlanId: deployment?.value || null });
+  play.onclick = () => app.go('game', { playoff: true, seriesPlanId: deployment.value || null });
   actions.append(play);
 
   const quick = el('button.btn.btn-outline', { text: '模拟这一场' });
@@ -555,7 +553,7 @@ function actionCard(run, info, host, app) {
     // 连点两下别把同一场算两次
     if (quick.disabled) return;
     quick.disabled = true;
-    const g = quickPlayoffGame(run, oppTeam, info, profile, deployment?.value);
+    const g = quickPlayoffGame(run, oppTeam, info, profile, deployment.value);
     const won = winner(g) === 'us';
     const summary = settlePlayoffFinal(run, g, info);
     if (!summary) { render(host, app); return; }

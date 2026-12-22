@@ -27,7 +27,7 @@ npm test         # 回归：300 场冒烟 + 8 季王朝闭环（必须全绿）
 npm run build    # 构建 dist/（带护栏，样式/脚本被写空会中止）
 npm run release:sync # 开工先查并同步 GitHub main；多人提交不会漏
 npm run check:release # 只读查看本地 / GitHub main / 上次发布基线
-npm run release  # 一条命令发布：核对基线 → 测试 → 构建 → GitHub main → 生产+预览 → 线上哈希校验
+npm run release  # 一条命令发布：核对基线 → 测试和构建 → 上传预览并全量校验 → GitHub main → 上传生产并全量校验
 npm run backup:kv# 备份线上三张榜到 docs/kv-backup-*.json
 ```
 

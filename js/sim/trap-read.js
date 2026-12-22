@@ -13,7 +13,10 @@ export function trapCore(game, side, offense) {
 }
 export function readTrap(game, side, off, def, first, rng) {
   const other = side === 'us' ? 'them' : 'us';
-  if (game.tactics[other].def !== 'double' || off.length < 2 || def.length < 2 || trapCore(game, side, off)?.id !== first.id) return null;
+  // 部署夹击只针对核心首攻，不覆盖全队的常规防守，也不和手动「包夹」触发两次。
+  // 电脑的隐藏计划已由 opponentTacticsFor 翻译为当节防守；它主动换防后不要把旧计划再强行套回。
+  const lockCore = other === 'us' && game.plan?.id === 'lock-star';
+  if ((game.tactics[other].def !== 'double' && !lockCore) || off.length < 2 || def.length < 2 || trapCore(game, side, off)?.id !== first.id) return null;
   const offense = [...off].sort(order), defense = [...def].sort(order);
   // 与球场按位置对位一致；点名主防则和原防守人交换任务，协防不能来自核心自己的防守人。
   const slot = offense.indexOf(first);

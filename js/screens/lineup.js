@@ -15,7 +15,7 @@ import { Sfx } from '../ui/audio.js';
 import { personalityOf, personalityPair } from '../data/personalities.js';
 import { salaryWillingness } from '../sim/social.js';
 import { attackRoleOf } from '../sim/roles.js';
-import { editionShort, editionOf } from '../data/player-editions.js';
+import { editionShort, archiveProse } from '../data/player-editions.js';
 import { coreRotationPanel } from '../ui/core-rotation.js';
 import { signedReceipts } from '../sim/signing-receipts.js';
 import { signingBook } from '../ui/signing-receipts.js';
@@ -547,16 +547,14 @@ function playerDetail(p, run) {
   traits.append(el('span.tag', { text: `${virtual ? (p.teamTitles || 0) : p.rings} 冠` }));
   if (!virtual) traits.append(el('span.tag', { text: `${p.allstars} 次全明星` }));
   box.append(traits);
-  box.append(el('p.pd-blurb', { text: p.blurb }));
-  const era = editionOf(p);
-  if (era && (era.intro || (era.highlights && era.highlights.length))) {
-    if (era.tagline) box.append(el('p.pd-blurb.pd-era-tagline', { text: era.tagline }));
-    if (era.intro) box.append(el('p.pd-blurb.pd-era-intro', { text: era.intro }));
-    if (era.highlights && era.highlights.length) {
-      const list = el('ul.pd-era-list');
-      for (const h of era.highlights) list.append(el('li', { text: h }));
-      box.append(list);
-    }
+  const story = archiveProse(p);
+  if (story.bio) box.append(el('p.pd-blurb', { text: story.bio }));
+  if (story.tagline) box.append(el('p.pd-blurb.pd-era-tagline', { text: story.tagline }));
+  if (story.intro) box.append(el('p.pd-blurb.pd-era-intro', { text: story.intro }));
+  if (story.highlights.length) {
+    const list = el('ul.pd-era-list');
+    for (const h of story.highlights) list.append(el('li', { text: h }));
+    box.append(list);
   }
   const persona = personalityOf(p);
   const pr = el('div.pd-persona');

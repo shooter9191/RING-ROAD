@@ -1,3 +1,4 @@
+import { opponentProvenance } from '../ui/opponent-provenance.js';
 // 常规赛：10 场，赛程 + 排名 + 下一场对手 + 赛前侦察。点进去才是临场指挥。
 import { el, toast, modal } from '../ui/dom.js';
 import { appBar, sectionTitle, money } from '../ui/chrome.js';
@@ -266,7 +267,7 @@ function nextCard(run, profile, game, host, app, idx) {
   });
   scout.addEventListener('toggle', () => { scoutOpen.key = scoutKey; scoutOpen.open = scout.open; });
   scout.append(el('summary', { text: '赛前侦察与部署' + (game.plan ? ' · 已部署' : '') }),
-    scoutPanel(run, team, game, report, profile, host, app));
+    scoutPanel(run, team, game, report, profile, host, app, opp.players.slice(5)));
   card.append(scout);
 
   // 伤兵名单：带伤上（82%，赛后伤停 +1 场）还是休养（这场不打，-1 场）——这是要你决定的
@@ -461,7 +462,7 @@ function nextCard(run, profile, game, host, app, idx) {
 }
 
 /** 赛前侦察 + 赛前部署：一场一次，用不用都不影响长期数值 */
-function scoutPanel(run, team, game, report, profile, host, app) {
+function scoutPanel(run, team, game, report, profile, host, app, bench) {
   const staff = coachStaffForTier(marketSummary(run).tier.id);
   const seed = regularGameSeed(run);
   const hidden = opponentPlanFor(seed, team.style);
@@ -484,11 +485,19 @@ function scoutPanel(run, team, game, report, profile, host, app) {
     const star = report.stars.some((s) => s.p.id === p.id);
     const row = el('div.sf-row' + (star ? '.is-star' : ''));
     row.append(el('span.sf-pos', { text: posLabel(p) }));
-    row.append(el('b', { text: playerName(p) }));
+    const who = el('b', { text: playerName(p) });
+    who.append(el('small.sf-source', { text: opponentProvenance(p, team) }));
+    row.append(who);
     row.append(el('span.sf-ovr', { text: String(Math.round(overallOf(p.r))) }));
     five.append(row);
   }
-  box.append(five);
+  box.append(five, el('p.scout-style', { text:'这里是本局预计阵容，不是历史首发名单。「同季效力有据」只表示有该期在这支球队效力的记录。' }));
+  if (bench.length) {
+    const detail=el('details.scout-reserves');
+    detail.append(el('summary',{text:`预计替补 · ${bench.length} 人`}));
+    for (const p of bench) detail.append(el('p',{text:`${posLabel(p)} · ${p.cn} · ${opponentProvenance(p,team)}`}));
+    box.append(detail);
+  }
 
   const style = el('p.scout-style');
   style.innerHTML = `<b>${report.style.text}</b>　${report.style.warn}`;

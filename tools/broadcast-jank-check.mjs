@@ -10,7 +10,7 @@ const [{createPixelCourt},{Sfx},{newRun,buildSchedule},{initLeague,recomputeCap}
 const ids=['p135','p132','p084','p101','p075','p106','p142','p118'],r=newRun({seed:871943});
 Object.assign(r,{phase:'season',system:'system',revealDone:true,roster:ids.map(id=>({...structuredClone(POOL.find(p=>p.id===id)),price:12})),lineup:{starters:ids.slice(0,5),bench:ids.slice(5)},coreRotation:{mode:'stagger',ids:ids.slice(0,2)}});
 initLeague(r);buildSchedule(r);recomputeCap(r);selectGoal(r,'attack');const schedule=r.season.games[0],g=quickSim(r,findTeam(schedule.oppId),schedule).g;
-assert.deepEqual(g.score,{us:131,them:103});const before=JSON.stringify([g.score,g.box,g.highlightEvents]);
+assert.deepEqual(g.score,g.quarters.reduce((s,q)=>({us:s.us+q.us,them:s.them+q.them}),{us:0,them:0}),'实际对手随王朝阵容变化，终场必须等于所有节次的真实累计');const before=JSON.stringify([g.score,g.box,g.highlightEvents]);
 const cues=[g.highlightEvents.find(e=>e.kind==='make'&&!e.sig&&e.trap?.decision==='pass'),g.highlightEvents.find(e=>e.kind==='make'&&e.sig==='后撤步')];
 const nope=()=>{},ink=new Proxy({createLinearGradient:()=>({addColorStop:nope}),createPattern:()=>({})},{get:(o,k)=>o[k]??nope});
 function el(){return {append:nope,remove:nope,setAttribute:nope,getContext:()=>ink,isConnected:true,style:{},dataset:{},querySelector:el,classList:{toggle:nope}}}

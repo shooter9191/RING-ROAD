@@ -3,11 +3,12 @@ import { money } from './chrome.js';
 import { ROSTER_SIZE } from '../state.js';
 import { POS_ORDER, positionsOf } from '../sim/ratings.js';
 import { signingQuote } from '../dynasty.js';
+import { withinSigningRating } from '../data/challenges.js';
 
 const preferences = new WeakMap(); // 暂存筛选，不写入球队存档。
 
 export function freeAgentResults(run, { position = '', affordable = false, cutId = '', all = false } = {}) {
-  const pool = run.offseason?.fa || [];
+  const pool = (run.offseason?.fa || []).filter(p => withinSigningRating(run, p));
   const full = run.roster.length >= ROSTER_SIZE;
   const cut = full && run.roster.find(p => p.id === cutId && !p.locked) || null;
   const needsCut = full && affordable && !cut;

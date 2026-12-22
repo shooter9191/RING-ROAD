@@ -88,7 +88,7 @@ console.log('压哨绝杀头条归属实际出手人');
     score: { us: 102, them: 100 }, quarters: [{ us: 102, them: 100 }],
     box: { star: { pts: 40, orb: 2, drb: 3, ast: 5 }, shooter: { pts: 8, orb: 0, drb: 1, ast: 0 } },
     rosters: { us: [star, shooter], them: [{ id: 'rival', cn: '对手前锋' }] },
-    lastAttempt: { kind: 'make', clock: 0, side: 'us', pts: 2, by: 'shooter', score: { us: 102, them: 100 } },
+    lastAttempt: { kind: 'make', q:4, clock: 0, side: 'us', pts: 2, by: 'shooter', score: { us: 102, them: 100 } },
   };
   const entry = almanacGameEntry(run, game, null, { won: true, oppName: '对手' });
   assert.equal(entry.buzzerBy.cn, '绝杀手', '出手人随 entry 落盘');
@@ -99,7 +99,7 @@ console.log('压哨绝杀头条归属实际出手人');
   // 对手压哨绝杀：写对手名字，不写我方最佳。
   const rivalGame = {
     ...game, score: { us: 100, them: 102 },
-    lastAttempt: { kind: 'make', clock: 0, side: 'them', pts: 2, by: 'rival', score: { us: 100, them: 102 } },
+    lastAttempt: { kind: 'make', q:4, clock: 0, side: 'them', pts: 2, by: 'rival', score: { us: 100, them: 102 } },
   };
   const rivalEntry = almanacGameEntry(run, rivalGame, null, { won: false, oppName: '对手' });
   const rivalLead = gameNews(run, { ...rivalEntry, home: true }).lead;

@@ -2,7 +2,7 @@
 import { el, modal, closeModal, toast } from './dom.js';
 import {
   listSaveSlots, deleteSaveSlot, SAVE_SLOT_IDS, SAVE_SLOT_LIMIT,
-  exportSaveData, parseSaveExport, importSaveData,
+  exportSaveData, parseSaveExport, importSaveData, exportUnsavedRun, exportHealthySlots, damagedSaveSummary, recoveryOriginalFiles, readRecoveryOriginal, legacySaveBranches, recoverLegacyBranch,
 } from '../state.js';
 import { runKind, runLabel } from '../data/challenges.js';
 import { paletteOf } from '../data/chain-rewards.js';
@@ -14,6 +14,12 @@ const PHASES = {
 const KIND_LABEL = {
   standard: '标准局', challenge: '挑战链', casual: '娱乐局', daily: '每日挑战', weekly: '每周冲刺',
 };
+
+function download(data,name) {
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  const a=el('a',{href:url,download:name});document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+}
 
 function updatedText(ts) {
   if (!ts) return '';
@@ -105,28 +111,25 @@ export function openSaveSlots(opts = {}) {
     const d = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     const name = `ring-road-saves-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-    const a = el('a', { href: url, download: name });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    download(data,name);
     toast(`已导出 ${occupied} 个存档和 ${data.kits.length} 条球衣收藏`);
   };
 
   const askImport = (parsed) => {
     const when = parsed.exportedAt ? `文件导出于 ${parsed.exportedAt.slice(0, 10)}。` : '';
     modal({
-      title: '导入存档？',
+      title: parsed.rescue?'只救援这些槽位？':'导入存档？',
       body: el('p', {
-        text: `${when}文件里有 ${parsed.imported} 个存档。导入会整体替换当前全部 ${SAVE_SLOT_LIMIT} 个槽位`
+        text: parsed.rescue
+          ? when+'将从备份恢复：'+parsed.targets.map(x=>'备份 '+x.from+' → 本机 '+x.to).join('，')+'。本机完好槽（'+(parsed.protected.join('、')||'无')+'）不会被覆盖。只恢复这些进度，不更改收藏；被替换的损坏原件会在本机保留。'
+          : `${when}文件里有 ${parsed.imported} 个存档。导入会整体替换当前全部 ${SAVE_SLOT_LIMIT} 个槽位`
           + (parsed.overwritten ? `，现在的 ${parsed.overwritten} 个存档会被覆盖或清空，` : '，')
           + '确认后不能撤销。球衣星标和特别版解锁记录会与本机收藏合并。建议先导出当前存档。',
       }),
       actions: [
         { label: '先不导入', onClick: () => setTimeout(() => openSaveSlots(opts), 0) },
         {
-          label: '确认导入', kind: 'btn-outline saves-danger',
+          label: parsed.rescue?'确认救援':'确认导入', kind: 'btn-outline saves-danger',
           onClick: () => {
             const res = importSaveData(parsed.payload);
             if (res.ok) { toast(`已导入 ${res.imported} 个存档`); onChanged?.(); }
@@ -154,11 +157,25 @@ export function openSaveSlots(opts = {}) {
     input.click();
   };
 
+  const originalDownloads=()=>{
+    const group=el('div.saves-transfer');
+    for(const [i,key] of recoveryOriginalFiles().entries()){
+      const keep=el('button.slot-btn.saves-transfer-btn',{type:'button',text:i?'下载较早救援原件 '+(i+1):'下载上次救援的损坏原件'});
+      keep.onclick=()=>{const raw=readRecoveryOriginal(key);if(raw)download(raw,'ring-road-damaged-original.json');};group.append(keep);
+    }
+    return group;
+  };
   const paint = () => {
     let entries;
     try { entries = listSaveSlots({ strict: true }); }
     catch {
-      body.replaceChildren(el('p', { text: '无法读取现有存档。请检查浏览器存储权限或数据后再试；现有档未修改。' }));
+      const info=damagedSaveSummary();
+      body.replaceChildren(el('p',{text:info?(info.unknownLegacy?'旧版目录损坏，原件仍保留。':'发现损坏槽：'+info.damaged.join('、')+'。')+' 完好槽：'+(info.healthy.join('、')||'无')+'。可以从备份只恢复损坏或空槽，不会覆盖完好档。':'无法安全读取目录。请检查浏览器存储权限；现有档未修改。'}));
+      if(info&&!replaceMode){
+        const box=el('div.saves-transfer'),restore=el('button.slot-btn.saves-transfer-btn',{text:'从备份救援',type:'button'});restore.onclick=pickImportFile;box.append(restore);
+        if(info.healthy.length){const keep=el('button.slot-btn.saves-transfer-btn',{text:'导出完好槽（不含坏档）',type:'button'});keep.onclick=()=>{try{download(exportHealthySlots(),'ring-road-healthy-only.json');}catch{toast('读取已变化，请刷新存档窗口','bad');}};box.append(keep);}
+        body.append(box,originalDownloads());
+      }
       return;
     }
     const byId = new Map(entries.map((e) => [e.id, e]));
@@ -229,7 +246,17 @@ export function openSaveSlots(opts = {}) {
       exportBtn.onclick = doExport;
       const importBtn = el('button', { type: 'button', class: 'slot-btn saves-transfer-btn', text: '导入存档' });
       importBtn.onclick = pickImportFile;
-      body.append(el('div.saves-transfer', {}, [exportBtn, importBtn]));
+      body.append(el('div.saves-transfer', {}, [exportBtn, importBtn]),originalDownloads());
+      for(const fork of legacySaveBranches()){
+        body.append(el('p.saves-footnote',{text:'旧标签也更新了槽位 '+fork.id.slice(1)+' 的「'+(fork.run.team?.name||'球队')+'」。两份进度都留着，不会自动覆盖。'}));
+        const recover=el('button.slot-btn.saves-transfer-btn',{type:'button',text:'另存旧进度到空槽',disabled:entries.length>=SAVE_SLOT_LIMIT});
+        recover.onclick=()=>{if(recoverLegacyBranch(fork.id,fork.revision)){toast('旧进度已另存，新版原档没动');onChanged?.();}else toast('进度已改变或没有空槽，请重新查看', 'bad');paint();};
+        const keep=el('button.slot-btn.saves-transfer-btn',{type:'button',text:'下载旧进度备份'});
+        keep.onclick=()=>{const latest=legacySaveBranches().find(e=>e.id===fork.id&&e.revision===fork.revision);
+          if(!latest){toast('旧标签已更新，请重新查看','bad');paint();return;}
+          download(exportUnsavedRun(latest.run),'ring-road-old-'+fork.id+'.json');};
+        body.append(el('div.saves-transfer',{},[recover,keep]));
+      }
       body.append(el('p.saves-footnote', { text: '每次行动都会自动保存。当前存档左上角标有金印。导出会打包全部 6 个槽、球衣设计、历史款星标和特别版解锁记录。换手机或清缓存前先导出备份。' }));
     }
   };

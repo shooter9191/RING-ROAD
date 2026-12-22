@@ -1,7 +1,7 @@
 // 选秀资产：每队持有未来两届的首轮、次轮签；签位可随交易换东家，选秀夜按归属消耗。
 import { rng } from '../ui/dom.js';
 import { seasonTeams, findTeam } from '../data/teams.js';
-import { isRankedRun } from '../data/challenges.js';
+import { lastPlayableSeason, isRankedRun } from '../data/challenges.js';
 import { settleDraftFollowups } from './draft-followups.js';
 import { pickDraftCandidate, setRookieRights } from './real-rookie-draft.js';
 
@@ -20,7 +20,7 @@ export function teamNameOf(run, id) {
 /** 已过期或已消耗（旧档可能还留着重复资产）的签，不得再交易或使用。 */
 export function isPickExpired(run, pick) {
   if (!pick) return false;
-  if (pick.year <= (run.seasonNo || 1)) return true;
+  if (pick.year <= (run.seasonNo || 1) || pick.year > lastPlayableSeason(run)) return true;
   const draft = run.offseason?.draft;
   if (draft?.year !== pick.year || !Array.isArray(draft.slots)) return false;
   if (draft.complete) return true;
@@ -33,7 +33,7 @@ export function ensurePickAssets(run, throughSeason = null) {
   if (!Array.isArray(league.picks)) league.picks = [];
   league.picks = league.picks.filter((p) => !isPickExpired(run, p));
   const season = run.seasonNo || 1;
-  const through = throughSeason ?? season + DRAFT_YEARS_AHEAD;
+  const through = Math.min(throughSeason ?? season + DRAFT_YEARS_AHEAD, lastPlayableSeason(run));
   for (let year = season + 1; year <= through; year++) {
     // 本届棋盘建好后，资产只会消耗或转手，不能再按原归属补发。
     if (run.offseason?.draft?.year === year && Array.isArray(run.offseason.draft.slots)) continue;
@@ -225,11 +225,11 @@ export function advanceDraft(run, off = run.offseason) {
   return d;
 }
 
-/** 球队可以放弃未用签；AI 仍完成选秀，真人不会永远锁在上一届。 */
-export function finishDraftWithRealRookies(run) {
+/** 玩家可以放弃未用签；无论池里还有没有真人，AI 总按同一张棋盘选完并结算跟进。 */
+export function finishDraftOnDeparture(run) {
   const off = run.offseason;
   const d = off?.draft;
-  if (!d || d.complete || !off.rookies?.some((p) => p.realRookie)) return;
+  if (!Array.isArray(d?.slots) || !Array.isArray(d.log) || !Number.isInteger(d.next) || d.next < 0 || d.complete) return;
   syncDraftSlots(run, off);
   while (!d.complete) {
     const slot = userDraftSlot(off);
@@ -240,6 +240,8 @@ export function finishDraftWithRealRookies(run) {
     advanceDraft(run, off);
   }
 }
+
+export { finishDraftOnDeparture as finishDraftWithRealRookies }; // 旧调用兼容
 
 /** 玩家用当前签选下一名新秀：扣资产、记录、立刻推进到下一次轮到自己。 */
 export function recordDraftPick(run, player) {

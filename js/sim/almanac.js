@@ -1,6 +1,8 @@
 // 王朝年鉴：记录每场比分、个人表演和改变赛季的瞬间。
 // 只写存档里的普通对象，老档第一次调用时自动补上，不影响结算与战力。
+import { buzzerEvidence, deficitEvidence } from './score-evidence.js';
 import { overallOf } from './ratings.js';
+import { boxFive, isTripleDouble, tripleLine } from './box-feats.js';
 
 function ensure(run) {
   const a = run.almanac || (run.almanac = { records: {}, moments: [], streak: 0, bestStreak: 0 });
@@ -38,20 +40,10 @@ function tripleDouble(game) {
   for (const p of game.rosters.us || []) {
     const b = game.box[p.id];
     if (!b) continue;
-    const reb = (b.orb || 0) + (b.drb || 0);
-    if ((b.pts || 0) >= 10 && reb >= 10 && (b.ast || 0) >= 10) return { cn: p.cn, pts: b.pts, reb, ast: b.ast };
+    const line = boxFive(b);
+    if (isTripleDouble(line)) return { cn: p.cn, ...line };
   }
   return null;
-}
-
-function biggestDeficit(quarters) {
-  let diff = 0;
-  let worst = 0;
-  for (const q of quarters || []) {
-    diff += (q.us || 0) - (q.them || 0);
-    worst = Math.min(worst, diff);
-  }
-  return -worst;
 }
 
 /** 提取已发生的比赛事实；季后赛快模拟也可复用，不另外改年鉴。 */
@@ -62,6 +54,7 @@ export function almanacGameEntry(run, game, fixture, { won, playoff = false, opp
   const margin = Math.abs(us - them);
   const top = topPlayer(game, 'us');
   const td = tripleDouble(game);
+  const lastMake = buzzerEvidence(game);
   const log = Array.isArray(run.season?.gameLog) ? run.season.gameLog : [];
   const opp = oppName || fixture?.oppName || game.oppName || fixture?.oppId || '对手';
   return {
@@ -75,16 +68,12 @@ export function almanacGameEntry(run, game, fixture, { won, playoff = false, opp
     close: margin <= 3,
     top,
     tripleDouble: td,
-    buzzer: !!(game.lastAttempt && game.lastAttempt.kind === 'make' && game.lastAttempt.clock <= 3 && margin <= 3
-      && (!game.lastAttempt.score || (game.lastAttempt.score.us === us && game.lastAttempt.score.them === them))),
-    // 压哨出手人必须随 entry 落盘，头条不能拿全场最佳冒充绝杀者。
-    buzzerBy: game.lastAttempt?.kind === 'make'
-      ? (() => {
-        const shooter = game.rosters?.[game.lastAttempt.side]?.find((p) => p.id === game.lastAttempt.by);
-        return shooter ? { id: shooter.id, cn: shooter.cn, side: game.lastAttempt.side } : null;
-      })()
-      : null,
-    deficit: biggestDeficit(game.quarters),
+    buzzer: !!lastMake, ...(lastMake ? {buzzerPlay:lastMake} : {}),
+    buzzerBy: lastMake ? (() => {
+      const p = game.rosters?.[lastMake.side]?.find(p => p.id === game.lastAttempt.by);
+      return p ? {id:p.id,cn:p.cn,side:lastMake.side} : null;
+    })() : null,
+    ...deficitEvidence(game),
     quarters: Array.isArray(game.quarters) ? game.quarters.map((q) => ({ us: q.us, them: q.them })) : [],
   };
 }
@@ -130,12 +119,12 @@ export function recordAlmanacGame(run, game, fixture, opts = {}) {
     const shot = game.lastAttempt;
     const ours = shot.side === 'us';
     const shooter = game.rosters?.[shot.side]?.find(p => p.id === shot.by);
-    const decisive = ours === won && margin <= shot.pts && !shot.andOne;
+    const decisive = entry.buzzerPlay.decisive;
     const team = ours ? '我方' : opp;
     addMoment('buzzer', `${team} · ${shooter?.cn || '球员'} 压哨命中，${decisive ? '绝杀' : '终场'} ${us}–${them}`);
   }
   if (scorer && scorer.pts >= 40) addMoment('show', `${scorer.cn} 砍下 ${scorer.pts} 分，对手是 ${opp}`);
-  if (td) addMoment('triple', `${td.cn} 打出 ${td.pts} 分 ${td.reb} 篮板 ${td.ast} 助攻三双`);
+  if (td) addMoment('triple', `${td.cn} 打出 ${tripleLine(td)} 三双`);
   return entry;
 }
 

@@ -64,7 +64,7 @@ function seriesCard(run, summary, jumpTo) {
   const { finale, games, mvp, comeback } = summary;
   const notes = [];
   if (mvp) notes.push(`系列赛最佳：${mvp.name}（${mvp.side === 'us' ? teamName(run) : finale.oppName}） · 合计 ${statLine(mvp)}`);
-  if (comeback) notes.push(`G${comeback.gameNo} 曾在节末落后 ${comeback.deficit} 分，最终逆转。`);
+  if (comeback) notes.push(`G${comeback.gameNo} 曾${comeback.source==='possessions'?'在比赛中':'在节末'}落后 ${comeback.deficit} 分，最终逆转。`);
   return el('section.soc-recap-card', { tabindex: '-1' }, [
     el('div.soc-recap-body', {}, [
       el('h3', { text: `第 ${finale.seasonNo} 季 · ${roundName(finale)}总结 · ${finale.win ? (finale.series.roundIndex === 2 ? '夺冠' : '晋级') : '出局'} · ${seriesScore(finale)}` }),

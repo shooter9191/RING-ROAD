@@ -38,7 +38,7 @@ function instrument() {
   }
   const put=Storage.prototype.setItem;
   Storage.prototype.setItem=function(k,v) {
-    if(k==='r2r.save'&&t.enabled){
+    if(k==='r2r.save.current'&&t.enabled){
       const idx=JSON.parse(v).slots?.[0]?.run?.season?.idx;
       if(idx!=null){
         if(idx===t.failAt)throw new DOMException('fixture: full storage','QuotaExceededError');

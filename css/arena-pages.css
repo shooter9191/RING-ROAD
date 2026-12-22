@@ -2136,3 +2136,9 @@ details.story-notes .story-body{margin:10px 0;color:var(--rb-on-dark);overflow-w
 .pledge-entry { border-top:1px solid var(--rb-line2); padding:7px 0; }
 .pledge-stamp { display:inline-block; margin-left:8px; color:var(--rb-gold-hi); font-size:12px; font-weight:750; }
 .pledge-book :focus-visible { outline:2px solid var(--rb-gold); outline-offset:2px; }
+
+.scout-five .sf-source{display:block;margin-top:2px;font:500 .72rem/1.25 var(--rb-sans);letter-spacing:0;color:var(--p-muted,var(--rb-faint));white-space:normal}
+
+.scout-reserves{margin:7px 0;color:var(--muted);font-size:12px}
+.scout-reserves summary{min-height:32px;cursor:pointer;line-height:32px}
+.scout-reserves p{margin:3px 0;line-height:1.6}

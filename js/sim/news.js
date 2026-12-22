@@ -1,5 +1,7 @@
 // 赛后新闻：只把已经发生的比分、球员表现和连胜翻译成人话，不改任何结果。
 
+import { tripleLine } from './box-feats.js';
+
 function teamName(run) {
   const city = run?.team?.city || '';
   const name = run?.team?.name || '';
@@ -26,10 +28,10 @@ function recapLead(entry, { team, opp, win, top, td, deficit, margin, decisiveNa
   const result = `${team} ${scoreLine(entry)} ${win ? '击败' : '不敌'}${opp}`;
   if (entry.us === entry.them) return `${team} ${scoreLine(entry)} 战平${opp}`;
   if (decisiveName) return `${decisiveName} 压哨绝杀，${result}`;
-  if (win && deficit >= 12) return `节间曾落后 ${deficit} 分，${result} 完成逆转`;
+  if (win && deficit >= 12) return `${entry.deficitSource==='possessions'?'场中':'节间'}曾落后 ${deficit} 分，${result} 完成逆转`;
   if (scoringLeader?.cn && scoringLeader.pts >= 50) return `${scoringLeader.cn} 得 ${scoringLeader.pts} 分，${result}`;
-  if (td?.cn && [td.pts, td.reb, td.ast].every(Number.isFinite)) {
-    return `${td.cn} 交出 ${td.pts} 分 ${td.reb} 篮板 ${td.ast} 助攻，${result}`;
+  if (td?.cn && tripleLine(td)) {
+    return `${td.cn} 交出 ${tripleLine(td)}，${result}`;
   }
   const streak = entry.streak;
   if ((win && streak >= 3) || (!win && streak <= -3)) return `${Math.abs(streak)} 连${win ? '胜' : '败'}，${result}`;
@@ -61,7 +63,8 @@ export function gameNews(run, entry, options = {}) {
   const margin = Math.abs(us - them);
   const top = entry.top || null;
   const td = entry.tripleDouble || null;
-  const buzzer = !!entry.buzzer;
+  const buzzer = !!entry.buzzer && !!entry.buzzerPlay;
+  const decisive = buzzer && entry.buzzerPlay.decisive;
   // 绝杀归属只认实际出手人（entry.buzzerBy）；旧档没记出手人就不点名绝杀，
   // 更不能拿全场最佳冒充——那正是头条大面积写错人的根源。
   const buzzerBy = entry.buzzerBy?.cn ? entry.buzzerBy : null;
@@ -75,23 +78,24 @@ export function gameNews(run, entry, options = {}) {
   if (top && top.pts >= 50) {
     big.push({ kind: '50', label: '50 分夜', text: `${top.cn} 单场 ${top.pts} 分` });
   }
-  if (td) big.push({ kind: 'triple', label: '三双', text: `${td.cn} ${td.pts} 分 ${td.reb} 篮板 ${td.ast} 助攻` });
-  if (ourBuzzer && win) big.push({ kind: 'buzzer', label: '压哨绝杀', text: `${buzzerBy.cn} 最后时刻送走${opp}` });
+  if (td) big.push({ kind: 'triple', label: '三双', text: `${td.cn} ${tripleLine(td)}` });
+  if (ourBuzzer && decisive && win) big.push({ kind: 'buzzer', label: '压哨绝杀', text: `${buzzerBy.cn} 最后时刻送走${opp}` });
+  if (ourBuzzer && !decisive && win) big.push({kind:'buzzer',label:'压哨命中',text:`${buzzerBy.cn} 终场前命中，比分 ${scoreLine(entry)}`});
   if (ourBuzzer && !win) big.push({ kind: 'buzzer', label: '压哨命中', text: `${buzzerBy.cn} 最后一投命中，仍以 ${scoreLine(entry)} 惜败` });
-  if (theirBuzzer && !win) big.push({ kind: 'buzzer', label: '被压哨绝杀', text: `${buzzerBy.cn} 最后时刻命中，${team} ${scoreLine(entry)} 惜败` });
-  if (win && deficit >= 12) big.push({ kind: 'comeback', label: '大逆转', text: `最多落后 ${deficit} 分翻盘` });
+  if (theirBuzzer && decisive && !win) big.push({ kind: 'buzzer', label: '被压哨绝杀', text: `${buzzerBy.cn} 最后时刻命中，${team} ${scoreLine(entry)} 惜败` });
+  if (win && deficit >= 12) big.push({ kind: 'comeback', label: '大逆转', text: `${entry.deficitSource==='possessions'?'最多':'节末曾'}落后 ${deficit} 分翻盘` });
   if (win && streak >= 5) big.push({ kind: 'streak', label: '五连胜', text: `${team} 已经连赢 ${streak} 场` });
   if (margin >= 25) big.push({ kind: 'blowout', label: '悬殊比分', text: `${win ? '净胜' : '净负'} ${margin} 分` });
 
   let lead;
-  if (ourBuzzer && win) {
+  if (ourBuzzer && decisive && win) {
     lead = `${buzzerBy.cn}压哨绝杀！${team} ${scoreLine(entry)} 击败${opp}`;
-  } else if (theirBuzzer && !win) {
+  } else if (theirBuzzer && decisive && !win) {
     lead = `${buzzerBy.cn}压哨绝杀，${team} ${scoreLine(entry)} 不敌${opp}`;
   } else if (top && top.pts >= 50) {
     lead = `${top.cn} 狂砍 ${top.pts} 分，${team} ${win ? '拿下' : '不敌'}${opp} ${scoreLine(entry)}`;
   } else if (td) {
-    lead = `${td.cn} 打出 ${td.pts} 分 ${td.reb} 篮板 ${td.ast} 助攻三双，${team}${win ? '拿下' : '仍不敌'}${opp}`;
+    lead = `${td.cn} 打出 ${tripleLine(td)} 三双，${team}${win ? '拿下' : '仍不敌'}${opp}`;
   } else if (win && deficit >= 12) {
     lead = `${team} 落后 ${deficit} 分完成逆转，${scoreLine(entry)} 击败${opp}`;
   } else if (win && streak >= 3) {

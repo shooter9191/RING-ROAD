@@ -860,7 +860,7 @@ function footer(run, off, host, app, quoteDock) {
       const n = unusedSummerPicks(run);
       if (!n) { start(0); return; }
       const title = `本届还有 ${n} 枚签未用`;
-      const dialog = modal({ title, body: '现在开赛会放弃这些签，之后不能补选。未来届的签不受影响。',
+      modal({ title, trapFocus:true, body: '现在开赛会放弃这些签，之后不能补选。未来届的签不受影响。',
         actions: [{ label:'返回选秀', kind:'btn-primary', onClick:() => { reviewDraft.add(off); paint(host, app); } },
           { label:'取消' }, { label:`放弃本届 ${n} 签并开赛`, onClick:() => start(n) }],
         onClose:() => {
@@ -868,8 +868,6 @@ function footer(run, off, host, app, quoteDock) {
           else if (reviewDraft.has(off)) host.querySelector('.off-step.is-now')?.focus({ preventScroll:true });
         },
       });
-      dialog.box?.setAttribute('role','dialog'); dialog.box?.setAttribute('aria-label',title);
-      dialog.box?.setAttribute('aria-modal','true'); dialog.box?.querySelector('button')?.focus();
     };
     // 提前收尾：把这段王朝结算掉
     const stop = el('button.btn.btn-ghost.btn-sm', { text: '提前结束王朝' });
