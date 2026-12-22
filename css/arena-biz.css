@@ -571,6 +571,36 @@
 /* ---------- 买断市场 ---------- */
 #screen-trade .tr-buyout,#screen-offseason .tr-buyout{margin-top:6px}
 #screen-trade .buyout-row,#screen-offseason .buyout-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:10px;align-items:stretch}
+/* 常规赛补位没有头像，不预留 56px 头像栏；按钮短文案给姓名留空间。 */
+#screen-season .regular-fa-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-width: 0;
+  color: var(--rb-muted);
+  border-color: rgba(247,186,70,.24);
+  background: rgba(12,39,45,.72);
+}
+#screen-season .regular-fa-card > b {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  color: #fff3da;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+#screen-season .regular-fa-card > .bo-meta {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#screen-season .regular-fa-card > .btn {
+  grid-area: 1/2/3/3;
+  min-width: 60px;
+  min-height: 42px;
+  white-space: nowrap;
+}
 #screen-trade .buyout-card,#screen-offseason .buyout-card{
   display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:center;column-gap:12px;row-gap:2px;min-width:0;margin:0;
   padding:12px 14px 12px 12px;border:1px solid rgba(247,186,70,.2);border-radius:3px;
