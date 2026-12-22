@@ -8,7 +8,7 @@
 
 import { rng, clamp } from '../ui/dom.js';
 import { hashStr } from '../ui/hash.js';
-import { POS_ORDER, positionsOf, overallOf } from './ratings.js';
+import { POS_ORDER, positionsOf, overallOf, injuryRotation, isResting, teamProfile } from './ratings.js';
 import { homeMarketBoost, teamBuff, playerFormBuff } from './social.js';
 import { opponentPlanFor, opponentTacticsFor } from '../data/scouting.js';
 import { attackRoleOf } from './roles.js';
@@ -224,6 +224,15 @@ function styleToOffTactic(style) {
 /* ---------------------------------------------------------------- 建局 */
 
 export function createGame({ run, profile, opponent, home = false, seed = 1, plan = null, fatigue = 0 }) {
+  // 临场、快模和直接调用引擎全部经过同一套伤停规则。
+  // 季后赛不改存档里的首发，只换本场阵容并重新计算体系、默契和纸面实力。
+  const rotation = injuryRotation(profile.starters, profile.bench);
+  if (rotation.subs.length) {
+    profile = run?.lineup && run?.roster
+      ? teamProfile({ ...run, lineup: { ...run.lineup,
+        starters: rotation.starters.map(p => p.id), bench: rotation.bench.map(p => p.id) } })
+      : { ...profile, ...rotation };
+  }
   const r = rng(seed);
   // 对手的隐藏赛前计划：同一场重开和快进都算出同一个，不消耗比赛随机数
   const oppPlan = opponentPlanFor(seed, opponent.style || '磨');
@@ -236,15 +245,16 @@ export function createGame({ run, profile, opponent, home = false, seed = 1, pla
     return out;
   };
   const ours = (profile.starters || []).map((p) => ({
-    id: p.id, personId: personIdOf(p), faceId: p.faceId, cn: playerName(p), pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, stats: p.stats, usage: 1, injured: !!p.injury,
+    id: p.id, personId: personIdOf(p), faceId: p.faceId, cn: playerName(p), pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, stats: p.stats, usage: 1, injured: !!p.injury, resting: isResting(p),
   }));
   const bench = (profile.bench || []).map((p) => ({
-    id: p.id, personId: personIdOf(p), faceId: p.faceId, cn: playerName(p), pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, stats: p.stats, usage: 0.85, injured: !!p.injury,
+    id: p.id, personId: personIdOf(p), faceId: p.faceId, cn: playerName(p), pos: p.pos, altPos: p.altPos, r: dims(p), num: p.num, traits: p.traits, stats: p.stats, usage: 0.85, injured: !!p.injury, resting: isResting(p),
   }));
 
   const game = {
     seed,
     home,
+    injurySubs: rotation.subs,
     q: 1,
     clock: 720,
     stage: 'playing', // playing | break | clutch | final
@@ -1101,6 +1111,8 @@ export function substitute(game, side, outId, inId) {
   const i = arr.indexOf(outId);
   if (i < 0) return false;
   if (arr.includes(inId)) return false;
+  const incoming = game.rosters[side].find(p => p.id === inId);
+  if (!incoming || incoming.resting) return false;
   arr[i] = inId;
   return true;
 }
@@ -1108,7 +1120,7 @@ export function substitute(game, side, outId, inId) {
 /** 自动轮换：把场上体力最低的一个换下去 */
 export function autoSubs(game, side) {
   const arr = game.onCourt[side];
-  const bench = game.rosters[side].filter((p) => !arr.includes(p.id));
+  const bench = game.rosters[side].filter((p) => !arr.includes(p.id) && !p.resting);
   if (!bench.length) return [];
   // 已挤进对方板凳的新秀，前半场有合适对位和体力时给第一次轮换。
   if (side === 'them' && game.q >= 2 && game.q <= 3) {
@@ -1130,7 +1142,7 @@ export function autoSubs(game, side) {
   const cand = (samePos.length ? samePos : bench)
     .sort((a, b) => (b.r.def + b.r.off) - (a.r.def + a.r.off))[0];
   if (!cand) return [];
-  substitute(game, side, weakest.id, cand.id);
+  if (!substitute(game, side, weakest.id, cand.id)) return [];
   return [{ out: outP.cn, in: cand.cn }];
 }
 

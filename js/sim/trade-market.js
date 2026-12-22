@@ -10,10 +10,12 @@ import {
 import { ensurePickAssets, isPickExpired, syncDraftSlots, advanceDraft } from './draft-assets.js';
 import { isRankedRun } from '../data/challenges.js';
 import { ROSTER_SIZE } from '../state.js';
-import { recordDraftPickTrade } from './draft-followups.js';
+import { recordDraftPickTrade, settleDraftFollowups } from './draft-followups.js';
+import { repairTradeRosterOwnership, removeFromTradeRosters } from './player-ownership.js';
 import { tradeDiscount } from './social.js';
-import { maybeRetireJersey, recomputeCap, refreshLineup } from '../dynasty.js';
+import { maybeRetireJersey, recomputeCap, refreshLineup, updateOffseasonExpiring } from '../dynasty.js';
 import { bumpDex } from '../ui/dex.js';
+import { rememberTeamDeparture, restoreTeamCareer } from './team-career.js';
 import { rookieRightsOf, realRookiesOwnedBy, setRookieRights } from './real-rookie-draft.js';
 
 export const AI_MARKUP = 1.05;
@@ -81,6 +83,7 @@ export function ensureLeagueRosters(run) {
     return syncRookieRights(run, rosters);
   }
   const rosters = league.aiRosters;
+  repairTradeRosterOwnership(run);
   for (const t of teams) if (!Array.isArray(rosters[t.id])) rosters[t.id] = [];
   const known = new Set([...(run.roster || []).map((p) => p.id), ...(run.retiredIds || [])]);
   for (const list of Object.values(rosters)) for (const p of list) known.add(p.id);
@@ -123,7 +126,8 @@ export function offerPlayers(run, offer, side) {
 
 export function offerPicks(run, offer, side) {
   const ids = side === 'give' ? (offer.givePickIds || []) : (offer.getPickIds || []);
-  return ids.map((id) => (run.league.picks || []).find((p) => p.id === id)).filter(Boolean);
+  return ids.map((id) => (run.league?.picks || []).find((p) => p.id === id && !isPickExpired(run, p)
+    && p.owner === (side === 'give' ? 'me' : offer.fromId))).filter(Boolean);
 }
 
 /** 兼容旧调用：把当前折扣写回报价，省流言读取。 */
@@ -163,6 +167,8 @@ export function buildOffers(run) {
       const outValue = playerTradeValue(out);
       for (const gain of (rosters[team.id] || [])) {
         if (usedIn.has(gain.id)) continue;
+        if (run.roster.some((p) => p.id !== out.id && personIdOf(p) === personIdOf(gain))
+            || (rosters[team.id] || []).some((p) => p.id !== gain.id && personIdOf(p) === personIdOf(out))) continue;
         const gainValue = playerTradeValue(gain);
         const ratio = gainValue > 0 ? outValue / gainValue : 99;
         // 不拿你的当家球星换一个明显低一档的人；报价只能小幅溢价，不能把玩家当冤大头。
@@ -244,6 +250,14 @@ export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds
   if (outPicks.length !== outPickIds.length) reasons.push('送出的选秀签已不属于你');
   if (inPicks.length !== inPickIds.length) reasons.push('对方已不持有这个选秀签');
   if (outPlayers.some((p) => p.locked)) reasons.push('锁定球员不能送出，先去阵容页解锁');
+  // 双方名单都必须遵守一人一时期；换出旧版本换来新版本则仍然合法。
+  const incomingToMe = new Set(inIds);
+  const theirPersons = new Set();
+  for (const p of [...inRoster.filter((p) => !incomingToMe.has(p.id)), ...outPlayers]) {
+    const pid = personIdOf(p);
+    if (theirPersons.has(pid)) reasons.push(`对方同一个球员只能保留一个时期版本：${p.cn}`);
+    theirPersons.add(pid);
+  }
   const outIdsSet = new Set(outIds);
   const staying = (run.roster || []).filter((p) => !outIdsSet.has(p.id));
   const grossRoster = [...staying, ...inPlayers];
@@ -295,11 +309,11 @@ export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds
 function tradeRoster(run, check) {
   const incoming = check.inPlayers.map((p) => {
     const price = receivedPrice(run, p);
-    return {
+    return restoreTeamCareer(run, {
       ...p, r: { ...p.r }, price, traded: true, market: false,
       contract: p.realRookie ? p.contract : 3, teamSeasons: 0, teamPts: 0, teamTitles: 0,
       peakOvr: overallOf(p.r), slotIndex: null, slot: p.pos, role: null,
-    };
+    });
   });
   const outSet = new Set(check.outPlayers.map((p) => p.id));
   const cutSet = new Set(check.cutPlayers.map((p) => p.id));
@@ -328,23 +342,32 @@ export function executeTrade(run, proposal) {
   const { teamId, outIds = [], inIds = [], outPickIds = [], inPickIds = [] } = proposal;
   const rosters = ensureLeagueRosters(run);
   const { roster, incoming, cuts } = tradeRoster(run, check);
-  for (const p of check.outPlayers) maybeRetireJersey(run, p);
+  for (const p of check.outPlayers) {
+    rememberTeamDeparture(run, p);
+    maybeRetireJersey(run, p);
+  }
   run.roster = roster;
   // 送走的人去对方名单；换出去过的人以后不会再凭空复制出来。
-  const inSet = new Set(inIds);
+  removeFromTradeRosters(run, [...outIds, ...inIds]);
   rosters[teamId] = [
-    ...(rosters[teamId] || []).filter((p) => !inSet.has(p.id)),
+    ...(rosters[teamId] || []),
     ...check.outPlayers.map((p) => ({ ...p, r: { ...p.r }, price: p.price ?? p.salary ?? 0, market: true })),
   ];
   for (const p of check.outPlayers) setRookieRights(run, p, teamId);
   for (const p of incoming) setRookieRights(run, p, 'me');
   for (const p of cuts) {
+    rememberTeamDeparture(run, p);
     maybeRetireJersey(run, p);
     setRookieRights(run, p, 'fa');
   }
   const cutSet = new Set(cuts.map((p) => p.id));
-  if (run.offseason && cutSet.size) run.offseason.expiring = (run.offseason.expiring || []).filter((id) => !cutSet.has(id));
   const kept = incoming.filter((p) => !cutSet.has(p.id));
+  if (run.offseason) {
+    updateOffseasonExpiring(run, [...outIds, ...cutSet], kept);
+    // 交易后名单归属已变，旧自由市场报价不能绕开刚完成的交易。
+    const moved = new Set([...outIds, ...inIds]);
+    run.offseason.fa = (run.offseason.fa || []).filter((p) => !moved.has(p.id));
+  }
   const pickOut = new Set(outPickIds), pickIn = new Set(inPickIds);
   for (const p of run.league.picks || []) {
     if (pickOut.has(p.id)) p.owner = teamId;
@@ -352,11 +375,13 @@ export function executeTrade(run, proposal) {
   }
   // 休赛期中途交易本届签：选秀棋盘归属立刻同步，卖掉的签由新东家选、
   // 买来的签轮到玩家时能选；当前签位若已易主，AI 先推进到下一次轮到玩家。
+  // 先登记已成交交易，否则最后一签易主并立即选完，会漏掉本届跟进。
+  recordDraftPickTrade(run, teamId, check);
   if (run.offseason?.draft && !run.offseason.draft.complete) {
     syncDraftSlots(run, run.offseason);
     advanceDraft(run, run.offseason);
+    settleDraftFollowups(run, run.offseason);
   }
-  recordDraftPickTrade(run, teamId, check);
   for (const p of kept) bumpDex(run, p.id);
   const t = ensureTrades(run);
   spendTrade(run, kept.map((p) => p.id), {

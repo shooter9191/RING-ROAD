@@ -15,13 +15,13 @@ export function ensureSeasonLog(run) {
   if (!Array.isArray(run.season.gameLog)) run.season.gameLog = [];
 }
 
-function topPlayer(game, side) {
+function topPlayer(game, side, pointsOnly = false) {
   if (!game || !game.box || !game.rosters) return null;
   let best = null;
   for (const p of game.rosters[side] || []) {
     const b = game.box[p.id];
     if (!b) continue;
-    const score = (b.pts || 0) + (b.reb || b.orb + b.drb || 0) * 0.5 + (b.ast || 0) * 0.5;
+    const score = (b.pts || 0) + (pointsOnly ? 0 : (b.reb || b.orb + b.drb || 0) * 0.5 + (b.ast || 0) * 0.5);
     if (!best || score > best.score) best = { p, b, score };
   }
   if (!best) return null;
@@ -112,8 +112,9 @@ export function recordAlmanacGame(run, game, fixture, opts = {}) {
   if (!r.biggestLoss || (them - us > (r.biggestLoss.margin || 0))) {
     if (them > us) r.biggestLoss = { us, them, opp, margin: them - us, seasonNo: run.seasonNo || 1 };
   }
-  if (top && (!r.playerHigh || top.pts > r.playerHigh.pts)) {
-    r.playerHigh = { cn: top.cn, pts: top.pts, reb: top.reb, ast: top.ast, opp, seasonNo: run.seasonNo || 1 };
+  const scorer = topPlayer(game, 'us', true);
+  if (scorer && (!r.playerHigh || scorer.pts > r.playerHigh.pts)) {
+    r.playerHigh = { cn: scorer.cn, pts: scorer.pts, reb: scorer.reb, ast: scorer.ast, opp, seasonNo: run.seasonNo || 1 };
   }
   if (won) a.streak = (a.streak || 0) > 0 ? a.streak + 1 : 1;
   else a.streak = (a.streak || 0) < 0 ? a.streak - 1 : -1;
@@ -133,7 +134,7 @@ export function recordAlmanacGame(run, game, fixture, opts = {}) {
     const team = ours ? '我方' : opp;
     addMoment('buzzer', `${team} · ${shooter?.cn || '球员'} 压哨命中，${decisive ? '绝杀' : '终场'} ${us}–${them}`);
   }
-  if (top && top.pts >= 40) addMoment('show', `${top.cn} 砍下 ${top.pts} 分，对手是 ${opp}`);
+  if (scorer && scorer.pts >= 40) addMoment('show', `${scorer.cn} 砍下 ${scorer.pts} 分，对手是 ${opp}`);
   if (td) addMoment('triple', `${td.cn} 打出 ${td.pts} 分 ${td.reb} 篮板 ${td.ast} 助攻三双`);
   return entry;
 }

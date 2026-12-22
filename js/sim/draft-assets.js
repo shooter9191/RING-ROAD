@@ -17,9 +17,14 @@ export function teamNameOf(run, id) {
   return findTeam(id)?.name || id;
 }
 
-/** 已过期签：届别已到或已过当前赛季（跳过选秀后留下的签），不得再交易或使用。 */
+/** 已过期或已消耗（旧档可能还留着重复资产）的签，不得再交易或使用。 */
 export function isPickExpired(run, pick) {
-  return !!pick && pick.year <= (run.seasonNo || 1);
+  if (!pick) return false;
+  if (pick.year <= (run.seasonNo || 1)) return true;
+  const draft = run.offseason?.draft;
+  if (draft?.year !== pick.year || !Array.isArray(draft.slots)) return false;
+  if (draft.complete) return true;
+  return !draft.slots.slice(draft.next || 0).some((s) => s.assetId === pick.id);
 }
 
 /** 确保每队持有截至 throughSeason 的未来两届选秀签；已有的签（含已交易的归属）不动，过期签清掉。 */
@@ -30,6 +35,8 @@ export function ensurePickAssets(run, throughSeason = null) {
   const season = run.seasonNo || 1;
   const through = throughSeason ?? season + DRAFT_YEARS_AHEAD;
   for (let year = season + 1; year <= through; year++) {
+    // 本届棋盘建好后，资产只会消耗或转手，不能再按原归属补发。
+    if (run.offseason?.draft?.year === year && Array.isArray(run.offseason.draft.slots)) continue;
     for (const round of PICK_ROUNDS) {
       for (const team of leagueTeamIds(run)) {
         const id = `${year}-R${round}-${team}`;
@@ -81,8 +88,8 @@ export function draftOrder(run, standings = null) {
   // 冠军无论常规赛第几，都拿最后一签。
   const meAt = order.indexOf('me');
   if (run.champion && meAt >= 0 && meAt !== order.length - 1) {
-    order[meAt] = order[order.length - 1];
-    order[order.length - 1] = 'me';
+    order.splice(meAt, 1);
+    order.push('me');
   }
   return order;
 }
@@ -182,11 +189,15 @@ export function advanceDraft(run, off = run.offseason) {
   syncDraftSlots(run, off);
   while (d.next < d.slots.length) {
     const slot = d.slots[d.next];
-    if (slot.owner === 'me') break;
-    // 资产已被消耗/移除的签位直接跳过，不能让 AI 凭空再选一人。
+    // 已消耗/移除的签位和空池一律跳过，不留下能在市场中重新出现的签。
     if (!(run.league?.picks || []).some((p) => p.id === slot.assetId)) { d.next++; continue; }
     const pool = off.rookies || [];
-    if (!pool.length) { d.next++; continue; }
+    if (!pool.length) {
+      run.league.picks = run.league.picks.filter((p) => p.id !== slot.assetId);
+      d.next++;
+      continue;
+    }
+    if (slot.owner === 'me') break;
     const best = pickDraftCandidate(slot, pool, d.log, findTeam(slot.owner));
     if (best.realRookie) {
       const price = Math.round(best.salary * 0.65 * 2) / 2;

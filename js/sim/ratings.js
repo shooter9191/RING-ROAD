@@ -155,6 +155,32 @@ export function gateProgress(run) {
   };
 }
 
+/** 休养伤员不参与轮换；健康球员优先，主动带伤上场的球员可以填空。 */
+export function isResting(p) {
+  return !!p?.injury && !p.playHurt;
+}
+
+/** 只计算本场首发轮换，不写存档。无人可替才保留必要的应急伤员。 */
+export function injuryRotation(starters = [], bench = []) {
+  const first = starters.slice();
+  const reserve = bench.slice();
+  const subs = [];
+  for (let i = 0; i < first.length; i++) {
+    const p = first[i];
+    if (!p || !isResting(p)) continue;
+    const slot = POS_ORDER[i] || p.pos;
+    const candidates = reserve.filter(x => x && !isResting(x));
+    candidates.sort((a, b) => Number(!!a.injury) - Number(!!b.injury) || fitFactor(b, slot) - fitFactor(a, slot));
+    const next = candidates[0];
+    if (!next) continue;
+    reserve.splice(reserve.indexOf(next), 1);
+    reserve.push(p);
+    first[i] = next;
+    subs.push({ out: p.cn, in: next.cn });
+  }
+  return { starters: first, bench: reserve, subs };
+}
+
 /**
  * 计算球队档案
  * @param {object} run  存档对象，需要 roster / lineup / system / training
