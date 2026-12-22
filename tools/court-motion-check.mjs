@@ -8,6 +8,7 @@ import { teamProfile } from '../js/sim/ratings.js';
 import { LEGEND_TEAMS } from '../js/data/league.js';
 import { PLAY_BOOK } from '../js/ui/playbook.js';
 import { POOL } from '../js/data/players.js';
+import { ALL_PLAYERS } from '../js/data/player-editions.js';
 import { SIGNATURES } from '../js/data/signatures.js';
 import { lookOf } from '../js/data/player-looks.js';
 import { hasPhoto } from '../js/ui/photo.js';
@@ -16,11 +17,26 @@ import {
   sampleDribbleMove, pickDribbleMove, signatureMoveFor, COMBO_NEXT,
 } from '../js/ui/dribble-moves.js';
 import {
-  createPixelCourt, threePointLine, ik2, runCycle, runArmFk, fkArmJoint, defenseStepCycle,
+  createPixelCourt, threePointLine, ik2, jointsOf, uniformTension, poseIdle, poseRun, runCycle, runArmFk, fkArmJoint, defenseStepCycle,
   runStrideScale, gaitForDistance, armLayers, runArmLayersActive,
   pickLiveDrama, athleteProfile, dribbleCadence, quickShotFor,
-  ballBehind, ballAtRimEntry, poseDefendMove, poseSteal,
+  ballBehind, ballAtRimEntry, poseDefendMove, poseSteal, poseDribble,
 } from '../js/ui/court-pixel.js';
+
+// 抬臂只牵动同侧肩带，屈膝只收同侧裤脚。整个人倾斜和转向不改变受力。
+{
+  const b = {torso:30,upper:16,thigh:24,shin:24};
+  const j = {chest:[0,-30],hip:[0,0],shL:[-12,-30],shR:[12,-30],elL:[-12,-46],elR:[12,-14],
+    hpL:[-6,0],hpR:[6,0],anL:[-6,48],anR:[6,32]};
+  for (const pose of [j,Object.fromEntries(Object.entries(j).map(([k,[x,y]]) => [k,[y,x]]))]) {
+    assert.deepEqual(uniformTension(pose,b,'L'),{lift:1,bend:0});
+    assert.deepEqual(uniformTension(pose,b,'R'),{lift:0,bend:1});
+  }
+  const mid = uniformTension({...j,elR:[28,-30],anR:[6,44]},b,'R');
+  assert.equal(mid.lift,.5);
+  assert.ok(mid.bend > 0 && mid.bend < 1);
+}
+console.log('✓ 肩带与裤脚独立跟随动作，倾斜和镜像不改变褶皱');
 
 // 手腕经过肩膀前方时，肘不能突然从身体一侧跳到另一侧。
 for (const side of [-1, 1]) {
@@ -107,6 +123,220 @@ for (const side of ['us', 'them']) {
   assert.equal(new Set(POOL.map(p => lookOf(p).style.jaw)).size, 3, '小人有三种下颌轮廓');
 }
 console.log('✓ 扣篮音效、罚球线与对手身份');
+
+{
+  const game = court();
+  const bodies = new Map();
+  for (let i = 0; i < ALL_PLAYERS.length; i += 5) {
+    const us = ALL_PLAYERS.slice(i, i + 5);
+    const them = us.map(({ id, cn, pos }, k) => ({ id:'o' + k, sourceId:id, cn, pos }));
+    game.update({ us, them });
+    us.forEach((p,k) => {
+      const b = game.state.players.get('us:' + p.id).body;
+      const wear = game.state.players.get('us:' + p.id).style;
+      assert.deepEqual(wear,game.state.players.get('them:o' + k).style,p.id + ' 对手穿戴一致');
+      assert.deepEqual(lookOf({id:p.id}).style,lookOf(p).style,p.id + ' 精简名单保留时期穿戴');
+      assert.ok(['high','mid','low'].includes(wear.shoeCut) && wear.sockHeight >= 7 && wear.sockHeight <= 16,p.id);
+      assert.ok(Object.values(b).every(v => Number.isFinite(v) && v > 0), p.id);
+      assert.deepEqual(b, game.state.players.get('them:o' + k).body, p.id + ' 对手体型一致');
+      const id = p.personId || p.id;
+      if (bodies.has(id)) assert.deepEqual(b, bodies.get(id), p.id + ' 时期体型一致');
+      bodies.set(id, b);
+    });
+  }
+  assert.equal(bodies.size, POOL.length);
+  const ai = bodies.get('p105'), lebron = bodies.get('p099');
+  const shaq = bodies.get('p075'), wemby = bodies.get('p184');
+  assert.ok(ai.hs < lebron.hs && lebron.hs < shaq.hs && shaq.hs < wemby.hs);
+  for (const key of ['shoulderW','hipW','armW','legW','neckW']) {
+    assert.ok(ai[key] < lebron[key] && wemby[key] < shaq[key], key);
+  }
+  assert.ok(bodies.get('p112').armW > bodies.get('p129').armW, '霍华德上臂更粗');
+  assert.ok(bodies.get('p112').hipW < bodies.get('p129').hipW, '约基奇腰胯更宽');
+  assert.ok(wemby.upper + wemby.fore > shaq.upper + shaq.fore, '修长体型有更长的手臂');
+  for (const [id, b] of bodies) {
+    assert.ok(Math.abs(b.thigh + b.shin + b.torso - 76) < 1e-6, id + ' 调腿长不改变总身高');
+    const stand = poseIdle(0,0,b);
+    for (let t=0; t<6000; t+=250) {
+      const j = jointsOf(poseIdle(t,0,b),b);
+      for (const side of ['L','R']) {
+        const [x,y] = j['an'+side];
+        assert.ok(Math.abs(x-stand['foot'+side][0]) < .001 && Math.abs(y+3) < .001, id + ' 待机时脚掌固定贴地');
+      }
+      assert.ok(j.haL[0] < j.hpL[0] && j.haR[0] > j.hpR[0], id + ' 放松时双手落在髋外');
+    }
+    for (const stride of [1, 1.5]) for (let i = 0; i < 32; i++) {
+      const p = poseRun(i * Math.PI / 16, 0, 1, b.shoulderW, stride);
+      const j = jointsOf(p, b);
+      for (const side of ['L','R']) {
+        const [x,y] = j['an'+side], toe = p['toe'+side];
+        const sole = y + 3 * Math.cos(toe) + Math.max(-5 * Math.sin(toe), 10 * Math.sin(toe));
+        assert.ok(sole < .001, id + ' 鞋底不穿地');
+        if (p['foot'+side][1] >= -3.001) {
+          assert.ok(sole > -.001 && Math.abs(x - p['foot'+side][0]) < .001, id + ' 支撑脚贴地');
+        }
+      }
+    }
+  }
+}
+console.log('✓ 实战体型、时期卡及对手映射');
+
+{
+  const wear = id => lookOf({id}).style;
+  const outfits = new Map();
+  for (const {id,personId} of ALL_PLAYERS) {
+    if (!outfits.has(personId)) outfits.set(personId,new Set());
+    const s = wear(id);
+    const outfit = JSON.stringify([s.shoulder,s.sockHeight,s.shoeCut,s.shoe,s.sock,s.wrist,s.elbow,s.knee,s.sleeve,s.tights]);
+    assert.ok(!outfits.get(personId).has(outfit),id + ' 与同一球员其他时期的造型重复');
+    outfits.get(personId).add(outfit);
+  }
+  assert.deepEqual(['p100-rookie','p100','p100-lakers09'].map(id=>wear(id).shoeCut),['high','mid','low']);
+  assert.ok(wear('p027').classic && wear('p027').sockHeight > wear('p105').sockHeight);
+  assert.ok(wear('p075-magic95').shoulder < wear('p075').shoulder);
+  assert.ok(!wear('p105-rookie').sleeve && wear('p105').sleeve && wear('p105').sleeveArm === 'L');
+  assert.ok(wear('p099-lakers20').tights && !wear('p099').tights);
+  assert.equal(wear('p074-veteran').knee,'both');
+}
+console.log('✓ 球员时期穿戴、肩臂轮廓和护具侧别');
+
+for (const side of ['us', 'them']) {
+  const { state, shoot, tick, player } = court();
+  const by = side === 'us' ? 'a4' : 'b4';
+  const finish = [side === 'us' ? 560 : 80, 190];
+  [player(by).x, player(by).y] = finish;
+  shoot({ side, by, made:true, pts:2, finish });
+  for (let i = 0; i < 600 && !state.shot?.from; i++) tick();
+  assert.equal(state.shot?.kind, 'dunk');
+  const r = player(by), j = jointsOf(r.pose, r.body);
+  const palm = r.y + j.haR[1] * .62 * r.body.hs;
+  assert.ok(Math.abs(palm - state.shot.to[1]) < 4, side + ' 离手时掌心应靠近篮筐 ' + palm);
+}
+console.log('✓ 双向扣篮手掌高度');
+
+// 走实际回合时钟与姿势混合，检查起跳、离手和落地，而非只看关键帧。
+for (const hz of [30, 60, 120]) for (const kind of ['jump', 'layup', 'dunk', 'block']) {
+  const { state, shoot, tick, player } = court(hz);
+  const block = kind === 'block', rim = kind === 'layup' || kind === 'dunk';
+  const r = player(block ? 'b0' : 'a4');
+  const finish = rim ? [560, 190] : undefined;
+  if (rim) [r.x, r.y] = finish;
+  shoot({ side: 'us', by: 'a4', pts: rim ? 2 : 3, finish, made: kind === 'dunk',
+    blocked: block, blocker: block ? 'b0' : undefined, endPeriod: true });
+  const label = kind + ' ' + hz + ' Hz';
+  let loaded = false, released = false, landed = false;
+  for (let i = 0; i < hz * 6; i++) {
+    tick();
+    if (!(block ? r.contesting : r.shooting)) continue;
+    const k = block ? (time - r.contestStart) / r.contestDur : (time - r.shootStart) / r.shootDur;
+    if (k < 0) continue;
+    const p = r.pose, j = jointsOf(p, r.body);
+    assert.ok(p.jump >= 0 && j.anL[1] <= -3 + 1e-6 && j.anR[1] <= -3 + 1e-6, label + ' 起跳不穿地');
+    if (k < 0.3 && p.hipY > -42 && p.jump < 1) loaded = true;
+    if (!released && !block && state.shot?.from) {
+      assert.equal(state.shot.kind, kind);
+      const [x, y] = state.shot.from;
+      const dx = x - r.x - (j.haR[0] - 1) * .62 * r.body.ws * r.dir;
+      const dy = y - r.y - (j.haR[1] - 4) * .62 * r.body.hs;
+      assert.ok(Math.hypot(dx, dy) < 4, label + ' 球路起点在手边');
+      if (kind === 'layup') assert.ok(j.knR[1] < j.knL[1] - 6, '右手上篮提右膝');
+      if (kind === 'dunk') assert.ok(j.anL[0] < j.hpL[0] - 10, '扣篮后收脚');
+      released = true;
+    }
+    if (block && state.loose && r.blockPalm && p.jump > 10) released = true;
+    if (k > 0.89 && p.hipY > -42 && Math.min(j.anL[1], j.anR[1]) > -4) {
+      landed = true;
+      break;
+    }
+  }
+  assert.ok(loaded && released && landed, label + ' 蓄力、腾空触球、落地屈膝');
+}
+console.log('✓ 跳投、上篮、扣篮和封盖在 30 / 60 / 120 Hz 下动作完整');
+
+for (const side of ['us', 'them']) {
+  const { player, state, shoot, tick } = court();
+  const dir = side === 'us' ? 1 : -1;
+  const a = player(dir > 0 ? 'a4' : 'b4'), b = player(dir > 0 ? 'b4' : 'a4');
+  const finish = [320 + dir * 184, 190];
+  [a.x, a.y] = finish;
+  b.x = a.x + dir * 30; b.y = 193;
+  shoot({ side, by: a.id, pts: 2, made: false, finish, seq: { off: 'paint' } });
+  let protectedBall = false, pivot = false;
+  for (let i = 0; i < 300 && !state.shot?.from; i++) {
+    tick();
+    if (!a.shooting) continue;
+    const k = (time - a.shootStart) / a.shootDur;
+    if (k > 0.06 && k < 0.12 && b.postGuard && b.pose.hipY > -42 && (state.ball.x - a.x) * dir < -6) protectedBall = true;
+    if (k > 0.16 && k < 0.2 && a.pose.footL[1] < -6 && Math.abs(a.pose.footR[1] + 3) < 0.1) pivot = true;
+  }
+  assert.ok(protectedBall && pivot && state.shot?.from, side + ' 背打护球、贴防、抬脚转身后出手');
+}
+
+for (const hz of [30, 60, 120]) for (const offensive of [false, true]) {
+  const { player, state, shoot, tick } = court(hz);
+  const r = player(offensive ? 'a3' : 'b4'), other = player(offensive ? 'b3' : 'a3');
+  Object.assign(r, { x: 550, tx: 550, y: 190, ty: 190 });
+  Object.assign(other, { x: 519, tx: 519, y: 193, ty: 193 });
+  r.action.rebSecondJump = offensive ? 1 : 0;
+  shoot({ by: 'a1', side: 'us', made: false, pts: 3, finish: [361, 209],
+    rebounder: offensive ? null : r.id, offensiveBoard: offensive ? r.id : null });
+  let boxed = false, jumps = 0, airborne = false, caught = false, tucked = false;
+  for (let i = 0; i < hz * 8; i++) {
+    tick();
+    if (r.boxOut > 0.5 && other.boxOut < -0.5 && r.pose.hipY > -42) boxed = true;
+    if (!r.rebStart) { if (caught) break; continue; }
+    if (r.pose.jump > 4 && !airborne) jumps++;
+    airborne = r.pose.jump > 4;
+    if (!r.hasBall) continue;
+    assert.equal(state.ballHolder, r.id);
+    const j = jointsOf(r.pose, r.body);
+    const x = r.x + ((j.haL[0] + j.haR[0]) / 2 - 1) * .62 * r.body.ws * r.dir;
+    const y = r.y + ((j.haL[1] + j.haR[1]) / 2 - 4) * .62 * r.body.hs;
+    assert.ok(Math.hypot(state.ball.x - x, state.ball.y - y) < 1, '摘板后球贴合双手');
+    caught = true;
+    if (r.pose.jump < 4 && r.y - y < 50) tucked = true;
+  }
+  assert.equal(jumps, offensive ? 2 : 1, hz + ' Hz 连续起跳次数');
+  assert.ok(boxed && caught && tucked && !r.boxOut, hz + ' Hz 内外侧卡位、指定人收板和落地护球');
+}
+
+for (const height of [16, 89, 115]) {
+  const { player, tick, state, shoot } = court();
+  const r = player('b4');
+  r.action.rebSecondJump = 1;
+  shoot({ by: 'a1', side: 'us', made: false, pts: 3, finish: [361, 209], rebounder: 'b4' });
+  for (let i = 0; i < 500 && !state.loose; i++) tick();
+  const ball = state.loose;
+  Object.assign(ball, { x: 550, vx: 0, vy: 220, y: ball.floorY - height });
+  Object.assign(r, { x: 550, y: ball.floorY + 4, vx: 0, vy: 0 });
+  state.ball = { x: ball.x, y: ball.y };
+  let up = false, jumps = 0;
+  for (let i = 0; i < 27; i++) {
+    tick();
+    if (!up && r.pose.jump > 4) jumps++;
+    up = r.pose.jump > 4;
+    if (i === 3 && height === 16) assert.ok(r.pose.hipY > -43 && r.pose.handR[1] > -45, '低球屈膝伸手捡起');
+    if (i === 5 && height > 80) assert.ok(r.y - state.ball.y > 70, '晚到抢板时不能先把球拉到腰间');
+  }
+  assert.equal(jumps, height === 16 ? 0 : 1, '低球不起跳，晚到不重复起跳');
+}
+
+{
+  const { player, state, tick } = court();
+  const a = player('a3'), b = player('b3');
+  for (const r of state.players.values()) {
+    r.y = r.ty = 100;
+    r.x = r.tx = (r.side === 'us' ? 100 : 400) + Number(r.id[1]) * 40;
+  }
+  Object.assign(a, { x: 310, y: 210, tx: 385, ty: 210, vx: 50, vy: 0 });
+  Object.assign(b, { x: 334, y: 210, tx: 250, ty: 210, vx: -50, vy: 0 });
+  tick();
+  assert.ok(a.impact < -0.5 && b.impact > 0.5, '正面碰撞向相反方向缓冲');
+  for (const r of [a, b]) { r.tx = r.x - 20 * Math.sign(r.vx); r.vx = r.vy = 0; }
+  for (let i = 0; i < 50; i++) tick();
+  assert.ok(!a.impact && !b.impact, '分开后恢复平衡');
+}
+console.log('✓ 双向背打、碰撞缓冲、卡位与前后场篮板');
 
 {
   const seen = new Set();
@@ -326,19 +556,24 @@ const fast = travel(120);
 console.log('1 秒位移 30 / 120 Hz', slow.toFixed(2), fast.toFixed(2));
 assert.ok(slow > 35 && Math.abs(slow - fast) < 2, '跑速不随刷新率翻倍');
 
-{
-  const { player, tick, state } = court();
+for (const hz of [30, 60, 120]) {
+  const { player, tick, state } = court(hz);
   const pg = player('a0');
   const contacts = [];
   let floor = false;
-  for (let i = 0; i < 240; i++) {
+  let sawMove = false;
+  for (let i = 0; i < 4 * hz; i++) {
     tick();
+    if (pg.move) {
+      sawMove = true;
+      assert.ok(Number.isInteger(pg.move.from), hz + ' Hz 花式从整拍开始');
+    }
     const ball = state.ball;
     assert.ok(ball && ball.y <= pg.y - 3, '运球不穿地');
     if (pg.y - ball.y < 6) floor = true;
     if (pg.y - ball.y > 26) contacts.push((ball.x - pg.x) * pg.dir);
   }
-  assert.ok(floor && Math.min(...contacts) < -6 && Math.max(...contacts) > 6, '推进中运球有触地和换手');
+  assert.ok(sawMove && floor && Math.min(...contacts) < -6 && Math.max(...contacts) > 6, hz + ' Hz 推进中有花式、触地和换手');
 }
 
 {
@@ -593,6 +828,15 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   const g1 = gaitForDistance(30, 1, 1);
   const g15 = gaitForDistance(30, 1, 1.5);
   assert.ok(Math.abs(g15 * 1.5 - g1) < 1e-9, '步幅放大后步频按比例放慢，脚不滑');
+  for (const scale of [1, 1.5]) {
+    for (const [foot, phase] of [['footR', 0], ['footL', Math.PI]]) {
+      const start = runCycle(phase - Math.PI / 2, 1, scale)[foot][0];
+      for (let i = 1; i <= 16; i++) {
+        const x = runCycle(phase + (i / 16 - 0.5) * Math.PI, 1, scale)[foot][0];
+        assert.ok(Math.abs(start - x - 30 * scale * i / 16) < 1e-6, foot + ' 支撑期不受另一条腿抬膝影响');
+      }
+    }
+  }
 }
 
 // 小位移到位 / 防守碎步同样要推进步态，不能身体动了腿不动。
@@ -606,6 +850,44 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   assert.equal(r.moving, true, '小位移到位后不能装成站住');
   assert.equal(runArmLayersActive(r.pose), true, '慢走/小位移也遵循手臂前后层次');
 }
+
+// 在空场单独观察换向、急停和回防，避免碰撞干扰落脚。
+for (const hz of [30, 60, 120]) {
+  const { state, tick, player } = court(hz);
+  const r = player('a1');
+  let x = 30;
+  for (const other of state.players.values()) {
+    x += 48;
+    Object.assign(other, { x, tx: x, y: 105, ty: 105, vx: 0, vy: 0 });
+  }
+  Object.assign(r, { x: 300, tx: 460, y: 245, ty: 245, phase: 0, gait: 0 });
+  const headX = () => jointsOf(r.pose, r.body).head[0] * r.dir;
+  for (let i = 0; i < hz / 2; i++) tick();
+  const before = headX();
+  r.tx = 160;
+  tick();
+  assert.equal(r.dir, -1);
+  assert.ok(Math.abs(headX() - before) < 165 / hz, '换向第一帧头肩不能直接翻到身体另一侧');
+  for (let i = 1; i < hz / 2; i++) tick();
+  assert.ok(headX() < 0, '转身后向新方向前倾');
+  r.tx = r.x;
+  const gait = r.gait;
+  for (let i = 0; i < hz / 15; i++) tick();
+  assert.ok(r.moving && r.pose.runPose < .3, '速度还在衰减时已经收脚');
+  const crouch = r.pose.hipY;
+  for (let i = 0; i < hz / 2; i++) tick();
+  assert.equal(r.gait, gait, '急停不额外推进步态');
+  assert.ok(r.pose.hipY < crouch - 1, '屈膝缓冲后起身');
+  for (const foot of [r.pose.footL, r.pose.footR]) assert.ok(Math.abs(foot[1] + 3) < .01, '双脚落地');
+  r.defending = true;
+  r.tx = r.x + 9;
+  for (let i = 0; i < Math.round(hz * .15); i++) tick();
+  assert.ok(r.moving && !r.onBall && r.pose.armFkL < .1, '无球慢移时张手滑步');
+  r.tx = 500;
+  for (let i = 0; i < hz / 2; i++) tick();
+  assert.ok(r.pose.armFkL > .9, '长距离回防恢复摆臂');
+}
+console.log('✓ 30 / 60 / 120 Hz 无球转向、急停落脚和防守滑步');
 
 // 只有离持球人最近的防守人举手并面向持球人；无球防守双手放低。
 {
@@ -628,6 +910,8 @@ function runPlay(off, def, side = 'us', samePos = false, pace = 1) {
   assert.ok(on.pose.handR[1] < -65, '持球防守人举手封投');
   assert.equal(runArmLayersActive(on.pose), false, '防守站姿不把手藏到身后');
   assert.ok(off.pose.handL[1] > -55 && off.pose.handR[1] > -55, '无球防守人双手放低');
+  const j = jointsOf(off.pose,off.body);
+  assert.ok(j.haL[0] < j.elL[0] && j.haR[0] > j.elR[0], '无球防守向两侧伸手');
 }
 
 // 防守移动用短碎步：步频比跑动快，左右脚交替离地。
@@ -961,9 +1245,88 @@ console.log('✓ 速率档案、卡位防抽搐与空位快出手');
   assert.ok(Math.hypot(q[0].tx - q[1].tx, (q[0].ty - q[1].ty) * 0.8) >= 27.9, '对面让开持球目标');
 }
 
-// 篮球遮挡：靠前的球员盖住球，靠后的球员在球后面；进筐时网和筐前沿盖住球。
+// 同一列的前后排错开显示，世界坐标、持球位置和战术目标保持不变。
+for (const tall of [false, true]) for (const hz of [30, 60, 120]) {
+  const { state, player, tick, cancelPlay } = court(hz, undefined, { tall });
+  const holder = player('a0'), front = player('b0');
+  let x = 70;
+  for (const r of state.players.values()) {
+    const [px, py] = r === holder ? [490, 170] : r === front ? [490, 206] : [x += 44, 100];
+    Object.assign(r, { x: px, y: py, tx: px, ty: py, vx: 0, vy: 0 });
+  }
+  let last = 0;
+  for (let i = 0; i < hz / 2; i++) {
+    tick();
+    assert.ok(Math.abs(front.drawDx - last) <= 110 / hz + 1e-6, '错位速度不随刷新率突变');
+    assert.equal(holder.drawDx, 0, '原地运球不挪动持球人');
+    last = front.drawDx;
+  }
+  assert.deepEqual([front.x, front.y, front.tx, front.ty], [490, 206, 490, 206]);
+  assert.ok(Math.abs(last) > (tall ? 20 : 16), '前排给持球人让出视线');
+  const head = jointsOf(front.pose, front.body).head;
+  assert.ok(Math.abs(front.headTop[0] - front.x - last - head[0] * .62 * front.body.ws * front.dir) < 1e-6, '名牌随画面中的头部移动');
+  front.tx = front.x = 504;
+  for (let i = 0; i < hz / 2; i++) tick();
+  assert.ok(front.x + front.drawDx - holder.x >= 30, '前排错开时给持球人身侧的运球留出空间');
+  front.tx = front.x = 550;
+  for (let i = 0; i < hz; i++) tick();
+  assert.ok(Math.abs(front.drawDx) < 0.1, '离开拥挤区后恢复正常显示');
+  cancelPlay();
+  assert.ok([...state.players.values()].every(r => r.drawDx === 0), '快进清掉上一回合的错位');
+}
+console.log('✓ 桌面和手机的前后排错位、持球位置及名牌对齐');
+
+// 在同一个镜头中记录地面绘制，检查脚影跟随实际落点，离地时消失。
+{
+  const { state, player, tick } = court();
+  const r = player('a1');
+  let x = 30;
+  for (const a of state.players.values()) {
+    x += 48;
+    Object.assign(a, { x, tx: x, y: 110, ty: 110, vx: 0, vy: 0 });
+  }
+  Object.assign(r, { x: 290, tx: 290, y: 240, ty: 240 });
+  const contacts = [];
+  ink.ellipse = (cx, cy, rx, ry) => {
+    const v = state.view, s = .62 * v.z * 2;
+    if (Math.abs(ry - 1.65 * s) < 1e-6 && Math.abs(cy - ((r.y * v.z + v.oy) * 2 + .45 * s)) < 1e-6) contacts.push(cx);
+  };
+  for (const jump of [0, 20]) {
+    r.pose = null;
+    r.customPose = { ...poseIdle(0, 0, r.body), jump };
+    contacts.length = 0;
+    tick();
+    assert.equal(contacts.length, jump ? 0 : 2, '只在鞋底落地时画接触阴影');
+    const v = state.view;
+    contacts.forEach((cx, i) => {
+      const foot = i ? r.pose.footR : r.pose.footL;
+      const soleX = r.x + r.drawDx + (foot[0] + 2.5) * r.dir * .62 * r.body.ws;
+      assert.ok(Math.abs(cx - (soleX * v.z + v.ox) * 2) < .01, '脚影对准鞋底中心');
+    });
+  }
+  delete ink.ellipse;
+  const h = player('a0');
+  h.move = { id: 'spin', from: 0, bounces: 2, hand0: 1 };
+  h.bounce = 1;
+  const clips = [];
+  let arc;
+  ink.beginPath = () => { arc = null; };
+  ink.arc = (x, y, radius) => { arc = [x, y, radius]; };
+  ink.clip = () => { if (arc) clips.push(arc); };
+  tick();
+  delete ink.beginPath;
+  delete ink.arc;
+  delete ink.clip;
+  const { ball, view } = state;
+  const radii = clips.filter(([x, y]) => x === ball.x * view.z * 2 + view.ox * 2 && y === ball.y * view.z * 2 + view.oy * 2);
+  assert.ok(h.pose.ballBehind && radii.length === 2 && radii[1][2] > radii[0][2], '背后运球的遮挡只在球的外沿内重画');
+}
+console.log('✓ 双脚接触阴影、起跳离地和背后运球局部遮挡');
+
+// 篮球遮挡：飞行中按景深遮挡，持球时避免其他人盖住球。
 {
   assert.equal(ballBehind({ y: 211 }, { groundY: 200 }), true, '靠前球员盖住球');
+  assert.equal(ballBehind({ y: 211 }, { groundY: 200 }, true), false, '前排不能重画盖住持球人的球');
   assert.equal(ballBehind({ y: 200 }, { groundY: 200 }), false, '持球人本帧不被重画盖住球');
   assert.equal(ballBehind({ y: 190 }, { groundY: 200 }), false, '靠后球员在球后面');
   assert.equal(ballBehind({ y: 200 }, null), false, '没球时不遮挡');
@@ -975,7 +1338,7 @@ console.log('✓ 速率档案、卡位防抽搐与空位快出手');
   console.log('✓ 篮球按前后景遮挡，进筐不穿网');
 }
 
-// 运球花式：动作库全部有边界内球路、起点终点都在地面、换手和选动作可复现。
+// 运球花式：球路连续，起点终点贴手，换手和选动作可复现。
 {
   assert.ok(DRIBBLE_MOVE_IDS.length >= 24, '运球花式至少 24 套');
   const moveLabels = new Set();
@@ -999,6 +1362,28 @@ console.log('✓ 速率档案、卡位防抽搐与空位快出手');
       assert.ok(Math.abs(s1.ball[1] + 46) < 1e-6, `${id} 终点贴手高度`);
       assert.ok(Math.abs(s1.ball[0] - moveFinalHand(id, hand) * 21) < 1e-6, `${id} 终点球在换手后的手里`);
       assert.equal(moveFinalHand(id, hand), moveHandAt(id, 1, hand), `${id} 完成换手一致`);
+      let last = s0.ball;
+      for (let i = 1; i <= 1000; i++) {
+        const ball = sampleDribbleMove(id, i / 1000, hand).ball;
+        assert.ok(Math.hypot(ball[0] - last[0], ball[1] - last[1]) < 0.5, `${id} 第 ${i} 步球路连续`);
+        assert.ok(ball[1] <= -4 + 1e-6, `${id} 球底不穿地`);
+        last = ball;
+      }
+      const move = { id, hand0: hand, bounces: m.bounces, from: 0 };
+      const pose = (u, opts) => poseDribble({ moving: true, vx: 32, bounce: u * m.bounces, ...opts }, 0, 0, 12);
+      const checkJoin = (a, b) => {
+        for (const k of ['ball', 'handL', 'handR', 'armFkL', 'armFkR', 'hipX', 'hipY', 'headDx', 'headDy', 'lean']) {
+          const delta = Array.isArray(a[k]) ? Math.hypot(a[k][0] - b[k][0], a[k][1] - b[k][1]) : Math.abs(a[k] - b[k]);
+          assert.ok(delta < 0.01, `${id} 换手或切换动作时 ${k} 连续`);
+        }
+      };
+      checkJoin(pose(0, { hand }), pose(0, { move }));
+      checkJoin(pose(1, { move }), pose(1, { hand: s1.hand }));
+      for (const at of m.switches) checkJoin(pose(at - 1e-6, { move }), pose(at + 1e-6, { move }));
+      if (id === 'crossover') {
+        checkJoin(pose(0, { hand }), pose(0, { hand, cross: true }));
+        checkJoin(pose(1 - 1e-6, { hand, cross: true }), pose(1, { hand: -hand }));
+      }
     }
   }
   assert.equal(moveFinalHand('crossover', 1), -1, '变向换手');
