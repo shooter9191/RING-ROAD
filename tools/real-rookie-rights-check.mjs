@@ -30,7 +30,8 @@ assert.ok(pick);
 assert.equal(run.league.rookieRights?.[person], undefined, '锁档时不登记归属，被选走才登记');
 assert.equal(signPlayer(run, editionsOf(person)[0]).ok, false, 'cannot bypass the draft through another edition');
 const owner = off.draft.slots.find(s => s.orig !== 'me').orig;
-for (const s of off.draft.slots) s.owner = owner;
+// 归属以资产表为准（棋盘会同步回写），模拟全 AI 选秀要改资产归属。
+for (const p of run.league.picks) if (p.year === off.draft.year) p.owner = owner;
 // Leave the standard AI with a normal choice; keep looping until all picks consumed.
 advanceDraft(run, off);
 const recorded = off.draft.log.find(p => p.playerId === pick.id);

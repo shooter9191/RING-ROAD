@@ -77,6 +77,13 @@ export function almanacGameEntry(run, game, fixture, { won, playoff = false, opp
     tripleDouble: td,
     buzzer: !!(game.lastAttempt && game.lastAttempt.kind === 'make' && game.lastAttempt.clock <= 3 && margin <= 3
       && (!game.lastAttempt.score || (game.lastAttempt.score.us === us && game.lastAttempt.score.them === them))),
+    // 压哨出手人必须随 entry 落盘，头条不能拿全场最佳冒充绝杀者。
+    buzzerBy: game.lastAttempt?.kind === 'make'
+      ? (() => {
+        const shooter = game.rosters?.[game.lastAttempt.side]?.find((p) => p.id === game.lastAttempt.by);
+        return shooter ? { id: shooter.id, cn: shooter.cn, side: game.lastAttempt.side } : null;
+      })()
+      : null,
     deficit: biggestDeficit(game.quarters),
     quarters: Array.isArray(game.quarters) ? game.quarters.map((q) => ({ us: q.us, them: q.them })) : [],
   };

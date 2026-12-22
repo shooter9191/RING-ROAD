@@ -11,6 +11,7 @@ import { replayFinalShot } from '../ui/final-shot.js';
 import { paletteOf } from '../data/chain-rewards.js';
 import { settleGame } from '../sim/settle-game.js';
 import { gameRecaps } from '../sim/game-recaps.js';
+import { hashStr } from '../ui/hash.js';
 
 const ROUNDS = [
   { name: '首轮', bestOf: 5 },
@@ -23,9 +24,22 @@ export function playoffOpponent(run, team) {
   return makeOpponent(team, activePool(run, team.id), oppSeed(run, 0, true));
 }
 
+/**
+ * 季后赛每场独立种子：赛季、轮次、场次、对手都参与派生。
+ * 同一存档重打同一场结果一致；不同场次不得共用种子（旧版临场误用常规赛
+ * 固定下标派生，导致整个系列赛每场同种子同比分）。
+ */
+export function playoffGameSeed(run, info) {
+  return (run.seed
+    ^ Math.imul(run.seasonNo || 1, 2654435761)
+    ^ Math.imul((info.roundIndex ?? 0) + 1, 2246822519)
+    ^ Math.imul(info.gameNo || 1, 977)
+    ^ hashStr(info.oppId || '')) >>> 0;
+}
+
 export function quickPlayoffGame(run, team, info, profile) {
   const opponent = playoffOpponent(run, team);
-  const game = createGame({ run, profile, opponent, home: info.home, seed: (run.seed + info.gameNo * 977) >>> 0 });
+  const game = createGame({ run, profile, opponent, home: info.home, seed: playoffGameSeed(run, { ...info, oppId: info.oppId || team.id }) });
   simulateFull(game);
   return game;
 }

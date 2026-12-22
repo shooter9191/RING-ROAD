@@ -62,6 +62,11 @@ export function gameNews(run, entry, options = {}) {
   const top = entry.top || null;
   const td = entry.tripleDouble || null;
   const buzzer = !!entry.buzzer;
+  // 绝杀归属只认实际出手人（entry.buzzerBy）；旧档没记出手人就不点名绝杀，
+  // 更不能拿全场最佳冒充——那正是头条大面积写错人的根源。
+  const buzzerBy = entry.buzzerBy?.cn ? entry.buzzerBy : null;
+  const ourBuzzer = buzzer && buzzerBy?.side === 'us';
+  const theirBuzzer = buzzer && buzzerBy?.side === 'them';
   const deficit = Math.max(0, entry.deficit || 0);
   const streak = win ? Math.max(0, entry.streak ?? run?.almanac?.streak ?? 0) : 0;
   const big = [];
@@ -71,15 +76,18 @@ export function gameNews(run, entry, options = {}) {
     big.push({ kind: '50', label: '50 分夜', text: `${top.cn} 单场 ${top.pts} 分` });
   }
   if (td) big.push({ kind: 'triple', label: '三双', text: `${td.cn} ${td.pts} 分 ${td.reb} 篮板 ${td.ast} 助攻` });
-  if (buzzer && win) big.push({ kind: 'buzzer', label: '压哨绝杀', text: `最后时刻送走${opp}` });
-  if (buzzer && !win) big.push({ kind: 'buzzer', label: '压哨命中', text: `最后一投命中，仍以 ${scoreLine(entry)} 惜败` });
+  if (ourBuzzer && win) big.push({ kind: 'buzzer', label: '压哨绝杀', text: `${buzzerBy.cn} 最后时刻送走${opp}` });
+  if (ourBuzzer && !win) big.push({ kind: 'buzzer', label: '压哨命中', text: `${buzzerBy.cn} 最后一投命中，仍以 ${scoreLine(entry)} 惜败` });
+  if (theirBuzzer && !win) big.push({ kind: 'buzzer', label: '被压哨绝杀', text: `${buzzerBy.cn} 最后时刻命中，${team} ${scoreLine(entry)} 惜败` });
   if (win && deficit >= 12) big.push({ kind: 'comeback', label: '大逆转', text: `最多落后 ${deficit} 分翻盘` });
   if (win && streak >= 5) big.push({ kind: 'streak', label: '五连胜', text: `${team} 已经连赢 ${streak} 场` });
   if (margin >= 25) big.push({ kind: 'blowout', label: '悬殊比分', text: `${win ? '净胜' : '净负'} ${margin} 分` });
 
   let lead;
-  if (buzzer && win) {
-    lead = `${top?.cn || '我们'}压哨绝杀！${team} ${scoreLine(entry)} 击败${opp}`;
+  if (ourBuzzer && win) {
+    lead = `${buzzerBy.cn}压哨绝杀！${team} ${scoreLine(entry)} 击败${opp}`;
+  } else if (theirBuzzer && !win) {
+    lead = `${buzzerBy.cn}压哨绝杀，${team} ${scoreLine(entry)} 不敌${opp}`;
   } else if (top && top.pts >= 50) {
     lead = `${top.cn} 狂砍 ${top.pts} 分，${team} ${win ? '拿下' : '不敌'}${opp} ${scoreLine(entry)}`;
   } else if (td) {
@@ -90,8 +98,8 @@ export function gameNews(run, entry, options = {}) {
     lead = `${streak} 连胜！${team} ${scoreLine(entry)} 击败${opp}`;
   } else if (margin >= 20) {
     lead = `${win ? '一场大胜' : '一场惨败'}，${team} ${scoreLine(entry)} ${win ? '轻取' : '不敌'}${opp}`;
-  } else if (buzzer && !win) {
-    lead = `最后一投命中，${team} ${scoreLine(entry)} 仍惜败${opp}`;
+  } else if (ourBuzzer && !win) {
+    lead = `${buzzerBy.cn}最后一投命中，${team} ${scoreLine(entry)} 仍惜败${opp}`;
   } else {
     lead = `${entry.home ? '主场' : '客场'}${win ? '拿下' : '不敌'}${opp}，${team} ${scoreLine(entry)}`;
   }

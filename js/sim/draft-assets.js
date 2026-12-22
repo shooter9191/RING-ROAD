@@ -17,10 +17,16 @@ export function teamNameOf(run, id) {
   return findTeam(id)?.name || id;
 }
 
-/** 确保每队持有截至 throughSeason 的未来两届选秀签；已有的签（含已交易的归属）不动。 */
+/** 已过期签：届别已到或已过当前赛季（跳过选秀后留下的签），不得再交易或使用。 */
+export function isPickExpired(run, pick) {
+  return !!pick && pick.year <= (run.seasonNo || 1);
+}
+
+/** 确保每队持有截至 throughSeason 的未来两届选秀签；已有的签（含已交易的归属）不动，过期签清掉。 */
 export function ensurePickAssets(run, throughSeason = null) {
   const league = run.league || (run.league = {});
   if (!Array.isArray(league.picks)) league.picks = [];
+  league.picks = league.picks.filter((p) => !isPickExpired(run, p));
   const season = run.seasonNo || 1;
   const through = throughSeason ?? season + DRAFT_YEARS_AHEAD;
   for (let year = season + 1; year <= through; year++) {
@@ -38,7 +44,7 @@ export function ensurePickAssets(run, throughSeason = null) {
 
 export function picksOwnedBy(run, owner, year = null) {
   const picks = run.league?.picks || [];
-  return picks.filter((p) => p.owner === owner && (year == null || p.year === year))
+  return picks.filter((p) => p.owner === owner && !isPickExpired(run, p) && (year == null || p.year === year))
     .sort((a, b) => a.year - b.year || a.round - b.round || String(a.orig).localeCompare(String(b.orig)));
 }
 
@@ -151,13 +157,34 @@ export function initDraftState(run, off, { showLottery = true } = {}) {
   return off.draft;
 }
 
+/**
+ * 把本届选秀棋盘的剩余签位归属与资产表同步。
+ * 棋盘是休赛期开始时建的快照；休赛期中途交易本届签后，卖掉的签不能再由
+ * 玩家选、买来的签必须能选，靠这里回写。
+ */
+export function syncDraftSlots(run, off = run?.offseason) {
+  const d = off?.draft;
+  if (!d || d.complete) return d;
+  const assets = new Map((run.league?.picks || []).map((p) => [p.id, p]));
+  for (let i = d.next; i < d.slots.length; i++) {
+    const asset = assets.get(d.slots[i].assetId);
+    if (asset) d.slots[i].owner = asset.owner;
+  }
+  // 乐透夜快照记的是抽签时归属，不随之后的交易改写。
+  off.picksLeft = userPicksLeft(off);
+  return d;
+}
+
 /** 推进 AI 的签，直到轮到玩家或本届选秀结束。 */
 export function advanceDraft(run, off = run.offseason) {
   const d = off?.draft;
   if (!d || d.complete) return d;
+  syncDraftSlots(run, off);
   while (d.next < d.slots.length) {
     const slot = d.slots[d.next];
     if (slot.owner === 'me') break;
+    // 资产已被消耗/移除的签位直接跳过，不能让 AI 凭空再选一人。
+    if (!(run.league?.picks || []).some((p) => p.id === slot.assetId)) { d.next++; continue; }
     const pool = off.rookies || [];
     if (!pool.length) { d.next++; continue; }
     const best = pickDraftCandidate(slot, pool, d.log, findTeam(slot.owner));
@@ -192,6 +219,7 @@ export function finishDraftWithRealRookies(run) {
   const off = run.offseason;
   const d = off?.draft;
   if (!d || d.complete || !off.rookies?.some((p) => p.realRookie)) return;
+  syncDraftSlots(run, off);
   while (!d.complete) {
     const slot = userDraftSlot(off);
     if (slot?.owner === 'me') {
@@ -206,8 +234,10 @@ export function finishDraftWithRealRookies(run) {
 export function recordDraftPick(run, player) {
   const off = run.offseason;
   const d = off?.draft;
+  syncDraftSlots(run, off);
   const slot = userDraftSlot(off);
   if (!slot || slot.owner !== 'me') return false;
+  if (!(run.league?.picks || []).some((p) => p.id === slot.assetId && p.owner === 'me')) return false;
   if (!(off.rookies || []).some((p) => p.id === player.id)) return false;
   d.picks.push(player.id);
   d.log.push({

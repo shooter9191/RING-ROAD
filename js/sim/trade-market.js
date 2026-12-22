@@ -7,7 +7,7 @@ import {
   ensureTrades, tradesLeft, tradeLimitReached, spendTrade, playerTradeValue, pickTradeValue,
   marketAgeOf, youngAgeOf, TRADE_LIMIT,
 } from './market.js';
-import { ensurePickAssets } from './draft-assets.js';
+import { ensurePickAssets, isPickExpired, syncDraftSlots, advanceDraft } from './draft-assets.js';
 import { isRankedRun } from '../data/challenges.js';
 import { ROSTER_SIZE } from '../state.js';
 import { recordDraftPickTrade } from './draft-followups.js';
@@ -98,7 +98,7 @@ export function marketTeam(run, teamId) {
 
 export function ownedPicks(run, owner) {
   ensurePickAssets(run);
-  return (run.league?.picks || []).filter((p) => p.owner === owner)
+  return (run.league?.picks || []).filter((p) => p.owner === owner && !isPickExpired(run, p))
     .sort((a, b) => a.year - b.year || a.round - b.round || String(a.orig).localeCompare(String(b.orig)));
 }
 
@@ -220,9 +220,13 @@ export function buildOffers(run) {
 /** 交易估值：用户的出价足额大于对方要价、薪资不超帽、名单人数合法才可成交。 */
 export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds = [], inPickIds = [], cutIds = [] }) {
   ensureTrades(run);
+  // 过期签（届别已过，如跳过选秀留下的签）双方都不得作筹码，AI 报价走同一校验。
+  const expiredPick = [...outPickIds, ...inPickIds]
+    .some((id) => isPickExpired(run, (run.league?.picks || []).find((p) => p.id === id)));
   ensurePickAssets(run);
   const rosters = ensureLeagueRosters(run);
   const reasons = [];
+  if (expiredPick) reasons.push('已过期的选秀签不能再交易');
   const team = marketTeam(run, teamId);
   if (!team) return { ok: false, accepted: false, reasons: ['请选择交易对象'], outValue: 0, inValue: 0, gap: 0 };
   if (outIds.length > MAX_TRADE_PLAYERS || inIds.length > MAX_TRADE_PLAYERS) reasons.push(`每队最多打包 ${MAX_TRADE_PLAYERS} 名球员`);
@@ -345,6 +349,12 @@ export function executeTrade(run, proposal) {
   for (const p of run.league.picks || []) {
     if (pickOut.has(p.id)) p.owner = teamId;
     if (pickIn.has(p.id)) p.owner = 'me';
+  }
+  // 休赛期中途交易本届签：选秀棋盘归属立刻同步，卖掉的签由新东家选、
+  // 买来的签轮到玩家时能选；当前签位若已易主，AI 先推进到下一次轮到玩家。
+  if (run.offseason?.draft && !run.offseason.draft.complete) {
+    syncDraftSlots(run, run.offseason);
+    advanceDraft(run, run.offseason);
   }
   recordDraftPickTrade(run, teamId, check);
   for (const p of kept) bumpDex(run, p.id);

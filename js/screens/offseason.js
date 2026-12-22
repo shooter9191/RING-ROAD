@@ -15,7 +15,7 @@ import { marketSummary } from '../sim/social.js';
 import { ensureTrades, tradeLimitReached, tradesLeft } from '../sim/market.js';
 import {
   userDraftSlot, userPicksLeft, draftPickText, teamNameOf, pickLabel,
-  lotteryNightOf, advanceLotteryNight, continueLotteryNight,
+  lotteryNightOf, advanceLotteryNight, continueLotteryNight, syncDraftSlots, advanceDraft,
 } from '../sim/draft-assets.js';
 import { negotiationPanel } from './social.js';
 import {
@@ -387,6 +387,9 @@ function lotteryStep(run, off, night, host, app) {
 
 function draftStep(run, off, host, app) {
   if (!off.draft) return legacyDraftStep(run, off, host, app);
+  // 旧档可能带着交易前的棋盘快照：进选秀页先与资产表同步并推进 AI 签。
+  syncDraftSlots(run, off);
+  advanceDraft(run, off);
   const d = off.draft;
   const night = lotteryNightOf(off);
   if (night && !night.viewed) return lotteryStep(run, off, night, host, app);

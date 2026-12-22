@@ -61,7 +61,8 @@ for (const variant of ['weekly', 'retired', 'previously-owned', 'already-active'
 const ai = fixture();
 const aiOff = runOffseason(ai);
 const aiRookie = aiOff.rookies.find((p) => p.realRookie);
-for (const s of aiOff.draft.slots) s.owner = 'cpu';
+// 归属以资产表为准（棋盘会同步回写），模拟全 AI 选秀要改资产归属。
+for (const p of ai.league.picks) if (p.year === aiOff.draft.year) p.owner = 'cpu';
 advanceDraft(ai, aiOff);
 assert.ok(aiOff.draft.log.some((p) => p.playerId === aiRookie.id) || aiOff.fa.some((p) => p.id === aiRookie.id && p.undrafted));
 assert.ok(!aiOff.draft.log.some((p) => p.playerId === aiRookie.id) || !aiOff.fa.some((p) => personIdOf(p) === id));

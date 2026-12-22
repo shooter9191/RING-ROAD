@@ -14,7 +14,7 @@ import { submitRecord } from '../ui/online.js';
 import { teamLabel } from '../ui/player.js';
 import { PLANS, PLAN_BY_ID, coachRead, coachStaffForTier, opponentTacticsFor, counterPlanFor, tacticEdge } from '../data/scouting.js';
 import { marketSummary } from '../sim/social.js';
-import { currentSeries, recordPlayoffGame, advanceRound, playoffOpponent } from './bracket.js';
+import { currentSeries, recordPlayoffGame, advanceRound, playoffOpponent, playoffGameSeed } from './bracket.js';
 import { Sfx } from '../ui/audio.js';
 import { paletteOf } from '../data/chain-rewards.js';
 import { matchUniforms } from '../data/uniforms.js';
@@ -121,7 +121,9 @@ export function render(host, app, payload = {}) {
   const plan = payload.playoff ? null : (PLAN_BY_ID[run.season.games[gIdx]?.plan] || null);
   // 背靠背：开局体力 -12%
   const fatigue = payload.playoff ? 0 : (sched.b2b ? 0.12 : 0);
-  const game = createGame({ run, profile, opponent: opp, home, seed: (run.seed + gIdx * 8191) >>> 0, plan, fatigue });
+  // 季后赛种子按轮次/场次/对手派生；常规赛口径不变（gIdx 在季后赛是固定值，不能拿来派生）。
+  const gameSeed = payload.playoff ? playoffGameSeed(run, poInfo) : (run.seed + gIdx * 8191) >>> 0;
+  const game = createGame({ run, profile, opponent: opp, home, seed: gameSeed, plan, fatigue });
   if (ctx) ctx.dead = true; // 上一局还没打完就又开了一局：让它的推进循环停手
   ctx = { host, app, run, profile, sched, gIdx, team, game, busy: false, done: false, logs: [], poInfo, speed: 1 };
   window.__GAME__ = game;
