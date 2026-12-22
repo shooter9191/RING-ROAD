@@ -4,13 +4,19 @@ import {
   ensureSocial, marketSummary, postGains, postHype, supportPlayer, criticizePlayer, postSeasonWrap,
   getRumors, respondRumor, advanceSocialSeason, marketStarFreeAgents, capLimit, fmtFans,
   marketDiscount, homeMarketBoost, teamBuff, playerFormBuff, tradeDiscount, consumeGameBuffs,
-  criticismFires, teamChemBuff,
+  criticismFires, teamChemBuff, lastGameLost, latestSocialGame,
   SOCIAL_BASE_FOLLOWERS, SHORT_MODE_FOLLOWERS, SOCIAL_POSTS_PER_SEASON,
 } from '../js/sim/social.js';
 import { ACHIEVEMENTS, checkAchievements } from '../js/data/achievements.js';
 import { salaryOf } from '../js/sim/ratings.js';
 import { POOL } from '../js/data/players.js';
 import { ALL_PLAYERS } from '../js/data/player-editions.js';
+import { newRun, autoLineup, buildSchedule } from '../js/state.js';
+import { seedContracts } from '../js/dynasty.js';
+import { findTeam } from '../js/data/teams.js';
+import { teamProfile } from '../js/sim/ratings.js';
+import { quickSim } from '../js/screens/season.js';
+import { currentSeries, quickPlayoffGame, settleQuickPlayoffGame } from '../js/screens/bracket.js';
 
 function makeRun(over = {}) {
   return {
@@ -28,6 +34,55 @@ function makeRun(over = {}) {
     trades: { offers: [], done: false },
     ...over,
   };
+}
+
+// 实际引擎比赛：常规赛与季后赛胜负相反时，批评必须按最近一次季后赛结果结算。
+{
+  const covered = new Set();
+  for (let seed=1; seed<=24 && covered.size<2; seed++) {
+    const run = newRun({seed});
+    run.system = 'twin-towers';
+    run.phase = 'season';
+    run.roster = POOL.slice(0,8).map(p => ({ ...p, r: {...p.r} }));
+    seedContracts(run); autoLineup(run); buildSchedule(run);
+    const fixture=run.season.games[0];
+    const regular=quickSim(run,findTeam(fixture.oppId),fixture);
+    assert.ok(regular.g);
+    run.phase='playoffs';
+    run.bracket={round:0,rounds:[{name:'首轮',bestOf:5,series:[{a:'me',b:'ch2017',seedA:1,seedB:2,w:{a:0,b:0},done:false}]}]};
+    const info=currentSeries(run);
+    const game=quickPlayoffGame(run,findTeam(info.oppId),info,teamProfile(run));
+    assert.ok(settleQuickPlayoffGame(run,game,info));
+    const playoff=run.gameRecaps[0];
+    assert.equal(playoff.playoff,true);
+    if (playoff.win===fixture.result.win || covered.has(playoff.win)) continue;
+    covered.add(playoff.win);
+    assert.equal(lastGameLost(run), !playoff.win, '社媒必须使用真正最后一场季后赛结果');
+    assert.equal(latestSocialGame(run), playoff, '预览标题和比分必须来自同一真实战报');
+    const normal=run.roster.find(p=>!criticismFires(p));
+    assert.ok(normal);
+    assert.ok(criticizePlayer(run,normal.id).ok);
+    assert.equal(run.social.buffs.players[normal.id].form,playoff.win ? -.2 : .1);
+  }
+  assert.equal(covered.size,2,'要覆盖常规胜季后负和常规负季后胜两方向');
+}
+
+
+// 无完整季后赛记录的老档只读确定的胜负；下一季不沿用上一季战报。
+{
+  const run=makeRun({seasonNo:2, phase:'playoffs',
+    gameRecaps:[{seasonNo:1,playoff:true,win:false,us:70,them:100}],
+    season:{record:{w:1,l:0},games:[{result:{win:true,us:101,them:90}}]}});
+  const series={a:'me',b:'ch2017',w:{a:0,b:2},done:false};
+  run.bracket={round:0,rounds:[{series:[series]}]};
+  assert.deepEqual(latestSocialGame(run),{playoff:true,win:false});
+  assert.equal(lastGameLost(run),true);
+  series.w={a:1,b:2};
+  assert.deepEqual(latestSocialGame(run),{playoff:true,win:null},'缺单场记录不可杜撰最后一局');
+  series.w={a:1,b:3};series.done=true;series.winner='ch2017';
+  assert.equal(lastGameLost(run),true,'旧档系列赛收官结果可以确定末场败');
+  run.seasonNo=3;run.bracket=null;run.season={games:[],record:{w:0,l:0}};
+  assert.equal(latestSocialGame(run),null,'新赛季不沿用上一季战报');
 }
 
 // 旧档没有 social 也能自动补齐，默认 4 万粉、帽不涨
@@ -91,7 +146,29 @@ function makeRun(over = {}) {
   } });
   assert.equal(marketSummary(run).postsLeft, 2);
   assert.ok(postSeasonWrap(run).ok);
-  assert.equal(marketSummary(run).postsLeft, 1);
+  assert.equal(marketSummary(run).postsLeft, 2, '免费总结不消耗已迁移的剩余额度');
+}
+
+// 免费总结和薪资动态不占额度；旧版曾把它们误计入已用次数，应补回。
+{
+  const run = makeRun({ phase: 'result', champion: true });
+  advanceSocialSeason(run);
+  assert.equal(marketSummary(run).postsLeft, 4);
+  assert.ok(postSeasonWrap(run).ok);
+  assert.equal(marketSummary(run).postsLeft, 4, '冠军总结免费，不触发错误回填');
+  for (let i = 0; i < 4; i++) assert.ok(postHype(run).ok, '仍然能发完四条正常动态');
+  assert.equal(postHype(run).ok, false);
+  const loaded = makeRun({ phase: 'offseason', social: {
+    settledSeason: 1, postSeason: 1, seasonPosts: 4, posts: 3,
+    feed: [{ seasonNo: 1, kind: 'salary' }, { seasonNo: 1, kind: 'wrap' },
+      { seasonNo: 1, kind: 'hype' }, { seasonNo: 1, kind: 'rumor' },
+      { seasonNo: 1, kind: 'season' }, { seasonNo: 0, kind: 'support' }],
+  } });
+  assert.equal(marketSummary(loaded).postsLeft, 2, '旧档回填多算了两条免费动态');
+  assert.ok(postHype(loaded).ok);
+  assert.equal(marketSummary(loaded).postsLeft, 1, '新计数不能再次被免费动态占用');
+  assert.ok(postHype(loaded).ok);
+  assert.equal(postHype(loaded).ok, false);
 }
 
 // 力挺/批评球员要有正增长，不在名单里要被拒绝

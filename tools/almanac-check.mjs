@@ -1,9 +1,10 @@
 // 活联盟 / 性格 / 王朝年鉴的边界：老档能读、快进能记、新闻不出 undefined。
 import assert from 'node:assert/strict';
-import { newRun, autoLineup, buildSchedule, simulateStandings } from '../js/state.js';
+import { newRun, autoLineup, buildSchedule, simulateStandings, reserveSaveSlot, saveState, activateSaveSlot } from '../js/state.js';
 import { POOL } from '../js/data/players.js';
 import { findTeam } from '../js/data/teams.js';
-import { quickSim } from '../js/screens/season.js';
+import { quickSim, maybeNewsFlash } from '../js/screens/season.js';
+import { closeModal } from '../js/ui/dom.js';
 import { almanacSummary, recordAlmanacGame } from '../js/sim/almanac.js';
 import { leagueHeadlines } from '../js/sim/league-life.js';
 import { personalityOf, personalityPair } from '../js/data/personalities.js';
@@ -83,3 +84,33 @@ assert.equal(personalityPair(a, a).v, personalityPair(a, a).v);
 assert.ok(personalityPair(a, b).v >= -0.45 && personalityPair(a, b).v <= 0.4);
 
 console.log('  ✓ 活联盟：近况可复现、新闻完整、老档年鉴可读');
+
+// 同一个页面切换两个独立存档（即使种子相同），各自都应弹一次号外。
+{
+  class NodeDouble {
+    constructor() { const classes=new Set(); this.classList={contains:c=>classes.has(c),add:c=>classes.add(c),remove:c=>classes.delete(c)}; }
+    append() {}
+    setAttribute() {}
+    addEventListener() {}
+  }
+  const modalRoot=new NodeDouble();
+  globalThis.Node=NodeDouble;
+  globalThis.document={createElement:()=>new NodeDouble(),getElementById:()=>modalRoot,querySelector:()=>modalRoot,
+    body:new NodeDouble(),addEventListener(){},removeEventListener(){}};
+  const data=new Map();
+  globalThis.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
+  const make=()=>{
+    const r=newRun({seed:1});
+    r.season.gameLog=[{no:1,seasonNo:1,oppName:'测试队',us:130,them:90,win:true,margin:40,home:true}];
+    assert.ok(reserveSaveSlot(r)); assert.ok(saveState(r));
+    return r;
+  };
+  const first=make(), second=make();
+  maybeNewsFlash(first);assert.ok(modalRoot.classList.contains('is-open'));
+  closeModal();
+  maybeNewsFlash(second);assert.ok(modalRoot.classList.contains('is-open'),'换档不应吞掉第二局号外');
+  closeModal();
+  const reload=activateSaveSlot(second.slotId);
+  maybeNewsFlash(reload);
+  assert.equal(modalRoot.classList.contains('is-open'),false,'同一局读档后不重复弹');
+}

@@ -1,7 +1,7 @@
 // 真实客户端、签名和 Pages handler，存储只在内存里。禁止发外部请求。
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import { loadState, newRun, saveState } from '../js/state.js';
+import { activateSaveSlot, listSaveSlots, reserveSaveSlot, loadState, newRun, saveState } from '../js/state.js';
 import { maybeSubmitPeriod } from '../js/screens/result.js';
 import * as board from '../functions/api/leaderboard.js';
 import * as daily from '../functions/api/daily.js';
@@ -115,3 +115,61 @@ const fourth = await submitDaily({ ...row, period:'daily', key, score:1111, seas
 assert.equal(fourth.status, 429);
 assert.equal((await fetchDaily('daily', key)).top[0].score, 880);
 console.log('✓ 每日三次、本机最高分、经理名、隔日重置及第四次拦截');
+
+// 同标签收回执后，内存对象与存档修订号仍一致；不会误报并发冲突。
+local.clear();
+const sameTab = newRun({seed:222});
+sameTab.period = {type:'daily',key:'2026-12-19'};
+sameTab.season.record = {w:7,l:3};
+assert.ok(saveState(sameTab));
+await maybeSubmitPeriod(sameTab,false);
+assert.equal(loadState().periodPosted.daily,true);
+assert.equal(sameTab.saveRevision,loadState().saveRevision,'回执不能单独升级当前内存对象的磁盘修订号');
+assert.ok(saveState(sameTab),'同标签继续存盘不能误报冲突');
+
+// 回执返回前切去另一档，按独立身份确认原档，不改变当前激活槽。
+const inactive = newRun({seed:222});
+inactive.period = {type:'daily',key:'2026-12-20'};
+inactive.season.record = {w:7,l:3};
+assert.ok(saveState(inactive));
+let finishReceive;
+globalThis.fetch = async (...args) => {
+  await new Promise(resolve=>{finishReceive=resolve;});
+  return serve(...args);
+};
+const sending = maybeSubmitPeriod(inactive,false);
+while (!finishReceive) await new Promise(resolve=>setTimeout(resolve,5));
+assert.ok(activateSaveSlot(sameTab.slotId));
+finishReceive();
+await sending;
+const original = listSaveSlots().find(e=>e.id===inactive.slotId);
+assert.equal(original.run.periodPosted.daily,true,'迟到的回执仍写入原来保存的王朝');
+assert.equal(loadState().saveInstanceId,sameTab.saveInstanceId,'回执不能抢回激活槽');
+globalThis.fetch=serve;
+
+// 比种子/创建时间相同还严格：同一槽被同种子、同毫秒的新局替换，旧回执不可认领。
+const stale = newRun({seed:333});
+stale.period={type:'daily',key:'2026-12-21'};
+stale.season.record={w:7,l:3};
+assert.ok(saveState(stale));
+finishReceive=null;
+globalThis.fetch=async (...args)=>{
+  await new Promise(resolve=>{finishReceive=resolve;});
+  return serve(...args);
+};
+const delayed=maybeSubmitPeriod(stale,false);
+while(!finishReceive) await new Promise(resolve=>setTimeout(resolve,5));
+const newer=newRun({seed:stale.seed});
+newer.createdAt=stale.createdAt;
+newer.period={...stale.period};
+assert.equal(reserveSaveSlot(newer,{replaceSlot:stale.slotId}),stale.slotId);
+assert.ok(saveState(newer));
+finishReceive();
+await delayed;
+assert.equal(loadState().saveInstanceId,newer.saveInstanceId);
+assert.notEqual(loadState().periodPosted?.daily,true,'相同种子与创建时间的不同局仍不可认领对方回执');
+globalThis.fetch=serve;
+console.log('✓ 同标签种子榜回执不触发自冲突，切档后回执仍确认独立原档，同种子同毫秒也不误认');
+
+// 独立检查部分上传、表演赛回执和真实 handler 去重，全部使用本机模拟网络/存储。
+await import('./online-repair-check.mjs');

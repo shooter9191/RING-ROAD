@@ -75,12 +75,16 @@ console.log('年龄与成长');
     assert.equal(offered.contract, kind === 'rookie' ? 3 : 2);
   }
   const savedMarketPlayer = { ...marketPlayer(seed, robinson), age: 27 };
-  const savedRosterPlayer = { ...robinson, r: { ...robinson.r }, age: 28, price: 10, contract: 2 };
+  const another = ALL_BY_ID['p004-rookie'];
+  const savedRosterPlayer = { ...another, r: { ...another.r }, age: 28, price: 10, contract: 2 };
   const savedRun = newRun({ seed: 39 });
   savedRun.roster = [savedRosterPlayer];
   seedContracts(savedRun);
   const savedRosters = ensureLeagueRosters(savedRun);
-  Object.values(savedRosters)[0].push(savedMarketPlayer);
+  // 旧档年龄测试必须用独立筹码，不能人为把玩家持有的同一卡复制到 AI。
+  const savedTeam = Object.keys(savedRosters).find((id) => savedRosters[id].some((p) => p.id === robinson.id));
+  assert.ok(savedTeam);
+  savedRosters[savedTeam] = savedRosters[savedTeam].map((p) => p.id === robinson.id ? savedMarketPlayer : p);
   assert.equal(savedRun.roster[0].age, 28, '已签入的旧档球员年龄不重算');
   assert.ok(Object.values(ensureLeagueRosters(savedRun)).flat().some((p) => p === savedMarketPlayer && p.age === 27),
     '旧档已存在的对手名单不按新规则重算年龄');
