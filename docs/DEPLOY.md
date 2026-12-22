@@ -6,7 +6,7 @@
 
 ## 日常发布：`npm run release`（唯一入口）
 
-项目是 Direct Upload，但发布由本地工具驱动，**不要裸 `git push` 或直接调 `wrangler`**。
+项目是 Direct Upload，发布由同一个 `npm run release` 驱动（本地或 GitHub Actions 手动运行），**不要裸 `git push` 或直接调 `wrangler` 发布**。
 
 ```bash
 npm run release:sync   # 开工 / 发布前先查：远端有新提交就取下来，本地未提交时不动
@@ -30,33 +30,23 @@ npm run release        # 核对基线 → 测试和构建 → 上传并全量验
 
 ## 部署方式（背景与手动兜底）
 
-### A. Git 集成（交接清单要求的方式）——push 即上线
+### A. GitHub Actions（推荐：只在需要发布时手动触发）
 
-> ⚠️ **当前项目还不是 Git 集成**，是 Direct Upload。要启用需要仓库所有者操作一次。
+保留现有 Direct Upload 项目，不转换 Git 集成、不重建项目。不改域名、Functions 或 KV 绑定。参照 [Cloudflare 官方 Direct Upload CI 指南](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/)。
 
-1. Cloudflare 后台 → **Workers & Pages** → 项目 `ring-road` → **Settings → Build & deployments**
-2. **Connect to Git** → 选 GitHub → 授权 → 选仓库
-3. 填：
-   | 项 | 值 |
-   |---|---|
-   | Production branch | `main` |
-   | Build command | `node tools/build-dist.mjs` |
-   | Build output directory | `dist` |
-   | Root directory | 留空（非 monorepo） |
-4. 保存后推一次 `main`，看部署是否成功
-5. 确认 **KV 绑定还在**：Settings → Functions → KV namespace bindings → `LB` → `cd808baf249849ed809c7c946e69ae49`
-   （`wrangler.toml` 里也有 `[[kv_namespaces]]`，Git 集成构建会读它）
+首次由仓库所有者配置：
 
-之后：`git push` → 1~3 分钟线上更新。Preview：推任何非 `main` 分支都会出预览地址。
+1. Cloudflare 控制台创建限定该账户的 API Token，仅授予 `Account → Cloudflare Pages → Edit`。不要授予 Workers KV Storage 权限或管理员权限。Pages Edit 是账户级权限，包含项目管理操作；不要复制到聊天、代码或日志，可以按需设置过期时间并轮换。
+2. GitHub 仓库 → Settings → Environments → New environment，名称填 `cloudflare-pages`。在 Deployment branches and tags 中选择 Selected branches and tags，只允许分支 `main`。如账户支持，可设置 required reviewers。
+3. 在该 Environment 的 Environment secrets 中添加 `CLOUDFLARE_ACCOUNT_ID`（项目所属账户 ID）、`CLOUDFLARE_API_TOKEN`（上一步生成的令牌），不要放在仓库源码或普通变量中。
+4. GitHub 仓库 → Actions → **Publish Ring Road (manual)** → **Run workflow**，选择 `main`。仅手动触发，不会因为 push 或 PR 自动上线；流程依次运行 `release:sync`、`check:release` 和 `release`。
+5. 查看该次运行日志，只有预览的部署地址和别名全部核验通过，才上传正式服；正式部署地址和别名也必须核验通过才算成功。失败应停止并检查实际线上版本，不能假定已经回滚。
 
-### B. Direct Upload（现在的方式）——命令行手动发
+CI 的 GitHub 权限为只读，不能替团队推送或覆盖代码；同一时间仅允许一个发布任务运行。完整拉取历史以核查删除路径，使用现有发布脚本，不重复实现验收逻辑。令牌缺失、非 `main` 分支或版本基线有变化时不发布。首次启用仍需进行真实的预览和生产验收。
 
-现在由上面的 `npm run release` 自动完成。Wrangler 已在本机登录，不再需要手写 `CLOUDFLARE_API_TOKEN`。
+### B. Direct Upload（本地手动发）
 
-只有排查工具本身时才手敲底层命令；它不测试、不推 GitHub、不校验线上，**不能当正式发布**：
-```bash
-npx wrangler pages deploy dist --project-name ring-road --branch preview --commit-hash <真实GitHub SHA> --commit-message "v<版本> <SHA7>"
-```
+如果已有有效 Wrangler 登录，可继续通过 `npm run release` 完成。仅有静态文件的后台拖拽上传无法处理本项目的 Pages Functions，因此不能用于正式发布。排查底层工具时参考上方完整流程，不以单独的 Wrangler 命令代替正式发布。
 
 ---
 
