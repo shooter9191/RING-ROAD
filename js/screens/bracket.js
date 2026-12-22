@@ -58,6 +58,23 @@ export function settleQuickPlayoffGame(run, game, info) {
   return summary;
 }
 
+// 快模和临场的终场事务：系列赛分数、出局/夺冠、晋级树及待领奖项随战报一次落盘。
+// 这里只改本局内存；调用方在展示任何动画之前调用一次 saveState。
+export function settlePlayoffFinal(run, game, info) {
+  const summary = settleQuickPlayoffGame(run, game, info);
+  if (!summary) return null;
+  const mine = run.bracket.rounds[info.roundIndex].series.find(s => s.a === 'me' || s.b === 'me');
+  if (mine?.done && mine.winner === 'me') {
+    simOthers(run);
+    if (advanceRound(run)) {
+      run.phase = 'result';
+      run.champion = true;
+      run.rewardPending = false;
+    }
+  }
+  return summary;
+}
+
 export function ensureBracket(run) {
   if (run.bracket) return run.bracket;
   // 季后赛开打前全员康复：不带伤进季后赛，也不会留下「伤停」标签打满全程
@@ -540,7 +557,7 @@ function actionCard(run, info, host, app) {
     quick.disabled = true;
     const g = quickPlayoffGame(run, oppTeam, info, profile, deployment?.value);
     const won = winner(g) === 'us';
-    const summary = settleQuickPlayoffGame(run, g, info);
+    const summary = settlePlayoffFinal(run, g, info);
     if (!summary) { render(host, app); return; }
     const saved = saveState(run);
     let displayed = false;
@@ -549,11 +566,11 @@ function actionCard(run, info, host, app) {
       displayed = true;
       toast(`${won ? '赢' : '输'}了 ${g.score.us}-${g.score.them}`, won ? 'good' : 'bad');
       if (summary.hurt) toast(`${summary.hurt.cn} 伤停 ${summary.hurt.injury} 场`, 'bad');
-      // 走 render 而不是 paint：render 才会把同轮其他系列赛算完、推进下一轮、弹晋级奖励
+      // 走 render 接续已存好的对阵/结果及晋级奖励。
       render(host, app);
     };
     if (!saved) { afterDurableSave(run, done); return; }
-    // 和常规赛一样：先放集锦，放完自动接最后一球，全部看完才结算
+    // 成绩已保存，下面只负责集锦、末球和后续导航。
     const afterHighlight = async () => {
       await replayFinalShot(g, run, oppTeam);
       done();

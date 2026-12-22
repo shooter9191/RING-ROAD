@@ -1376,6 +1376,18 @@
 }
 .tr-quote-target:focus-visible,.tr-quote-bar .btn:focus-visible{outline:2px solid var(--rb-gold-hi);outline-offset:2px}
 
+/* 休赛期只占一个底栏：报价是定位，不是提交，更不与「下一步」共用触控区。 */
+.off-trade-dock{display:none}
+@media(max-width:760px){
+  #screen-offseason .off-bar.has-trade-quote{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px}
+  #screen-offseason .has-trade-quote .off-bar-info{grid-column:1/-1}
+  #screen-offseason .off-trade-dock{display:block;min-width:0}
+  #screen-offseason .off-trade-dock .tr-quote-bar{position:static;display:flex;align-items:center;gap:5px;margin:0;padding:0;border:0;box-shadow:none;background:none}
+  #screen-offseason .off-trade-dock .tr-quote-report{flex:1;min-width:0}
+  #screen-offseason .off-trade-dock .btn{padding-inline:8px}
+  #screen-offseason .has-trade-quote>.btn-primary{min-width:66px;padding-inline:12px}
+}
+
 /* 经营操作台：试算、勾选与真实的签约按钮明确分开。 */
 .off-payroll{
   margin:0 0 14px;padding:12px 14px;border:1px solid var(--rb-line);border-left:3px solid var(--rb-gold);

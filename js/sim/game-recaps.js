@@ -1,5 +1,7 @@
 // 展示层快照，与手动社媒动态分开计数。只读结算时已有的数据。
 import { gameNews } from './news.js';
+import { findTeam } from '../data/teams.js';
+import { finalAttemptSnapshot } from './final-attempt.js';
 import { archiveJerseyGames } from './jersey-keepsake.js';
 
 const LIMIT = 20;
@@ -98,6 +100,7 @@ export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger
   const quarters = Array.isArray(entry.quarters) && entry.quarters.every((q) => finite(q?.us) && finite(q?.them))
     ? entry.quarters.map(({ us, them }) => ({ us, them })) : [];
   const shot = lastShot(game, entry);
+  const finalAttempt = finalAttemptSnapshot(game, run, findTeam(entry.oppId));
   const best = bestPlayer(players);
   const scoring = [...players.us, ...players.them].filter((p) => p.name && p.pts >= 50).sort((a, b) => b.pts - a.pts)[0];
   const top = best ? { cn: best.name, pts: best.pts, reb: best.reb, ast: best.ast } : entry.top;
@@ -110,6 +113,7 @@ export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger
     id, seasonNo: entry.seasonNo ?? run.seasonNo, playoff: !!entry.playoff, oppName: entry.oppName || '对手',
     us: entry.us, them: entry.them, win: !!entry.win, title: news.lead,
     quarters, players, moments: notableMoments(game, shot),
+    ...(finalAttempt ? { finalAttempt } : {}),
     ...(entry.playoff && series ? { series: { ...series } } : {}),
     planImpact: planImpact ? structuredClone(planImpact) : null,
     tacticLedger: tacticLedger ? structuredClone(tacticLedger) : null,

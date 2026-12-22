@@ -269,7 +269,7 @@ function lineupPreviewPanel(preview, picksOnly) {
   return panel;
 }
 
-export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
+export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {}) {
   const teams = seasonTeams(run);
   const state = tradeDraft(run, teams[0]?.id || '');
   let teamNote = '';
@@ -597,7 +597,9 @@ export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
       submit.onclick = () => reviewTrade(run, proposal, onChange);
       evBox.append(submit);
     }
-    wrap.append(evBox, tradeQuoteBar(proposal, ev, evBox));
+    wrap.append(evBox);
+    const quote = tradeQuoteBar(proposal, ev, evBox);
+    if (quoteDock) quoteDock.replaceChildren(quote); else wrap.append(quote);
     if (focusKey) {
       const replacement = [...wrap.querySelectorAll('[data-trade-focus]')].find((el) => el.dataset.tradeFocus === focusKey);
       replacement?.focus({ preventScroll: true });
