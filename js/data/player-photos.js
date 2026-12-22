@@ -79,7 +79,7 @@ export const PLAYER_PHOTOS = {
   "p076": "assets/players/p076.webp",
   "p077": "assets/players/p077.webp",
   "p078": "assets/players/p078.webp",
-  "p079": "assets/players/p079.webp",
+  "p079": "assets/players/p079.webp?v=6196c21bfdf7",
   "p080": "assets/players/p080.webp",
   "p081": "assets/players/p081.webp",
   "p082": "assets/players/p082.webp",
