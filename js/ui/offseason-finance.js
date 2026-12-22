@@ -53,7 +53,7 @@ export function payrollPanel(run, expiring) {
 }
 
 /** 空位仍按原规则直接签；满员必须点选一名未锁定队员，预览与确认走同一个签约校验。 */
-export function reviewSigning(run, p, options, onSigned) {
+export function reviewSigning(run, p, options, onSigned, preferredCutId = null) {
   let overCap = !!run.offseason?.overCap;
   const act = cutId => signPlayer(run, p, { ...options, cutId, overCap });
   if (run.roster.length < ROSTER_SIZE) {
@@ -68,7 +68,7 @@ export function reviewSigning(run, p, options, onSigned) {
   const status = el('p.off-cut-status', { role: 'status' });
   const confirm = el('button.btn.btn-primary', { type: 'button', text: '确认裁员并签约' });
   const cancel = el('button.btn.btn-outline', { type: 'button', text: '取消' });
-  let cutId = null;
+  let cutId = run.roster.find(r => r.id === preferredCutId && !r.locked)?.id ?? null;
   const update = () => {
     const quote = signingQuote(run, p, { ...options, cutId, overCap });
     confirm.disabled = !quote.ok;
@@ -78,6 +78,7 @@ export function reviewSigning(run, p, options, onSigned) {
   };
   for (const r of run.roster) {
     const radio = el('input', { type: 'radio', name: 'off-cut', disabled: !!r.locked, 'aria-label': `选择${r.cn}离队` });
+    radio.checked = cutId === r.id;
     radio.onchange = () => { cutId = r.id; update(); };
     choices.append(el('label', {}, [radio, el('span', {}, [
       el('b', { text: r.cn }), el('small', {

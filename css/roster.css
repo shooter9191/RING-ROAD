@@ -126,3 +126,15 @@
   .slot-strip{gap:4px}
   .slot-dot{padding:3px 6px;font-size:9.5px}
 }
+
+/* 双核轮换：阵容与场边指挥共享的夜场控件，不借用球队色。 */
+.core-rotation{min-width:0;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--rb-teal-deep,#102a29);color:var(--rb-ivory,#f3eee3)}
+.core-rotation h4{margin:0 0 4px;font-size:15px}
+.core-rotation p{margin:5px 0;font-size:12px;line-height:1.55;color:var(--rb-ivory,#f3eee3)}
+.cr-modes,.cr-pickers{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.cr-modes button{flex:1 1 82px;min-height:40px;border:1px solid var(--line2);border-radius:5px;padding:5px 8px;color:inherit;background:transparent;font:inherit;font-size:13px}
+.cr-modes button[aria-pressed="true"]{border-color:var(--rb-gold,#d9b568);color:var(--rb-gold,#d9b568);font-weight:700}
+.cr-modes button:disabled{opacity:.5}
+.cr-pickers label{display:flex;align-items:center;gap:5px;min-width:0;flex:1 1 176px;font-size:12px}
+.cr-pickers select{color-scheme:dark;min-width:0;max-width:100%;flex:1;min-height:38px;padding:3px 5px;border:1px solid var(--line2);border-radius:5px;color:inherit;background:var(--rb-teal-deep,#102a29);font:inherit}
+.core-rotation :focus-visible{outline:2px solid var(--rb-gold,#d9b568);outline-offset:2px}

@@ -16,6 +16,9 @@ import { personalityOf, personalityPair } from '../data/personalities.js';
 import { salaryWillingness } from '../sim/social.js';
 import { attackRoleOf } from '../sim/roles.js';
 import { editionShort, editionOf } from '../data/player-editions.js';
+import { coreRotationPanel } from '../ui/core-rotation.js';
+import { signedReceipts } from '../sim/signing-receipts.js';
+import { signingBook } from '../ui/signing-receipts.js';
 
 let pickSlot = null;
 
@@ -27,8 +30,8 @@ export function render(host, app) {
   pickSlot = null;
 
   host.innerHTML = '';
-  paint(host, app);
   if (!run.revealDone && run.mode !== 'free') reveal(host, app);
+  else paint(host, app);
 }
 
 function paint(host, app) {
@@ -127,6 +130,8 @@ function mainColumn(run, profile, host, app) {
   }
   s1.append(lockBar);
   s1.append(bench);
+  s1.append(coreRotationPanel({ starters: profile.starters, bench: profile.bench, plan: run.coreRotation,
+    change: plan => { if (plan) run.coreRotation = plan; else delete run.coreRotation; saveState(run); } }));
   col.append(s1);
 
   // 体系（选秀前就定了，这里只展示）
@@ -160,7 +165,7 @@ function mainColumn(run, profile, host, app) {
   col.append(s2);
 
   // 训练
-  const s3 = el('section.lu-sec');
+  const s3 = el('section.lu-sec.lu-training', { 'aria-label': '训练营' });
   const used = Object.values(run.training).reduce((a, b) => a + b, 0);
   const left = Math.max(0, 6 - used);
   s3.append(sectionTitle('训练营', `还剩 ${left} 点。进攻/防守每点约 +1.1 分，体能影响节奏与末节。`));
@@ -181,12 +186,24 @@ function mainColumn(run, profile, host, app) {
     const dots = el('div.dots');
     for (let i = 0; i < 3; i++) dots.append(el('i' + (i < v ? '.on' : '')));
     row.append(dots);
-    const minus = el('button.tbtn', { text: '−' });
+    const minus = el('button.tbtn', { text: '−', 'aria-label': '减少' + r.label + '训练', 'data-training': r.k + '-minus' });
     minus.disabled = v <= 0;
-    minus.onclick = () => { run.training[r.k] = v - 1; saveState(run); paint(host, app); };
-    const plus = el('button.tbtn', { text: '+' });
+    const plus = el('button.tbtn', { text: '+', 'aria-label': '增加' + r.label + '训练', 'data-training': r.k + '-plus' });
     plus.disabled = v >= 3 || left <= 0;
-    plus.onclick = () => { run.training[r.k] = v + 1; saveState(run); paint(host, app); };
+    const change = (delta) => {
+      const wasFocused = document.activeElement === (delta > 0 ? plus : minus);
+      run.training[r.k] = v + delta;
+      saveState(run);
+      paint(host, app);
+      if (wasFocused) {
+        const prefer = delta > 0 ? 'plus' : 'minus';
+        const target = host.querySelector('[data-training="' + r.k + '-' + prefer + '"]:not(:disabled)')
+          || host.querySelector('[data-training^="' + r.k + '-"]:not(:disabled)');
+        target?.focus({ preventScroll: true });
+      }
+    };
+    minus.onclick = () => change(-1);
+    plus.onclick = () => change(1);
     row.append(minus, plus);
     train.append(row);
   }
@@ -306,6 +323,13 @@ function sidePanel(run, profile) {
     card.append(warn);
   }
   side.append(card);
+  const receipts = signedReceipts(run);
+  if (run.revealDone && run.mode !== 'free') {
+    const book = signingBook();
+    receipts.forEach(book.add);
+    if (!receipts.length) book.empty();
+    side.append(book.node);
+  }
   return side;
 }
 
@@ -342,7 +366,15 @@ function bottomBar(run, profile, host, app) {
         title: '训练点还没分配完',
         body: `训练营还有 ${leftPoints} 点没分配。进攻、防守、体能、默契每点都能让球队强一点，不分配就开打，球队会弱一些。`,
         actions: [
-          { label: '去分配', kind: 'btn-primary' },
+          { label: '去分配', kind: 'btn-primary', onClick: () => requestAnimationFrame(() => {
+            // 弹窗关闭后再定位。实测顶栏会折行，因此按它的实际高度给训练题头留位。
+            const training = host.querySelector('.lu-training');
+            if (!training || !host.classList.contains('is-active')) return;
+            const barHeight = host.querySelector('.appbar')?.getBoundingClientRect().height || 0;
+            training.style.scrollMarginTop = (barHeight + 8) + 'px';
+            training.scrollIntoView({ block: 'start', behavior: 'instant' });
+            training.querySelector('[data-training$="-plus"]:not(:disabled)')?.focus({ preventScroll: true });
+          }) },
           { label: '就这样开始', kind: 'btn-outline', onClick: startSeason },
         ],
       });
@@ -358,7 +390,7 @@ function bottomBar(run, profile, host, app) {
 function reveal(host, app) {
   const run = app.state;
   const uniform = homeUniform(run);
-  const ov = el('div.reveal');
+  const ov = el('div.reveal', { 'data-theme': 'paper' });
   const inner = el('div.reveal-inner');
   inner.append(el('p.eyebrow', { html: '<i></i>选秀揭晓' }));
   inner.append(el('h2', { text: '八个名字，一起翻开' }));
@@ -368,6 +400,9 @@ function reveal(host, app) {
 
   const cards = el('div.reveal-cards');
   const nodes = [];
+  const book = signingBook();
+  const receipts = new Map(signedReceipts(run).map(r => [r.pid, r]));
+  const faces = new Map();
   run.roster.forEach((p, i) => {
     const card = el('div.rc.is-hidden');
     card.style.setProperty('--team', posColor(p.pos));
@@ -375,18 +410,24 @@ function reveal(host, app) {
     card.style.setProperty('--team-dk', darken(posColor(p.pos), 0.4));
     card.style.setProperty('--team2', lighten(posColor(p.pos), 0.75));
     card.append(el('div.rc-back', { html: '<b>?</b><span>点击揭晓</span>' }));
-    const face = playerFace(p, { cls:'rc-face', num:false, lazy:false, uniform });
-    face.append(kitThumbnail(uniform,p.num,128));
-    card.append(face);
-    card.append(el('span.rc-slot', { text: `第 ${i + 1} 签` }));
-    card.append(el('span.rc-pos', { text: posLabel(p) }));
-    card.append(el('b', { text: p.cn }));
-    if (editionShort(p)) card.append(el('span.edition-tag', { text: editionShort(p) }));
-    const d = p.discount || 0;
-    const tag = d > 4.5 ? ['抄底', 'good'] : d < -4.5 ? ['溢价', 'bad'] : ['公道', ''];
-    const meta = el('span.rc-meta');
-    meta.innerHTML = `$${money(p.price)}M <em class="tag ${tag[1]}">${tag[0]}</em>`;
-    card.append(meta);
+    card.setAttribute('aria-label', `揭晓第 ${i + 1} 签`);
+    const showFace = () => {
+      const face = playerFace(p, { cls:'rc-face', num:false, lazy:false, uniform });
+      face.append(kitThumbnail(uniform,p.num,128));
+      card.append(face);
+      card.append(el('span.rc-slot', { text: `第 ${i + 1} 签` }));
+      card.append(el('span.rc-pos', { text: posLabel(p) }));
+      card.append(el('b', { text: p.cn }));
+      if (editionShort(p)) card.append(el('span.edition-tag', { text: editionShort(p) }));
+      const d = p.discount || 0;
+      const tag = d > 4.5 ? ['抄底', 'good'] : d < -4.5 ? ['溢价', 'bad'] : ['公道', ''];
+      const meta = el('span.rc-meta');
+      meta.innerHTML = `$${money(p.price)}M <em class="tag ${tag[1]}">${tag[0]}</em>`;
+      card.append(meta);
+      card.setAttribute('aria-label', `第 ${i + 1} 签 · ${p.cn}，已揭晓`);
+      book.add(receipts.get(p.id));
+    };
+    faces.set(card, showFace);
     cards.append(card);
     nodes.push(card);
   });
@@ -406,7 +447,7 @@ function reveal(host, app) {
     : best && best.discount > 3
       ? `<span>最赚一笔 <b>${best.cn}</b>，真实身价 $${money(best.salary)}M，你花了 $${money(best.price)}M</span>`
       : '<span>标价基本对得起实力，没有明显捡漏。</span>';
-  sum.innerHTML = `
+  const summaryText = `
     <span class="rs-grade">选秀评级 <b>${grade}</b></span>
     <span>八个人花了 <b>$${money(total)}M</b></span>
     <span>总抄底 <b>${gain >= 0 ? '+' : ''}$${money(gain)}M</b></span>
@@ -419,7 +460,7 @@ function reveal(host, app) {
   const all = el('button.btn.btn-outline', { text: '一键揭晓' });
   const go = el('button.btn.btn-primary.btn-xl', { text: '看看这支队' });
   actions.append(next, all, go);
-  inner.append(actions);
+  inner.append(actions, book.node);
 
   ov.append(inner);
   host.append(ov);
@@ -427,10 +468,13 @@ function reveal(host, app) {
   let shown = 0;
   const mark = (n) => {
     if (!n || n.classList.contains('is-shown')) return false;
+    faces.get(n)();
     n.classList.add('is-shown');
     shown++;
     counter.textContent = `已揭晓 ${shown} / ${nodes.length}`;
     if (shown === nodes.length) {
+      if (!receipts.size) book.empty();
+      sum.innerHTML = summaryText;
       sum.classList.remove('is-hidden');
       next.disabled = true;
       all.disabled = true;
@@ -454,21 +498,12 @@ function reveal(host, app) {
     if (n && mark(n)) Sfx.tick?.();
   };
   all.onclick = () => {
-    nodes.forEach((n) => {
-      if (n.classList.contains('is-shown')) return;
-      n.classList.add('is-shown');
-      shown++;
-    });
-    counter.textContent = `已揭晓 ${shown} / ${nodes.length}`;
-    sum.classList.remove('is-hidden');
-    next.disabled = true;
-    all.disabled = true;
-    Sfx.horn?.();
+    nodes.forEach(mark);
   };
   go.onclick = () => {
     run.revealDone = true;
     saveState(run);
-    ov.remove();
+    paint(host, app);
   };
 }
 

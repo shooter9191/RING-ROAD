@@ -21,7 +21,8 @@ import {
 import { recommendTrades } from '../sim/trade-assistant.js';
 import { removeFromTradeRosters } from '../sim/player-ownership.js';
 import { pickLabel } from '../sim/draft-assets.js';
-import { renderTradePickInfo, tradePickStandings } from '../ui/trade-pick-card.js';
+import { renderTradePickInfo } from '../ui/trade-pick-card.js';
+import { publicPickMarket } from '../sim/public-pick-market.js';
 import { isRankedRun } from '../data/challenges.js';
 import { DYNASTY_MAX_SEASONS, maybeRetireJersey, updateOffseasonExpiring } from '../dynasty.js';
 import { rememberTeamDeparture, restoreTeamCareer } from '../sim/team-career.js';
@@ -268,7 +269,7 @@ function lineupPreviewPanel(preview, picksOnly) {
   return panel;
 }
 
-export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
+export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {}) {
   const teams = seasonTeams(run);
   const state = tradeDraft(run, teams[0]?.id || '');
   let teamNote = '';
@@ -446,7 +447,7 @@ export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
     state.inIds = state.inIds.filter((id) => (rosters[state.teamId] || []).some((p) => p.id === id));
     const myPicks = ownedPicks(run, 'me');
     const theirPicks = ownedPicks(run, state.teamId);
-    const pickStandings = tradePickStandings(run);
+    const pickMarket = publicPickMarket(run);
     state.outPickIds = state.outPickIds.filter((id) => myPicks.some((p) => p.id === id));
     state.inPickIds = state.inPickIds.filter((id) => theirPicks.some((p) => p.id === id));
     const focused = document.activeElement;
@@ -515,7 +516,7 @@ export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
         run,
         kind: 'out', selected: state.outIds.includes(p.id), locked: !!p.locked,
         onClick: () => { if (p.locked) { toast('锁定球员不能送出，先去阵容页解锁', 'bad'); return; } toggle(state.outIds, p.id, 3, '送出球员'); clearAi(); draw(); },
-      })), myPicks.map((pick) => pickRow(run, pick, 'out', pickStandings, state.outPickIds.includes(pick.id), () => {
+      })), myPicks.map((pick) => pickRow(run, pick, 'out', pickMarket, state.outPickIds.includes(pick.id), () => {
         toggle(state.outPickIds, pick.id, 3, '送出选秀签'); clearAi(); draw();
       })));
     const needs = lineupAssessment(run).needs;
@@ -532,7 +533,7 @@ export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
       incoming.map((p) => assetRow(p, {
         kind: 'in', selected: state.inIds.includes(p.id), need: needs.some((x) => positionsOf(p).includes(x)), needs,
         onClick: () => { toggle(state.inIds, p.id, 3, '换入球员'); clearAi(); draw(); },
-      })), theirPicks.map((pick) => pickRow(run, pick, 'in', pickStandings, state.inPickIds.includes(pick.id), () => {
+      })), theirPicks.map((pick) => pickRow(run, pick, 'in', pickMarket, state.inPickIds.includes(pick.id), () => {
         toggle(state.inPickIds, pick.id, 3, '换入选秀签'); clearAi(); draw();
       })));
     const syncSides = () => {
@@ -596,7 +597,9 @@ export function tradeWorkspace(run, onChange, app, { showOffers } = {}) {
       submit.onclick = () => reviewTrade(run, proposal, onChange);
       evBox.append(submit);
     }
-    wrap.append(evBox, tradeQuoteBar(proposal, ev, evBox));
+    wrap.append(evBox);
+    const quote = tradeQuoteBar(proposal, ev, evBox);
+    if (quoteDock) quoteDock.replaceChildren(quote); else wrap.append(quote);
     if (focusKey) {
       const replacement = [...wrap.querySelectorAll('[data-trade-focus]')].find((el) => el.dataset.tradeFocus === focusKey);
       replacement?.focus({ preventScroll: true });
@@ -645,14 +648,14 @@ function assetRow(p, { run, kind, selected, locked = false, need = false, needs 
   return box;
 }
 
-function pickRow(run, pick, kind, standings, selected, onClick) {
+function pickRow(run, pick, kind, market, selected, onClick) {
   const b = el('button.tr-pick' + (selected ? '.is-on' : ''));
   b.type = 'button';
   b.dataset.id = pick.id;
   b.dataset.kind = kind;
   b.dataset.tradeFocus = `pick:${kind}:${pick.id}`;
   b.setAttribute('aria-pressed', String(selected));
-  b.append(el('i'), renderTradePickInfo(run, pick, standings), el('em', { text: pickTradeValue(pick).toFixed(2) }));
+  b.append(el('i'), renderTradePickInfo(run, pick, market), el('em', { text: pickTradeValue(pick, market).toFixed(2) }));
   b.onclick = onClick;
   return b;
 }
@@ -707,7 +710,7 @@ function playerMini(p, label, kind, run) {
 function pickMini(run, pick, label, kind) {
   const box = el('div.pmini.pickmini.' + kind);
   box.append(el('span.pm-label', { text: label + ' · 选秀签' }), el('b', { text: pickLabel(run, pick) }));
-  box.append(el('span.pm-meta', { text: `交易估值 ${pickTradeValue(pick).toFixed(2)}` }));
+  box.append(el('span.pm-meta', { text: `交易估值 ${pickTradeValue(pick, publicPickMarket(run)).toFixed(2)}` }));
   return box;
 }
 

@@ -2,6 +2,7 @@
 // 随机数一律走 seeded rng，读档后重开会得到一样的牌。
 
 import { openDirectory, bodiesUnchanged, hasInlineBodies, updateBody, writeEnvelope, clearEnvelope } from './save-body-store.js';
+import { captureSigning } from './sim/signing-receipts.js';
 import { rng, shuffle, clamp, randInt, pick } from './ui/dom.js';
 import { POS_ORDER, scoutLine, identityClue, teamProfile, overallOf, fitFactor, positionsOf } from './sim/ratings.js';
 import { LEGEND_TEAMS, CITIES, NICKNAMES, PALETTES } from './data/league.js';
@@ -258,6 +259,7 @@ export function pickCard(run, pool, i) {
     peakOvr: Math.round((p.overall || overallOf(p.r)) * 10) / 10,
     locked: false,
   });
+  if (run.mode !== 'free') card.receipt = captureSigning(card, p, idx + 1, run.cap);
   run.draft.used.push(card);
   run.draft.hand = [];
   run.draft.idx = idx + 1;

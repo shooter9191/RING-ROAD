@@ -2120,3 +2120,19 @@ details.story-notes .story-body{margin:10px 0;color:var(--rb-on-dark);overflow-w
  .ob-body .drill-score strong{font-size:26px}
  .ob-body .drill-options .btn,.ob-body .ob-nav .btn{font-size:13px;padding:7px 10px}
 }
+
+/* 跨季承诺在夜场办公桌签署，只把已结的承诺记入队史。 */
+.pledge-book {
+  min-width:0; margin:10px 0; padding:14px 16px; text-align:left; overflow-wrap:anywhere;
+  color:var(--rb-ivory); border:1px solid var(--rb-line); background:var(--rb-panel);
+  line-height:1.55; font-size:14px;
+}
+.pledge-book h3 { margin:0 0 6px; color:inherit; font:800 18px/1.4 var(--rb-sans); }
+.pledge-book p { margin:5px 0; color:var(--rb-muted); }
+.pledge-book summary { min-height:44px; padding:10px 0; cursor:pointer; font-weight:750; color:var(--rb-gold-hi); }
+.pledge-form select { display:block; width:100%; min-height:44px; margin:8px 0; padding:6px 10px;
+  font:inherit; color:var(--rb-on-dark); background:var(--rb-panel2); border:1px solid var(--rb-line); }
+.pledge-form .btn { min-height:44px; margin-top:6px; }
+.pledge-entry { border-top:1px solid var(--rb-line2); padding:7px 0; }
+.pledge-stamp { display:inline-block; margin-left:8px; color:var(--rb-gold-hi); font-size:12px; font-weight:750; }
+.pledge-book :focus-visible { outline:2px solid var(--rb-gold); outline-offset:2px; }

@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import { unusedSummerPicks } from '../js/ui/offseason-picks.js';
+import { marketFixture } from './pick-value-and-free-market-check.mjs';
+
+const { run,hi,lo }=marketFixture('trade',0);
+const d=run.offseason.draft, mine = run.league.picks.filter(p=>p.year===2 && p.owner==='me');
+const initial=structuredClone(run);
+assert.equal(unusedSummerPicks(run),3); assert.deepEqual(run,initial);
+assert.ok(mine.some(p=>p.orig===hi && p.owner!==p.orig),'含从其他队买进的本届签');
+const first=mine.find(p=>p.id==='2-R1-me');
+const sold=mine.find(p=>p.orig===hi);
+const bought=run.league.picks.find(p=>p.year===2 && p.round===2 && p.orig===lo);
+sold.owner=lo; assert.equal(unusedSummerPicks(run),2);
+bought.owner='me'; assert.equal(unusedSummerPicks(run),3);
+run.league.picks.push({...first}); assert.equal(unusedSummerPicks(run),3,'老档重复资产不重复警告');
+const past=d.slots[0];d.next=1;
+Object.defineProperty(d,'lotteryNight',{get(){throw Error('不应读取乐透快照');}});
+Object.defineProperty(d,'order',{get(){throw Error('不应读取抽签顺位');}});
+d.slots=new Proxy(d.slots,{get(t,k){if(k!=='0')throw Error('不应读取未选顺位 '+String(k));return past;}});
+assert.equal(unusedSummerPicks(run),2,'走过的签即使仍留在旧账本里也不算');
+d.log.push({orig:'me',round:2,owner:'me'});assert.equal(unusedSummerPicks(run),1,'选人记录已消耗');
+bought.owner=lo; assert.equal(unusedSummerPicks(run),0,'只有未来的签未用，不需要确认');
+d.complete=true; assert.equal(unusedSummerPicks(run),0);
+d.complete=false; d.year=3; assert.equal(unusedSummerPicks(run),0,'别届棋盘不计');
+assert.equal(unusedSummerPicks({offseason:{picksLeft:2}}),2);
+assert.equal(unusedSummerPicks({offseason:{picksLeft:-1}}),0);
+assert.equal(unusedSummerPicks({seasonNo:1,offseason:null}),0);
+console.log('✓ 当前届持签：买进/卖走、已用/过期、重复、未来、旧制、已结束；不读未公开顺位或乐透快照，不改存档');

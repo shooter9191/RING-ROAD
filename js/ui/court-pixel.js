@@ -7,6 +7,8 @@
 // 所以站立 → 跑动 → 运球 → 起跳投篮 → 扣篮 → 落地是连续过渡的，不会一帧一个造型硬切。
 // 最后一球回放用同一个渲染器画近景，和全场是同一套小人。
 import { hashStr } from './hash.js';
+import { createReplayClock } from './replay-clock.js';
+import { realSurface, surface, freezeSurface, partTile, frameBody, replayBody, bodyBounds } from './court-render-cache.js';
 import { uniformPainter } from './uniform-paint.js';
 import { el } from './dom.js';
 import { appearanceId, lookOf } from '../data/player-looks.js';
@@ -2054,7 +2056,7 @@ export function uniformTension(j, b, side) {
   };
 }
 
-function drawUniform(g, rec, j, b, sty, look, dir, scale, bodyWidth) {
+function drawUniform(g, rec, j, b, sty, look, dir, scale, bodyWidth, cacheParts = false) {
   const id = rec.p ? appearanceId(rec.p) : rec.id;
   const face = faces[id];
   const art = skinArt(face ? face[5] : SKIN[look.skin || 0]);
@@ -2079,15 +2081,27 @@ function drawUniform(g, rec, j, b, sty, look, dir, scale, bodyWidth) {
     g.drawImage(art.sheet, ...region, -radius, y, 2*radius, h);
   }
   const line = (points, color, width) => strokePoly(g, points, width, color);
+  // 缓存固定在局部骨段上的图案，不缓存动作。衣号、球衣/肤色或细节档变化即换瓦片。
+  let tiles;
+  if (cacheParts && realSurface(g) && g.globalAlpha === 1) {
+    const prev=rec.pieceSet;
+    if(!prev || prev.id!==id || prev.num!==rec.num || prev.color!==rec.color || prev.kit!==rec.uniform || prev.look!==look) {
+      if(prev)for(const entry of Object.values(prev.tiles))entry?.image?.close?.();
+      rec.pieceSet={id,num:rec.num,color:rec.color,kit:rec.uniform,look,tiles:Object.create(null)};
+    }
+    tiles=rec.pieceSet.tiles;
+  }
+  function piece(slot, key, box, paint) {
+    if (!tiles) {paint();return;}
+    const prior=g;
+    partTile(tiles,slot,key,box,ctx=>{g=ctx;try{paint();}finally{g=prior;}},prior);
+  }
 
   // 沿骨段的局部纵轴画。两端始终取实际关节，不拉伸一张有透明缺口的图片。
-  function along(a, z, paint) {
-    const x = z[0] - a[0], y = z[1] - a[1];
-    g.save();
-    g.translate(...a);
-    g.rotate(Math.atan2(-x, y));
-    paint(Math.hypot(x, y));
-    g.restore();
+  function along(a,z,paint) {
+    const x=z[0]-a[0],y=z[1]-a[1];
+    g.save();g.translate(...a);g.rotate(Math.atan2(-x,y));
+    paint(Math.hypot(x,y));g.restore();
   }
 
   function leg(side) {
@@ -2122,6 +2136,7 @@ function drawUniform(g, rec, j, b, sty, look, dir, scale, bodyWidth) {
     g.save();
     g.translate(...ankle);
     g.rotate(foot['toe'+side] || 0);
+    piece('shoe', 0, [-9,-12,23,19], () => {
     // 保留 ankleY 使用的鞋底两端，鞋头上翘只画在中底以上。
     const high = sty.shoeCut === 'high', low = sty.shoeCut === 'low';
     const collar = high ? -7 : low ? -3 : -5;
@@ -2136,6 +2151,7 @@ function drawUniform(g, rec, j, b, sty, look, dir, scale, bodyWidth) {
     poly([[-5,0],[4,1],[10,0],[10,1.6],[4,2.5],[-5,2]],'#f7ede0');
     if (!low) line([[.1,-3],[1.7,-4]],laces,.85);
     line([[2,-1.6],[3.4,-2.5]],laces,.85);
+    });
     g.restore();
   }
 
@@ -2157,7 +2173,7 @@ function drawUniform(g, rec, j, b, sty, look, dir, scale, bodyWidth) {
         line([[-r*.7,fold+.3],[-r*.25,fold+1.8],[r*.2,fold+2.4]],glint,.54);
         poly([[r*.3,h*.36],[r*.54,h*.3],[r*.52,h*.74],[r*.3,fold+.8]],'#10122920');
       }
-      if (rec.uniform) return paintLeg(g, rec.uniform, r, h, rec.num, sign * dir, scale);
+      if(rec.uniform){paintLeg(g,rec.uniform,r,h,rec.num,sign*dir,scale);return;}
       poly([[r-3,-2],[r-1,-2],[r,h-2],[r-2,h-2]],edge);
       poly([[-r,h-1],[r+1,h-3],[r+1,h-1],[-r,h+1]],edge);
       poly([[1,1],[r-4,0],[r-4,7]],kit[3]);
@@ -2265,10 +2281,13 @@ function drawUniform(g, rec, j, b, sty, look, dir, scale, bodyWidth) {
   g.translate(...j.hip);
   g.rotate(foot.lean);
   g.scale(1, b.torso / U.torso);
+  const halfTop=Math.ceil(Math.max(w,top))+5;
+  piece('jerseyBase',0,[-halfTop,-37,2*halfTop,40],()=>{
   poly([[-w,-3],[-w+1,-11],[-top-1,-24],[-top,-30],[-6,-32],[0,-27],[6,-32],
     [top,-30],[top+1,-24],[w-1,-10],[w,-3],[0,-2]],kit[1],1.25);
   poly([[-w+1,-4],[-w+2,-11],[-top,-27],[-6,-31],[0,-26],[6,-31],[top-1,-29],
     [top-1,-22],[w-3,-10],[w-1,-5],[1,-3]],kit[2]);
+  });
   // 将褶皱放在印字和球队侧片下，胸前留出整块平坦的印花区。
   function jerseySide(sign, {lift,bend}) {
     g.save();
@@ -2296,7 +2315,8 @@ function drawUniform(g, rec, j, b, sty, look, dir, scale, bodyWidth) {
   }
   poly([[-6,-29],[0,-26],[6,-29],[3,-25.2],[0,-24.8],[-3,-25.2]],crease);
   if (rec.uniform) {
-    paintTop(g, rec.uniform, top, w, rec.num, dir, scale);
+    const hw=Math.ceil(Math.max(w,top))+5;
+    piece('jersey'+dir, Number(close), [-hw,-37,2*hw,40], ()=>paintTop(g, rec.uniform, top, w, rec.num, dir, scale));
   } else {
     line([[-6,-31],[0,-26],[6,-31]],edge,1.65);
     for (const sign of [-1,1]) {
@@ -2425,11 +2445,12 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   if (!opt.noShadow) drawFooting(g, rec, j, b, cx, cy, s, bodyWidth, opt.markBall);
   if (opt.groundOnly) {
     rec.frameJoints = j;
-    return;
+    if (!opt.project) return;
   }
   if (rec.contesting && rec.block && (rec.contestReach || rec.guardKey)) {
     rec.blockPalm = [drawX + j.haR[0] * s0 * b.ws * dir, rec.y + (j.haR[1] - 4) * s0 * b.hs];
   }
+  if (!opt.groundOnly) {
   const baseAlpha = g.globalAlpha;
   if (opt.alpha != null) g.globalAlpha = baseAlpha * opt.alpha;
   g.save();
@@ -2438,9 +2459,11 @@ function drawSprite(g, rec, now, view = IDENTITY_VIEW, opt = {}) {
   g.scale(dir * s * bodyWidth, s * b.hs);
   g.lineCap = 'round';
   g.lineJoin = 'round';
-  drawUniform(g, rec, j, b, sty, look, dir, opt.kitDetail ? Math.max(2,s) : s, bodyWidth);
+  drawUniform(g, rec, j, b, sty, look, dir, opt.kitDetail ? Math.max(2,s) : s, bodyWidth, opt.cacheParts);
   g.restore();
   if (opt.alpha != null) g.globalAlpha = baseAlpha;
+  }
+  if(opt.projected) return;
 
   // 球的位置（运球 / 出手前）和头顶位置（名字标签用）都交给外面
   if (sp.ball || (rec.rebStart && sp.ballHand)) {
@@ -2585,30 +2608,48 @@ function drawBall(g, x, y, r = 4, spin = 0, alpha = 1) {
 
 /* ---------- 球场 ---------- */
 
-function drawCrowd(g, t, colors = {}, hype = 0) {
-  g.fillStyle = '#070a0d';
-  g.fillRect(-80, -40, W + 160, 104);
-  // 四排观众：一个个小人坐出来的看台，主队色居多，偶尔有人举手。
-  // hype 越高举手的人越多、蹦得越欢、闪光灯越密（进球 / 扣篮之后那一下）
-  const home = colors.us || '#f2b23c';
-  const shirts = ['#2a313c', '#353e4b', '#20262f', '#3a2f28', '#2d3a34'];
-  const upThr = 0.94 - hype * 0.5;
-  g.globalAlpha = 0.6;
-  for (let row = 0; row < 4; row++) {
-    const y = 6 + row * 13;
-    for (let x = -78 + (row % 2) * 4; x < W + 80; x += 8) {
-      const n = (x * 17 + y * 11 + ((x * y) % 13) + 8000) % 23;
-      if (n > 19) continue;                                   // 空座
-      const up = Math.sin(t / 460 + x * 0.41 + row * 1.7) > upThr;
-      const bob = hype > 0.05 ? Math.round(Math.abs(Math.sin(t / 120 + x * 0.9 + row * 2.1)) * 2.4 * hype) : 0;
-      g.fillStyle = SKIN[n % SKIN.length];
-      g.fillRect(x + 1, y + (up ? -1 : 0) - bob, 3, 3);     // 头
-      g.fillStyle = n % 6 === 3 ? home : shirts[n % 5];
-      g.fillRect(x, y + 3 - bob, 5, 4);                       // 肩
-      if (up) g.fillRect(x + 4, y - 1 - bob, 1, 4);           // 举起的手
-    }
+// 不随镜头改变的看台座位；热度较高时仍逐人按原曲线跳动。
+const seats = [];
+for (let row=0; row<4; row++) {
+  const y=6+row*13;
+  for(let x=-78+(row%2)*4;x<W+80;x+=8){
+    const n=(x*17+y*11+((x*y)%13)+8000)%23;
+    if(n<=19)seats.push({x,y,row,n,phase:x*.41+row*1.7});
   }
-  g.globalAlpha = 1;
+}
+const crowdShirts=['#2a313c','#353e4b','#20262f','#3a2f28','#2d3a34'];
+function crowdPeople(g,t,home,hype,pose) {
+  g.fillStyle='#070a0d';g.fillRect(-80,-40,W+160,104);
+  g.globalAlpha=.6;
+  for(const {x,y,row,n,phase} of seats){
+    const up=pose??(Math.sin(t/460+phase)>.94-hype*.5);
+    const bob=hype>.05?Math.round(Math.abs(Math.sin(t/120+x*.9+row*2.1))*2.4*hype):0;
+    g.fillStyle=SKIN[n%SKIN.length]; g.fillRect(x+1,y+(up?-1:0)-bob,3,3);
+    g.fillStyle=n%6===3?home:crowdShirts[n%5];g.fillRect(x,y+3-bob,5,4);
+    if(up)g.fillRect(x+4,y-1-bob,1,4);
+  }
+  g.globalAlpha=1;
+}
+function drawCrowd(g,t,colors={},hype=0,cache) {
+  const home=colors.us||'#f2b23c';
+  if(cache&&hype<=.05){
+    if(!cache.crowd || cache.crowd.home!==home){
+      for(const old of cache.crowd?.layers||[])old?.close?.();
+      const layers=[false,true].map(up=>{
+        // 全部看台块都落在整数世界坐标；单个世界像素保持清晰。
+        const k=3, layer=surface((W+160)*k,104*k,true);
+        if(layer){layer.ctx.setTransform(k,0,0,k,80*k,40*k);crowdPeople(layer.ctx,0,home,0,up);}
+        return layer&&freezeSurface(layer);
+      });
+      cache.crowd={home,layers};
+    }
+    const [down,up]=cache.crowd.layers;
+    if(down&&up){
+      g.drawImage(down,-80,-40,W+160,104);
+      for(const p of seats)if(Math.sin(t/460+p.phase)>.94-hype*.5)
+        g.drawImage(up,(p.x+80)*3,(p.y+38)*3,18,30,p.x,p.y-2,6,10);
+    }else crowdPeople(g,t,home,hype);
+  }else crowdPeople(g,t,home,hype);
   g.fillStyle = 'rgba(255,255,255,.05)';
   for (let y = 17; y < 64; y += 13) g.fillRect(-80, y, W + 160, 1);
   const flash = Math.sin(t / 180) > 0.93 - hype * 0.4;
@@ -2703,7 +2744,7 @@ function drawLane(g, side, tp) {
   g.restore();
 }
 
-function drawCourt(g, colors, center) {
+function paintFloor(g, colors, center) {
   // 观众席到地板之间的暗带
   g.fillStyle = '#0b0f14';
   g.fillRect(-80, 60, W + 160, 8);
@@ -2791,20 +2832,47 @@ function drawCourt(g, colors, center) {
 
   if (center) drawCenterLogo(g, center);
 
-  // 底线外的 LED 广告牌：一条会滚动的灯带，镜头推到篮下时场边不至于一片黑
-  const shift = Math.floor(performance.now() / 110) % 6;
-  for (const side of ['left', 'right']) {
-    const x = side === 'right' ? FLOOR.x + FLOOR.w + 7 : FLOOR.x - 13;
-    g.fillStyle = '#0d1116';
-    g.fillRect(x - 1, FLOOR.y + 4, 8, FLOOR.h - 8);
-    for (let i = 0; i < 22; i++) {
-      const on = (i + shift) % 6 < 3;
-      g.fillStyle = on ? tint : '#1b212a';
-      g.globalAlpha = on ? 0.9 : 1;
-      g.fillRect(x, FLOOR.y + 8 + i * 12, 6, 9);
-      g.globalAlpha = 1;
+}
+// 地板木纹、广告字、线和队徽是世界坐标的静态图；LED 独立、仍用原始相位。
+// 按高于常用球场镜头的像素密度存储，绝不缩小用户看到的画布。
+function drawCourt(g,colors,center,cache) {
+  const tint=colors?.us || '#f2b23c';
+  const ready=floorTex?.naturalWidth||0,fonts=globalThis.document?.fonts?.status,baseline=g.textBaseline;
+  if(cache){
+    let floor=cache.floor;
+    if(!floor || floor.tint!==tint || floor.center!==center || floor.ready!==ready || floor.fonts!==fonts || floor.baseline!==baseline) {
+      const k=3, x=-80,y=42,w=W+160,h=300;
+      floor?.image?.close?.();
+      const layer=surface(w*k,h*k,true);
+      if(layer){
+        layer.ctx.setTransform(1,0,0,1,0,0);layer.ctx.clearRect(0,0,layer.node.width,layer.node.height);
+        layer.ctx.setTransform(k,0,0,k,-x*k,-y*k);layer.ctx.textBaseline=baseline;paintFloor(layer.ctx,colors,center);
+      }
+      floor=cache.floor={tint,center,ready,fonts,baseline,image:layer&&freezeSurface(layer),x,y,w,h};
     }
+    if(floor.image)g.drawImage(floor.image,floor.x,floor.y,floor.w,floor.h);
+    else paintFloor(g,colors,center);
+  }else paintFloor(g,colors,center);
+  // 灯带保持原 110ms 相位。六个整数世界像素状态只做一次，再贴到两端。
+  const phase=Math.floor(performance.now()/110)%6,xs=[FLOOR.x-14,FLOOR.x+FLOOR.w+6],y=FLOOR.y+4;
+  let strip=null;
+  if(cache){
+    if(cache.led?.tint!==tint){for(const im of cache.led?.images||[])im?.close?.();cache.led={tint,images:[]};}
+    strip=cache.led.images[phase];
+    if(!strip){const tile=surface(8*3,(FLOOR.h-8)*3,true);if(tile){
+      tile.ctx.scale(3,3);paintLED(tile.ctx,0,0,tint,phase);
+      strip=cache.led.images[phase]=freezeSurface(tile);
+    }}
   }
+  for(const x of xs) if(strip)g.drawImage(strip,x,y,8,FLOOR.h-8);else paintLED(g,x,y,tint,phase);
+}
+function paintLED(g,x,y,tint,shift){
+  g.fillStyle='#0d1116';g.fillRect(x,y,8,FLOOR.h-8);
+  for(let i=0;i<22;i++){
+    const on=(i+shift)%6<3;g.fillStyle=on?tint:'#1b212a';g.globalAlpha=on ? .9 : 1;
+    g.fillRect(x+1,y+4+i*12,6,9);
+  }
+  g.globalAlpha=1;
 }
 
 // 以球路终点为原点，左右半场和关键球特写共用玻璃板、悬臂和绳网。
@@ -2849,7 +2917,20 @@ function basket(g, height, flash, kick, frontOnly = false) {
   line([[-7,1.1],[-1,2],[5,1.6]], .85, '#ffbd67');
 }
 
-function drawHoop(g, side, flash, kick) {
+function drawHoop(g,side,flash,kick,cache) {
+  // 只复用静止的篮板、篮网和立柱。扣篮摇筐、入网和球前缘仍使用逐帧原画。
+  if(!cache||flash||kick){paintHoop(g,side,flash,kick);return;}
+  const slots=cache.hoops??(cache.hoops={}),hoop=HOOPS[side],right=side==='right';
+  const x=hoop.x-(right?12:64),y=hoop.y-RIM_H-34,w=76,h=RIM_H+40, k=4;
+  if(!slots[side]){
+    const tile=surface(w*k,h*k,true);
+    if(!tile){paintHoop(g,side,flash,kick);return;}
+    tile.ctx.setTransform(k,0,0,k,-x*k,-y*k);paintHoop(tile.ctx,side,0,0);
+    slots[side]=freezeSurface(tile);
+  }
+  g.drawImage(slots[side],x,y,w,h);
+}
+function paintHoop(g, side, flash, kick) {
   const hoop = HOOPS[side];
   g.save();
   g.translate(hoop.x, hoop.y - RIM_H);
@@ -2884,7 +2965,12 @@ export function createPixelCourt(host, opts = {}) {
   const tagLayer = el('div.court-pixel-tags');
   wrap.append(canvas, tagLayer);
   host.append(wrap);
-  const g = canvas.getContext('2d');
+  // 场地每一帧都先铺满不透明的背景，让合成器不必把整张画布当半透明层。
+  const g = canvas.getContext('2d',{alpha:false});
+  g.fillStyle='#07090c';g.fillRect(0,0,canvas.width,canvas.height);
+  const cachedDrawing=realSurface(g);
+  let renderStamp=0;
+  const environment={};
 
   const state = {
     attackRight: true,
@@ -2922,6 +3008,19 @@ export function createPixelCourt(host, opts = {}) {
     cutFade: 0,           // 快进后切回比赛时用短暂黑场遮住瞬移
   };
 
+  function releasePlayer(r){
+    if(r.pieceSet)for(const item of Object.values(r.pieceSet.tiles))item?.image?.close?.();
+    r.pieceSet=null;
+    if(r.bodyTile){r.bodyTile.node.width=0;r.bodyTile=null;}
+  }
+  function dispose(){
+    stopFrames();
+    environment.floor?.image?.close?.();environment.floor=null;
+    for(const img of environment.crowd?.layers||[])img?.close?.();environment.crowd=null;
+    for(const img of Object.values(environment.hoops||{}))img?.close?.();environment.hoops=null;
+    for(const img of environment.led?.images||[])img?.close?.();environment.led=null;
+    for(const r of state.players.values())releasePlayer(r);
+  }
   const keyOf = (side, p) => `${side}:${p.id}`;
 
   function sync(list, side) {
@@ -2954,7 +3053,7 @@ export function createPixelCourt(host, opts = {}) {
       rec.dark = shade(rec.color, -0.42);
     }
     for (const [key, rec] of state.players) {
-      if (rec.side === side && !seen.has(key)) state.players.delete(key);
+      if (rec.side === side && !seen.has(key)) { releasePlayer(rec);state.players.delete(key); }
     }
   }
 
@@ -2992,8 +3091,13 @@ export function createPixelCourt(host, opts = {}) {
       return;
     }
     pendingLineup = null;
+    const rosterChanged=decisionIdle && [us||[],them||[]].some((lineup,i)=>{
+      const prev=i?state.them:state.us;
+      return prev.length!==lineup.length || lineup.some((p,k)=>p.id!==prev[k]?.id);
+    });
     state.us = us || [];
     state.them = them || [];
+    if(rosterChanged) refreshDecision();
     state.stamina = stamina || {};
     sync(state.us, 'us');
     sync(state.them, 'them');
@@ -3042,12 +3146,40 @@ export function createPixelCourt(host, opts = {}) {
   // 临场回放用一只可停的钟。集锦仍按原来的 setPace 单独压缩动作。
   let courtTime = performance.now();
   let previousFrame;
+  const elapsedOnCourt = createReplayClock();
   let playbackRate = 1;
-  let paused = false;
+  let paused = false, frame = null, frameGeneration = 0;
+  let decisionIdle=false, idleFrame=null, idleGeneration=0;
+  function stopFrames() {
+    frameGeneration++;
+    if(frame!==null)globalThis.cancelAnimationFrame?.(frame);
+    frame=null;
+    idleGeneration++;
+    if(idleFrame!==null)globalThis.cancelAnimationFrame?.(idleFrame);
+    idleFrame=null;
+  }
+  function setDecisionIdle(value) {
+    if(decisionIdle===value)return;
+    decisionIdle=value;previousFrame=undefined;
+    stopFrames();
+    if(!value&&!paused)startCourtFrames();
+  }
+  function refreshDecision() {
+    if(!decisionIdle||paused||idleFrame!==null||!canvas.isConnected)return;
+    const mine=idleGeneration;
+    idleFrame=requestAnimationFrame(()=>{
+      if(mine!==idleGeneration)return;
+      idleFrame=null;
+      // 按需画当前静帧，不吃掉挂起的回合/出手，不发声，也不积攒后台时间。
+      if(decisionIdle&&!paused&&canvas.isConnected&&!busy())tick(courtTime);
+    });
+  }
   function setPaused(value) {
     if (paused === value) return;
     previousFrame = undefined;
     paused = value;
+    if (paused || decisionIdle) stopFrames();
+    else startCourtFrames();
     tagLayer.classList.toggle('is-paused', paused);
     updateNameTags();
   }
@@ -3335,7 +3467,7 @@ export function createPixelCourt(host, opts = {}) {
     state.loose = null;
     state.pass = null;
     const hoop = HOOPS[state.attackRight ? 'right' : 'left'];
-    const motion = shot?.sigDefender ? null : motionKey(shot?.sig);
+    const motion = seq.trap || shot?.sigDefender ? null : motionKey(shot?.sig); // 包夹的实际传球不可被招牌送球编排覆盖
     const route = motion && signaturePass(motion, state[seq.side], shot);
     if (route && motion !== 'mailman_roll') shot.teamFinish = true;
     const assist = motion === 'magic_pass' || motion === 'jokic_hub';
@@ -3989,10 +4121,10 @@ export function createPixelCourt(host, opts = {}) {
       groundY: 354 + (to.y - 354) * v, spin: 6 * v };
   }
 
-  function tick(now) {
+  function tick(now, present = true, frameElapsed) {
     if (!canvas.isConnected) return;
     // RAF 在 30/60/120 Hz 屏幕上间隔不同。切回后台标签时不补一大步。
-    const dt = state.lastFrame == null ? 0 : Math.min(0.08, Math.max(0, now - state.lastFrame) / 1000);
+    let dt = state.lastFrame == null ? 0 : Math.max(0, now - state.lastFrame) / 1000;
     state.lastFrame = now;
     const pace = state.pace || 1;
 
@@ -4291,6 +4423,10 @@ export function createPixelCourt(host, opts = {}) {
       holder.exchange = { side: 1, reach: 0, low };
     }
 
+    // 慢帧只补人物与传接的短步，不补画人/地板，不重复触发落筐声和完成事件。
+    if (!present) return;
+    dt = frameElapsed ?? dt; // 镜头、篮网与画面余波按完整绘制间隔衰减。
+
     // 镜头：跟着进攻半场缓慢横移，有球在空中的时候轻轻推近；扣篮时往篮下推、砸筐那一下震一震
     const live = state.shot || state.loose;
     let camXT = state.attackRight ? 430 : 210;
@@ -4344,8 +4480,8 @@ export function createPixelCourt(host, opts = {}) {
     g.save();
     g.translate(dv.ox, dv.oy);
     g.scale(dv.z, dv.z);
-    drawCrowd(g, now, state.colors, state.hype);
-    drawCourt(g, state.colors, state.center);
+    drawCrowd(g, now, state.colors, state.hype, cachedDrawing && environment);
+    drawCourt(g, state.colors, state.center, cachedDrawing && environment);
     g.restore();
 
     const carrier = holder || (state.pass?.t < 0.3 && state.pass.from)
@@ -4355,22 +4491,22 @@ export function createPixelCourt(host, opts = {}) {
     const layer = r => r.dive || (r.shooting && r.dunk) ? 1e6 : r.y + (r === carrier ? 18 : 0);
     const list = actors.slice().sort((a, b) => layer(a) - layer(b));
     // 全员脚影先落在地板上，再按景深绘制同一帧的身体，避免阴影压在后排鞋面上。
-    for (const rec of list) drawSprite(g, rec, now, dv, { groundOnly: true, markBall: rec === carrier });
-    if (holder && holder.pose?.motionBlur > 0.05) drawTurnArc(g, holder, dv);
-    for (const rec of list) {
-      if (rec.pose?.motionBlur > 0.05) {
-        drawTurnGhosts(g, rec, now, dv);
-      }
-      drawSprite(g, rec, now, dv, { freeze: true, noShadow: true });
+    for (const rec of list) drawSprite(g, rec, now, dv, {groundOnly:true,project:true,markBall:rec===carrier});
+    if (holder && holder.pose?.motionBlur > 0.05) drawTurnArc(g,holder,dv);
+    const stamp=++renderStamp;
+    const originalRim=state.rimSide, originalFlash=state.netFlash, originalKick=state.rimKick;
+    // 先得到这一帧骨骼/双手，再计算篮球实际位置。视觉深度只决定绘制次序，
+    // 不进入引擎、动作时钟或持球判断，也不复算骨骼与球路。
+    function paintBody(rec,context=g) {
+      drawSprite(context,rec,now,dv,{freeze:true,noShadow:true,projected:true,cacheParts:cachedDrawing});
     }
-
-    g.save();
-    g.translate(dv.ox, dv.oy);
-    g.scale(dv.z, dv.z);
-    const flashRight = state.rimSide === 'right';
-    drawHoop(g, 'left', flashRight ? 0 : state.netFlash, flashRight ? 0 : state.rimKick);
-    drawHoop(g, 'right', flashRight ? state.netFlash : 0, flashRight ? state.rimKick : 0);
-    g.restore();
+    function paintGhosts(rec){if(rec.pose?.motionBlur>.05)drawTurnGhosts(g,rec,now,dv);}
+    function hoops(){
+      g.save();g.translate(dv.ox,dv.oy);g.scale(dv.z,dv.z);
+      drawHoop(g,'left',originalRim==='left'?originalFlash:0,originalRim==='left'?originalKick:0,cachedDrawing && environment);
+      drawHoop(g,'right',originalRim==='right'?originalFlash:0,originalRim==='right'?originalKick:0,cachedDrawing && environment);
+      g.restore();
+    }
 
     // 球：手里 → 传球 → 出手 → 飞行 → 落筐 / 砸框 → 弹跳
     let ball = null;
@@ -4560,12 +4696,16 @@ export function createPixelCourt(host, opts = {}) {
           rec.ty = Math.max(96, Math.min(332, L.floorY));
         }
       }
-      L.vy += GRAVITY * dt;
-      L.x += L.vx * dt; L.y += L.vy * dt;
-      if (L.y >= L.floorY) {
-        L.y = L.floorY;
-        if (Math.abs(L.vy) > 70) { L.vy = -L.vy * 0.55; L.vx *= 0.72; }
-        else { L.vy = 0; L.vx *= 0.9; }
+      // 低帧快档不能把整帧375ms一次喂给重力；只积分球的位置，不重画或重复触发落筐。
+      const steps = Math.max(1, Math.min(5, Math.ceil(dt / 0.080001))), h = dt / steps;
+      for (let i = 0; i < steps; i++) {
+        L.vy += GRAVITY * h;
+        L.x += L.vx * h; L.y += L.vy * h;
+        if (L.y >= L.floorY) {
+          L.y = L.floorY;
+          if (Math.abs(L.vy) > 70) { L.vy = -L.vy * 0.55; L.vx *= 0.72; }
+          else { L.vy = 0; L.vx *= 0.9; }
+        }
       }
       ball = { x: L.x, y: L.y, spin: (now / 80) % 6.283, groundY: L.floorY + 4 };
       // 只把下落末段画到双手间，原始球路仍用于判断到位和球权交接。
@@ -4595,6 +4735,24 @@ export function createPixelCourt(host, opts = {}) {
       }
     }
 
+    const behindHand=!!(ball && holder?.pose?.ballBehind && holder.ball);
+    const airborne=!!(ball && !behindHand && !carrier && !(shot?.scramble && state.players.get(shot.key)?.dive));
+    const front=airborne ? list.filter(rec=>ballBehind(rec,ball)) : [];
+    const behindStart=behindHand ? list.indexOf(holder) : -1;
+    const bx=ball?ball.x*dv.z+dv.ox:0, by=ball?ball.y*dv.z+dv.oy:0, maskR=Math.max(4,4.3*dv.z)*1.2+2;
+    for(let i=0;i<list.length;i++){
+      const rec=list[i];rec.replayVector=false;paintGhosts(rec);
+      if(airborne && front.includes(rec))continue; // 前景稍后只画一次，直接盖住球和筐。
+      if(behindStart>=0&&i>=behindStart&&cachedDrawing){
+        const box=bodyBounds(rec,dv,g.canvas.width,g.canvas.height,SPRITE);
+        if(!box)rec.replayVector=true;
+        if(box && bx+maskR>=box.x && bx-maskR<=box.x+box.w && by+maskR>=box.y && by-maskR<=box.y+box.h) {
+          frameBody(g,rec,dv,stamp,SPRITE,ctx=>paintBody(rec,ctx));continue;
+        }
+      }
+      paintBody(rec);
+    }
+    hoops();
     state.ball = ball ? { x: ball.x, y: ball.y, groundY: ball.groundY } : null;
     if (ball) {
       const bx = ball.x * dv.z + dv.ox;
@@ -4628,18 +4786,16 @@ export function createPixelCourt(host, opts = {}) {
         drawHoopFront(g, rimSide, flash, kick);
         g.restore();
       }
-      if (holder?.pose?.ballBehind && holder.ball) {
+      if (behindHand) {
         // 背后运球只重画球覆盖的区域，并保留持球人前面的球员。
         g.save();
         g.beginPath(); g.arc(bx, by, br + Math.max(1, br * 0.2) + 1, 0, Math.PI * 2); g.clip();
         for (let i = list.indexOf(holder); i < list.length; i++) {
-          drawSprite(g, list[i], now, dv, { freeze: true, noShadow: true });
+          if (!replayBody(g,list[i],stamp) && (!cachedDrawing || list[i].replayVector || list[i].cachedBodyStamp===null)) paintBody(list[i]);
         }
         g.restore();
-      } else if (!carrier && !(shot?.scramble && state.players.get(shot.key)?.dive)) {
-        for (const rec of list) {
-          if (ballBehind(rec, ball)) drawSprite(g, rec, now, dv, { freeze: true, noShadow: true });
-        }
+      } else if (airborne) {
+        for (const rec of front) paintBody(rec);
       }
     }
     if (state.playBanner) {
@@ -4707,16 +4863,28 @@ export function createPixelCourt(host, opts = {}) {
 
   state.ballHolder = null;
 
-  function loop(now) {
-    if (!paused) {
-      const elapsed = previousFrame == null ? 0 : Math.max(0, now - previousFrame);
+  // 每段播放只保留一个 RAF。暂停时消掉已排的帧；迟到的旧回调不能重启循环。
+  function startCourtFrames() {
+    const mine = ++frameGeneration;
+    function loop(now) {
+      if (mine !== frameGeneration || paused) return;
+      frame = null;
+      const elapsed = elapsedOnCourt(previousFrame, now, playbackRate);
       previousFrame = now;
-      courtTime += Math.min(80, elapsed * playbackRate);
-      tick(courtTime);
+      // 首次需要成画；恢复时显示已有画面，零毫秒不能再做一次碰撞避让。
+      // 节间修改战术的显式静帧另由 refreshDecision 处理。
+      if (elapsed !== null && (elapsed > 0 || state.lastFrame == null)) {
+        // 2.5× 在150ms慢帧中有375ms比赛时间。以约42ms小步推进导演，仍然只画一帧。
+        // 空闲、单纯投篮飞行不补跑；长时间挂起也绝不追赶积压的帧。
+        const moving = state.director || state.transition || state.queue.length;
+        const steps = moving ? Math.max(1, Math.min(10, Math.ceil(elapsed / 42))) : 1;
+        for (let i = 1; i <= steps; i++) { courtTime += elapsed / steps; tick(courtTime, i === steps, elapsed / 1000); }
+      }
+      if (canvas.isConnected && !paused && mine === frameGeneration) frame = requestAnimationFrame(loop);
     }
-    if (canvas.isConnected) requestAnimationFrame(loop);
+    frame = requestAnimationFrame(loop);
   }
-  requestAnimationFrame(loop);
+  startCourtFrames();
 
   return {
     state,
@@ -4727,7 +4895,7 @@ export function createPixelCourt(host, opts = {}) {
     shoot,
     setPace,
     setPlaybackRate(rate) { playbackRate = rate; },
-    setPaused,
+    setPaused, setDecisionIdle, refreshDecision, dispose,
     cancelPlay,
     setPossession,
     turnover: showTurnover,
@@ -5186,9 +5354,9 @@ export function playClutchShot({
   player, portrait, defender, side, made, blocked = false, points = 2, label = '绝杀',
   usAbbr = 'MAM', themAbbr = 'OPP', usScore = 0, themScore = 0,
   color = '#f2b23c', dark, oppColor = '#3d6fb5', oppDark, uniform, oppUniform,
-  clock = 99, duration = 6300,
+  clock = 99, duration = 6300, periodStamp = '',
 } = {}) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     if (typeof window !== 'undefined' && window.matchMedia
       && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       resolve();
@@ -5200,10 +5368,11 @@ export function playClutchShot({
     let defenderColor = oppColor;
     if (colorDist(shooterColor, defenderColor) < 40) defenderColor = '#e9e6dc';
 
-    const ov = el('div.pc');
+    const origin = document.activeElement;
+    const ov = el('div.pc', { role: 'dialog', 'aria-label': '最后一球', 'aria-modal': 'true' });
     const card = el('div.pc-card');
     const head = el('div.pc-head');
-    head.append(el('span.pc-kicker', { text: '终场前' }));
+    head.append(el('span.pc-kicker', { text: periodStamp || '终场前' }));
     const preUs = usScore - (made && side === 'us' ? points : 0);
     const preThem = themScore - (made && side === 'them' ? points : 0);
     const scoreEl = el('span.pc-score', { text: `${usAbbr} ${preUs} : ${preThem} ${themAbbr}` });
@@ -5212,6 +5381,8 @@ export function playClutchShot({
     card.append(head);
 
     const canvas = el('canvas.pc-canvas', { width: CW, height: CH });
+    const g = canvas.getContext('2d');
+    if (!g) { reject(new Error('回放画布不可用')); return; }
     card.append(canvas);
     const stamp = el('div.pc-stamp' + (made ? '' : '.is-miss'), {
       text: made ? label : (blocked ? '被盖' : '没进'),
@@ -5243,7 +5414,7 @@ export function playClutchShot({
     ov.append(card);
     document.body.append(ov);
 
-    const g = canvas.getContext('2d');
+    skip.focus?.({ preventScroll: true });
 
     const start = performance.now();
     let done = false;
@@ -5254,6 +5425,7 @@ export function playClutchShot({
       cancelAnimationFrame(raf);
       if (skipped) Sfx.stopAll();
       ov.remove();
+      if (origin?.isConnected) origin.focus?.({ preventScroll: true });
       document.removeEventListener('keydown', onKey);
       resolve(!!skipped);
     };

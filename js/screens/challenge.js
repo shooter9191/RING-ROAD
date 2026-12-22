@@ -2,7 +2,6 @@
 import { el, toast, modal } from '../ui/dom.js';
 import { appBar } from '../ui/chrome.js';
 import { teamProfile, posLabel } from '../sim/ratings.js';
-import { saveState } from '../state.js';
 import { fetchChallenges, submitChallenge, fetchRecords } from '../ui/online.js';
 import { dynastyUploadKey, uploadRow, markUploaded } from '../ui/recover.js';
 import { flushHonors } from '../dynasty.js';
@@ -15,6 +14,7 @@ export function render(host, app) {
   const run = app.state;
   host.innerHTML = '';
   if (run) flushHonors(run);
+  if (pickedLineup !== 'current' && !run?.savedLineups?.[pickedLineup]) pickedLineup = 'current';
 
   const wrap = el('div.challenge');
   wrap.append(el('p.eyebrow', { html: '<i></i>挑战王朝' }));
@@ -37,6 +37,7 @@ export function render(host, app) {
 
   // 出战阵容：当前 + 历史最强前 3 套
   const lineupBar = el('div.ch-lineups');
+  const comparisons = [];
   if (run) {
     lineupBar.append(el('span.cl-label', { text: '出战阵容' }));
     const add = (key, label, meta, best) => {
@@ -47,7 +48,7 @@ export function render(host, app) {
       b.onclick = () => {
         pickedLineup = key;
         lineupBar.querySelectorAll('.cl-chip').forEach((x) => x.classList.toggle('is-on', x === b));
-        saveState(run);
+        comparisons.forEach(paint => paint());
       };
       return b;
     };
@@ -82,7 +83,7 @@ export function render(host, app) {
   wrap.append(bar);
   host.append(wrap);
 
-  load(list, note, run, app);
+  load(list, note, run, app, comparisons);
 }
 
 function lineupFor(run) {
@@ -96,7 +97,7 @@ function lineupFor(run) {
   };
 }
 
-function load(list, note, run, app) {
+function load(list, note, run, app, comparisons) {
   Promise.all([fetchChallenges(), fetchRecords()]).then(([ch, rec]) => {
     const { top, online, msg } = ch;
     recordMap = {};
@@ -142,12 +143,18 @@ function load(list, note, run, app) {
       for (const p of five) names.append(el('span', { text: `${posLabel(p)} ${p.cn}` }));
       row.append(names);
 
-      const line = lineupFor(run);
       const cmp = el('div.ch-cmp');
       if (run) {
-        const minePaper = line ? line.paper : teamProfile(run).overall;
-        const d = Math.round((entry.paper || 0) - minePaper);
-        cmp.append(el('span' + (d >= 0 ? '.bad' : '.good'), { text: `${d >= 0 ? '高' : '低'} ${Math.abs(d)}` }));
+        const diff = el('span');
+        const paint = () => {
+          const minePaper = lineupFor(run)?.paper ?? teamProfile(run).overall;
+          const d = Math.round((entry.paper || 0) - minePaper);
+          diff.className = d >= 0 ? 'bad' : 'good';
+          diff.textContent = `${d >= 0 ? '高' : '低'} ${Math.abs(d)}`;
+        };
+        comparisons.push(paint);
+        paint();
+        cmp.append(diff);
       }
       row.append(cmp);
 
@@ -157,8 +164,7 @@ function load(list, note, run, app) {
       const go = el('button.btn.btn-outline.btn-sm', { text: '挑战' });
       go.disabled = !run || !(run.roster || []).length;
       go.onclick = () => {
-        saveState(run);
-        const payload = { exhibition: { ...entry, myLineup: line } };
+        const payload = { exhibition: { ...entry, myLineup: lineupFor(run) } };
         app.go('game', payload);
       };
       acts.append(recBtn, go);

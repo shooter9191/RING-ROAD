@@ -95,7 +95,15 @@ export function createPlay(seq, shot, players, hoop, flank) {
   const rOther = pickRole(() => true, [pg, fin, rBig, rBig2, rWing]);
   let custom = null;
   let setupFrame = null;
-  if (pb && !turnover) {
+  const trap = seq.trap, core = trap && find(trap.coreId), outlet = trap && find(trap.outletId);
+  if (core && outlet && !turnover) {
+    const other = off.filter(p => p !== core && p !== outlet);
+    const frame = (r, d, l) => ({ r, d, l, burst: false });
+    setupFrame = [frame(core, 157, 53), frame(outlet, trap.lane === 'space' ? 151 : 68, -70),
+      ...other.map((r, i) => frame(r, [34, 101, 202][i], [49, 9, -39][i]))];
+    custom = [{ type: 'motion', by: core.id, frame: setupFrame, tag: '双人包夹', focus: [core.id], min: 240, max: 580 }];
+    if (trap.decision === 'pass') custom.push({ type: 'pass', from: core.id, to: outlet.id, tag: '分到弱侧' });
+  } else if (pb && !turnover) {
     // 五个场上人按持球发起、终结、其余位置排成固定槽位，白盒脚本按槽位走位。
     const slots = [];
     const addSlot = (p) => { if (p && !slots.includes(p)) slots.push(p); };
@@ -195,7 +203,10 @@ export function createPlay(seq, shot, players, hoop, flank) {
   const outside = shot?.pts >= 3;
   let finish = outside ? point(three ? 163 : 156, iso ? 34 : choice === 5 ? 12 : 65)
     : paint || fast ? point(52, 31) : iso ? point(110, 43) : point(97, 48);
-  if (pb?.finish) {
+  if (core && outlet) {
+    const lane = trap.decision === 'pass' ? -1 : 1;
+    finish = outside ? point(160, 66 * lane) : point(trap.lane === 'cut' && lane < 0 ? 45 : 95, 43 * lane);
+  } else if (pb?.finish) {
     const fp = pb.finish[outside ? 3 : 2];
     if (fp) finish = point(fp[0], fp[1]);
   }
@@ -207,6 +218,14 @@ export function createPlay(seq, shot, players, hoop, flank) {
 
   const pairs = new Map(def.map((r, i) => [r, off[i]]));
   const guard = o => def.find(r => pairs.get(r) === o);
+  if (core && outlet) {
+    // 点名主防可能打乱原位置对位。把真实协防人留给他实际放空的人。
+    const assign = (id, who) => {
+      const keeper = def.find(r => r.id === id), was = guard(who);
+      if (keeper && was && keeper !== was) { pairs.set(was, pairs.get(keeper)); pairs.set(keeper, who); }
+    };
+    assign(trap.primaryId, core); assign(trap.helperId, outlet);
+  }
   let switched = false;
   let action;
   let activeBeat = null;
@@ -376,7 +395,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
   function defend(holder) {
     const ball = find(holder) || pg;
     const pressure = seq.def === 'press';
-    const help = seq.def === 'double' && def.find(r => r !== guard(fin) && pairs.get(r) !== big);
+    const help = core && ball === core && def.find(r => r.id === trap.helperId);
     // 联防不是五个点站死：按战术名稳定挑 2-3 / 3-2 / 1-3-1 三种站位。
     const zoneShapes = {
       '2-3': [[150, -48], [150, 0], [150, 48], [78, -68], [78, 68]],
@@ -398,8 +417,8 @@ export function createPlay(seq, shot, players, hoop, flank) {
         r.tx = hoop.x - att * depth + (ball.x - (hoop.x - att * 155)) * 0.13;
         r.ty = 200 + lane + offset;
       } else if (r === help) {
-        r.tx = fin.x - att * 20;
-        r.ty = fin.y - flank * 26;
+        r.tx = core.x - att * 20;
+        r.ty = core.y - flank * 26;
       } else {
         // 反应跟实际位置走，快攻时先退守篮下。过掩护时盯人挤过，换防延续到出手。
         const onBall = o === ball;
@@ -433,7 +452,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
     }
     spread(def, 30);
   }
-  return { steps, target, defend, finish, setupFrame, label: pb?.label || '', play: playName };
+  return { steps, target, defend, finish, setupFrame, label: trap ? (trap.decision === 'pass' ? '破包夹 · 弱侧接应' : '核心迎夹强攻') : pb?.label || '', play: playName };
 }
 
 // 在移动方向上提前给邻近球员留半步。只调整目标速度，不直接挪动坐标。

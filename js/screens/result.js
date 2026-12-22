@@ -4,6 +4,8 @@ import { playerFace } from '../ui/photo.js';
 import { homeUniform } from '../data/uniforms.js';
 import { confirmNewRun } from '../ui/cover.js';
 import { goalPanel, trainingModal } from '../ui/season-goals.js';
+import { settlePledgeSeason } from '../sim/dynasty-pledges.js';
+import { pledgePanel } from '../ui/dynasty-pledges.js';
 import { goalProgress } from '../sim/season-goals.js';
 import { teamProfile, overallOf, posLabel } from '../sim/ratings.js';
 import { pendingSaveFailure, listSaveSlots, saveState, reserveSaveSlot, pushRecord, newRun, CAP } from '../state.js';
@@ -250,6 +252,9 @@ export function render(host, app) {
   }
   const goal = goalPanel(run, () => render(host, app));
   if (goal) wrap.append(goal);
+  if (run.phase === 'result' && settlePledgeSeason(run)) saveState(run);
+  const pledge = pledgePanel(run, null, { paper: true });
+  if (pledge) wrap.append(pledge);
 
   // 阵容回顾
   const rosterSec = el('section.res-roster');

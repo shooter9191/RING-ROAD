@@ -1251,6 +1251,10 @@
   #screen-trade .tr-ai-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 10px}
   #screen-trade .tr-ai-min{grid-column:1/-1}
   #screen-trade .tr-ai-go{grid-column:1/-1}
+  /* 休赛期的交易助手也需要整行位置键，否则五个 44px 触控区会在窄列中相互覆盖。 */
+  :is(#screen-trade,#screen-offseason) .tr-ai-form{grid-template-columns:minmax(0,1fr);gap:12px}
+  :is(#screen-trade,#screen-offseason) .tr-ai-pos-row{grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:4px}
+  :is(#screen-trade,#screen-offseason) .tr-ai-pos{flex-direction:column;gap:3px;min-height:46px;padding:6px 2px}
   #screen-trade .tr-ai-plan{grid-template-columns:minmax(0,1fr) auto;padding:12px 12px 11px 13px;gap:8px 10px}
   #screen-trade .tr-ai-team{margin-left:0}
   #screen-trade .tr-ai-ovr strong{font-size:27px}
@@ -1372,12 +1376,36 @@
 }
 .tr-quote-target:focus-visible,.tr-quote-bar .btn:focus-visible{outline:2px solid var(--rb-gold-hi);outline-offset:2px}
 
+/* 休赛期只占一个底栏：报价是定位，不是提交，更不与「下一步」共用触控区。 */
+.off-trade-dock{display:none}
+@media(max-width:760px){
+  #screen-offseason .off-bar.has-trade-quote{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px}
+  #screen-offseason .has-trade-quote .off-bar-info{grid-column:1/-1}
+  #screen-offseason .off-trade-dock{display:block;min-width:0}
+  #screen-offseason .off-trade-dock .tr-quote-bar{position:static;display:flex;align-items:center;gap:5px;margin:0;padding:0;border:0;box-shadow:none;background:none}
+  #screen-offseason .off-trade-dock .tr-quote-report{flex:1;min-width:0}
+  #screen-offseason .off-trade-dock .btn{padding-inline:8px}
+  #screen-offseason .has-trade-quote>.btn-primary{min-width:66px;padding-inline:12px}
+}
+
 /* 经营操作台：试算、勾选与真实的签约按钮明确分开。 */
 .off-payroll{
   margin:0 0 14px;padding:12px 14px;border:1px solid var(--rb-line);border-left:3px solid var(--rb-gold);
   border-radius:3px;background:var(--rb-night2);color:var(--rb-ivory);font-family:var(--rb-sans);
 }
 .off-payroll h3{margin:0 0 3px;font:800 16px/1.45 var(--rb-sans);color:var(--rb-gold-hi)}
+.off-fa-filters{display:flex;flex-wrap:wrap;align-items:end;gap:6px 12px;margin:8px 0 12px;padding:10px 12px;min-width:0;background:var(--rb-night2);border:1px solid var(--rb-line);border-left:3px solid var(--rb-gold);border-radius:3px}
+.off-fa-filters label{display:grid;gap:3px;min-width:0;font:600 12px/1.4 var(--rb-sans);color:var(--rb-muted)}
+.off-fa-filters select{min-width:0;max-width:100%;min-height:44px;padding:5px 7px;background:var(--rb-panel2);color:var(--rb-ivory);border:1px solid var(--rb-line2);border-radius:3px;font:600 13px/1.4 var(--rb-sans)}
+.off-fa-filters .off-fa-check{display:flex;align-items:center;min-height:44px;gap:7px;cursor:pointer;color:var(--rb-ivory)}
+.off-fa-filters input{accent-color:var(--rb-gold);width:17px;height:17px}
+.off-fa-filters .btn{min-height:44px}
+.off-fa-filters .btn[hidden]{display:none}
+.off-fa-filters p{flex-basis:100%;margin:0;color:var(--rb-muted);font:500 12px/1.6 var(--rb-sans);overflow-wrap:anywhere}
+@media(max-width:560px){
+  .off-fa-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);align-items:end}
+  .off-fa-filters p{grid-column:1/-1}
+}
 .off-payroll p,.off-cut-review p{margin:5px 0;font:500 13px/1.65 var(--rb-sans);color:var(--rb-muted)}
 .off-payroll-choices{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 .off-payroll-choices label,.off-cut-review fieldset label,.off-cut-tax{
