@@ -68,7 +68,7 @@ async function check(width,height) {
       if(!S.saveState(r)) throw Error('fixture save');APP.go('result');
     });
     await page.locator('.result .res-ach').waitFor({state:'visible'});
-    if (process.env.RR15_REQUIRE_CORE === '1') assert.equal(await page.evaluate(()=>APP.state.season.games.length),15);
+    assert.equal(await page.evaluate(()=>APP.state.season.games.length),15);
     const completed=await page.evaluate(async()=>{
       const S=await import('/js/state.js');const r=S.loadState();return [r.achievements.includes('champion'),S.loadRecords().length,localStorage.getItem('r2r.ach'),localStorage.getItem('r2r.kit-collection.v1'),localStorage.getItem('r2r.dex')];
     });

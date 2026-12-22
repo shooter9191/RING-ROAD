@@ -188,7 +188,7 @@ test('旧档休赛期进入下一年仍 10 场；实验身份跨季/导入/继�
       assert.equal(after.seasonFormat,r.seasonFormat);
       assert.ok(S.saveState(after));assert.equal(S.loadState().seasonFormat,r.seasonFormat);
       if(next===make) assert.equal(after.season.games.length,10);
-      else if(process.env.RR15_REQUIRE_CORE==='1') assert.equal(after.season.games.length,15);
+      else assert.equal(after.season.games.length,15);
     }
   }
 });
