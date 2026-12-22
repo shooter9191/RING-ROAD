@@ -1,5 +1,5 @@
 // 标题页只从真实存档和当日规则生成摘要。切回标题页时重新读取。
-import { $, el, modal } from './dom.js';
+import { $, el, modal, toast } from './dom.js';
 import { loadNick, saveNick, teamLabel, nickValid, NICK_MIN, NICK_MAX } from './player.js';
 import { loadState, listSaveSlots, SAVE_SLOT_LIMIT } from '../state.js';
 import { POOL } from '../data/players.js';
@@ -96,7 +96,9 @@ export function editManager() {
 export function confirmNewRun(start) {
   requireNick(() => {
     // 有空槽就直接开新档；六格全满才请玩家挑一档覆盖。
-    if (listSaveSlots().length < SAVE_SLOT_LIMIT) { start({ replaceSlot: null }); return; }
+    try {
+      if (listSaveSlots({ strict: true }).length < SAVE_SLOT_LIMIT) { start({ replaceSlot: null }); return; }
+    } catch { toast('无法读取现有存档，未开新局', 'bad'); return; }
     openSaveSlots({ mode: 'replace', onReplace: (slotId) => start({ replaceSlot: slotId }) });
   });
 }

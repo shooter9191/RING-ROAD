@@ -299,7 +299,7 @@ export function openEditor(run, onSave, showCollection = false, view = {}) {
     if (trial) edit().special = trial.id;
     const previous = run.team;
     run.team = draft;
-    if (!saveState(run)) {
+    if (!saveState(run, { notify: false })) {
       run.team = previous;
       info.textContent = '保存失败，请检查浏览器存储后重试。';
       return;

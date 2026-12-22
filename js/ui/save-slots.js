@@ -42,7 +42,7 @@ function slotInfo(entry, index) {
   const abbr = String(run.team?.abbr || base.slice(0, 3)).slice(0, 3).toUpperCase();
   let palette = { primary: '#f2b23c', secondary: '#13262c' };
   try { palette = paletteOf(run) || palette; } catch (e) { /* 旧档配色不清楚也能用默认金 */ }
-  return { id: entry.id, index, active: entry.active, updated: updatedText(entry.updatedAt), badge, variant, season, base, abbr, palette };
+  return { id: entry.id, revision: entry.run.saveRevision, index, active: entry.active, updated: updatedText(entry.updatedAt), badge, variant, season, base, abbr, palette };
 }
 
 function crest(info) {
@@ -88,7 +88,7 @@ export function openSaveSlots(opts = {}) {
         {
           label: '确认删除', kind: 'btn-outline saves-danger',
           onClick: () => {
-            const ok = deleteSaveSlot(info.id);
+            const ok = deleteSaveSlot(info.id, info.revision);
             if (ok) { toast('存档已删除'); onChanged?.(); } else toast('删除没有保存，请检查浏览器存储', 'bad');
             setTimeout(() => openSaveSlots(opts), 0);
           },
@@ -98,7 +98,9 @@ export function openSaveSlots(opts = {}) {
   };
 
   const doExport = () => {
-    const data = exportSaveData();
+    let data;
+    try { data = exportSaveData(); }
+    catch { toast('无法读取现有存档，导出已取消', 'bad'); return; }
     const occupied = data.slots.filter((s) => s.run).length;
     const d = new Date();
     const pad = (n) => String(n).padStart(2, '0');
@@ -153,7 +155,12 @@ export function openSaveSlots(opts = {}) {
   };
 
   const paint = () => {
-    const entries = listSaveSlots();
+    let entries;
+    try { entries = listSaveSlots({ strict: true }); }
+    catch {
+      body.replaceChildren(el('p', { text: '无法读取现有存档。请检查浏览器存储权限或数据后再试；现有档未修改。' }));
+      return;
+    }
     const byId = new Map(entries.map((e) => [e.id, e]));
     body.replaceChildren();
     const summary = el('div.saves-summary');
@@ -191,6 +198,13 @@ export function openSaveSlots(opts = {}) {
       if (replaceMode) {
         const pick = el('button', { type: 'button', class: 'slot-btn slot-btn-danger', text: '覆盖此档并开局' });
         pick.onclick = () => {
+          try {
+            if (listSaveSlots({ strict: true }).find(e => e.id === info.id)?.run.saveRevision !== info.revision) {
+              toast('这个存档已在其他标签更新，请重新选择', 'bad');
+              paint();
+              return;
+            }
+          } catch { toast('无法读取存档，未进行覆盖', 'bad'); return; }
           const ok = onReplace?.(info.id, info);
           if (ok !== false) closeModal();
         };
