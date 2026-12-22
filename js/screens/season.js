@@ -7,7 +7,7 @@ import { el, toast, modal } from '../ui/dom.js';
 import { appBar, sectionTitle, money } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
 import { teamProfile, overallOf, posLabel, isResting } from '../sim/ratings.js';
-import { simulateStandings, saveState, buildSchedule, oppSeed, pendingSaveFailure, afterDurableSave } from '../state.js';
+import { expandedSettlementBlocked, simulateStandings, saveState, buildSchedule, oppSeed, pendingSaveFailure, afterDurableSave } from '../state.js';
 import { leagueHeadlines } from '../sim/league-life.js';
 import { makeOpponent, winner, createGame, simulateFull } from '../sim/engine.js';
 import { settleGame } from '../sim/settle-game.js';
@@ -40,7 +40,7 @@ export function render(host, app) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
   if (run.phase === 'lineup' || run.phase === 'draft') { app.go(run.phase); return; }
-  if (!run.season.games.length) buildSchedule(run);
+  if (!run.season.games.length && !(expandedBatch(run) && run.season.idx > 0)) buildSchedule(run);
   paint(host, app);
   if (!hasSeasonDesk(run)) maybeNewsFlash(run);
 }
@@ -48,6 +48,15 @@ export function render(host, app) {
 function paint(host, app) {
   const run = app.state;
   host.innerHTML = '';
+  if (expandedBatch(run) && run.season.idx > 0 && !run.season.games[run.season.idx] && expandedSettlementBlocked(run)) {
+    const card = el('section.next-game.done', { role: 'alert' });
+    card.append(el('h2', { text: '赛季暂时无法结算' }),
+      el('p', { text: '这份存档的赛果或最终排名不完整，不能确定是否晋级。当前进度保留，不会补算比分。' }),
+      el('p', { text: '如有完整备份，可回标题打开「我的存档」。先导出现有进度，再导入之前的备份。' }),
+      el('button.btn.btn-outline', { text: '回标题', onclick: () => app.go('title') }));
+    host.append(el('div.season', {}, [card]));
+    return;
+  }
   const expanded = hasSeasonDesk(run);
   const rows = expanded ? simulateStandings(run) : null;
   const desk = expanded ? season15Story(run, { standings: rows }) : null;

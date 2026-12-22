@@ -399,6 +399,15 @@ export function simulateStandings(run) {
   return rows.map((row, i) => ({ ...row, seed: i + 1 }));
 }
 
+/** 存档里的种子本身不是完赛证据：复用积分榜对实际比赛的校验，不补写赛果。 */
+export function expandedSettlementBlocked(run) {
+  if (!isExpandedSeason(run)) return false;
+  const s = run.season, total = regularSeasonLength(run);
+  if (s?.idx !== total || !Number.isInteger(s.seed) || s.seed < 1 || s.seed > 16) return true;
+  const me = simulateStandings(run).find(row => row.me);
+  return me.w + me.l !== total;
+}
+
 /** 常规赛结束：算排名，决定进季后赛还是收摊。
  *  赛季页和比赛页都走这一份，别各写一套。 */
 export function finalizeRegular(run) {

@@ -117,7 +117,7 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   captureMidpoint(run, simulateStandings);
   if (season.idx >= season.games.length) {
     finalizeRegular(run);
-    freezeRegularAwards(run);
+    if (run.phase === 'playoffs' || run.phase === 'result') freezeRegularAwards(run);
   }
   summary.feedback = goalFeedback(season);
   return summary;

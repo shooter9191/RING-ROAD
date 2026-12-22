@@ -90,3 +90,14 @@ for (const broken of [null, {us:91,them:91}, {us:-1,them:2}, {us:2.5,them:3}, {u
   finalizeRegular(r); assert.equal(r.phase,'season'); assert.equal(r.season.seed,undefined);
 }
 console.log('✓ '+seasons+' 季、'+realRounds+' 轮：120组唯一对阵；逐轮实战互记、胜负守恒、重载稳定、G15才进前八');
+
+// 跳过界面直调休赛期也不能把缺赛果的王朝记入队史，哪怕旧字段还留有一个种子。
+const {runOffseason}=await import('../js/dynasty.js');
+for(const staleSeed of [undefined,4]){
+  const r=setup();for(let n=0;n<15;n++)finish(r,n%3===0);
+  r.season.games[12].result=null;finalizeRegular(r);
+  if(staleSeed)r.season.seed=staleSeed;
+  const saved=JSON.stringify(r);
+  assert.equal(runOffseason(r),null,'缺第13场时不能进入休赛期');
+  assert.equal(JSON.stringify(r),saved,'不能结算、老化、归档或补写赛果');
+}

@@ -4,7 +4,7 @@ import { readingRouter } from './ui/reading-router.js';
 import { $, $$, el, toast, modal, closeModal } from './ui/dom.js';
 import { refreshCover, editManager, confirmNewRun, requireNick } from './ui/cover.js';
 import { ALL_PLAYERS } from './data/player-editions.js';
-import { newRun, loadState, saveState, clearSave, reserveSaveSlot, activateSaveSlot, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, CAP, ROSTER_SIZE, listSaveSlots, loadRecords } from './state.js';
+import { newRun, loadState, saveState, clearSave, reserveSaveSlot, activateSaveSlot, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, expandedSettlementBlocked, CAP, ROSTER_SIZE, listSaveSlots, loadRecords } from './state.js';
 import { CHALLENGES, CHALLENGE_BY_ID, applyChallenge, dailyChallenge, weeklyChallenge, loadCleared, isUnlocked } from './data/challenges.js';
 import { runOffseason, endDynasty, seedContracts, DYNASTY_MAX_SEASONS } from './dynasty.js';
 import { ensureDraftClasses } from './sim/draft-classes.js';
@@ -96,6 +96,7 @@ export const App = {
   screen: 'title',
   go(name, payload) {
     if (deferSaveNavigation(() => this.go(name, payload))) return;
+    if (['result', 'bracket', 'offseason'].includes(name) && expandedSettlementBlocked(this.state)) name = 'season';
     const target = document.getElementById('screen-' + name);
     if (!target) { toast('这个界面还在施工：' + name, 'bad'); return; }
     const waiting = requestReadingScreen(name, () => this.go(name, payload),
