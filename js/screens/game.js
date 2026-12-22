@@ -7,6 +7,7 @@ import { teamProfile, posLabel } from '../sim/ratings.js';
 import { saveState, oppSeed } from '../state.js';
 import { activePool, refreshLineup, prepareGameLineup } from '../dynasty.js';
 import { settleGame } from '../sim/settle-game.js';
+import { gameMilestones } from '../sim/game-milestones.js';
 import { regularRosterMissing } from '../sim/regular-free-agency.js';
 import { recapTeamTotals } from '../sim/game-recaps.js';
 import { submitRecord } from '../ui/online.js';
@@ -19,7 +20,7 @@ import { paletteOf } from '../data/chain-rewards.js';
 import { matchUniforms } from '../data/uniforms.js';
 import { createPixelCourt } from '../ui/court-pixel.js';
 import { playerFace } from '../ui/photo.js';
-import { replayFinalShot, shotLabel } from '../ui/final-shot.js';
+import { replayFinalShot } from '../ui/final-shot.js';
 import {
   createGame, simulate, nextQuarter, substitute, autoSubs, timeout as callTimeout,
   setTactic, clockText, boxRows, winner, OFF_TACTICS, DEF_TACTICS, onCourtOf, makeOpponent,
@@ -1461,32 +1462,6 @@ function openSubs(c, onClose = null) {
 
 /* ---------------------------------------------------------------- 终场 */
 
-/** 本场最佳：得分 + 篮板 + 助攻 + 抢断 + 盖帽 − 失误，两边一起排 */
-/**
- * 本场里程碑：三双 / 20+20 / 40+ / 50+ / 5x5 / 压哨绝杀。
- * id 会记进存档，结算页的成就用它。
- */
-function gameMilestones(g) {
-  const out = [];
-  for (const side of ['us', 'them']) {
-    for (const { p, b } of boxRows(g, side)) {
-      if (!b) continue;
-      const reb = b.orb + b.drb;
-      const who = side === 'us' ? p.cn : `${p.cn}（对手）`;
-      if (b.pts >= 10 && reb >= 10 && b.ast >= 10) out.push({ id: 'triple-double', side, text: `${who} 三双` });
-      else if (b.pts >= 20 && reb >= 20) out.push({ id: 'twenty-twenty', side, text: `${who} 20+20` });
-      if (b.pts >= 50) out.push({ id: 'fifty', side, text: `${who} 50+` });
-      else if (b.pts >= 40) out.push({ id: 'forty', side, text: `${who} 40+` });
-      if (b.stl >= 5 && b.blk >= 5) out.push({ id: 'five-by-five', side, text: `${who} 5x5` });
-    }
-  }
-  const shot = g.lastAttempt;
-  if (shot && shot.kind === 'make' && shot.side === 'us' && shot.clock <= 1 && shotLabel(shot, g.score) === '绝杀') {
-    out.push({ id: 'buzzer', side: 'us', text: '压哨绝杀' });
-  }
-  return out;
-}
-
 function pickMvp(g) {
   let best = null;
   for (const side of ['us', 'them']) {
@@ -1666,12 +1641,6 @@ function finishGame(c, won, { openRecap = false } = {}) {
       dismissible: false,
     });
     return;
-  }
-
-  // 里程碑记进存档：结算页的成就读它
-  const st = run.stats || (run.stats = {});
-  for (const m of gameMilestones(g)) {
-    if (m.side === 'us') st[m.id] = (st[m.id] || 0) + 1;
   }
 
   const summary = settleGame(run, g, c.sched, { playoffInfo: c.poInfo });
