@@ -79,6 +79,7 @@ export function leaveGame() {
   if (!c) return;
   ctx = null;
   c.dead = true;
+  c.finalReplay?.abort();
   wakePlayback(c);
   clearTimeout(c.bannerTimer);
   clearTimeout(c.finalCrowdTimer);
@@ -1661,6 +1662,8 @@ function bookFinal(c) {
 
 async function showFinal(c) {
   if (!alive(c) || c.finalPresented) return;
+  // 终场不再恢复场上导演；存档重试和近景回放也不需并行画十个人。
+  c.court.setDecisionIdle?.(true);
   const g = c.game;
   const won = winner(g) === 'us';
   if (!c.exhibition) {
@@ -1674,7 +1677,9 @@ async function showFinal(c) {
     : gameRecapOf(c.run, c.bill.summary.recapId)?.finalAttempt;
   const still = prefersStillReplay() && source;
   if (!still) {
-    c.skipped = await replayRecordedShot(source);
+    c.finalReplay = new AbortController();
+    try { c.skipped = await replayRecordedShot(source, { signal:c.finalReplay.signal }); }
+    finally { c.finalReplay = null; }
     if (!alive(c)) return;
   }
 
