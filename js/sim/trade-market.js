@@ -4,7 +4,7 @@ import { ALL_PLAYERS, personIdOf } from '../data/player-editions.js';
 import { seasonTeams } from '../data/teams.js';
 import { overallOf, salaryOf, lineupAssessment, positionsOf, gateProgress, teamProfile } from './ratings.js';
 import {
-  ensureTrades, tradesLeft, tradeLimitReached, spendTrade, playerTradeValue, pickTradeValue,
+  ensureTrades, tradesLeft, tradeLimitReached, regularTradeWindow, spendTrade, playerTradeValue, pickTradeValue,
   marketAgeOf, youngAgeOf, TRADE_LIMIT,
 } from './market.js';
 import { ensurePickAssets, isPickExpired, syncDraftSlots, advanceDraft } from './draft-assets.js';
@@ -14,6 +14,7 @@ import { ROSTER_SIZE } from '../state.js';
 import { recordDraftPickTrade, settleDraftFollowups } from './draft-followups.js';
 import { repairTradeRosterOwnership, removeFromTradeRosters } from './player-ownership.js';
 import { tradeDiscount } from './social.js';
+import { isExpandedSeason } from './season-format.js';
 import { isActive, maybeRetireJersey, recomputeCap, refreshLineup, updateOffseasonExpiring } from '../dynasty.js';
 import { bumpDex } from '../ui/dex.js';
 import { rememberTeamDeparture, restoreTeamCareer } from './team-career.js';
@@ -222,8 +223,19 @@ export function buildOffers(run) {
   return offers;
 }
 
+// 旧模式的内部询价接口维持兼容；实验档的已过期按钮不得创建报价缓存或改动资产。
+const expandedWindowClosed = run => isExpandedSeason(run) && run.phase !== 'offseason'
+  && !regularTradeWindow(run).inWindow;
+
+const closedQuote = run => ({
+  ok: false, accepted: false, reasons: ['当前不在交易窗口'], outValue: 0, inValue: 0, ask: 0, gap: 0,
+  incomingSalary: 0, outgoingSalary: 0, delta: 0, left: run.cap || 0, newCount: run.roster?.length || 0,
+  cutNeeded: 0, cutOptions: [], cutPlayers: [], outPlayers: [], inPlayers: [], outPicks: [], inPicks: [],
+});
+
 /** 交易估值：用户的出价足额大于对方要价、薪资不超帽、名单人数合法才可成交。 */
 export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds = [], inPickIds = [], cutIds = [] }) {
+  if (expandedWindowClosed(run)) return closedQuote(run);
   ensureTrades(run);
   // 过期签（届别已过，如跳过选秀留下的签）双方都不得作筹码，AI 报价走同一校验。
   const expiredPick = [...outPickIds, ...inPickIds]
@@ -337,6 +349,7 @@ export function tradeLineupPreview(run, evaluation) {
 }
 
 export function executeTrade(run, proposal) {
+  if (expandedWindowClosed(run)) return { ...closedQuote(run), done: false };
   if (tradeLimitReached(run)) return { done: false, reasons: ['本季交易额度已用完'] };
   const check = evaluateTrade(run, proposal);
   if (!check.ok || !check.accepted) return { ...check, done: false };

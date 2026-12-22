@@ -1,3 +1,4 @@
+import { allowsOnlineForFormat } from '../sim/season-format.js';
 import { saveState } from '../state.js';
 
 export const DAILY_PLAYS = 3;
@@ -12,6 +13,7 @@ export function dailyStatus(key) {
 
 // 只有确认覆盖并成功保存的新局才扣次数，恢复存档不走这里。
 export function startDaily(run) {
+  if (!allowsOnlineForFormat(run)) return false;
   const key = run.period.key;
   const { used, remaining, best } = dailyStatus(key);
   if (!remaining) return false;

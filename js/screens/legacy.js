@@ -1,4 +1,5 @@
 // 王朝结算：15 季（或自己收尾）之后，把穹顶上的球衣换算成分数，可以传排行榜。
+import { isExpandedSeason, allowsOnlineForFormat } from '../sim/season-format.js';
 import { el, toast } from '../ui/dom.js';
 import { money } from '../ui/chrome.js';
 import { saveState, reserveSaveSlot, pushRecord, newRun, pendingSaveFailure } from '../state.js';
@@ -83,7 +84,7 @@ function paint(host, app) {
   // 自动上传：不用手动点，名字直接用首页取的那个（「老郑的西雅图猛犸」）
   const form = el('div.lg-upload');
   const name = run.legacyUploadName || teamLabel(run) || `${run.team.city}${run.team.name}`;
-  const label = el('label', { text: `正在用「${name}」这个名字自动上传成绩` });
+  const label = el('label', { text: isExpandedSeason(run) ? '15 场实验王朝 · 本机成绩' : `正在用「${name}」这个名字自动上传成绩` });
   const hint = el('span.lg-hint', { text: '' });
   form.append(label, hint);
   wrap.append(form);
@@ -93,6 +94,7 @@ function paint(host, app) {
 
   const isDev = new URLSearchParams(location.search).get('dev') === '1';
   const autoUpload = async () => {
+    if (!allowsOnlineForFormat(run)) { hint.textContent = '本次成绩和阵容只留在这个存档，不进入正式榜或补传队列。'; return; }
     if (isDev) { hint.textContent = '调试模式：不上传'; return loadBoard(board); }
     // 只有标准局进王朝排行榜；自选/挑战等非标准局只在本地留档
     if (!isRankedRun(run)) {
@@ -125,10 +127,10 @@ function paint(host, app) {
 
   // 结尾
   const bar = el('div.lg-bar');
-  const again = el('button.btn.btn-outline', { text: '再开一段王朝' });
+  const again = el('button.btn.btn-outline', { text: isExpandedSeason(run) ? '再开 15 场实验王朝' : '再开一段王朝' });
   again.onclick = () => confirmNewRun((o = {}) => {
     if (!archive(run)) return false;
-    const next = newRun({ mode: run.mode || 'blind' });
+    const next = newRun({ mode: run.mode || 'blind', seasonFormat: run.seasonFormat });
     applyChallenge(next, CHALLENGE_BY_ID.standard);
     next.phase = 'team';
     if (!reserveSaveSlot(next, { replaceSlot: o.replaceSlot })) { toast('6 个存档位都满了，请先选一档覆盖', 'bad'); return false; }
@@ -141,7 +143,7 @@ function paint(host, app) {
   hall.onclick = () => { if (archive(run)) app.go('challenge'); };
   const share = el('button.btn.btn-outline', { text: '复制成绩' });
   share.onclick = async () => {
-    const text = `我在《冠军之路》带了 ${L.seasons} 季王朝：${L.wins} 胜 ${L.losses} 负，${L.titles} 座总冠军，${L.jerseys} 件球衣挂上穹顶，穹顶总分 ${L.score}。\nhttps://ring-road-13k.pages.dev/`;
+    const text = (isExpandedSeason(run) ? '15 场实验王朝（不上榜）｜' : '') + `我在《冠军之路》带了 ${L.seasons} 季王朝：${L.wins} 胜 ${L.losses} 负，${L.titles} 座总冠军，${L.jerseys} 件球衣挂上穹顶，穹顶总分 ${L.score}。` + (isExpandedSeason(run) ? '' : '\nhttps://ring-road-13k.pages.dev/');
     try { await navigator.clipboard.writeText(text); toast('已复制', 'good'); } catch (e) { toast('复制失败', 'bad'); }
   };
   const shareImg = el('button.btn.btn-outline', { text: '生成分享图' });
@@ -177,6 +179,10 @@ function paint(host, app) {
 
 function archive(run) {
   if (run.__archived2) return !pendingSaveFailure(run);
+  if (isExpandedSeason(run)) {
+    run.__archived2 = true;
+    return saveState(run, { activate: false });
+  }
   const L = run.legacy || {};
   const recorded = pushRecord({
     archiveKey: run.saveInstanceId ? `${run.saveInstanceId}|legacy` : undefined,

@@ -1,5 +1,6 @@
 // 成就：收在 localStorage 里，跨局累计。
 // 判定放在结算时统一做，少写一堆散落在各处的事件钩子。
+import { isExpandedSeason } from '../sim/season-format.js';
 import { overallOf } from '../sim/ratings.js';
 
 export const ACHIEVEMENTS = [
@@ -46,7 +47,8 @@ export function saveUnlocked(list) {
 
 /** 依据一局的结果算出「现在满足哪些」，返回新解锁的 id 数组 */
 export function checkAchievements(run) {
-  const have = new Set(loadUnlocked());
+  const local = isExpandedSeason(run);
+  const have = new Set(local ? run.achievements || [] : loadUnlocked());
   const hit = [];
   const add = (id) => { if (!have.has(id)) { have.add(id); hit.push(id); } };
 
@@ -85,6 +87,7 @@ export function checkAchievements(run) {
   if (followers >= 10000000) add('social-10m');
   const seasonsDone = Math.max(run.career?.seasons || 0, run.phase === 'result' ? (run.seasonNo || 1) : 0);
   if (seasonsDone >= 10) add('dynasty-10');
-  saveUnlocked([...have]);
+  if (local) run.achievements = [...have];
+  else saveUnlocked([...have]);
   return hit.map((id) => ACHIEVEMENTS.find((a) => a.id === id)).filter(Boolean);
 }

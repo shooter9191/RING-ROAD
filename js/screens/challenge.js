@@ -1,4 +1,5 @@
 // 挑战王朝：挑一支别人上传的「最强赛季阵容」，用你的阵容打一场表演赛。
+import { allowsOnlineForFormat } from '../sim/season-format.js';
 import { loadState } from '../state.js';
 import { el, toast, modal } from '../ui/dom.js';
 import { appBar } from '../ui/chrome.js';
@@ -25,7 +26,8 @@ export function render(host, app) {
   const head = el('div.ch-head');
   head.append(el('h1', { text: '挑战巅峰阵容' }));
   head.append(el('p.sub', {
-    text: '用你的球队迎战其他经理的赛季最佳阵容，按净胜分排名。',
+    text: allowsOnlineForFormat(run) ? '用你的球队迎战其他经理的赛季最佳阵容，按净胜分排名。'
+      : '用实验阵容迎战其他经理的球队，只打本机表演赛，不按净胜分排名。',
   }));
   wrap.append(head);
 
@@ -76,7 +78,7 @@ export function render(host, app) {
   // 阵容会在王朝结束时自动上传，这里只说明一下认谁的名字
   const nickWrap = el('div.ch-nick');
   nickWrap.append(el('span.ch-nick-label', {
-    text: loadNick()
+    text: !allowsOnlineForFormat(run) ? '实验阵容可打本机表演赛；阵容与胜负都不上榜。' : loadNick()
       ? `你的阵容会在王朝结束时自动进榜，名字用「${loadNick()}的×××猛犸」`
       : '阵容会在王朝结束时自动进榜；还没取名——去首页取一个，会显示「某某的队名」',
   }));
@@ -114,10 +116,10 @@ function load(list, note, run, app, comparisons) {
       return;
     }
     note.textContent = top.length
-      ? '点「挑战」直接用选好的阵容开打（表演赛，不计入赛季战绩）。赢了按分差进这支队的名下。'
-      : '还没有人上传。你可以做第一个。';
+      ? (allowsOnlineForFormat(run) ? '点「挑战」直接用选好的阵容开打（表演赛，不计入赛季战绩）。赢了按分差进这支队的名下。' : '可用实验阵容打本机表演赛，不写入这支队的挑战记录。')
+      : (allowsOnlineForFormat(run) ? '还没有人上传。你可以做第一个。' : '正式榜暂无可挑战的阵容。');
     if (!top.length) {
-      list.append(el('p.ch-empty', { text: '挑战殿堂还是空的。打完一个王朝，把最强赛季的阵容传上来。' }));
+      list.append(el('p.ch-empty', { text: allowsOnlineForFormat(run) ? '挑战殿堂还是空的。打完一个王朝，把最强赛季的阵容传上来。' : '实验阵容不上榜；有正式阵容后可来打本机表演赛。' }));
       return;
     }
     for (const [i, entry] of top.entries()) {
@@ -207,6 +209,7 @@ function showRecords(entry) {
 async function submitMine(run, app, btn, note) {
   // 自动上传已接管（王朝结算时提交），这里只留一个兜底：手动触发重新提交
   if (!run) { toast('先开一局', 'bad'); return; }
+  if (!allowsOnlineForFormat(run)) { toast('实验阵容不上正式榜'); return; }
   const best = run.bestSeason;
   if (!best) { toast('还没有打完过一季，先打一季', 'bad'); return; }
   // 名字在首页取；没取就用队名

@@ -1,3 +1,4 @@
+import { isExpandedSeason } from '../sim/season-format.js';
 // 图鉴点亮：跨存档共用一份计数，存在本机 localStorage。
 // 每把一个球员带进名单算点亮一次：1 次铜框、3 次银框、10 次金框。
 const KEY = 'r2r.dex';
@@ -19,6 +20,7 @@ function saveDex(dex) {
 
 /** 这一局里第一次带进名单才算一次，反复签同一个人不刷框 */
 export function bumpDex(run, ids) {
+  if (isExpandedSeason(run)) return {}; // 实验招募不累计到正式图鉴。
   const list = Array.isArray(ids) ? ids : [ids];
   const dex = loadDex();
   run.dexCounted = run.dexCounted || [];

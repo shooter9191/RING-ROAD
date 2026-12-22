@@ -153,7 +153,8 @@ function startRun(mode = 'blind', challengeId = 'standard', opts = {}) {
     : challengeId === 'weekly'
       ? weeklyChallenge()
       : (CHALLENGE_BY_ID[challengeId] || CHALLENGE_BY_ID.standard);
-  const run = newRun({ mode, seed: opts.seed != null ? opts.seed : ch.seed });
+  const run = newRun({ mode, seed: opts.seed != null ? opts.seed : ch.seed,
+    seasonFormat: challengeId === 'standard' ? opts.seasonFormat : undefined });
   applyChallenge(run, ch);
   if (opts.code) run.chainCode = opts.code;
   if (opts.gauntletIndex != null) run.chainGauntlet = { index: opts.gauntletIndex };
@@ -517,6 +518,10 @@ function wireTitle() {
       Sfx.unlock();
       Sfx.tick();
       confirmNewRun((o = {}) => startRun('blind', 'standard', { replaceSlot: o.replaceSlot }));
+    }
+    else if (act === 'mode-expanded15') {
+      Sfx.unlock(); Sfx.tick();
+      confirmNewRun((o = {}) => startRun('blind', 'standard', { replaceSlot: o.replaceSlot, seasonFormat: 'expanded15' }));
     }
     else if (act === 'mode-challenge') { Sfx.unlock(); Sfx.tick(); modeModal('challenge'); }
     else if (act === 'mode-period') { Sfx.unlock(); Sfx.tick(); modeModal('period'); }

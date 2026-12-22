@@ -7,6 +7,7 @@ import {
   playerAverages, leagueLeaders, championBoard, recordBoard, loadRecords, saveState,
 } from '../state.js';
 import { loadUnlocked, ACHIEVEMENTS } from '../data/achievements.js';
+import { isExpandedSeason } from '../sim/season-format.js';
 import { BADGES, loadBadges } from '../data/badges.js';
 import { DYNASTY_MAX_SEASONS, leagueStarBoard } from '../dynasty.js';
 import { raftersScene } from '../ui/rafters.js';
@@ -44,7 +45,7 @@ export function render(host, app, { from, tab, anchor, onBack, backLabel } = {})
         run.history?.length && dynastyHistory(run),
         !run.history?.length && el('p.st-empty', { text: '完成首个赛季后，这里会记录历年战绩。' }),
       ].filter(Boolean),
-      荣誉: () => [hallOfFame(), achievements(), badges()],
+      荣誉: () => [hallOfFame(run), achievements(run), badges()],
     };
     wrap.append(...reportTabs('数据馆栏目', pages, tab));
   }
@@ -386,13 +387,13 @@ function starBoard(run) {
   return sec;
 }
 
-function hallOfFame() {
+function hallOfFame(run) {
   const champs = championBoard(8);
   const best = recordBoard(8);
   const sec = el('section.st-sec');
   const title = el('div.st-title');
   title.append(el('h2', { text: '名人堂' }));
-  title.append(el('span', { text: `本机共 ${loadRecords().length} 局记录` }));
+  title.append(el('span', { text: isExpandedSeason(run) ? `正式记录 ${loadRecords().length} 局 · 不含实验档` : `本机共 ${loadRecords().length} 局记录` }));
   sec.append(title);
 
   const two = el('div.st-two');
@@ -431,11 +432,12 @@ function hallOfFame() {
   return sec;
 }
 
-function achievements() {
-  const got = loadUnlocked();
+function achievements(run) {
+  const experimental = isExpandedSeason(run);
+  const got = experimental ? (run.achievements || []) : loadUnlocked();
   const sec = el('section.st-sec');
   const title = el('div.st-title');
-  title.append(el('h2', { text: '成就' }));
+  title.append(el('h2', { text: experimental ? '本档实验成就' : '成就' }));
   title.append(el('span', { text: `${got.length} / ${ACHIEVEMENTS.length}` }));
   sec.append(title);
   const row = el('div.ach-row');

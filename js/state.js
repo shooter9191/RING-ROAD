@@ -15,6 +15,7 @@ import { personIdOf } from './data/player-editions.js';
 import { paletteOf } from './data/chain-rewards.js';
 import { KIT_KEY, earnedKits, kitArchive, validKitArchive } from './data/kit-collection.js';
 import { simulateLeague, formSummary } from './sim/league-life.js';
+import { isExpandedSeason, allowsOnlineForFormat, regularSeasonLength, tradeWindowAfter, backToBackGame } from './sim/season-format.js';
 import { rotateOpponents } from './sim/schedule-rotation.js';
 import { entryAgeOf, repairInitialContracts, repairVeteranAges } from './sim/market.js';
 
@@ -67,7 +68,7 @@ export function posMatches(playerPos, slotPos) {
   return list.includes(slotPos);
 }
 
-export function newRun({ mode = 'blind', seed = Date.now() } = {}) {
+export function newRun({ mode = 'blind', seed = Date.now(), seasonFormat } = {}) {
   const r = rng(seed);
   return {
     v: 1,
@@ -76,6 +77,7 @@ export function newRun({ mode = 'blind', seed = Date.now() } = {}) {
     runId: String(randInt(r, 100000, 999999)),
     onlineKeyId: newSaveToken(), // 联网成绩的稳定身份，导入/另存不改
     mode,
+    ...(mode === 'blind' && seasonFormat === 'expanded15' ? { seasonFormat } : {}),
     phase: 'system',
     // 王朝：第几季、每季战绩、生涯累计
     seasonNo: 1,
@@ -332,37 +334,37 @@ export function oppSeed(run, gIdx, playoff = false) {
 
 export function buildSchedule(run, rotation) {
   const r = rng((run.seed ^ 0x51ed2701 ^ ((run.seasonNo || 1) * 2246822519)) >>> 0);
-  // 15 支联赛对手每档固定。首季照旧取 10 支，标准王朝换季后轮换。
+  // 两种赛制共用这批固定球队和种子。标准王朝照旧轮换，实验王朝每季全部交手。
   const seededTeams = shuffle(r, seasonTeams(run));
-  const teams = rotation ? rotateOpponents(seededTeams, rotation) : seededTeams.slice(0, 10);
+  const expanded = isExpandedSeason(run);
+  const teams = expanded ? seededTeams : rotation ? rotateOpponents(seededTeams, rotation) : seededTeams.slice(0, 10);
   const games = teams.map((t, i) => ({
     id: `g${i + 1}`,
-    home: i % 2 === 0,
+    // 单循环总共 15 场，额外的一个主场在奇偶两季间交替；十场局仍是 5 主 5 客。
+    home: (i + (expanded ? (run.seasonNo || 1) - 1 : 0)) % 2 === 0,
     oppId: t.id,
     oppName: t.name,
     oppAbbr: t.abbr,
     oppColor: t.color,
-    // 第 6、10 场紧挨着上一场：背靠背，开局体力带伤
-    b2b: i === 5 || i === 9,
+    b2b: backToBackGame(run, i + 1),
     result: null, // { us, them, log }
   }));
-  // 赛季中段插入交易窗口（第 5 场之后）
-  const midIdx = 4;
+  const midIdx = tradeWindowAfter(run) - 1;
   games[midIdx].tradeAfter = true;
   run.season = { games, idx: 0, record: { w: 0, l: 0 }, log: [] };
   return games;
 }
 
-/** 联盟排名：15 支传奇队互相之间真的打一遍（圆桌法排赛程），
- *  每场只有一个赢家，胜负总数是自洽的；玩家的 10 场是额外的。
- *  已打的轮次跟着玩家走，排名表才会随赛季推进变化。 */
+/** 十场局保留原来 AI 联赛 + 玩家战绩的口径；十五场局让玩家也参加同一个单循环。 */
 export function simulateStandings(run) {
-  const rounds = Math.max(0, Math.min(10, run.season.idx || 0));
+  const expanded = isExpandedSeason(run);
+  const rounds = Math.max(0, Math.min(regularSeasonLength(run), run.season.idx || 0));
   const teams = seasonTeams(run);
   const strength = Object.fromEntries(teams.map((t) => [t.id, (t.off + t.def) / 2]));
 
   // 活联盟：每轮状态会波动，连胜/连败也会带一点势头
-  const { rec, formOf } = simulateLeague(teams, strength, run.seed, rounds, run.seasonNo || 1);
+  const { rec, formOf } = simulateLeague(teams, strength, run.seed, rounds, run.seasonNo || 1,
+    expanded ? run.season.games || [] : null);
 
   let myRating = 0;
   try { myRating = teamProfile(run).overall; } catch (e) { myRating = 0; }
@@ -372,19 +374,23 @@ export function simulateStandings(run) {
     w: rec[t.id].w, l: rec[t.id].l, rating: strength[t.id], me: false,
     form: formOf[t.id],
   }));
-  const myLast5 = [];
-  let myStreak = 0;
-  for (const g of run.season.games || []) {
-    if (!g.result) continue;
-    const win = !!g.result.win;
-    myLast5.push(win ? 'w' : 'l');
-    if (myLast5.length > 5) myLast5.shift();
-    myStreak = win ? (myStreak > 0 ? myStreak + 1 : 1) : (myStreak < 0 ? myStreak - 1 : -1);
+  let myForm = expanded && formOf.me.last5.length ? formOf.me : null;
+  if (!expanded) {
+    const myLast5 = [];
+    let myStreak = 0;
+    for (const g of run.season.games || []) {
+      if (!g.result) continue;
+      const win = !!g.result.win;
+      myLast5.push(win ? 'w' : 'l');
+      if (myLast5.length > 5) myLast5.shift();
+      myStreak = win ? (myStreak > 0 ? myStreak + 1 : 1) : (myStreak < 0 ? myStreak - 1 : -1);
+    }
+    if (myLast5.length) myForm = formSummary(myLast5, myStreak);
   }
+  const myRecord = expanded ? rec.me : run.season.record;
   rows.push({
     id: 'me', name: `${run.team.city}${run.team.name}`, color: paletteOf(run).primary,
-    w: run.season.record.w, l: run.season.record.l, rating: myRating, me: true,
-    form: myLast5.length ? formSummary(myLast5, myStreak) : null,
+    w: myRecord.w, l: myRecord.l, rating: myRating, me: true, form: myForm,
   });
   rows.sort((a, b) => (b.w - b.l) - (a.w - a.l) || (b.rating || 0) - (a.rating || 0));
   return rows.map((row, i) => ({ ...row, seed: i + 1 }));
@@ -394,8 +400,10 @@ export function simulateStandings(run) {
  *  赛季页和比赛页都走这一份，别各写一套。 */
 export function finalizeRegular(run) {
   const rows = simulateStandings(run);
-  run.season.standings = rows;
   const me = rows.find((r) => r.me);
+  // 实验局只在第15份真实赛果入账后锁定种子；看排名或遇到缺口都不提前晋级。
+  if (isExpandedSeason(run) && me.w + me.l < regularSeasonLength(run)) return rows;
+  run.season.standings = rows;
   run.season.seed = me ? me.seed : 99;
   run.phase = run.season.seed <= 8 ? 'playoffs' : 'result';
   return rows;
@@ -720,6 +728,14 @@ export function clearSave() {
 // 导出文件格式：全部 6 槽打包（空槽 run 为 null 如实记录），带简单校验和防文件损坏。
 export const SAVE_EXPORT_FORMAT = 'ring-road-saves';
 export const SAVE_EXPORT_FORMAT_VERSION = 2;
+const EXPERIMENTAL_EXPORT_VERSION = 3;
+
+function backupHeader(slots) {
+  // 含实验档的整库和单档应急包都用专用版本；正式 0.32.2 的解析器会在写盘之前拒绝。
+  return slots.some(s => isExpandedSeason(s.run))
+    ? { format: SAVE_EXPORT_FORMAT, formatVersion: EXPERIMENTAL_EXPORT_VERSION, seasonFormat: 'expanded15' }
+    : { format: SAVE_EXPORT_FORMAT, formatVersion: SAVE_EXPORT_FORMAT_VERSION };
+}
 
 function saveChecksum(activeId, slots, kits) {
   const text = JSON.stringify({ activeId, slots, kits });
@@ -744,8 +760,7 @@ export function exportSaveData() {
   const activeId = slots.some((s) => s.id === data.activeId && s.run) ? data.activeId : null;
   const kits = [...kitArchive()];
   return {
-    format: SAVE_EXPORT_FORMAT,
-    formatVersion: SAVE_EXPORT_FORMAT_VERSION,
+    ...backupHeader(slots),
     exportedAt: new Date().toISOString(),
     activeId,
     slots,
@@ -761,7 +776,7 @@ export function exportUnsavedRun(run) {
     ? { id, updatedAt: Date.now(), run: JSON.parse(JSON.stringify(run)) }
     : { id: slot, updatedAt: null, run: null });
   const kits = [...kitArchive()];
-  return { format: SAVE_EXPORT_FORMAT, formatVersion: SAVE_EXPORT_FORMAT_VERSION,
+  return { ...backupHeader(slots),
     exportedAt: new Date().toISOString(), activeId: id, slots, kits,
     checksum: saveChecksum(id, slots, kits) };
 }
@@ -792,7 +807,7 @@ export function exportHealthySlots(){
   const r=rescueSnapshot();if(!r||!r.healthy.length)throw Error('没有可确认完好的槽位');
   const by=new Map(r.healthy.map(e=>[e.id,e])), slots=SAVE_SLOT_IDS.map(id=>by.has(id)?{id,updatedAt:by.get(id).updatedAt,run:JSON.parse(JSON.stringify(by.get(id).run))}:{id,updatedAt:null,run:null});
   const activeId=by.has(r.current.activeId)?r.current.activeId:r.healthy[0].id,kits=[...kitArchive()];
-  return {format:SAVE_EXPORT_FORMAT,formatVersion:SAVE_EXPORT_FORMAT_VERSION,exportedAt:new Date().toISOString(),activeId,slots,kits,checksum:saveChecksum(activeId,slots,kits)};
+  return {...backupHeader(slots),exportedAt:new Date().toISOString(),activeId,slots,kits,checksum:saveChecksum(activeId,slots,kits)};
 }
 function prepareRescue(occupied,meta){
   const r=rescueSnapshot();if(!r)return null;
@@ -804,7 +819,7 @@ function prepareRescue(occupied,meta){
   }
   if(!targets.length)return {ok:false,error:'备份没有可以安全恢复的槽。本机完好存档不会被覆盖。'};
   const payload={rescue:true};rescueTickets.set(payload,{r,targets:targets.map(t=>({...t})),occupied});
-  return {ok:true,rescue:true,exportedAt:meta.exportedAt,imported:targets.length,overwritten:0,targets,protected:[...protectedIds],payload};
+  return {ok:true,rescue:true,experimental:!!meta.experimental,exportedAt:meta.exportedAt,imported:targets.length,overwritten:0,targets,protected:[...protectedIds],payload};
 }
 function importRescue(payload){
   const ticket=rescueTickets.get(payload);if(!ticket)return {ok:false,error:'救援确认已过期，请重新选择文件。'};
@@ -847,7 +862,8 @@ export function parseSaveExport(text) {
   if (!data || typeof data !== 'object' || data.format !== SAVE_EXPORT_FORMAT) {
     return { ok: false, error: '这不是《冠军之路》的存档文件，导入已取消，现有存档没有动。' };
   }
-  if (data.formatVersion !== 1 && data.formatVersion !== SAVE_EXPORT_FORMAT_VERSION) {
+  const experimentalBackup = data.formatVersion === EXPERIMENTAL_EXPORT_VERSION && data.seasonFormat === 'expanded15';
+  if (data.formatVersion !== 1 && data.formatVersion !== SAVE_EXPORT_FORMAT_VERSION && !experimentalBackup) {
     return { ok: false, error: '存档文件版本对不上（可能来自更新的游戏版本），导入已取消，现有存档没有动。' };
   }
   if (data.formatVersion === 1 ? data.kits !== undefined : !validKitArchive(data.kits)) {
@@ -880,6 +896,9 @@ export function parseSaveExport(text) {
   }
   slots.sort((a, b) => SAVE_SLOT_IDS.indexOf(a.id) - SAVE_SLOT_IDS.indexOf(b.id));
   const occupied = slots.filter((s) => s.run);
+  if (experimentalBackup !== occupied.some(s => isExpandedSeason(s.run))) {
+    return { ok: false, error: '实验存档和备份版本不一致，现有存档没有动。' };
+  }
   const activeId = occupied.some((s) => s.id === data.activeId) ? data.activeId : (occupied[0]?.id || null);
   if (typeof data.checksum !== 'string' || data.checksum !== saveChecksum(data.activeId ?? null, data.slots.length === SAVE_SLOT_LIMIT
     ? SAVE_SLOT_IDS.map((id) => data.slots.find((s) => s.id === id))
@@ -889,13 +908,13 @@ export function parseSaveExport(text) {
   let current;
   try { current = readSaves({ strict: true }); }
   catch {
-    try{const r=prepareRescue(occupied,{exportedAt:typeof data.exportedAt==='string'?data.exportedAt:''});if(r)return r;}catch{}
+    try{const r=prepareRescue(occupied,{experimental:experimentalBackup,exportedAt:typeof data.exportedAt==='string'?data.exportedAt:''});if(r)return r;}catch{}
     return {ok:false,error:'无法安全确认现有槽位，导入已取消；原件未动。'};
   }
   return {
     ok: true,
     exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : '',
-    imported: occupied.length,
+    experimental: experimentalBackup, imported: occupied.length,
     overwritten: current.slots.length,
     payload: { activeId, expectedStorage: saveFingerprint(current), kits:data.kits || [], slots: occupied.map((s) => ({ id: s.id, updatedAt: s.updatedAt || 0, run: s.run })) },
   };
@@ -1040,6 +1059,7 @@ export function leagueLeaders(run, limit = 10) {
 }
 
 export function pushRecord(rec) {
+  if (!allowsOnlineForFormat(rec)) return true; // 实验季只保留在自己的 history / legacy，不挤占正式档案上限。
   try {
     const raw = localStorage.getItem(RECORD_KEY);
     const list = raw ? JSON.parse(raw) : [];
@@ -1056,7 +1076,7 @@ export function loadRecords() {
   try {
     const raw = localStorage.getItem(RECORD_KEY);
     const list = raw ? JSON.parse(raw) : [];
-    return Array.isArray(list) ? list : [];
+    return Array.isArray(list) ? list.filter(allowsOnlineForFormat) : [];
   } catch (e) {
     return [];
   }

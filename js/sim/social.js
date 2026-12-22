@@ -5,7 +5,8 @@ import { ALL_PLAYERS, personIdOf, playerName } from '../data/player-editions.js'
 import { hashStr } from '../ui/hash.js';
 import { overallOf, salaryOf } from './ratings.js';
 import { personalityOf } from '../data/personalities.js';
-import { tradeLimitReached, entryAgeOf } from './market.js';
+import { tradeLimitReached, regularTradeWindow, entryAgeOf } from './market.js';
+import { isExpandedSeason } from './season-format.js';
 
 export const SOCIAL_BASE_FOLLOWERS = 40000;
 export const SHORT_MODE_FOLLOWERS = 90000; // 单赛季 / 每日 / 每周：起步就接近地区劲旅，短局也吃得到球市效果
@@ -641,7 +642,7 @@ function makeOfferRumor(run, offer, index) {
   };
 }
 
-function makePreviewRumor(run, p, index, tradeOpen) {
+function makePreviewRumor(run, p, index, windowText) {
   const season = seasonOf(run);
   const roll = hashStr(`${run.seed ?? 0}:${season}:rumor-preview-trust:${index}:${p.id}`) % 100;
   const trust = roll < 40 ? '高' : roll < 75 ? '中' : '低';
@@ -653,7 +654,7 @@ function makePreviewRumor(run, p, index, tradeOpen) {
     source,
     trust,
     headline: `${playerName(p)} 的名字出现在流言里`,
-    text: `${source}：${playerName(p)}（${pos}，综合 ${Math.round(overallOf(p.r))}）还没有确定下家；${tradeOpen ? '交易窗口已经打开' : '第 5 场之后交易窗口会打开'}，多队在打听价格。`,
+    text: `${source}：${playerName(p)}（${pos}，综合 ${Math.round(overallOf(p.r))}）还没有确定下家；${windowText}，多队在打听价格。`,
     playerName: p.cn,
     pos,
     asking: `身价约 $${money(salaryOf(p))}M`,
@@ -664,7 +665,9 @@ function makePreviewRumor(run, p, index, tradeOpen) {
 export function getRumors(run, offers = null) {
   const s = ensureSocial(run);
   const season = seasonOf(run);
-  if (Array.isArray(offers) && offers.length) {
+  const regular = regularTradeWindow(run);
+  const marketOpen = regular.open || (run.phase === 'offseason' && !tradeLimitReached(run));
+  if (Array.isArray(offers) && offers.length && (!isExpandedSeason(run) || marketOpen)) {
     return offers.map((o, i) => makeOfferRumor(run, o, i)).filter(Boolean).map((r) => ({
       ...r,
       replied: s.rumorReplies[r.id] || null,
@@ -672,7 +675,16 @@ export function getRumors(run, offers = null) {
   }
   const taken = new Set((run.roster || []).map(personIdOf));
   const retired = new Set(run.retiredIds || []);
-  const tradeOpen = !!run.trades?.offers?.length || (run.season?.idx >= 5 && !tradeLimitReached(run));
+  const expanded = isExpandedSeason(run);
+  const open = expanded ? marketOpen : !!run.trades?.offers?.length
+    || (run.season?.idx >= regular.opensAfter && !tradeLimitReached(run));
+  let windowText = open ? '交易窗口已经打开' : `第 ${regular.opensAfter} 场之后交易窗口会打开`;
+  if (expanded && !open) {
+    if (tradeLimitReached(run)) windowText = '本季交易额度已用完';
+    else if (run.season?.idx >= regular.opensAfter || ['playoffs', 'result', 'legacy'].includes(run.phase)) {
+      windowText = '常规赛交易窗口已关闭';
+    }
+  }
   const cands = ALL_PLAYERS
     .filter((p) => !rookieRightsOf(run, p) && !taken.has(personIdOf(p)) && !retired.has(personIdOf(p)) && !retired.has(p.id)
       && (run.league?.debut?.[personIdOf(p)] ?? 1) <= season
@@ -681,7 +693,7 @@ export function getRumors(run, offers = null) {
     .slice(0, 24)
     .sort((a, b) => hashStr(`${run.seed ?? 0}:${season}:rumor-preview:${a.id}`) - hashStr(`${run.seed ?? 0}:${season}:rumor-preview:${b.id}`));
   return cands.slice(0, 3).map((p, i) => {
-    const rumor = makePreviewRumor(run, p, i, tradeOpen);
+    const rumor = makePreviewRumor(run, p, i, windowText);
     return { ...rumor, replied: s.rumorReplies[rumor.id] || null };
   });
 }

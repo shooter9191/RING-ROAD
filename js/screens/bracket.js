@@ -1,3 +1,4 @@
+import { seasonDigest } from '../ui/season15-desk.js';
 // 季后赛：8 强单败淘汰，三轮。我们打的那一轮是逐场临场指挥，其余系列赛自动出结果。
 import { el, toast, modal, closeModal, rng } from '../ui/dom.js';
 import { appBar } from '../ui/chrome.js';
@@ -364,6 +365,7 @@ function paint(host, app) {
 
   const info = currentSeries(run);
   if (info) wrap.append(actionCard(run, info, host, app));
+  if (b.round === 0) { const deskSummary = seasonDigest(run); if (deskSummary) wrap.append(deskSummary); }
   host.append(wrap);
 }
 

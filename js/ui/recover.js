@@ -1,5 +1,6 @@
 // 本地成绩补传：如果某个王朝在本地还有完整数据（当前存档的 legacy，或者历史记录里带 legacy 的），
 // 但没成功上传过，就把它们找出来重新提交。修签名 bug 之前打出的王朝全靠这个捞回来。
+import { allowsOnlineForFormat, isExpandedSeason } from '../sim/season-format.js';
 import { listSaveSlots, loadRecords, saveState } from '../state.js';
 import { pendingSaveFailure } from '../state.js';
 import { submitScore, submitChallenge } from './online.js';
@@ -15,7 +16,7 @@ export function uploadProgress(row) {
 
 export function uploadRow(run, slotId = run.slotId) {
   return {
-    from: 'save', slotId,
+    from: 'save', slotId, ...(isExpandedSeason(run) ? { seasonFormat: run.seasonFormat } : {}),
     name: run.legacyUploadName || teamLabel(run) || `${run.team?.city || ''}${run.team?.name || ''}`,
     seed: run.seed, createdAt: run.createdAt, saveInstanceId: run.saveInstanceId, onlineKeyId: run.onlineKeyId,
     legacy: run.legacy, bestSeason: run.bestSeason || null, ...uploadProgress(run),
@@ -35,12 +36,12 @@ export function pendingDynasties() {
   try {
     for (const entry of listSaveSlots()) {
       const save = entry.run;
-      if (save?.legacy && isRankedRun(save)) out.push(uploadRow(save, entry.id));
+      if (save?.legacy && isRankedRun(save) && allowsOnlineForFormat(save)) out.push(uploadRow(save, entry.id));
     }
   } catch (e) { /* 忽略 */ }
   try {
     for (const r of loadRecords()) {
-      if (!r.legacy || r.ranked === false || r.mode === 'free' || r.challenge) continue;
+      if (!allowsOnlineForFormat(r) || !r.legacy || r.ranked === false || r.mode === 'free' || r.challenge) continue;
       const row = {
         from: 'record', name: r.legacyUploadName || r.title || '本地王朝', seed: r.seed || 0,
         createdAt: r.createdAt, saveInstanceId: r.saveInstanceId, onlineKeyId: r.onlineKeyId,
@@ -68,6 +69,7 @@ export function dynastyUploadKey(row, seasonNo, name) {
 
 /** 返回两个独立回执；任一必要的提交失败都保留补传入口。 */
 export async function reupload(row) {
+  if (!allowsOnlineForFormat(row)) return { ok: false, msg: '实验王朝不上正式榜' };
   const name = row.name || '';
   const L = row.legacy || {};
   const flags = uploadProgress(row);
@@ -125,7 +127,7 @@ export function markUploaded(p, result, activeRun = null) {
   try {
     const entry = listSaveSlots().find(e => (p.from !== 'save' || e.id === p.slotId) && sameRun(p, e.run));
     const fresh = entry?.run;
-    if (fresh?.legacy) {
+    if (fresh?.legacy && allowsOnlineForFormat(fresh)) {
       const live = activeRun && sameRun(activeRun, fresh) && activeRun.slotId === entry.id
         && activeRun.saveRevision === fresh.saveRevision;
       const target = live ? activeRun : fresh;
@@ -140,7 +142,7 @@ export function markUploaded(p, result, activeRun = null) {
     let changed = false;
     let matchedOldRecord = false;
     for (const r of list) {
-      if (!r.legacy) continue;
+      if (!r.legacy || !allowsOnlineForFormat(r)) continue;
       // 旧记录可能没有身份/ts；只使用提交时的完整记录快照匹配一次，不模糊认领。
       const oldMatch = p.from === 'record' && !matchedOldRecord && p.recordSnapshot === JSON.stringify(r);
       if (sameRun(p, r) || oldMatch) {

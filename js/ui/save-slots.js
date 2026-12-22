@@ -1,4 +1,5 @@
 // 多存档槽：查看、切换、删除；满槽开新局时也在这里选要覆盖的旧档。
+import { isExpandedSeason } from '../sim/season-format.js';
 import { el, modal, closeModal, toast } from './dom.js';
 import {
   listSaveSlots, deleteSaveSlot, SAVE_SLOT_IDS, SAVE_SLOT_LIMIT,
@@ -37,8 +38,8 @@ function updatedText(ts) {
 function slotInfo(entry, index) {
   const run = entry.run;
   const kind = runKind(run);
-  const badge = KIND_LABEL[kind] || '存档';
-  const variant = kind === 'standard' ? '王朝主线'
+  const badge = isExpandedSeason(run) ? '实验档' : KIND_LABEL[kind] || '存档';
+  const variant = isExpandedSeason(run) ? '15 场 · 不上榜' : kind === 'standard' ? '王朝主线'
     : kind === 'daily' || kind === 'weekly' ? String(run.period?.key || '')
       : runLabel(run);
   const rec = run.season?.record;
@@ -110,13 +111,14 @@ export function openSaveSlots(opts = {}) {
     const occupied = data.slots.filter((s) => s.run).length;
     const d = new Date();
     const pad = (n) => String(n).padStart(2, '0');
-    const name = `ring-road-saves-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`;
+    const name = `ring-road-${data.seasonFormat === 'expanded15' ? '15-game-experiment' : 'saves'}-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`;
     download(data,name);
-    toast(`已导出 ${occupied} 个存档和 ${data.kits.length} 条球衣收藏`);
+    toast(data.seasonFormat === 'expanded15' ? '已导出实验备份，仅支持在 15 场实验版中恢复。' : `已导出 ${occupied} 个存档和 ${data.kits.length} 条球衣收藏`);
   };
 
   const askImport = (parsed) => {
-    const when = parsed.exportedAt ? `文件导出于 ${parsed.exportedAt.slice(0, 10)}。` : '';
+    const scope = parsed.experimental ? '这份备份含有 15 场实验存档，只能在实验版使用。' : '';
+    const when = scope + (parsed.exportedAt ? `文件导出于 ${parsed.exportedAt.slice(0, 10)}。` : '');
     modal({
       title: parsed.rescue?'只救援这些槽位？':'导入存档？',
       body: el('p', {

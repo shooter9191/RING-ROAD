@@ -1,5 +1,6 @@
 // 赛制：标准局 / 每日每周 / 挑战（条件链，只能盲选）/ 娱乐局（只能自选）。
 // 每项都只影响「能不能选到谁 / 有多少钱」，不碰比赛引擎的数值。
+import { isExpandedSeason } from '../sim/season-format.js';
 import { overallOf } from '../sim/ratings.js';
 import { hashStr } from '../ui/hash.js';
 import { ensureSocial, SOCIAL_BASE_FOLLOWERS, SHORT_MODE_FOLLOWERS } from '../sim/social.js';
@@ -180,6 +181,7 @@ export function canContinueDynasty(run) {
 
 /** 结果页 / 开局页上显示的玩法名字 */
 export function runLabel(run) {
+  if (isExpandedSeason(run)) return '15 场实验王朝';
   const kind = runKind(run);
   if (kind === 'standard') return '标准局';
   if (kind === 'daily') return '每日挑战';

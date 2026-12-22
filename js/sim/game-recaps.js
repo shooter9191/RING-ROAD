@@ -1,4 +1,5 @@
 // 展示层快照，与手动社媒动态分开计数。只读结算时已有的数据。
+import { isExpandedSeason } from './season-format.js';
 import { buzzerEvidence } from './score-evidence.js';
 import { gameNews } from './news.js';
 import { findTeam } from '../data/teams.js';
@@ -18,13 +19,15 @@ export function gameRecapOf(run, id) {
   return gameRecaps(run).find((item) => item?.id === id) || null;
 }
 
-function playerRows(game, side) {
+function playerRows(game, side, rookieIdentity = false) {
   const roster = game?.rosters?.[side];
   if (!Array.isArray(roster)) return [];
-  return roster.flatMap(({ id, cn }) => {
+  return roster.flatMap(({ id, cn, sourceId, realRookie }) => {
     const box = game.box?.[id];
     if (!box) return [];
     const row = { id, name: cn };
+    // 实验档的真人新秀交手：对手 o0 只是席位；不靠同名猜哪张卡。
+    if (rookieIdentity && realRookie === true && typeof sourceId === 'string' && sourceId) row.sourceId = sourceId;
     for (const key of BOX_FIELDS) {
       if (finite(box[key])) row[key] = box[key];
     }
@@ -95,7 +98,7 @@ export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger
   const existing = gameRecapOf(run, id);
   if (existing) return existing;
   const recent = gameRecaps(run);
-  const players = { us: playerRows(game, 'us'), them: playerRows(game, 'them') };
+  const players = { us: playerRows(game, 'us'), them: playerRows(game, 'them', isExpandedSeason(run)) };
   const quarters = Array.isArray(entry.quarters) && entry.quarters.every((q) => finite(q?.us) && finite(q?.them))
     ? entry.quarters.map(({ us, them }) => ({ us, them })) : [];
   const shot = lastShot(game, entry);
