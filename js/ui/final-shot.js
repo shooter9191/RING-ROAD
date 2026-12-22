@@ -18,11 +18,14 @@ export function stillShotCard(shot) {
   return card;
 }
 
-function openStill(shot) {
+function openStill(shot, signal) {
+  if (signal?.aborted) return true;
   const origin = document.activeElement;
   return new Promise(resolve => {
+    let close;
     const dialog = modal({ title: '最后一球', body: stillShotCard(shot),
       actions: [{ label: '看完了', kind: 'btn-primary' }], onClose: () => {
+        if (close) signal?.removeEventListener('abort', close);
         if (origin?.isConnected) origin.focus?.({ preventScroll: true });
         resolve(true);
       } });
@@ -33,26 +36,29 @@ function openStill(shot) {
     dialog.box?.setAttribute('aria-modal', 'true');
     dialog.box?.querySelector('button')?.focus({ preventScroll: true });
     if (!dialog.box) resolve(true);
+    else { close = dialog.close; signal?.addEventListener('abort', close, { once:true }); }
   });
 }
 
-export async function replayRecordedShot(shot) {
-  if (!hasFinalAttempt(shot)) return;
-  if (prefersStillReplay() || !shot.uniforms?.us || !shot.uniforms?.them) return openStill(shot);
-  const { side, player, defender, uniforms } = shot;
+export async function replayRecordedShot(shot, { signal } = {}) {
+  if (!hasFinalAttempt(shot) || signal?.aborted) return;
+  const { side, player, uniforms } = shot;
+  const actor = shot.defender || (!shot.blocked && shot.stagedDefender);
+  if (prefersStillReplay() || !uniforms?.us || !uniforms?.them || !actor?.id || !actor.cn) return openStill(shot, signal);
+  const stamp = attemptTime(shot) + (shot.defender ? '' : ' · 对位演绎');
   const other = side === 'us' ? 'them' : 'us';
   try {
     return await playClutchShot({
-      player, defender, side, made: shot.kind === 'make', blocked: shot.blocked,
+      player, defender: actor, side, made: shot.kind === 'make', blocked: shot.blocked, signal,
       portrait: playerFace(player, { cls: 'pc-portrait', num: false, lazy: false, uniform: uniforms[side] }),
-      points: shot.points, label: shot.label, periodStamp: attemptTime(shot),
+      points: shot.points, label: shot.label, periodStamp: stamp,
       usAbbr: shot.usAbbr, themAbbr: shot.themAbbr, usScore: shot.score.us, themScore: shot.score.them,
       color: uniforms[side].base, oppColor: uniforms[other].base,
       uniform: uniforms[side], oppUniform: uniforms[other], clock: shot.clock,
     });
   } catch {
     // 动画环境不可用仍展示同一出手的已知事实，不影响结算。
-    return openStill(shot);
+    return openStill(shot, signal);
   }
 }
 

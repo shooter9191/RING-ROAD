@@ -95,10 +95,13 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
   inner.append(actions);
 
   ov.append(inner);
+  // 画布资源不足时，调用方按「没有集锦」继续末球/结算；还没挂遮罩也没锁滚动。
+  let court;
+  try { court = createPixelCourt(courtHost, { highlight: true, tall: window.matchMedia('(max-width: 680px)').matches }); }
+  catch { return null; }
   document.body.append(ov);
   document.body.classList.add('hl-open');
 
-  const court = createPixelCourt(courtHost, { highlight: true, tall: window.matchMedia('(max-width: 680px)').matches });
   court.setPace(3.0);
   const uniforms = matchUniforms(run, paletteOf(run), team, g.home);
   const color = uniforms.us.base;
@@ -135,16 +138,18 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
     if (closed) return;
     stopped = true;
     clearTimers();
-    ov.remove();
-    document.body.classList.remove('hl-open');
     closed = true;
-    if (!finished) {
-      finished = true;
+    const direct = !finished;
+    if (direct) {
       court.cancelPlay();
       court.setPaused(true);
       Sfx.stopAll();
-      if (onClose) onClose();
     }
+    finished = true;
+    court.dispose();
+    ov.remove();
+    document.body.classList.remove('hl-open');
+    if (direct) onClose?.();
   };
 
   const finish = (skipped = false) => {

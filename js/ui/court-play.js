@@ -422,7 +422,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
       } else {
         // 反应跟实际位置走，快攻时先退守篮下。过掩护时盯人挤过，换防延续到出手。
         const onBall = o === ball;
-        const back = pressure ? (onBall ? 22 : 38) : onBall ? 27 : 48;
+        const back = pressure ? (onBall ? FOOTPRINT : 38) : onBall ? 27 : 48;
         const recover = action === 'setup' && !pressure ? 0.63 : 0;
         r.tx = o.x + (o.tx - o.x) * recover + att * back;
         r.ty = o.y + (o.ty - o.y) * recover
@@ -456,7 +456,11 @@ export function createPlay(seq, shot, players, hoop, flank) {
 }
 
 // 在移动方向上提前给邻近球员留半步。只调整目标速度，不直接挪动坐标。
-export function spacing(players, holder = null) {
+const FOOTPRINT = 23; // 脚底椭圆：x 半径和纵深折算与最终接触判定共用。
+const closeContact = (a,b,holder,press) => a.side !== b.side && (a.screening || b.screening ||
+  (press && ((a === holder && b.onBall) || (b === holder && a.onBall))));
+
+export function spacing(players, holder = null, press = false) {
   for (const r of players) { r.avoidX = 0; r.avoidY = 0; }
   for (let i = 0; i < players.length; i++) {
     const a = players[i];
@@ -465,7 +469,7 @@ export function spacing(players, holder = null) {
       const dx = a.x - b.x + (a.vx - b.vx) * 0.15;
       const dy = a.y - b.y + (a.vy - b.vy) * 0.15;
       const gap = Math.hypot(dx, dy * 0.78);
-      const radius = a.side === b.side ? 32 : 26;
+      const radius = a.side === b.side ? 32 : closeContact(a,b,holder,press) ? FOOTPRINT : 26;
       if (gap >= radius) continue;
       const active = r => Math.hypot(r.tx - r.x, r.ty - r.y) > 2 || Math.hypot(r.vx || 0, r.vy || 0) > 3;
       if (!active(a) && !active(b)) continue;
@@ -480,41 +484,62 @@ export function spacing(players, holder = null) {
   }
 }
 
-// 跨队目标也要拉开：防守人和进攻人把同一个点当目标时，避让会把两人
-// 每帧推开又吸回来，画面就是两个人在原地抽搐。持球/出手/掩护的目标保持不动。
-export function spreadTargets(players, holder = null, gap = 28) {
+// tx/ty 是导演的原始战术点。只在临时落点上疏开人群；上帧的让位不成为这帧的战术点。
+export function spreadTargets(players, holder = null, gap = 28, bounds = {}) {
+  const { minX = 0, maxX = 640, minY = 96, maxY = 296, press = false } = bounds;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const fixed = r => r === holder || r.shooting || r.gather || r.contesting || r.screening;
+  for (const r of players) {
+    r.walkX = clamp(r.tx, minX, maxX);
+    r.walkY = clamp(r.ty, minY, maxY);
+  }
+
+  // 靠边时往法线外推可能完全没有空位，改找沿边最近的可达落点。
+  function alongEdge(r, anchor, clearance) {
+    const dx = r.walkX - anchor.walkX, dy = (r.walkY - anchor.walkY) * .8;
+    const h = Math.sqrt(Math.max(0, clearance ** 2 - dx ** 2)) / .8;
+    const w = Math.sqrt(Math.max(0, clearance ** 2 - dy ** 2));
+    let best = Infinity, bestX = r.walkX, bestY = r.walkY;
+    for (const [x,y] of [[r.walkX,anchor.walkY-h], [r.walkX,anchor.walkY+h],
+      [anchor.walkX-w,r.walkY], [anchor.walkX+w,r.walkY]]) {
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
+      const distance = (x-r.walkX)**2 + (y-r.walkY)**2;
+      if (distance < best) { best = distance; bestX = x; bestY = y; }
+    }
+    r._pushX += bestX - r.walkX; r._pushY += bestY - r.walkY;
+  }
+
   for (let pass = 0; pass < 8; pass++) {
     let moved = false;
-    const shiftX = new Map();
-    const shiftY = new Map();
+    for (const r of players) { r._pushX = 0; r._pushY = 0; }
     for (let i = 0; i < players.length; i++) {
       const a = players[i];
       for (let j = i + 1; j < players.length; j++) {
-        const b = players[j];
-        const dx = b.tx - a.tx;
-        const dy = b.ty - a.ty;
-        const d = Math.hypot(dx, dy * 0.8);
-        if (d >= gap) continue;
-        const fa = fixed(a);
-        const fb = fixed(b);
+        const b = players[j], dx = b.walkX - a.walkX, dy = b.walkY - a.walkY;
+        const d = Math.hypot(dx, dy * .8);
+        const clearance = closeContact(a,b,holder,press) ? FOOTPRINT : gap;
+        if (d >= clearance - .01) continue;
+        const fa = fixed(a), fb = fixed(b);
         if (fa && fb) continue;
-        const wa = fa ? 0 : fb ? 1 : 0.5;
-        const ux = d > 0.01 ? dx / d : 0;
-        const uy = d > 0.01 ? dy / d : (String(a.id) < String(b.id) ? 1 : -1);
-        const push = gap - d;
-        shiftX.set(a, (shiftX.get(a) || 0) - ux * push * wa);
-        shiftY.set(a, (shiftY.get(a) || 0) - uy * push * wa);
-        shiftX.set(b, (shiftX.get(b) || 0) + ux * push * (1 - wa));
-        shiftY.set(b, (shiftY.get(b) || 0) + uy * push * (1 - wa));
+        const wa = fa ? 0 : fb ? 1 : .5;
+        const ux = d > .01 ? dx/d : 0;
+        const uy = d > .01 ? dy/d : (String(a.id) < String(b.id) ? 1 : -1) / .8;
+        const push = clearance - d;
+        const ax = clamp(a.walkX-ux*push*wa,minX,maxX), ay = clamp(a.walkY-uy*push*wa,minY,maxY);
+        const bx = clamp(b.walkX+ux*push*(1-wa),minX,maxX), by = clamp(b.walkY+uy*push*(1-wa),minY,maxY);
+        if (Math.abs(ax-a.walkX)+Math.abs(ay-a.walkY)+Math.abs(bx-b.walkX)+Math.abs(by-b.walkY) < .01) {
+          if (fb) alongEdge(a,b,clearance); else alongEdge(b,a,clearance);
+        } else {
+          a._pushX += ax - a.walkX; a._pushY += ay - a.walkY;
+          b._pushX += bx - b.walkX; b._pushY += by - b.walkY;
+        }
         moved = true;
       }
     }
     if (!moved) break;
-    // 同一轮先算完再一起挪，避免处理顺序不同导致左右半场微差。
     for (const r of players) {
-      r.tx += shiftX.get(r) || 0;
-      r.ty += shiftY.get(r) || 0;
+      r.walkX = clamp(r.walkX + r._pushX, minX, maxX);
+      r.walkY = clamp(r.walkY + r._pushY, minY, maxY);
     }
   }
 }
@@ -532,14 +557,14 @@ export function separatePlayers(players, opts = {}) {
         const b = players[j];
         const dx = a.x - b.x, dy = a.y - b.y;
         const d = Math.hypot(dx, dy * 0.8);
-        if (d >= 23) continue;
+        if (d >= FOOTPRINT) continue;
         const pa = protectedSet.has(a), pb = protectedSet.has(b);
         if (pa && pb) continue;
         const fa = fixed(a), fb = fixed(b);
         // 受保护者不动，另一方让开；普通固定姿势（投篮/掩护/封盖）之间保留旧版互相让位，避免卡在一起。
         const weight = pa ? 0 : pb ? 1 : (fa === fb ? 0.5 : fa ? 0 : 1);
-        const x = d ? dx * (23 - d) / d : 23;
-        const y = d ? dy * (23 - d) / d : 0;
+        const x = d ? dx * (FOOTPRINT - d) / d : FOOTPRINT;
+        const y = d ? dy * (FOOTPRINT - d) / d : 0;
         a.x += x * weight;
         b.x -= x * (1 - weight);
         a.y = Math.max(96, Math.min(296, a.y + y * weight));

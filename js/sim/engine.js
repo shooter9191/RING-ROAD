@@ -844,6 +844,7 @@ function simPossessionCore(game, side, r, replay) {
         ...(defSig ? { sig: defSig.name, sigDefender: contest.player.id } : {}),
         text: `${shooter.cn} 投失，${rebounder.cn} 摘下前场篮板` };
       last = noteTrap(last);
+      replay.boardAttempt = last; // 续投若变成罚球，这才是最后一次运动战出手。
       if (attemptNo === 1 && (trap || pairShot || defSig)) replay.firstBoard = pairShot ? { ...last, pair: pairShot } : last;
       continue;
     }
@@ -854,6 +855,7 @@ function simPossessionCore(game, side, r, replay) {
         text: signatureOf(saver).line };
       last = noteTrap(last);
       replay.save = pairShot ? { ...last, pair: pairShot } : last; // 下一投会覆盖 last，转播仍需保留这次救球。
+      replay.boardAttempt = last;
       continue;
     }
     const rebounder = weightedPick(r, def, def.map((p) => p.r.reb * profileOf(p).reb));
@@ -1042,14 +1044,23 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
     // 文字播报会筛掉普通投失，终场镜头必须在筛选之前单独记下；
     // 不限定最后两分钟，保证每场都能回放最后一球。
     if (ev.kind === 'orb') {
+      game.replayBoardAttempt = null;
       game.lastAttempt = {
         kind: 'miss', side: ev.side, by: ev.shotBy, attempt: ev.attempt || 2,
+        onCourt: ev.onCourt, sigDefender: ev.sigDefender,
         text: ev.text, q: game.q, clock: Math.max(0, game.clock), score: { ...game.score },
       };
     } else if (ev.kind === 'make' || ev.kind === 'miss') {
+      game.replayBoardAttempt = null;
       // 只回放运动战出手，比分停在这一投之后，排除加罚和后续罚球。
       const score = { ...game.score, [side]: beforeShot + (ev.pts || 0) };
       game.lastAttempt = { ...ev, q: game.q, clock: Math.max(0, game.clock), score };
+    } else if (ev.kind === 'ft' && replay.boardAttempt) {
+      const board = replay.boardAttempt;
+      // 只修回放/战报，沿用原有的绝杀判奖与比赛记账。后续无运动战出手的回合不能清掉它。
+      game.replayBoardAttempt = { kind: 'miss', side, by: board.shotBy, attempt: board.attempt,
+        sigDefender: board.sigDefender, onCourt: ev.onCourt, q: game.q, clock: Math.max(0, game.clock),
+        score: { ...game.score, [side]: beforeShot } };
     }
     // 临场画面要看每个回合，不只是文字播报里留下的进球和失误。
     // 救球先于二次出手；连续前板也要保留最后一次投失。
