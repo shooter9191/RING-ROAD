@@ -2689,3 +2689,8 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
 .signing-ticket dd { margin:0; color:var(--rb-ink); font-variant-numeric:tabular-nums; }
 .pledge-book[data-theme="paper"] .pledge-stamp { color:var(--rb-vermilion); }
 .signing-book :focus-visible, .pledge-book[data-theme="paper"] :focus-visible { outline:2px solid var(--rb-vermilion); outline-offset:2px; }
+
+/* 终场纸面证据；减少动态时不启动球场，仅呈现与战报一致的末球。 */
+.last-shot-still[data-theme="paper"]{padding:12px 14px;border-inline-start:3px solid var(--p-red);background:var(--p-paper-card);color:var(--p-ink);line-height:1.45;overflow-wrap:anywhere}
+.last-shot-still[data-theme="paper"] p{margin:0;color:var(--p-ink2);font-size:.86rem}
+.last-shot-still[data-theme="paper"] strong{display:block;margin:.3em 0;font:800 1.12rem/1.4 var(--rb-serif)}

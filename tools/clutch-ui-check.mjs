@@ -42,6 +42,10 @@ class Element {
   click() { if (!this.disabled) this.onclick(); }
   isConnected = true;
 }
+// 终场现在会立即落盘；每条独立的临场用例给一份可真实读写的存储。
+const storage = new Map();
+globalThis.localStorage = { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,String(v)),
+  removeItem: k => storage.delete(k), key: i => [...storage.keys()][i] ?? null, get length() { return storage.size; } };
 const body = new Element('body');
 const $ = sel => body.querySelector(sel);
 globalThis.document = { body, documentElement: body, createElement: tag => new Element(tag),
@@ -65,6 +69,7 @@ async function until(done, message) {
 }
 
 function start() {
+  storage.clear();
   frames.length = 0;
   const state = newRun({ seed: 42 });
   state.roster = structuredClone(POOL.slice(0, 8));

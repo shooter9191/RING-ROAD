@@ -144,7 +144,12 @@ async function batchCases(p,ctx,url,candidate) {
 async function pauseCase(p,candidate){
   await fixture(p);await p.evaluate(()=>APP.go('game',{gameIndex:0}));
   await p.waitForFunction(()=>window.__COURT__?.state?.lastFrame!=null&&rrTest.frames>=3);
-  await p.getByRole('button',{name:'快',exact:true}).click();
+  const fast=p.getByRole('button',{name:'快',exact:true});
+  if(!await fast.isVisible()){
+    const more=p.getByRole('button',{name:'更多',exact:true});
+    await more.click();assert.equal(await more.getAttribute('aria-expanded'),'true');
+  }
+  await fast.click();
   await p.waitForFunction(()=>{const s=__COURT__.state;return __GAME__.posCount>0&&!!(s.director||s.transition||s.shot||s.pass||s.loose||s.queue.length)});
   await p.getByRole('button',{name:'暂停',exact:true}).click();await p.waitForTimeout(100);
   function snapshot(){const t=rrTest,g=__GAME__;return {counts:[t.frames,t.polls,t.watchers,t.oneShots],game:[g.q,g.clock,g.posCount,g.score.us,g.score.them,__COURT__.state.lastFrame]}}

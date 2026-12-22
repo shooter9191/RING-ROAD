@@ -586,7 +586,7 @@ function boot() {
   const showErr = (msg) => {
     let box = document.getElementById('jsErr');
     if (!box) {
-      box = el('pre#jsErr');
+      box = el('pre', { id: 'jsErr', role: 'alert' });
       box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;margin:0;padding:12px;max-height:40vh;overflow:auto;background:rgba(120,20,10,.95);color:#fff;font:12px/1.5 monospace;white-space:pre-wrap';
       document.body.append(box);
     }
