@@ -160,7 +160,7 @@ function mainColumn(run, profile, host, app) {
   col.append(s2);
 
   // 训练
-  const s3 = el('section.lu-sec');
+  const s3 = el('section.lu-sec.lu-training', { 'aria-label': '训练营' });
   const used = Object.values(run.training).reduce((a, b) => a + b, 0);
   const left = Math.max(0, 6 - used);
   s3.append(sectionTitle('训练营', `还剩 ${left} 点。进攻/防守每点约 +1.1 分，体能影响节奏与末节。`));
@@ -181,12 +181,24 @@ function mainColumn(run, profile, host, app) {
     const dots = el('div.dots');
     for (let i = 0; i < 3; i++) dots.append(el('i' + (i < v ? '.on' : '')));
     row.append(dots);
-    const minus = el('button.tbtn', { text: '−' });
+    const minus = el('button.tbtn', { text: '−', 'aria-label': '减少' + r.label + '训练', 'data-training': r.k + '-minus' });
     minus.disabled = v <= 0;
-    minus.onclick = () => { run.training[r.k] = v - 1; saveState(run); paint(host, app); };
-    const plus = el('button.tbtn', { text: '+' });
+    const plus = el('button.tbtn', { text: '+', 'aria-label': '增加' + r.label + '训练', 'data-training': r.k + '-plus' });
     plus.disabled = v >= 3 || left <= 0;
-    plus.onclick = () => { run.training[r.k] = v + 1; saveState(run); paint(host, app); };
+    const change = (delta) => {
+      const wasFocused = document.activeElement === (delta > 0 ? plus : minus);
+      run.training[r.k] = v + delta;
+      saveState(run);
+      paint(host, app);
+      if (wasFocused) {
+        const prefer = delta > 0 ? 'plus' : 'minus';
+        const target = host.querySelector('[data-training="' + r.k + '-' + prefer + '"]:not(:disabled)')
+          || host.querySelector('[data-training^="' + r.k + '-"]:not(:disabled)');
+        target?.focus({ preventScroll: true });
+      }
+    };
+    minus.onclick = () => change(-1);
+    plus.onclick = () => change(1);
     row.append(minus, plus);
     train.append(row);
   }
@@ -342,7 +354,15 @@ function bottomBar(run, profile, host, app) {
         title: '训练点还没分配完',
         body: `训练营还有 ${leftPoints} 点没分配。进攻、防守、体能、默契每点都能让球队强一点，不分配就开打，球队会弱一些。`,
         actions: [
-          { label: '去分配', kind: 'btn-primary' },
+          { label: '去分配', kind: 'btn-primary', onClick: () => requestAnimationFrame(() => {
+            // 弹窗关闭后再定位。实测顶栏会折行，因此按它的实际高度给训练题头留位。
+            const training = host.querySelector('.lu-training');
+            if (!training || !host.classList.contains('is-active')) return;
+            const barHeight = host.querySelector('.appbar')?.getBoundingClientRect().height || 0;
+            training.style.scrollMarginTop = (barHeight + 8) + 'px';
+            training.scrollIntoView({ block: 'start', behavior: 'instant' });
+            training.querySelector('[data-training$="-plus"]:not(:disabled)')?.focus({ preventScroll: true });
+          }) },
           { label: '就这样开始', kind: 'btn-outline', onClick: startSeason },
         ],
       });

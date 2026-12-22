@@ -17,6 +17,7 @@ import {
 } from '../state.js';
 
 let selected = -1;
+let stopHandGuide;
 
 const isFree = (run) => run.mode === 'free';
 const amount = (value) => `$${money(value)}M`;
@@ -39,6 +40,8 @@ export function render(host, app) {
 }
 
 function paint(host, app) {
+  stopHandGuide?.();
+  stopHandGuide = null;
   const run = app.state;
   const free = isFree(run);
   const idx = run.draft.idx || 0;
@@ -197,6 +200,28 @@ function handColumn(run, host, app) {
   });
   if (!run.draft.hand.length) hand.append(el('p.hand-empty', { text: '这个位置没有可签的球员了。' }));
   compareOffers(run, hand);
+  // 只给确实可横滑的盲牌带提示；人数来自本签实际候选，不透露球员信息。
+  if (!free) {
+    const guide = el('p.hand-scroll-guide', { hidden: true, role: 'status' });
+    const total = hand.querySelectorAll('[data-idx]').length;
+    const sync = () => {
+      const limit = hand.scrollWidth - hand.clientWidth;
+      guide.hidden = total < 2 || !hand.clientWidth || limit < 2;
+      if (guide.hidden) return;
+      const text = '共 ' + total + ' 张 · ' + (hand.scrollLeft >= limit - 2 ? '已到最后一张，可往回滑' : '左右滑动看候选');
+      if (guide.textContent !== text) guide.textContent = text;
+    };
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : null;
+    if (resize) resize.observe(hand); else window.addEventListener('resize', sync);
+    hand.addEventListener('scroll', sync, { passive: true });
+    const frame = requestAnimationFrame(sync);
+    stopHandGuide = () => {
+      cancelAnimationFrame(frame); resize?.disconnect();
+      if (!resize) window.removeEventListener('resize', sync);
+      hand.removeEventListener('scroll', sync);
+    };
+    main.append(guide);
+  }
   main.append(hand);
 
   const foot = el('div.hand-foot');
