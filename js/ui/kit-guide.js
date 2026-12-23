@@ -1,3 +1,4 @@
+import { kitIcon, sideSwitch } from './kit-controls.js';
 import { el, toast } from './dom.js';
 import { fittingView, kitPreview } from './kit-preview.js';
 import { CHAMPION_TEAMS } from '../data/champions.js';
@@ -65,7 +66,7 @@ function sample(kit, title, sub, back) {
 
 // 赛前和试衣间共用只读图册。预览只绘制所选一季，不改动正在编辑的球衣。
 export function guideButton(match = null) {
-  const button = el('button.kg-open', { type:'button', text:match ? '本场球衣' : '历届球衣', 'aria-haspopup':'dialog' });
+  const button = el('button.kg-open', { type:'button', 'aria-haspopup':'dialog' }, [match ? '本场球衣' : '查看历届球衣', kitIcon('next')]);
   button.onclick = () => openGuide(match);
   return button;
 }
@@ -190,15 +191,14 @@ function openGuide(match, initialYear, code = '') {
   const close = el('button.kr-close', { text:'×', 'aria-label':'关闭球衣对照' });
   close.onclick = () => dialog.close();
   let back = false;
-  const flip = el('button.kg-open', { type:'button', text:'看背面' });
-  flip.onclick = () => {
-    back = !back;
-    flip.textContent = back ? '看正面' : '看背面';
+  const sides = sideSwitch(value => {
+    back = value;
+    sides.sync(back);
     const zoom = [...kits.children].findIndex(tile => tile.getAttribute('aria-pressed') === 'true');
     render();
     if (zoom >= 0) kits.children[zoom].click();
-  };
-  const head = el('div.kr-head', {}, [el('h2', { text:'球衣对照' }),flip,close]);
+  });
+  const head = el('div.kr-head', {}, [el('h2', { text:'球衣对照' }),sides.group,close]);
   const content = el('div.kg-content');
   const filter = teamFilter();
   filter.value = code;

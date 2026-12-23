@@ -1,3 +1,4 @@
+import { kitIcon } from './kit-controls.js';
 import { el, toast } from './dom.js';
 import { saveState } from '../state.js';
 import { paletteOf } from '../data/chain-rewards.js';
@@ -19,7 +20,7 @@ const slots = ['homeKit','awayKit','reserveKit'];
 const venues = ['主场','客场','备用'];
 
 export function kitButton(run, onSave, view = {}) {
-  const button = el('button.kit-open', { text: '定制球衣', type: 'button', 'aria-haspopup': 'dialog' });
+  const button = el('button.kit-open', { type: 'button', 'aria-haspopup': 'dialog' }, [kitIcon('edit'), '定制球衣']);
   button.onclick = () => openEditor(run, onSave, false, view);
   return button;
 }

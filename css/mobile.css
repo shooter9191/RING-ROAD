@@ -133,9 +133,8 @@
 
   /* 只扩建队及其球衣试穿弹窗的触区，不改球衣图案或其他页面。 */
   #screen-team .ts-sec :is(.chip, .palette), #screen-team .kit-open,
-  #screen-team .ts-stage .kr-fit button,
+  #screen-team .ts-preview .kr-fit button,
   body[data-screen="team"] .kit-room :is(button, select) { min-width: 44px; min-height: 44px; }
-  #screen-team .ts-stage .ts-jersey { inset: 0 0 58px; height: calc(100% - 68px); }
 }
 
 @media (max-width: 760px) {

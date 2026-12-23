@@ -36,7 +36,8 @@ export function render(host, app) {
   preview.append(stage);
   const view = {};
   const fitting = fittingView(jerseyWrap, view);
-  stage.append(jerseyWrap, fitting.bar);
+  stage.append(jerseyWrap);
+  preview.append(fitting.bar);
 
   const info = el('div.ts-info');
   const badge = el('div.ts-badge');

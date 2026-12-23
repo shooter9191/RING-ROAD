@@ -1,3 +1,4 @@
+import { kitIcon, sideSwitch } from './kit-controls.js';
 // 建队试穿用的原创静态插画。球衣和短裤的纹样与赛场共用，缩略图只画服装。
 import { kitPainter } from './court-pixel.js';
 import { el } from './dom.js';
@@ -30,6 +31,7 @@ export function fittingView(host, view, roster = []) {
     button.prepend(kitPreview(u, true, view.model));
   }
   const bar = el('div.kr-fit', { role:'group', 'aria-label':'试穿预览' });
+  const bodies = el('div.kr-bodies', { role:'group', 'aria-label':'试穿体型' });
   const buttons = Object.entries(models).map(([id, model]) => {
     const button = el('button', { type:'button', text:model.name, 'aria-label':model.name + '试穿' });
     button.onclick = () => {
@@ -39,14 +41,14 @@ export function fittingView(host, view, roster = []) {
       draw();
       for (const [target, kit] of samples) sample(target, kit);
     };
-    bar.append(button);
+    bodies.append(button);
     return [id, button];
   });
-  const zoom = el('button.kr-zoom', { type:'button' });
+  const zoomLabel = el('span', {text:'看细节'});
+  const zoom = el('button.kr-zoom', { type:'button' }, [kitIcon('zoom'), zoomLabel]);
   zoom.onclick = () => { view.detail = !(view.detail || view.back); view.back = false; draw(); };
-  const flip = el('button', { type:'button' });
-  flip.onclick = () => { view.back = !view.back; view.detail = true; draw(); };
-  bar.append(zoom,flip);
+  const sides = sideSwitch(back => { view.back = back; view.detail = true; draw(); });
+  bar.append(bodies, el('div.kr-views', {}, [sides.group,zoom]));
   const player = el('select.kr-player', { 'aria-label':'试穿球员' });
   for (const p of roster) player.append(el('option',{ text:'#'+p.num+' '+p.cn, value:p.id }));
   player.onchange = draw;
@@ -55,9 +57,8 @@ export function fittingView(host, view, roster = []) {
     const p = roster[player.selectedIndex];
     host.replaceChildren(kitPreview(uniform,false,model,detail,p?.num,800,view.back && jerseyName(p)));
     for (const [id, button] of buttons) button.setAttribute('aria-pressed', String(id === model));
-    zoom.textContent = detail || view.back ? '看全身' : '看细节';
-    flip.textContent = view.back ? '正面' : '背面';
-    flip.setAttribute('aria-pressed',String(!!view.back));
+    zoomLabel.textContent = detail || view.back ? '看全身' : '看细节';
+    sides.sync(view.back);
   }
   return { bar, player, sample, update(u) { uniform = u; draw(); } };
 }
