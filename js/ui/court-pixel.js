@@ -3113,7 +3113,7 @@ export function createPixelCourt(host, opts = {}) {
   function shoot(o) {
     if (state.queue.length >= 5) state.queue.shift();
     // 犯规事件只记罚球得分。先演被犯规的运动战动作，再按原结果罚球。
-    if (o?.ft && o.sig) {
+    if (o?.ft && (o.sig || o.foulerId)) {
       state.queue.push({ ...o, ft: false, pts: 2, made: false, foul: true });
       o = { ...o, sig: null };
     }
@@ -3626,7 +3626,7 @@ export function createPixelCourt(host, opts = {}) {
       const dd = Math.hypot(rec.x - o.spot[0], rec.y - o.spot[1]);
       if (dd < bd) { bd = dd; best = rec; }
     }
-    if (o.blocker) best = state.players.get(`${defSide}:${o.blocker}`) || best;
+    if (o.blocker || o.foulerId) best = state.players.get(`${defSide}:${o.blocker || o.foulerId}`) || best;
     else if (o.motion === 'cp3_mismatch') {
       const big = state[defSide].find(p => p.pos === 'C' || p.pos === 'PF');
       if (big) best = state.players.get(`${defSide}:${big.id}`);
@@ -3725,7 +3725,8 @@ export function createPixelCourt(host, opts = {}) {
     const guard = o.sigDefender && state.players.get((o.side === 'us' ? 'them:' : 'us:') + o.sigDefender);
     // 协防招牌和技术统计里的封盖人可能是两个人，保留实际封盖人。
     const help = guard && o.blocked && o.blocker && o.blocker !== guard.id ? guard : null;
-    const def = (help ? null : guard) || (o.def && state.players.get(o.def));
+    const foulGuard = !o.ft && o.foulerId && state.players.get((o.side === 'us' ? 'them:' : 'us:') + o.foulerId);
+    const def = foulGuard || (help ? null : guard) || (o.def && state.players.get(o.def));
     // 出手时就向预计落点卡位，正在封盖的人必须先落地。
     if (o.rebounder && !o.blocked) {
       const board = state.players.get((o.side === 'us' ? 'them:' : 'us:') + o.rebounder);
@@ -3735,7 +3736,7 @@ export function createPixelCourt(host, opts = {}) {
         board.burst = true;
       }
     }
-    if (def && (o.blocked || o.sigDefender || o.finishMotion || Math.hypot(def.x - shooter.x, def.y - shooter.y) < 54)) {
+    if (def && (foulGuard || o.blocked || o.sigDefender || o.finishMotion || Math.hypot(def.x - shooter.x, def.y - shooter.y) < 54)) {
       def.contesting = true;
       def.guardKey = guard === def && o.motion;
       def.contestReach = !def.guardKey && a && def.action.blockReach;

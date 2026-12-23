@@ -1,6 +1,6 @@
 import { inExperimentSpace, spaceName } from '../save-space.js';
 // 多存档槽：查看、切换、删除；满槽开新局时也在这里选要覆盖的旧档。
-import { isExpandedSeason } from '../sim/season-format.js';
+import { isRescueScenario, isExpandedSeason } from '../sim/season-format.js';
 import { el, modal, closeModal, toast } from './dom.js';
 import {
   listSaveSlots, deleteSaveSlot, SAVE_SLOT_IDS, SAVE_SLOT_LIMIT,
@@ -40,7 +40,7 @@ function slotInfo(entry, index) {
   const run = entry.run;
   const kind = runKind(run);
   const badge = isExpandedSeason(run) ? '实验档' : KIND_LABEL[kind] || '存档';
-  const variant = isExpandedSeason(run) ? '15 场 · 不上榜' : kind === 'standard' ? '王朝主线'
+  const variant = isExpandedSeason(run) ? (isRescueScenario(run) ? '救火经理 · 不上榜' : '15 场 · 不上榜') : kind === 'standard' ? '王朝主线'
     : kind === 'daily' || kind === 'weekly' ? String(run.period?.key || '')
       : runLabel(run);
   const rec = run.season?.record;

@@ -626,7 +626,15 @@ function boot() {
     const button=title.querySelector('[data-act="mode-expanded15"]');
     button.querySelector('b').textContent='新开 15 场实验王朝';
     button.classList.add('mode-entry-primary');
-    button.after(el('button.mode-entry',{type:'button','data-act':'return-standard',text:'返回正式王朝'}));
+    const rescue=el('button.mode-entry',{type:'button'});
+    rescue.append(el('b',{text:'救火经理挑战'}),el('span.mode-entry-note',{text:'接手 2 胜 5 负的球队 · 本机固定开局'}));
+    rescue.onclick=async()=>{
+      rescue.disabled=true;
+      try {const {openRescueScenario}=await import('./ui/rescue-scenario.js');openRescueScenario(App);}
+      catch {toast('救火经理的接手档案暂时未载入，请刷新后重试','bad');}
+      finally {rescue.disabled=false;}
+    };
+    button.after(rescue,el('button.mode-entry',{type:'button','data-act':'return-standard',text:'返回正式王朝'}));
     title.querySelector('#saveSlotsBtn span').textContent='实验存档';
     title.querySelector('.cover-resume b').textContent='继续上次实验';
   } else {

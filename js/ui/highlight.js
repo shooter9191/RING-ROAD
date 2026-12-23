@@ -185,7 +185,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
       made: e.kind === 'make' || (e.kind === 'ft' && e.pts > 0),
       pts: e.pts || e.attempt || (e.kind === 'ft' ? 1 : 2),
       blocked: !!e.blocked || /盖掉/.test(e.text || ''),
-      sig: e.sig, sigDefender: e.sigDefender, passerId: e.passerId,
+      sig: e.sig, sigDefender: e.sigDefender, foulerId:e.foulerId, passerId: e.passerId,
       blocker: e.blocker, offensiveBoard: e.offensiveBoard,
       ft: e.kind === 'ft',
     };

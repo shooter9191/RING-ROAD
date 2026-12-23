@@ -8,6 +8,12 @@ export function showExhibitionResult(c, won) {
   const g = c.game;
   const margin = g.score.us - g.score.them;
   const body = el('div');
+  if (c.dynastyDuel) {
+    body.append(el('p',{text:`本季阵容 ${g.score.us} - ${g.score.them} 第 ${c.exhibition.seasonNo} 季阵容`}),
+      el('p',{text:'本机表演赛结束。赛程、伤病、球员统计和排行榜都没有变化。'}));
+    return modal({title:'跨代对抗 · 终场',body,dismissible:false,
+      actions:[{label:'回到赛季',kind:'btn-primary',onClick:()=>c.app.go('season')}]});
+  }
   body.append(
     el('p', { text: `${won ? '你打赢了' : '你输给了'}「${c.exhibition.name || '挑战王朝'}」的最强赛季阵容。` }),
     el('p', { text: `比分 ${g.score.us} - ${g.score.them}（${margin >= 0 ? '+' : ''}${margin}）` }),

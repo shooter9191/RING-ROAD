@@ -1,9 +1,8 @@
 // 首攻发起时从真实的十个人确定夹击者、被放空的队友和出手归属。
 // 弱侧站位与出球概率是战术设计值，并非历史包夹追踪数据。不会增加一次出手。
 import { baseThreeTendency } from './shot-tendency.js';
-import { POS_ORDER } from './ratings.js';
+import { floorCoverage } from './foul-trouble.js';
 
-const order = (a, b) => POS_ORDER.indexOf(a.pos) - POS_ORDER.indexOf(b.pos);
 export function trapCore(game, side, offense) {
   // 明确主防对位（或明确主攻指令）优先；换下后包夹在场最强进攻点。
   const designated = side === 'them' ? game.matchup?.oppId : game.clutch?.shooterId || game.focus;
@@ -17,11 +16,9 @@ export function readTrap(game, side, off, def, first, rng) {
   // 电脑的隐藏计划已由 opponentTacticsFor 翻译为当节防守；它主动换防后不要把旧计划再强行套回。
   const lockCore = other === 'us' && game.plan?.id === 'lock-star';
   if ((game.tactics[other].def !== 'double' && !lockCore) || off.length < 2 || def.length < 2 || trapCore(game, side, off)?.id !== first.id) return null;
-  const offense = [...off].sort(order), defense = [...def].sort(order);
+  const { offense, defense } = floorCoverage(game,side,off,def);
   // 与球场按位置对位一致；点名主防则和原防守人交换任务，协防不能来自核心自己的防守人。
   const slot = offense.indexOf(first);
-  const assigned = side === 'them' && game.matchup?.oppId === first.id ? defense.findIndex(p => p.id === game.matchup.usId) : -1;
-  if (assigned >= 0) [defense[slot], defense[assigned]] = [defense[assigned], defense[slot]];
   const mates = offense.map((p, i) => ({ p, guard: defense[i] })).filter(m => m.p !== first && m.guard);
   if (!mates.length || !defense[slot]) return null;
   // 一人在弱侧拉开，另一人准备空切。谁的防守人离开，球就只能分给那个真实队友。

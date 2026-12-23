@@ -1,9 +1,10 @@
+import { duelControl } from '../ui/dynasty-duel.js';
 import { hasSeasonDesk, stageRail, scheduleGroups, arrangeNext, midseasonPaper, seasonDigest } from '../ui/season15-desk.js';
 import { tradeWindowAfter } from '../sim/season-format.js';
 import { season15Story } from '../sim/season15-story.js';
 import { opponentProvenance } from '../ui/opponent-provenance.js';
 // 常规赛：10 场，赛程 + 排名 + 下一场对手 + 赛前侦察。点进去才是临场指挥。
-import { el, toast, modal } from '../ui/dom.js';
+import { el, toast, modal, closeModal } from '../ui/dom.js';
 import { appBar, sectionTitle, money } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
 import { teamProfile, overallOf, posLabel, isResting } from '../sim/ratings.js';
@@ -11,6 +12,7 @@ import { expandedSettlementBlocked, simulateStandings, saveState, buildSchedule,
 import { leagueHeadlines } from '../sim/league-life.js';
 import { makeOpponent, winner, createGame, simulateFull } from '../sim/engine.js';
 import { settleGame } from '../sim/settle-game.js';
+import { regularBreakOf } from '../sim/regular-break.js';
 import { regularGameSeed } from '../sim/regular-game-seed.js';
 import { betweenFixtures } from '../ui/between-fixtures.js';
 import { goalProgress } from '../sim/season-goals.js';
@@ -30,7 +32,7 @@ import { playerName } from '../data/player-editions.js';
 import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
 import { STORY_GAMES, seasonStory, resolveStory } from '../sim/season-stories.js';
-import { isExpandedSeason as expandedBatch } from '../sim/season-format.js';
+import { isRescueScenario, isExpandedSeason as expandedBatch } from '../sim/season-format.js';
 import { playerFace } from '../ui/photo.js';
 import { latestGameNews, gameNews } from '../sim/news.js';
 import { tradesLeft, tradeLimitReached, regularTradeWindow } from '../sim/market.js';
@@ -41,8 +43,36 @@ export function render(host, app) {
   if (!run) { app.go('title'); return; }
   if (run.phase === 'lineup' || run.phase === 'draft') { app.go(run.phase); return; }
   if (!run.season.games.length && !(expandedBatch(run) && run.season.idx > 0)) buildSchedule(run);
+  if (run.regularBreak) { renderBreakReturn(host, app); return; }
   paint(host, app);
   if (!hasSeasonDesk(run)) maybeNewsFlash(run);
+}
+
+// 比赛中途不能改写阵容、赛前部署或用快模覆盖同一场；先续战，或显式放弃停点。
+function renderBreakReturn(host, app) {
+  const run = app.state, cp = regularBreakOf(run);
+  const card = el('section.next-game', { 'aria-label':'未完的常规赛' });
+  const back = () => app.go('title');
+  const actions = el('div.ng-actions');
+  if (cp) {
+    card.append(el('h2', { text:`第 ${cp.game.q} 节结束 · ${cp.game.score.us} – ${cp.game.score.them}` }),
+      el('p.ng-note', { text:`对手：${cp.game.oppName}。比分、体能、换人和节间布置已保存。本场还没计入战绩。` }));
+    actions.append(el('button.btn.btn-primary.btn-xl', { text:'回到节间布置', onclick:()=>app.go('game', { gameIndex:run.season.idx }) }));
+  } else {
+    card.append(el('h2', { text:'这份节间记录不能用于当前场次' }),
+      el('p.ng-note', { text:'未按损坏或过期的记录补算比分。可回标题备份，或仅放弃节间记录。' }));
+  }
+  const discard = () => modal({ title:'放弃这场的节间记录？', body:'本场要从头重打。之前已完成的比赛和王朝存档不会受影响。',
+    trapFocus:true, actions:[{ label:'保留记录' }, { label:'放弃节间记录', keepOpen:true, onClick:() => {
+      closeModal();
+      delete run.regularBreak;
+      const rerender = () => { if (app.state === run && app.screen === 'season') app.go('season'); };
+      if (saveState(run, {activate:false})) rerender(); else afterDurableSave(run, rerender);
+    }}] });
+  actions.append(el('button.btn.btn-outline', { text:'放弃并重打', onclick:discard }));
+  card.append(actions);
+  host.replaceChildren(appBar(run,{step:'常规赛 · 未完场次',onExit:back,exit:{confirm:'回标题',body:'比赛仍保存在最近的节间。'}}),
+    el('div.season', {}, [card]));
 }
 
 function paint(host, app) {
@@ -69,7 +99,7 @@ function paint(host, app) {
       ? `常规赛 · 第 ${run.seasonNo || 1} / ${DYNASTY_MAX_SEASONS} 季`
       : `${kind === 'casual' ? '娱乐局' : '挑战'} · 单赛季（${runLabel(run)}）`;
   host.append(appBar(run, {
-    step,
+    step: isRescueScenario(run) ? '救火经理 · ' + step : step,
     right: [
       { href: `${run.season.record.w} 胜 ${run.season.record.l} 负` },
       { label: '阵容', onClick: () => app.go('lineup') },
@@ -93,6 +123,9 @@ function paint(host, app) {
   const idx = run.season.idx;
   const next = run.season.games[idx];
 
+  if (isRescueScenario(run) && run.seasonNo === 2 && idx === 7) {
+    left.append(el('p.s15-rescue-handover',{text:'你从第 8 场接手。查看半程报告和医务室，再决定是调整轮换还是交易。'}));
+  }
   if (expanded && next) left.append(stageRail(run));
   let formStrip;
 
@@ -133,6 +166,8 @@ function paint(host, app) {
   const notes = (run.storyLog || []).filter((r) => r.seasonNo === (run.seasonNo || 1) && r.change?.text);
   if (notes.length) left.append(storyNotes(notes));
   left.append(scheduleList(run, idx));
+  const duel = duelControl(run, app);
+  if (duel) left.append(duel);
   if (expanded && lastNews) left.append(newsCard(run, lastNews));
   wrap.append(left);
 
@@ -590,6 +625,7 @@ function tradeBanner(run, app) {
 }
 
 function quickSim(run, team, game) {
+  if (run.regularBreak) return { g:null, text:'先回到已保存的节间' };
   if (regularRosterMissing(run)) return { g: null, text: '先去自由市场补齐 8 人' };
   const idx = run.season.idx;
   if (game.result || game !== run.season.games[idx]) return { g: null, text: '请按赛程顺序进行比赛' };
@@ -627,6 +663,7 @@ function* batchSteps(run, start) {
   if (pendingSaveFailure(run)) return { ...result, stop: 'save', pending: 1 };
   if (!season || run.phase !== 'season' || !isRankedRun(run)) return result;
   if (!start || season.games[season.idx] !== start || start.result) return { ...result, stop: 'stale' };
+  if (run.regularBreak) return { ...result, stop:'checkpoint' };
   if (regularRosterMissing(run)) return { ...result, stop: 'roster' };
   if (!goalProgress(season)) return { ...result, stop: 'goal' };
   if (batchNeedsDecision(run)) return { ...result, stop: 'story' };

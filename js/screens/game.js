@@ -1,13 +1,15 @@
 // 比赛界面：分节推进 + 节间决策 + 最后三分钟的临场选择。
+import { pastSeasonEntry, separateOpponentIds } from '../sim/dynasty-duel.js';
 import { hashStr } from '../ui/hash.js';
 import { simulateBroadcastSegment } from '../sim/broadcast-segment.js';
 import { el, toast, modal } from '../ui/dom.js';
 import { appBar } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
 import { teamProfile, posLabel } from '../sim/ratings.js';
-import { saveState, afterDurableSave, oppSeed } from '../state.js';
+import { saveState, afterDurableSave, pendingSaveFailure, oppSeed } from '../state.js';
 import { activePool, refreshLineup, prepareGameLineup } from '../dynasty.js';
 import { settleGame } from '../sim/settle-game.js';
+import { makeRegularBreak, regularBreakOf, resumeRegularBreak } from '../sim/regular-break.js';
 import { regularGameSeed } from '../sim/regular-game-seed.js';
 import { challengePlayer, hasChallengeOrder } from '../sim/challenge-lineups.js';
 import { gameMilestones } from '../sim/game-milestones.js';
@@ -29,6 +31,10 @@ import { configurePair, pairStyle, pairStyleLabel } from '../sim/pair-play.js';
 import { coreRotationPanel } from '../ui/core-rotation.js';
 import { setCorePlan } from '../sim/core-rotation.js';
 import { trapCore } from '../sim/trap-read.js';
+import { glassPanel } from '../ui/glass-plan.js';
+import { glassSummary, glassSummaryText } from '../sim/glass-plan.js';
+import { canEnterFloor } from '../sim/foul-trouble.js';
+import { foulChoice } from '../ui/foul-trouble.js';
 import {
   createGame, simulate as simulateEngine, nextQuarter, substitute, autoSubs, timeout as callTimeout,
   setTactic, clockText, boxRows, winner, OFF_TACTICS, DEF_TACTICS, onCourtOf, makeOpponent,
@@ -103,6 +109,10 @@ export function render(host, app, payload = {}) {
   if (!run) { app.go('title'); return; }
 
   // 挑战王朝：拿别人的最强阵容打一场表演赛
+  if (payload.dynastyDuel) {
+    const past = pastSeasonEntry(run);
+    return past ? startExhibition(host, app, run, past, true) : app.go('season');
+  }
   if (payload.exhibition) return startExhibition(host, app, run, payload.exhibition);
   if (!payload.playoff && regularRosterMissing(run)) { app.go('season'); return; }
 
@@ -124,9 +134,11 @@ export function render(host, app, payload = {}) {
   }
 
   // 伤病倒计时 + 伤员自动换下（没人替只能带伤上）——必须先跑，纸面要按换完的阵容算
-  const injuryInfo = payload.playoff ? null : prepareGameLineup(run);
+  const restored = payload.playoff ? null : resumeRegularBreak(run);
+  if (!payload.playoff && run.regularBreak && !restored) { app.go('season'); return; }
+  const injuryInfo = payload.playoff || restored ? null : prepareGameLineup(run);
   const profile = teamProfile(run);
-  const opp = payload.playoff
+  const opp = restored ? null : payload.playoff
     ? playoffOpponent(run, team)
     : makeOpponent(team, activePool(run, team.id), oppSeed(run, gIdx));
   const plan = payload.playoff
@@ -136,9 +148,9 @@ export function render(host, app, payload = {}) {
   const fatigue = payload.playoff ? 0 : (sched.b2b ? 0.12 : 0);
   // 季后赛由轮次、场次和对手派生；常规赛沿用同一场的侦察与快模序列。
   const gameSeed = payload.playoff ? playoffGameSeed(run, poInfo) : regularGameSeed(run, gIdx);
-  const game = createGame({ run, profile, opponent: opp, home, seed: gameSeed, plan, fatigue });
+  const game = restored?.game || createGame({ run, profile, opponent: opp, home, seed: gameSeed, plan, fatigue });
   if (ctx) leaveGame(); // 包括暂停在等待信号的旧比赛
-  ctx = { host, app, run, profile, sched, gIdx, team, game, busy: false, done: false, logs: [], poInfo, speed: 1 };
+  ctx = { host, app, run, profile, sched, gIdx, team, game, busy: false, done: false, logs: [], poInfo, speed: 1, breakChoices: restored?.choices };
   window.__GAME__ = game;
 
   host.innerHTML = '';
@@ -148,13 +160,16 @@ export function render(host, app, payload = {}) {
     exit: { title: '离开这场比赛？', cancel: '继续观看', confirm: '离开比赛',
       get body() {
         return ctx?.bill?.saved ? '本场比分与战报已保存，离开不会重打。'
-          : '终场前退出，这场要重打。若在等待时打到终场，成绩会自动保存。';
+          : !payload.playoff && regularBreakOf(run) && !pendingSaveFailure(run)
+          ? `离开后从第 ${run.regularBreak.game.q} 节结束时继续。本节未打完的部分不保存。`
+          : '终场前退出，这场要重打。' + (payload.playoff ? '' : '每节结束后可从节间继续。') + '若在等待时打到终场，成绩会自动保存。';
       },
     },
     onExit: () => app.go(run.phase === 'result' ? 'result' : run.phase === 'playoffs' ? 'bracket' : 'season'),
   }));
   paintShell(ctx);
   startAmbience();
+  if (restored) { showBreak(ctx); return; } // 留在节间布置，不自动开球/托管
   const injurySubs = [...(injuryInfo?.subs || []), ...(game.injurySubs || [])];
   if (injurySubs.length) toast(`${injurySubs.map((s) => `${s.out} 伤停，${s.in} 顶上`).join('；')}`, '');
   if (onCourtOf(game, 'us').some(p => p.resting)) toast('可出场球员不足五人，部分伤员只能应急上场', 'bad');
@@ -170,28 +185,29 @@ export function render(host, app, payload = {}) {
 }
 
 /* 表演赛：挑战王朝 */
-function startExhibition(host, app, run, entry) {
+function startExhibition(host, app, run, entry, dynastyDuel = false) {
   const lineup = entry.myLineup || null;
   // 展示、读战术会整理旧社媒字段；这些临时改动也不要落进真实王朝。无需复制整份战报。
-  const isolated = { ...run, social: structuredClone(run.social || {}), lineup: structuredClone(run.lineup) };
+  const isolated = dynastyDuel ? structuredClone(run) : { ...run, social: structuredClone(run.social || {}), lineup: structuredClone(run.lineup) };
   const base = lineup?.players?.length >= 5 ? tempRunFromLineup(isolated, lineup) : isolated;
   if (!(base.roster || []).length) { app.go('challenge'); return; }
   const profile = teamProfile(base);
   const opp = teamFromSnapshot(entry);
+  if (dynastyDuel) { separateOpponentIds(opp, base.roster); opp.abbr = 'S' + entry.seasonNo; }
   const seed = (run.seed ^ hashStr(entry.id || entry.name || 'x')) >>> 0;
   const game = createGame({ run: base, profile, opponent: opp, home: true, seed });
   if (ctx) leaveGame();
   ctx = {
     host, app, run: base, profile, sched: { home: true, exhibition: true },
     gIdx: -1, team: opp, game, busy: false, done: false, logs: [], poInfo: null,
-    exhibition: entry, lineName: lineup ? lineup.name : '当前阵容', speed: 1,
+    exhibition: entry, dynastyDuel, lineName: lineup ? lineup.name : '当前阵容', speed: 1,
   };
   host.innerHTML = '';
   host.append(appBar(base, {
     step: `表演赛 · 挑战 ${opp.name}`,
     right: [{ label: '战术板', onClick: () => tacticalBoard() }],
     exit: { title: '离开这场挑战？', body: '表演赛不会写入赛季战绩，退出没有损失。', cancel: '继续比赛', confirm: '退出表演赛' },
-    onExit: () => app.go('challenge'),
+    onExit: () => app.go(dynastyDuel ? 'season' : 'challenge'),
   }));
   paintShell(ctx);
   startAmbience();
@@ -539,7 +555,7 @@ function updateLineups(c) {
       const pill = el('div.bench-pill' + (st.stamina < 0.6 ? '.is-tired' : ''));
       pill.append(el('span', { text: posLabel(p) }));
       pill.append(el('b', { text: p.cn }));
-      pill.append(el('em', { text: `${Math.round(st.stamina * 100)}%` }));
+      pill.append(el('em', { text: g.box[p.id]?.pf >= 6 ? '六犯离场' : `${Math.round(st.stamina * 100)}%` }));
       bench.append(pill);
     }
     bench.append(el('span.cp-spacer'));
@@ -613,6 +629,10 @@ function playCourtEvents(c, evs, quick = false) {
   if (!c.court) return false;
   const cue = [...evs].reverse().find((e) => e && e.by && ['make', 'miss', 'ft', 'to'].includes(e.kind));
   if (!cue) return false;
+  if (cue.foulerId && cue.onCourt) {
+    const five = side => cue.onCourt[side].map(id => c.game.rosters[side].find(p=>p.id===id)).filter(Boolean);
+    c.court.update({us:five('us'),them:five('them')});
+  }
   const endPeriod = quick || cue.clock === 0;
   const linked = !quick && c.animUsed % 2 === 1;
   if (c.cut) {
@@ -621,13 +641,13 @@ function playCourtEvents(c, evs, quick = false) {
   }
   if (cue.kind === 'ft' && !cue.sig) {
     c.court.shoot({
-      side: cue.side, by: cue.by, ft: true, endPeriod, linked,
+      side: cue.side, by: cue.by, ft: true, foulerId: cue.foulerId, endPeriod, linked,
       made: (cue.pts || 0) > 0, pts: Math.max(1, cue.pts || 1),
     });
   } else {
     const shot = cue.kind === 'to' ? null : {
       side: cue.side, by: cue.by, made: cue.kind === 'make' || (cue.kind === 'ft' && cue.pts > 0),
-      ft: cue.kind === 'ft',
+      ft: cue.kind === 'ft', foulerId: cue.foulerId,
       rebounder: cue.rebounder, offensiveBoard: cue.offensiveBoard, endPeriod, linked,
       pts: cue.pts || cue.attempt || 2,
       blocked: !!cue.blocked || /盖掉/.test(cue.text || ''),
@@ -1046,9 +1066,16 @@ async function playBlock(c, { first = false } = {}) {
   updateBoard(c);
   updateLineups(c);
 
+  if (g.stage === 'foul') return foulChoice(g, substitute, () => {
+    if (!alive(c)) return;
+    updateLineups(c);
+    if (g.stage === 'clutch') return showClutch(c);
+    if (c.wantTimeout) return showTimeout(c);
+    return playBlock(c);
+  });
   if (c.wantTimeout && g.stage !== 'clutch' && g.stage !== 'final' && g.clock > 0) return showTimeout(c);
   // 托管：节间和关键三分钟自己过，不打扰玩家
-  if (c.auto) {
+  if (c.auto && !pendingSaveFailure(c.run)) {
     if (g.stage === 'break') {
       autoCoachBreak(c);
       nextQuarter(g);
@@ -1136,6 +1163,14 @@ function showBreak(c, { timeout = false } = {}) {
   }));
 
   const offPick = tacticPicker(c, 'off');
+  const troubleNote = el('p.focus-note');
+  const refreshTrouble = () => {
+    const near = onCourtOf(g,'us').filter(p => g.box[p.id].pf >= 4);
+    troubleNote.hidden=!near.length;
+    troubleNote.textContent=near.length?'场上犯规提醒：'+near.map(p=>p.cn+' '+g.box[p.id].pf+' 犯').join('、')+'。可点「调整轮换」。':'';
+  };
+  refreshTrouble();scroll.append(troubleNote);
+  card.addEventListener('break-rotation-change',refreshTrouble);
   const defPick = tacticPicker(c, 'def');
   scroll.append(offPick, defPick);
   const extra = el('details.break-extra');
@@ -1225,7 +1260,8 @@ function showBreak(c, { timeout = false } = {}) {
   }
 
   // 这一节主打谁：只倾斜球权，不加命中——喂给手热的人是赚，喂错是亏
-  let picked = timeout ? g.focus || null : null;
+  const previous = !timeout ? c.breakChoices || {} : {};
+  let picked = timeout ? g.focus || null : previous.focus || null;
   const focus = el('div.focus-row');
   const focusNote = el('p.focus-note');
   const paintFocus = () => {
@@ -1262,14 +1298,18 @@ function showBreak(c, { timeout = false } = {}) {
   paintFocus();
   extra.append(focus);
   extra.append(focusNote);
-  const pair = pairPicker(g, timeout);
+  const pair = pairPicker(g, timeout, previous.pair);
   extra.append(pair.box);
+  const glass = glassPanel(g);
+  extra.append(glass.box);
 
   const actions = el('div.pc-actions');
   const to = el('button.btn.btn-outline', { html: `叫暂停 <span class="sub">剩 ${g.timeouts.us}</span>` });
-  to.disabled = g.timeouts.us <= 0;
+  let usedTimeout = !!previous.usedTimeout;
+  to.disabled = usedTimeout || g.timeouts.us <= 0;
   to.onclick = () => {
     if (callTimeout(g, 'us')) {
+      usedTimeout = true;
       Sfx.whistle();
       updateBoard(c);
       updateLineups(c);
@@ -1285,6 +1325,7 @@ function showBreak(c, { timeout = false } = {}) {
     text: timeout ? '继续比赛' : g.q >= 4 ? '打完最后十二分钟' : `开始第 ${g.q + 1} 节`,
   });
   next.onclick = () => {
+    if (pendingSaveFailure(c.run)) return;
     if (!timeout) {
       nextQuarter(g);
       announceOppChange(c);
@@ -1308,17 +1349,34 @@ function showBreak(c, { timeout = false } = {}) {
   };
   // 抽屉「调整轮换」和主控栏「换人」走同一个入口；确实换过人才重建名单。
   card.addEventListener('break-rotation-change', () => {
-    paintMatchup(); paintFocus(); pair.refresh(); changed();
+    paintMatchup(); paintFocus(); pair.refresh(); glass.refresh(); changed();
   });
   card.addEventListener('click',changed);card.addEventListener('change',changed);
+  if (!timeout && !c.poInfo && !c.exhibition) {
+    const saveChoices = () => {
+      if (!card.isConnected || !alive(c) || g.stage !== 'break') return;
+      c.breakChoices = { focus:picked, pair:pair.read(), usedTimeout };
+      saveBreak(c);
+    };
+    const exit = el('button.btn.btn-outline.btn-sm', { text:'存下节间并离开', onclick:() => {
+      saveChoices();
+      if (regularBreakOf(c.run) && !pendingSaveFailure(c.run)) c.app.go('season');
+    } });
+    const note = el('p.pc-foot', { text:'节末比分和布置随本局存档。下节若中途退出，会回到最近一次节间。' });
+    scroll.append(note, exit);
+    card.addEventListener('click',saveChoices);
+    card.addEventListener('change',saveChoices);
+    card.addEventListener('break-rotation-change',saveChoices);
+    card.addEventListener('break-decision-change',saveChoices);
+  }
 }
 
-function pairPicker(g, duringQuarter) {
+function pairPicker(g, duringQuarter, draft) {
   const current = duringQuarter && g.pairCall?.quarter === g.q ? g.pairCall : null;
-  let handlerId = current?.handlerId || '';
-  let partnerId = current?.partnerId || '';
+  let handlerId = current?.handlerId || draft?.handlerId || '';
+  let partnerId = current?.partnerId || draft?.partnerId || '';
   const box = el('details.break-pair');
-  box.open = !!current;
+  box.open = !!(current || handlerId || partnerId);
   box.append(el('summary.focus-label', { text: '双人挡拆（选填）' }));
   const fields = el('div.pair-fields');
   const note = el('p.focus-note', { 'aria-live': 'polite' });
@@ -1358,7 +1416,7 @@ function pairPicker(g, duringQuarter) {
 
   reset.onclick = () => { handlerId = partnerId = ''; refresh(); fields.querySelector('select')?.focus(); };
   refresh();
-  return { box, refresh, apply() {
+  return { box, refresh, read:() => ({ handlerId, partnerId }), apply() {
     if (current && current.handlerId === handlerId && current.partnerId === partnerId) return;
     if (current || (handlerId && partnerId)) configurePair(g, handlerId, partnerId);
   } };
@@ -1568,7 +1626,7 @@ function runClutch(c, plan, shooterId) {
 /* ---------------------------------------------------------------- 换人 */
 
 function subUnavailable(game, player, quick) {
-  return player.resting ? '休养' : quick && player.injured ? '带伤' : '';
+  return player.resting ? '休养' : quick && player.injured ? '带伤' : !canEnterFloor(game, 'us', player) ? '六犯离场' : '';
 }
 
 function openSubs(c, onClose = null, tiredId = null) {
@@ -1582,10 +1640,11 @@ function openSubs(c, onClose = null, tiredId = null) {
     ? `为 ${outgoing.cn} 选择一名健康替补；取消不会改变阵容。`
     : '先点场上一个人，再点板凳上的替补。换完不用关窗口，可以接着换。' });
   box.append(hint);
+  const checkpointChanged = () => document.querySelector('#gamePanel .break-card')?.dispatchEvent(new Event('break-rotation-change'));
   if (!quick) {
     const starters = g.rosters.us.filter(p => g.rotationStarters.includes(p.id));
     box.append(coreRotationPanel({ starters, bench: g.rosters.us.filter(p => !g.rotationStarters.includes(p.id)),
-      plan: g.coreRotation?.plan, live: () => g.coreRotation, change: plan => setCorePlan(g, plan) }));
+      plan: g.coreRotation?.plan, live: () => g.coreRotation, change: plan => { setCorePlan(g, plan); checkpointChanged(); } }));
   }
   const grid = el(quick ? 'div.subs-quick' : 'div.subs-grid');
   box.append(grid);
@@ -1625,6 +1684,7 @@ function openSubs(c, onClose = null, tiredId = null) {
         if (!outId) { toast('先点一个场上球员', 'bad'); return; }
         if (!substitute(g, 'us', outId, p.id)) { toast('这位球员不能上场', 'bad'); return; }
         updateLineups(c);
+        checkpointChanged();
         toast(`${p.cn} 上场`, 'good');
         if (quick) { dlg.close(); return; }
         outId = null;
@@ -1650,6 +1710,7 @@ function openSubs(c, onClose = null, tiredId = null) {
     }
     updateLineups(c);
     renderLists();
+    if (n) checkpointChanged();
     toast(n ? `换下 ${n} 人` : '还没人累到需要换', n ? 'good' : '');
   };
 
@@ -1679,8 +1740,22 @@ function pickMvp(g) {
 
 // 所有临场推进（含跳节、后台分段和压哨加时判断）在同步返回事件前先提交终场。
 // 游戏对象只属于当前转播；已经离开的旧比赛、表演赛和非终场绝不写王朝。
+function saveBreak(c) {
+  if (c.poInfo || c.exhibition || c.app.state !== c.run || pendingSaveFailure(c.run)) return false;
+  const cp = makeRegularBreak(c.run, c.game, c.breakChoices);
+  if (!cp) return false;
+  // 展开说明或点已选项目不触发写盘。
+  if (JSON.stringify(cp) === JSON.stringify(c.run.regularBreak)) return true;
+  c.run.regularBreak = cp;
+  return saveState(c.run, { activate:false });
+}
+
 function simulate(game, options) {
-  const events = simulateEngine(game, options);
+  const events = simulateEngine(game, { ...options, stopAtFoul: ctx?.game === game && !ctx.auto && !ctx.skip && !ctx.skipped });
+  if (game.stage === 'break' && ctx?.game === game) {
+    ctx.breakChoices = { focus:null, pair:{ handlerId:'', partnerId:'' }, usedTimeout:false };
+    saveBreak(ctx); // 引擎结束整个球权后同一任务保存，不等动画、滚动或下一次点击。
+  }
   if (game.stage === 'final' && ctx?.game === game) bookFinal(ctx);
   return events;
 }
@@ -1694,6 +1769,7 @@ function bookFinal(c) {
   // 先挂账单，再尝试落盘。配额不足或旧标签冲突时，保护页重试的是同一份结果，不再掷伤病。
   c.bill = { summary, screen, saved: !summary };
   if (!summary) return;
+  if (!poInfo) delete run.regularBreak; // 与终场战绩同一笔持久化
   if (saveState(run, { activate: false })) { c.bill.saved = true; return; }
   afterDurableSave(run, () => {
     c.bill.saved = true;
@@ -1787,11 +1863,13 @@ async function showFinal(c) {
       const head2 = el('div.bs-row.bs-head');
       for (const t of ['球员', '分', '板', '助', '犯规', '投篮']) head2.append(el('span', { text: t }));
       box.append(head2);
-      for (const { p, b } of boxRows(g, side)) {
+      const played = boxRows(g, side);
+      const rows = c.dynastyDuel ? [...played, ...g.rosters[side].filter(p => !g.box[p.id]?.sec).map(p => ({p, b:g.box[p.id]}))] : played;
+      for (const { p, b } of rows) {
         const row = el('div.bs-row');
         const name = el('span.bs-name', { title: p.cn });
         name.append(playerFace(p, { cls: 'bs-chip', num: false, uniform:c.court.state.uniforms[side] }),
-          el('b', { text: p.cn }));
+          el('b', { text: p.cn + (!b.sec ? '（未登场）' : '') }));
         row.append(name);
         row.append(el('span', { text: String(b.pts) }));
         row.append(el('span', { text: String(b.orb + b.drb) }));
@@ -1803,7 +1881,7 @@ async function showFinal(c) {
       tabs.querySelectorAll('button').forEach((x) => x.classList.toggle('is-on', x.dataset.side === side));
     };
     for (const [side, label] of [['us', '我们'], ['them', '对手']]) {
-      const t = el('button.bs-tab', { text: label });
+      const t = el('button.bs-tab', { text: c.dynastyDuel ? (side === 'us' ? '本季阵容' : '第 ' + c.exhibition.seasonNo + ' 季') : label });
       t.dataset.side = side;
       t.onclick = () => paintBox(side);
       tabs.append(t);
@@ -1822,6 +1900,8 @@ async function showFinal(c) {
     }
     body.append(splits);
   }
+  const glassResult = glassSummary(g);
+  if (glassResult) body.append(el('p.pc-sub.final-glass', {text:glassSummaryText(glassResult)}));
   const totals = recapTeamTotals(g);
   if (totals?.us && totals?.them) {
     // 两队对比不是球员明细；独立表格按内容分列，而非给“球队”预留姓名和头像的空间。
