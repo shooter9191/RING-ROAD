@@ -1,3 +1,4 @@
+import {hasLeagueDesk,openingPreview} from '../ui/league-news-data.js';
 import {subsidyBuffText} from '../sim/trade-subsidy.js';
 import {renderTradeCorrection} from '../ui/official-roster-correction.js';
 import {officialTradeRosterIssue} from '../sim/official-trade.js';
@@ -163,6 +164,17 @@ function paint(host, app) {
       if (goal && !requiredGoal) left.append(goal);
       if (formStrip) left.append(formStrip);
     } else left.append(match);
+    if(idx===0 && hasLeagueDesk(run)) {
+      const first=run.seasonNo===1, closed=run.league.officialSummers?.[run.seasonNo];
+      if(first || Number.isInteger(closed?.endSequence)){
+        const lead=first ? openingPreview(run)?.top[0] : null;
+        const link=el('section.next-game',{'aria-label':'联盟画报'});
+        link.append(el('p.ng-note',{text:lead?'开季实力榜头名：'+lead.name+'。'+lead.star.cn+'领衔，球队实力 '+Number(lead.strength.toFixed(2))+'。':'联盟画报已出刊：这个夏天，哪些球队换了人？'}),
+          el('button.btn.btn-outline',{text:first?'看联盟实力前瞻':'看上个夏窗的联盟变动',
+            onclick:()=>app.go('social',{tab:'league-news',onBack:()=>app.go('season'),backLabel:'‹ 回到下一场'})}));
+        left.append(link);
+      }
+    }
     const socialHint = seasonSocialHint(run, app);
     if (socialHint) left.append(socialHint);
   } else {
