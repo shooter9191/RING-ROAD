@@ -1,6 +1,6 @@
 // 挑战链（四关）的非数值奖励：链环收藏、称号、球队皮肤、篮球皮肤、挑战码、铁链四连。
 // 这里只写「收藏与外观」——没有任何 bonus / buff / cap / 概率 字段，也不改比赛与经营数值。
-import { inExperimentSpace } from '../save-space.js';
+import { inOfflineSpace } from '../save-space.js';
 import { allowsOnlineForFormat } from '../sim/season-format.js';
 import { overallOf } from '../sim/ratings.js';
 import { loadNick } from '../ui/player.js';
@@ -622,7 +622,7 @@ function rewardIdList(chain) {
  */
 export function recordChainResult(run, champion = false, now = new Date()) {
   const id = run?.challenge?.id;
-  if (inExperimentSpace() || !isChainStage(id) || run.mode === 'free' || run.period || !allowsOnlineForFormat(run)) return null;
+  if (inOfflineSpace() || !isChainStage(id) || run.mode === 'free' || run.period || !allowsOnlineForFormat(run)) return null;
   let chain, readable = true;
   try { chain = chainArchive() || emptyChain(); }
   catch { chain = emptyChain(); readable = false; }

@@ -1,10 +1,10 @@
-import { inExperimentSpace, spaceURL } from './save-space.js';
+import { inExperimentSpace, inRescueSpace, inOfflineSpace, spaceURL } from './save-space.js';
 // 入口：界面切换、全局状态、标题页。
 import { readingRouter } from './ui/reading-router.js';
 import { $, $$, el, toast, modal, closeModal } from './ui/dom.js';
 import { refreshCover, editManager, confirmNewRun, requireNick } from './ui/cover.js';
 import { ALL_PLAYERS } from './data/player-editions.js';
-import { newRun, loadState, saveState, clearSave, reserveSaveSlot, activateSaveSlot, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, expandedSettlementBlocked, CAP, ROSTER_SIZE, listSaveSlots, loadRecords } from './state.js';
+import { migrateOldRescueSlots, newRun, loadState, saveState, clearSave, reserveSaveSlot, activateSaveSlot, dealHand, pickCard, autoLineup, buildSchedule, finalizeRegular, expandedSettlementBlocked, CAP, ROSTER_SIZE, listSaveSlots, loadRecords } from './state.js';
 import { CHALLENGES, CHALLENGE_BY_ID, applyChallenge, dailyChallenge, weeklyChallenge, loadCleared, isUnlocked } from './data/challenges.js';
 import { runOffseason, endDynasty, seedContracts, DYNASTY_MAX_SEASONS } from './dynasty.js';
 import { ensureDraftClasses } from './sim/draft-classes.js';
@@ -96,6 +96,7 @@ export const App = {
   screen: 'title',
   go(name, payload) {
     if (deferSaveNavigation(() => this.go(name, payload))) return;
+    if (inRescueSpace() && ['challenge','chain'].includes(name)) name='title';
     if (['result', 'bracket', 'offseason'].includes(name) && expandedSettlementBlocked(this.state)) name = 'season';
     const target = document.getElementById('screen-' + name);
     if (!target) { toast('这个界面还在施工：' + name, 'bad'); return; }
@@ -126,7 +127,7 @@ export const App = {
   },
   /** 陈列柜：用挑战码开一关（同一关、同一选秀种子）；不带码就是普通开这一关。 */
   startChainStage(stageId, opts = {}) {
-    if (inExperimentSpace()) return false;
+    if (inOfflineSpace()) return false;
     if (!isChainStage(stageId) || !CHALLENGE_BY_ID[stageId]) { toast('没有这一关', 'bad'); return false; }
     if (opts.code) {
       const parsed = parseChainCode(opts.code);
@@ -139,7 +140,7 @@ export const App = {
   },
   /** 铁链四连：四关全通后，从陈列柜开打或继续下一关。 */
   startChainGauntlet() {
-    if (inExperimentSpace()) return false;
+    if (inOfflineSpace()) return false;
     const chain = loadChain();
     if (!isChainComplete(chain)) { toast('先把四关都通了，再开铁链', 'bad'); return false; }
     confirmNewRun((o = {}) => {
@@ -152,6 +153,7 @@ export const App = {
 };
 
 function startRun(mode = 'blind', challengeId = 'standard', opts = {}) {
+  if (inRescueSpace()) return false;
   if (inExperimentSpace() && (mode !== 'blind' || challengeId !== 'standard')) return false;
   if (!inExperimentSpace() && opts.seasonFormat === 'expanded15') return false;
   const ch = challengeId === 'daily'
@@ -250,6 +252,10 @@ function modeModal(kind, changedPeriod = false) {
       list.append(card);
     }
     body.append(list);
+    const special=el('div.mode-section-head',{},[el('b',{text:'独立挑战'}),el('span',{text:'本机存档 · 不计入挑战链或榜单'})]);
+    const rescueEntry=el('button.casual-card',{type:'button','data-act':'rescue-entry'});
+    rescueEntry.append(el('span.casual-main',{},[el('b',{text:'救火经理挑战'}),el('span.casual-rule',{text:'2 胜 5 负接手球队 · 独立存档'})]));
+    body.append(special,rescueEntry);
   } else if (kind === 'period') {
     title = '每日 / 每周挑战';
     const today = dailyChallenge();
@@ -522,7 +528,7 @@ function resumeRun(slotId = null, expectedRevision) {
     App.go(target && SCREENS[target] ? target : (s.roster.length ? 'season' : 'draft'));
   }, {
     actionLabel: '保存并继续',
-    note: inExperimentSpace() ? '补一个本机显示的经理名，继续实验存档。这一局不进正式榜。' : '旧存档还没有经理名。补一个再继续：球队名前缀和排行榜都会用这个名字。',
+    note: inOfflineSpace() ? '补一个本机显示的经理名，继续本机存档。这一局不进正式榜。' : '旧存档还没有经理名。补一个再继续：球队名前缀和排行榜都会用这个名字。',
   });
 }
 
@@ -539,8 +545,15 @@ function wireTitle() {
     if (menu.open && (!menu.contains(e.target) || (btn && btn.dataset.act !== 'sound'))) menu.open = false;
     if (!btn) return;
     const act = btn.dataset.act;
+    if (act==='rescue-entry' && !inOfflineSpace()) { location.assign(spaceURL('rescue')); return; }
+    if (act==='rescue-start' && inRescueSpace()) {
+      btn.disabled=true;
+      import('./ui/rescue-scenario.js').then(m=>m.openRescueScenario(App)).catch(()=>toast('接手档案暂时未载入，请刷新重试','bad')).finally(()=>{btn.disabled=false;});
+      return;
+    }
+    if (inRescueSpace() && ['mode-expanded15','challenge'].includes(act)) return;
     if (act === 'return-standard') { location.assign(spaceURL(false)); return; }
-    if (inExperimentSpace() && ['mode-standard','mode-challenge','mode-period','mode-casual','mode-run','daily','weekly','rank','daily-board','weekly-board','resume-daily','chain-room'].includes(act)) return;
+    if (inOfflineSpace() && ['mode-standard','mode-challenge','mode-period','mode-casual','mode-run','daily','weekly','rank','daily-board','weekly-board','resume-daily','chain-room'].includes(act)) return;
     if (act === 'mode-standard') {
       Sfx.unlock();
       Sfx.tick();
@@ -617,26 +630,28 @@ function wireTitle() {
 
 function boot() {
   installSaveRecovery(App);
-  if (inExperimentSpace()) {
+  if (inOfflineSpace()) {
+    const isRescue=inRescueSpace();
+    const migration=migrateOldRescueSlots();
     const title = $('#screen-title');
-    for (const act of ['mode-standard','mode-challenge','mode-period','mode-casual','rank','chain-room','records','onboard']) {
+    for (const act of ['mode-standard',isRescue?'mode-expanded15':'mode-challenge','mode-period','mode-casual','rank','chain-room','records','onboard']) {
       title.querySelector('[data-act="'+act+'"]')?.remove();
     }
-    title.querySelector('.cover-lead').textContent = '15 场实验王朝 · 独立六个存档位。继续或新开，只在本机保存，不上正式榜。';
-    const button=title.querySelector('[data-act="mode-expanded15"]');
-    button.querySelector('b').textContent='新开 15 场实验王朝';
+    title.querySelector('.cover-lead').textContent = isRescue ? '救火经理挑战 · 独立六个存档位，仅本机保存，不上榜。' : '15 场实验王朝 · 独立六个存档位。继续或新开，只在本机保存，不上正式榜。';
+    const button=title.querySelector(isRescue?'[data-act="mode-challenge"]':'[data-act="mode-expanded15"]');
+    if(!isRescue)button.querySelector('b').textContent='新开 15 场实验王朝';
     button.classList.add('mode-entry-primary');
-    const rescue=el('button.mode-entry',{type:'button'});
-    rescue.append(el('b',{text:'救火经理挑战'}),el('span.mode-entry-note',{text:'接手 2 胜 5 负的球队 · 本机固定开局'}));
-    rescue.onclick=async()=>{
-      rescue.disabled=true;
-      try {const {openRescueScenario}=await import('./ui/rescue-scenario.js');openRescueScenario(App);}
-      catch {toast('救火经理的接手档案暂时未载入，请刷新后重试','bad');}
-      finally {rescue.disabled=false;}
-    };
-    button.after(rescue,el('button.mode-entry',{type:'button','data-act':'return-standard',text:'返回正式王朝'}));
-    title.querySelector('#saveSlotsBtn span').textContent='实验存档';
-    title.querySelector('.cover-resume b').textContent='继续上次实验';
+    if (isRescue) {
+      button.dataset.act='rescue-start';
+      button.querySelector('b').textContent='新开救火经理挑战';
+      button.querySelector('.mode-entry-note').textContent='接手 2 胜 5 负的阵容，打完剩余八场';
+      const kicker=button.querySelector('.mode-entry-kicker');if(kicker)kicker.textContent='独立挑战';
+      button.title='从固定残局接手球队';
+    }
+    button.after(el('button.mode-entry',{type:'button','data-act':'return-standard',text:isRescue?'返回主游戏':'返回正式王朝'}));
+    if(migration.warning || migration.moved) title.querySelector('.cover-lead').after(el('p',{role:'status',text:migration.warning || '已将 '+migration.moved+' 份旧救火进度移到主游戏 → 挑战模式 → 救火经理挑战。'}));
+    title.querySelector('#saveSlotsBtn span').textContent=isRescue?'救火挑战存档':'实验存档';
+    title.querySelector('.cover-resume b').textContent=isRescue?'继续救火挑战':'继续上次实验';
   } else {
     collectKits(listSaveSlots().map(slot => slot.run), loadRecords(), loadUnlocked());
   }
@@ -674,7 +689,7 @@ function boot() {
     App.go('codex', { from:'title', view:'kits' });
     return;
   }
-  if (!inExperimentSpace() && q.get('dev') === '1') {
+  if (!inOfflineSpace() && q.get('dev') === '1') {
     if (!startRun(q.get('mode') === 'free' ? 'free' : 'blind', q.get('challenge') || 'standard')) return;
     // ?fill=1 时自动选完 8 个人，便于直接看后面的界面
     if (q.get('fill') === '1') {

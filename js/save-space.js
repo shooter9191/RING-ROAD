@@ -1,13 +1,19 @@
-// 新旧网页可能同时开在一个域名上。只有新实验入口使用这组完全独立的目录/游标/正文；
-// 不能把实验存档放到旧客户端不知如何区分的正式目录，也不能替换全页 localStorage。
-export function inExperimentSpace() {
-  return new URLSearchParams(globalThis.location?.search || '').get('experiment') === '15';
-}
+// Three distinct player-facing save libraries. The experiment URL remains unchanged.
 export const EXPERIMENT_SAVE_KEY = 'r2r.expanded15.saves';
-export function spaceName() { return inExperimentSpace() ? '实验' : '正式'; }
-export function spaceURL(experimental) {
+export const RESCUE_SAVE_KEY = 'r2r.rescue.saves';
+export function currentSpace() {
+  const q = new URLSearchParams(globalThis.location?.search || '');
+  if (q.get('experiment') === '15') return 'experiment';
+  return q.get('challenge') === 'rescue' ? 'rescue' : 'main';
+}
+export const inExperimentSpace = () => currentSpace() === 'experiment';
+export const inRescueSpace = () => currentSpace() === 'rescue';
+export const inOfflineSpace = () => currentSpace() !== 'main';
+export function spaceName() { return inExperimentSpace() ? '实验' : inRescueSpace() ? '救火挑战' : '主游戏'; }
+export function spaceURL(target) {
   const url = new URL(globalThis.location.href);
-  for (const key of ['dev','fill','screen','mid','gallery','experiment']) url.searchParams.delete(key);
-  if (experimental) url.searchParams.set('experiment','15');
+  for (const key of ['dev','fill','screen','mid','gallery','experiment','challenge']) url.searchParams.delete(key);
+  if (target === true) url.searchParams.set('experiment','15');
+  if (target === 'rescue') url.searchParams.set('challenge','rescue');
   return url.href;
 }

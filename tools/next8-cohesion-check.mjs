@@ -14,7 +14,7 @@ import {makeRegularBreak,resumeRegularBreak} from '../js/sim/regular-break.js';
 import {regularGameSeed} from '../js/sim/regular-game-seed.js';
 import {settleGame} from '../js/sim/settle-game.js';
 const copy=x=>JSON.parse(JSON.stringify(x));
-globalThis.document={querySelector:()=>null};globalThis.location=new URL('http://localhost/?experiment=15');
+globalThis.document={querySelector:()=>null};globalThis.location=new URL('http://localhost/?challenge=rescue');
 let net=0;globalThis.fetch=async()=>{net++;throw Error('offline test');};
 const counts={games:0,checkpoints:0,realSubs:0,retiredAcrossBreak:0,maxBytes:0};
 for(const boundary of [false,true]){

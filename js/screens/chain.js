@@ -1,7 +1,7 @@
 // 链上陈列柜：挑战链四关的非数值奖励——链环、称号、球队皮肤、篮球皮肤、特刊与纪事、挑战码、铁链四连。
 // 所有按钮只改收藏与外观；不碰比赛、经营、榜单或签名。
 import { listSaveSlots } from '../state.js';
-import { inExperimentSpace } from '../save-space.js';
+import { inOfflineSpace } from '../save-space.js';
 import { el, toast, modal } from '../ui/dom.js';
 import { reportTabs } from '../ui/chrome.js';
 import { playerFace } from '../ui/photo.js';
@@ -124,7 +124,7 @@ function openCompilation(chain) {
 }
 
 export function render(host, app, { from = 'title', origin, stage, tab } = {}) {
-  if (inExperimentSpace()) { app.go('title'); return; }
+  if (inOfflineSpace()) { app.go('title'); return; }
   const {chain, pending} = reconcileChainSaves(listSaveSlots().map(s => s.run));
   const sum = chainSummary(chain);
   const manager = loadNick() || '匿名经理';
