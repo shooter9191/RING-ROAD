@@ -1,3 +1,4 @@
+import {currentPeerRows,validPeerFacts} from './official-peer-trade.js';
 import {markedOfficial,eligibleOfficial} from './official-mode.js';
 import {officialPayroll} from './ai-contract-ledger.js';import {validCurrentCourt} from './official-court.js';
 import {seasonTeams} from '../data/teams.js';import {tradeReceiptIssue} from './trade-subsidy.js';
@@ -19,7 +20,7 @@ function rosterShape(rows,teams,y){
   });
  });
 }
-const contract=p=>[p.personId,p.salary10,p.start,p.end];
+const contract=p=>[p.personId,p.salary10,p.start,p.end,p.term];
 function sourceBefore(r,f,teams,y){
  const book=r.league.officialCourtSeasons?.[y],opening=book?.opening?.teams;
  if(!rosterShape(f.before,teams,y)||!rosterShape(opening,teams,y))return false;
@@ -31,7 +32,7 @@ function sourceBefore(r,f,teams,y){
    if(e.kind==='trade'){for(const a of [...e.out,...e.in])if(a.kind==='player'&&!move(a,a.id))return false;}
    else if((wanted.has(e.from)||wanted.has(e.to))&&!move(e,e.cardId))return false;
  }
- return f.before.every(t=>{const m=wanted.get(t.id);return m.size===8&&t.players.every(p=>{const c=m.get(p.cardId);return c&&contract(p).every((v,i)=>v===c[i]);});});
+ return f.before.every(t=>{const m=wanted.get(t.id);return m.size===8&&t.players.every(p=>{const c=m.get(p.cardId);return c&&contract(p).every((v,i)=>v===c[i]||i===4&&(v===undefined||c[i]===undefined));});});
 }
 export function officialHealth(r){
  if(!markedOfficial(r))return null;
@@ -53,6 +54,7 @@ export function officialHealth(r){
       return recovery;
     const firstMigration=active.boundary==='offseason'&&sy===active.fromSeason;
     if(firstMigration?f.before!==null:!sourceBefore(r,f,teams,sy-1))return recovery;
+    if(!validPeerFacts(f,log,open?currentPeerRows(ledger):f.after))return recovery;
     if(!open&&(!rosterShape(f.after,teams,sy)||JSON.stringify(f.after)!==JSON.stringify(r.league.officialCourtSeasons?.[sy]?.opening?.teams)))return recovery;
   }
   return tradeReceiptIssue(view)||null;
