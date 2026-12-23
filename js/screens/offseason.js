@@ -16,6 +16,7 @@ import { unusedSummerPicks } from '../ui/offseason-picks.js';
 import { retiredUniform } from '../data/uniforms.js';
 import { overallOf, teamProfile, posLabel } from '../sim/ratings.js';
 import { saveState, ROSTER_SIZE } from '../state.js';
+import { tradeBooks } from '../ui/trade-desk-books.js';
 import { buildOffers, applyRumorDiscount, tradeCard, tradeWorkspace, offerProposal, reviewTrade, leagueOffersDisclosure } from './trade.js';
 import { makeWalkOn } from '../data/rookies.js';
 import { bumpDex } from '../ui/dex.js';
@@ -672,7 +673,7 @@ function tradeStep(run, off, host, app, quoteDock) {
     const done = el('div.tr-done');
     done.append(el('h3', { text: '本季三笔交易额度已用完' }));
     done.append(el('p', { text: '下一季常规赛开始时会恢复 3 笔额度。' }));
-    sec.append(done);
+    sec.append(done,tradeBooks(run));
     return sec;
   }
   if (!t.offers.length) t.offers = buildOffers(run);
