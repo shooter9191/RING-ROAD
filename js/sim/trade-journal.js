@@ -23,7 +23,7 @@ export function captureTradeReceipt(run, e) {
   ];
   return { schema:1, seasonNo:run.seasonNo || 1, phase:run.phase, gameIndex:run.season?.idx ?? null,
     teamId:e.teamId, teamName:e.team?.cn ?? e.team?.name ?? e.teamId,
-    myTeamName:run.teamName ?? run.franchise?.name ?? '本队',
+    myTeamName:([run.team?.city,run.team?.name].filter(Boolean).join('') || '本队'),
     out:snapshot(e.outPlayers,e.outPicks,'me'), in:snapshot(e.inPlayers,e.inPicks,e.teamId),
     cuts:e.cutPlayers.map(p=>({id:p.id,cn:p.cn})), balance:tradeBalance(e) };
 }

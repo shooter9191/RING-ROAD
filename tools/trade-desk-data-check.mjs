@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { POOL } from '../js/data/players.js';
 import { newRun, buildSchedule, autoLineup, saveState, loadState } from '../js/state.js';
-import { startNextSeason } from '../js/dynasty.js';
+import { startNextSeason, seedContracts } from '../js/dynasty.js';
 import { ensureLeagueRosters, ownedPicks, evaluateTrade, executeTrade } from '../js/sim/trade-market.js';
-import { spendTrade } from '../js/sim/market.js';
+import { spendTrade, ageMultiplier } from '../js/sim/market.js';
 import { setRookieRights } from '../js/sim/real-rookie-draft.js';
 import { tradeBalance, suggestTradeSweetener, applyTradeSweetener, setTradeWatch, tradeWatchlist } from '../js/sim/trade-desk-tools.js';
 import { tradeJournal } from '../js/sim/trade-journal.js';
@@ -12,7 +12,7 @@ import { tradeJournal } from '../js/sim/trade-journal.js';
 function fixture(){
   const r=newRun({seed:424242}); r.phase='season'; r.cap=140;
   r.roster=POOL.slice(0,8).map(p=>({...p,age:25,contract:3,price:5}));
-  autoLineup(r);buildSchedule(r);r.season.idx=5;ensureLeagueRosters(r);ownedPicks(r,'me');return r;
+  autoLineup(r);buildSchedule(r);r.season.idx=5;seedContracts(r);ensureLeagueRosters(r);ownedPicks(r,'me');return r;
 }
 const base={teamId:'ch2007', outIds:['p008'],inIds:['p128']};
 test('signed net is not the AI ask; unsigned gap is never used as direction',()=>{
@@ -70,4 +70,13 @@ test('journal is pre-trade, on success only, independent of buyouts; real next s
  startNextSeason(r);assert.equal(r.trades.history.length,0);assert.deepEqual(tradeJournal(r),[frozen]);
  const data=new Map();globalThis.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,String(v)),removeItem:k=>data.delete(k),key:i=>[...data.keys()][i],get length(){return data.size;}};
  assert.ok(saveState(r));const l=loadState();assert.deepEqual(tradeJournal(l),[frozen]);assert.ok(tradeWatchlist(l).some(x=>x.id==='p128'&&x.status==='own'));
+});
+
+test('bench may beat a pick, but never select a starter, locked player, or automatic cut',()=>{
+ const r=fixture(), id=r.lineup.bench.find(id=>id!=='p008'), p=r.roster.find(p=>p.id===id);
+ const target=.405;p.overall=70+Math.log(target/ageMultiplier(p.age))/Math.log(1.105);
+ const s=suggestTradeSweetener(r,base);assert.equal(s.kind,'player');assert.equal(s.id,id);
+ const next=applyTradeSweetener(r,base,s);assert.equal(next.cutIds,undefined);assert.ok(evaluateTrade(r,next).ok);
+ p.locked=true;assert.equal(applyTradeSweetener(r,base,s),null);
+ r.phase='season';r.season.idx=0;assert.equal(suggestTradeSweetener(r,base),null);
 });

@@ -1,11 +1,12 @@
-import { evaluateTrade, ownedPicks, tradeLimitReached, ensureLeagueRosters } from './trade-market.js';
+import { evaluateTrade, ownedPicks, tradeLimitReached } from './trade-market.js';
 import { tradeBalance } from './trade-journal.js';
+import { isPickExpired } from './draft-assets.js';
 import { regularTradeWindow } from './market.js';
 import { ALL_PLAYERS, personIdOf } from '../data/player-editions.js';
 import { overallOf } from './ratings.js';
 export { tradeBalance };
 const keys = ['outIds','inIds','outPickIds','inPickIds','cutIds'];
-const signature = (run,p) => JSON.stringify([run.seasonNo,run.phase,run.season?.idx,p.teamId,...keys.map(k=>[...(p[k] || [])].sort())]);
+const signature = (run,p) => JSON.stringify([run.runId,run.seed,run.seasonNo,run.phase,run.season?.idx,p.teamId,...keys.map(k=>[...(p[k] || [])].sort())]);
 const pickKey = (side,kind) => side + (kind==='pick' ? 'PickIds' : 'Ids');
 const withAsset = (p,side,kind,id) => {
   const key=pickKey(side,kind);
@@ -50,6 +51,10 @@ export function suggestTradeSweetener(run,proposal,options={}) {
 }
 export function applyTradeSweetener(run,proposal,s,options={}) {
   if(!s || !run || !proposal || s.teamId!==proposal.teamId || s.stamp!==signature(run,proposal))return null;
+  if (s.kind==='pick' && Array.isArray(run.league?.picks)) {
+    const asset=run.league.picks.find(p=>p.id===s.id);
+    if(!asset || asset.owner!==(s.side==='out'?'me':s.teamId) || isPickExpired(run,asset))return null;
+  }
   const current=suggestTradeSweetener(run,proposal,options);
   if(!current || current.id!==s.id || current.kind!==s.kind || current.side!==s.side)return null;
   return withAsset(proposal,s.side,s.kind,s.id);
