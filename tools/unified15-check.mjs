@@ -65,3 +65,21 @@ for(const p of JSON.parse(picks)){const q=v.league.picks.find(x=>x.id===p.id);as
 assert.deepEqual(v.seasonFormatHistory,[{fromSeason:1,format:'legacy10'},{fromSeason:2,format:'unified15'}]);
 assert.equal(officialHealth(v),null);assert.equal(v.officialDynasty.competitionFormat,undefined);
 console.log('old ten rounds, actual history/picks and new 15 schedule after real summer preserved');
+// A real S2 draftee on the old ten-game schedule's bye team must heal on the
+// new common 16-team round even when the user's actual opponent is another club.
+import {seasonTeams} from '../js/data/teams.js';
+import {settledLeagueRounds} from '../js/sim/league-life.js';
+import {personIdOf} from '../js/data/player-editions.js';
+import {setRookieRights,rookieRightsOf} from '../js/sim/real-rookie-draft.js';
+const oldPlayed=new Set([...settledLeagueRounds(seasonTeams(v),1)][0].roundGames.flat());
+const bye=seasonTeams(v).find(t=>!oldPlayed.has(t.id)&&t.id!==v.season.games[0].oppId);
+assert.ok(bye);
+const rows=Object.values(v.league.contractLedger.teams).flatMap(t=>t.rows);
+const injured=v.league.contractLedger.teams[bye.id].rows.find(q=>q.seat>=5&&rows.filter(x=>x.personId===q.personId).length===1&&!v.roster.some(p=>personIdOf(p)===q.personId));
+assert.ok(injured);
+// Controlled medical fixture on an actual owned bench contract: register a real-rookie medical mirror.
+injured.player.realRookie=true;injured.player.injury=2;setRookieRights(v,injured.player,bye.id);
+const f=v.season.games[0];assert.ok(quickSim(v,findTeam(f.oppId),f).g);
+assert.equal(rookieRightsOf(v,injured.player).player.injury,1);
+assert.equal(v.league.contractLedger.teams[bye.id].rows.find(x=>x.cardId===injured.cardId).player.injury,1);
+console.log('new league old-bye medical mirror heals exactly once',bye.id,injured.player.cn);
