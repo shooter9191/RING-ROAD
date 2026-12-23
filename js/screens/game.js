@@ -149,9 +149,10 @@ export function render(host, app, payload = {}) {
   // 伤病倒计时 + 伤员自动换下（没人替只能带伤上）——必须先跑，纸面要按换完的阵容算
   const restored = payload.playoff ? null : resumeRegularBreak(run);
   if (!payload.playoff && run.regularBreak && !restored) { app.go('season'); return; }
+  const officialOpp=!restored&&usesOfficialCourt(run)?opponentAtLiveTipoff(run,team,payload,gIdx,poInfo):null;
   const injuryInfo = payload.playoff || restored ? null : prepareGameLineup(run);
   const profile = teamProfile(run);
-  const opp = restored ? null : opponentAtLiveTipoff(run,team,payload,gIdx,poInfo);
+  const opp = restored ? null : officialOpp||opponentAtLiveTipoff(run,team,payload,gIdx,poInfo);
   const plan = payload.playoff
     ? (Object.hasOwn(PLAN_BY_ID, payload.seriesPlanId) ? PLAN_BY_ID[payload.seriesPlanId] : null)
     : (PLAN_BY_ID[run.season.games[gIdx]?.plan] || null);

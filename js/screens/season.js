@@ -618,9 +618,10 @@ function quickSim(run, team, game) {
   if (regularRosterMissing(run)) return { g: null, text: '先去自由市场补齐 8 人' };
   const idx = run.season.idx;
   if (game.result || game !== run.season.games[idx]) return { g: null, text: '请按赛程顺序进行比赛' };
+  const officialOpp=usesOfficialCourt(run)?lockOfficialOpponent(run,team,{regularIndex:idx}):null;
   prepareGameLineup(run);
   const useProfile = teamProfile(run);
-  const opp = usesOfficialCourt(run)?lockOfficialOpponent(run,team,{regularIndex:idx}):makeOpponent(team, activePool(run, team.id), oppSeed(run, idx));
+  const opp = officialOpp||makeOpponent(team, activePool(run, team.id), oppSeed(run, idx));
   const plan = PLAN_BY_ID[game.plan] || null;
   const g = createGame({ run, profile: useProfile, opponent: opp, home: game.home, seed: regularGameSeed(run, idx), plan, fatigue: game.b2b ? 0.12 : 0 });
   simulateFull(g);

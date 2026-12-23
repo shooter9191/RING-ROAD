@@ -4,6 +4,7 @@ import { playerName } from '../data/player-editions.js';
 import { isRankedRun } from '../data/challenges.js';
 import { officialRoster, openingRosterIssues } from './ai-contract-ledger.js';
 import { isExpandedSeason } from './season-format.js';
+import { hashStr } from '../ui/hash.js';
 import { teamProfile } from './ratings.js';
 import { simulateLeague } from './league-life.js';
 
@@ -20,6 +21,8 @@ export function enableOfficialCourtLab(r){
 function playerRows(r,id){
   check(usesOfficialCourt(r),'未启用');const rows=officialRoster(r,id).sort((a,b)=>a.seat-b.seat);
   check(rows.length===8&&rows.every((q,i)=>q.seat===i&&q.end>=year(r)&&(q.start==null||q.start<=year(r))),'名单或合同无效 '+id);
+  check(rows.every(q=>['PG','SG','SF','PF','C'].includes(q.player.pos)&&q.cardId===q.player.id&&
+    ['off','def','reb','play','phys','clutch'].every(k=>Number.isFinite(q.player.r[k]))),'卡片评级或位置无效 '+id);
   return rows;
 }
 function assemble(team,rows){
@@ -74,13 +77,27 @@ function fixtureKey(r,t,where){
     Number.isInteger(where.gameNo)&&where.gameNo>=1&&where.gameNo<=(where.roundIndex===2?7:5),'系列赛场次无效');
   return 'p'+where.roundIndex+'g'+where.gameNo;
 }
+// Immutable kickoff manifest: validate the actual captured owners and card/seat mapping, not today's trade ledger.
+// The non-security fingerprint also catches accidental changes to skills/medical/game inputs after a saved reload.
+const signature=f=>hashStr(JSON.stringify([f.season,f.key,f.teamId,f.identities,f.opponent,f.strength,f.playerRating]));
+function validateFixture(r,t,key,f){
+  const o=f?.opponent;
+  check(f?.season===year(r)&&f.key===key&&f.teamId===t.id&&o?.players?.length===8&&f.identities?.length===8&&
+    new Set(f.identities.map(x=>x?.cardId)).size===8&&new Set(f.identities.map(x=>x?.personId)).size===8&&
+    new Set(o.players.map(p=>p?.id)).size===8&&o.players.every((p,i)=>{
+      const m=f.identities[i];return m&&p&&m.teamId===t.id&&p.sourceId===m.cardId&&p.personId===m.personId&&
+        p.id===('o'+m.seat)&&Number.isInteger(m.seat)&&m.seat>=0&&m.seat<8&&p.pos===m.pos&&
+        ['PG','SG','SF','PF','C'].includes(p.pos)&&['off','def','reb','play','phys','clutch'].every(k=>Number.isFinite(p.r?.[k]));
+    })&&f.fingerprint===signature(f),'开球名单凭据损坏');
+}
 export function lockOfficialOpponent(r,t,where){
   check(usesOfficialCourt(r),'未启用');const key=fixtureKey(r,t,where),book=seasonBook(r),old=book?.fixtures[key];
-  if(old){check(old.teamId===t.id&&old.opponent?.players?.length===8,'开球名单不完整');return copy(old.opponent);}
+  if(old){validateFixture(r,t,key,old);return copy(old.opponent);}
   if(Number.isInteger(where.regularIndex))check(where.regularIndex===r.season.idx&&!r.season.games[where.regularIndex].result,'不能补造赛前名单');
   const opponent=previewOfficialOpponent(r,t), b=book||freshBook(r);
   const strength=Number.isInteger(where.regularIndex)?levels(r):null;
-  b.fixtures[key]={teamId:t.id,opponent:copy(opponent),...(strength&&{strength,playerRating:teamProfile(r).overall})};
+  const snap={season:year(r),key,teamId:t.id,opponent:copy(opponent),identities:opponent.players.map(p=>({teamId:t.id,seat:Number(p.id.slice(1)),cardId:p.sourceId,personId:p.personId,pos:p.pos})),...(strength&&{strength,playerRating:teamProfile(r).overall})};
+  snap.fingerprint=signature(snap);validateFixture(r,t,key,snap);b.fixtures[key]=snap;
   if(!book)(r.league.officialCourtSeasons||={})[year(r)]=b;
   return opponent;
 }
@@ -94,6 +111,7 @@ export function officialStandingsInputs(r){
 export function prepareOfficialRound(r,fixture,game){
   const b=seasonBook(r),i=r.season.idx, snap=b?.fixtures['r'+i];
   check(snap&&snap.teamId===fixture.oppId,'缺少开球凭据');
+  validateFixture(r,{id:fixture.oppId},'r'+i,snap);
   check(game?.stage==='final'&&Number.isSafeInteger(game.score.us)&&Number.isSafeInteger(game.score.them)&&game.score.us!==game.score.them,'缺少有效终场');
   check(game.rosters.them.every((p,j)=>p.sourceId===snap.opponent.players[j]?.sourceId)&&game.rosters.them.length===8,'出场身份与开球名单不符');
   const inputs=[...b.rounds,{strength:snap.strength}],computed=simulateLeague(seasonTeams(r),snap.strength,r.seed,i+1,year(r),null,inputs);

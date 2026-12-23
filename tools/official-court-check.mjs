@@ -46,3 +46,17 @@ for(const seed of [42,76,2026]){
   assert.equal(ordinary.league.officialCourtSeasons,undefined);
 }
 console.log('✓ 3 seeds × official 8, regular quick/restore parity, real playoff quick, 7 immutable round outcomes, 15-club opening snapshot, future-only roster exchange; 15/rescue excluded.');
+{
+ const r=fresh(424242),g=r.season.games[0],team=findTeam(g.oppId),row=r.league.contractLedger.teams[team.id].rows.find(q=>q.cardId==='p164');
+ assert.ok(row);row.player.realRookie=true;row.player.injury=1;(r.league.rookieRights||={})[row.personId]={owner:team.id,player:structuredClone(row.player)};
+ assert.ok(enableOfficialCourtLab(r));const match=quickSim(r,team,g).g, id=match.rosters.them.find(p=>p.sourceId===row.cardId).id;
+ assert.equal(match.box[id].sec,0);assert.equal(r.league.rookieRights[row.personId].player.injury,0);assert.equal(row.player.injury,0);
+ assert.equal(previewOfficialOpponent(r,team).players.find(x=>x.sourceId===row.cardId).resting,false);
+ assert.equal(lockOfficialOpponent(r,team,{regularIndex:0}).players.find(x=>x.sourceId===row.cardId).resting,true);
+ const next=r.season.games[1],nt=findTeam(next.oppId);lockOfficialOpponent(r,nt,{regularIndex:1});
+ for(const corrupt of [o=>o.players[0].sourceId='missing-player',o=>o.players[0].pos='ZZ',o=>o.players[1].id=o.players[0].id,o=>o.players[0].r.off=null]){
+   const d=JSON.parse(JSON.stringify(r));assert.ok(enableOfficialCourtLab(d));corrupt(d.league.officialCourtSeasons[1].fixtures.r1.opponent);
+   const before=JSON.stringify(d);assert.throws(()=>quickSim(d,nt,d.season.games[1]),/凭据/);assert.equal(JSON.stringify(d),before);
+ }
+}
+console.log('✓ Seed 424242: 2019 Toronto p164 sits at injury 1, then returns without changing old DNP; corrupt frozen card/position/seat/rating fails before any writes.');

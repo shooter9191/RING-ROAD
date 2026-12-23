@@ -1,3 +1,4 @@
+import { usesOfficialCourt } from './official-court.js';
 // 王朝选秀只引入第一次登场的真人新秀时期，不改原卡或虚拟生成器。
 import { ALL_PLAYERS, ALL_BY_ID, BASE_CARDS_BY_ID, personIdOf } from '../data/player-editions.js';
 import { EDITION_HISTORY } from '../data/edition-history.js';
@@ -127,6 +128,12 @@ export function developRealRookie(p, nextAge, r) {
 
 // AI 真人以选秀权属档为准；市场名单是视图副本，不要给原队/同名时期卡重复扣伤停。
 function syncMedicalCopy(run, right) {
+  // Only the active owner's exact signed real card mirrors recovery; old tipoff/box/receipt objects are detached.
+  if(usesOfficialCourt(run)){
+    const contract=run.league?.contractLedger?.teams?.[right.owner]?.rows?.find(q=>q.teamId===right.owner&&
+      q.cardId===right.player.id&&q.personId===personIdOf(right.player)&&q.player?.realRookie);
+    if(contract)Object.assign(contract.player,{injury:right.player.injury||0,playHurt:false});
+  }
   const row = run.league?.aiRosters?.[right.owner]?.find(p => p.id === right.player.id);
   if (row) Object.assign(row, { injury:right.player.injury || 0, playHurt:false });
 }
