@@ -28,3 +28,12 @@ const t=d.league.contractLedger.teams[owner];t.rows=t.rows.filter(q=>q.seat!==7)
 assert.ok(decideOfficialDraftRight(d,owner,virtual.id,'sign').ok);const q=officialRoster(d,owner).find(q=>q.cardId===virtual.id);
 assert.deepEqual([q.start,q.end,q.salary10],[2,4,35]);assert.deepEqual(officialTransactions(d,2).filter(e=>e.cardId===virtual.id).map(e=>e.kind),['draft','sign']);
 console.log('✓ Genuine AI draft consumption: full teams reserve real and virtual rights at zero payroll; reload, release real, sign virtual at real rookie terms, immutable season receipts.');
+{
+ const {signPlayer,recomputeCap}=await import('../js/dynasty.js'),x=JSON.parse(JSON.stringify(r)),club=teams[1].id;assert.ok(enableOfficialMarketLab(x));recomputeCap(x);
+ const my=makeWalkOn(x,'SF');Object.assign(my,{id:'draft-human',rookie:true,walkOn:false,salary:2});
+ const conflict=structuredClone(x.league.contractLedger.teams[club].rows[1].player),legal={...my,id:'ai-next'};
+ x.league.picks=['me',club,club].map((owner,i)=>({year:2,id:'signed-'+i,owner,orig:owner,round:i===2?2:1}));
+ x.offseason={seasonNo:1,signed:[],expiring:[],fa:[],rookies:[my,legal,conflict],draft:{year:2,next:0,log:[],picks:[],complete:false,slots:x.league.picks.map(p=>({...p,assetId:p.id}))}};
+ const before=JSON.stringify(x);let result;try{result=signPlayer(x,my,{rookie:true,cutId:x.roster[0].id,overCap:true});}catch{result={ok:false};}
+ assert.ok(!result.ok);assert.equal(JSON.stringify(x),before);
+}

@@ -1,4 +1,4 @@
-import {usesOfficialMarket,officialTeamNeeds,officialMarketSigning,availableToSign} from './official-market.js';
+import {usesOfficialMarket,officialTeamNeeds,officialMarketSigning,availableToSign,aiSigningPrice,withinRevealedBid} from './official-market.js';
 // 标准王朝可选的两轮竞价。每队每轮一份报价，球员只接受最高有效报价。
 // 轮次开始即封盘 AI 报价；没有择人动作/读档能重投。只有揭晓才写合同和名单。
 import { seasonTeams } from '../data/teams.js';
@@ -54,7 +54,7 @@ function interestBoard(run) {
     const choices = [];
     for (const seat of open) for (const p of pool) {
       if (!rotationFits(p,seat,positionsOf) || fixed.some(q=>q.personId===personIdOf(p))) continue;
-      const ask=signingPrice(run,p);
+      const ask=usesOfficialMarket(run)?aiSigningPrice(run,p):signingPrice(run,p);
       const fit = team.style==='投' ? p.r.off : team.style==='传' ? p.r.play : team.style==='快' ? p.r.phys : p.r.def;
       const depth = fixed.filter(q=>q.pos===p.pos).length;
       const desirability = overallOf(p.r)*0.45+fit*0.32+(2-depth)*1.8;
@@ -115,7 +115,7 @@ export function settleBids(run,round) {
     const top=rivals[0];
     if (user?.pid===pid && (!top || user.price>=top.price)) {
       const q=bidQuote(run,pid,user.premium,user.cutId);
-      if (q.ok && q.price===user.price && signPlayer(run,p,{market:true,roundSettlement:true,cutId:user.cutId,summerPremium:user.premium}).ok) {
+      if (q.ok && q.price===user.price && withinRevealedBid(run,pid,()=>signPlayer(run,p,{market:true,roundSettlement:true,cutId:user.cutId,summerPremium:user.premium})).ok) {
         winners.push({pid,cn:p.cn,teamId:'me',teamName:run.team?.name||'本队',price:q.price,cut:q.cut?.cn||null});
         continue;
       }
