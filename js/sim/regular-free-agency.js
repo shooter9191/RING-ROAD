@@ -1,3 +1,5 @@
+import {usesOfficialMarket,availableToSign} from './official-market.js';
+import {publicFreeAgents} from './ai-contract-ledger.js';
 // 常规赛交易少人时，从固定的赛季补签池补齐；不用休赛期状态，也不花交易次数。
 import { makeFreeAgents, makeWalkOn } from '../data/rookies.js';
 import { isRankedRun, withinSigningRating } from '../data/challenges.js';
@@ -14,17 +16,18 @@ export function regularRosterMissing(run) {
 
 export function regularFreeAgents(run) {
   if (!regularRosterMissing(run)) return [];
+  const official=usesOfficialMarket(run);
   const taken = new Set([
     ...(run.roster || []).map(personIdOf),
     ...(run.retiredIds || []),
-    ...Object.values(run.league?.aiRosters || {}).flat().map(personIdOf),
+    ...Object.values(official?{}:run.league?.aiRosters || {}).flat().map(personIdOf),
   ]);
   // 季中与休赛期两批人分开，老档、读档和切页面不会重抽。
   const season = run.seasonNo || 1;
   const pool = makeFreeAgents({ ...run, seed: (run.seed ^ 0x78164401) >>> 0, virtualNameMap: {} }, 6)
     .map((p, i) => ({ ...p, id: `regfa-${season}-${i}`, en: `Season ${season} Free Agent ${i + 1}` }));
-  return [...realRookieFreeAgents(run), ...pool.filter((p) => !run.virtualNameMap?.[p.cn])]
-    .filter((p) => !taken.has(personIdOf(p)) && withinSigningRating(run, p));
+  return [...(official?publicFreeAgents(run):realRookieFreeAgents(run)), ...pool.filter((p) => !run.virtualNameMap?.[p.cn])]
+    .filter((p) => (!official||availableToSign(run,p))&&!taken.has(personIdOf(p)) && withinSigningRating(run, p));
 }
 
 export function regularFreeAgentPrice(run, p) {

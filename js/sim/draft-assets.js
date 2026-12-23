@@ -1,3 +1,4 @@
+import {usesOfficialMarket,isOfficialDraftable,recordOfficialAIPick} from './official-market.js';
 // 选秀资产：每队持有未来两届的首轮、次轮签；签位可随交易换东家，选秀夜按归属消耗。
 import { rng } from '../ui/dom.js';
 import { seasonTeams, findTeam } from '../data/teams.js';
@@ -202,8 +203,14 @@ export function advanceDraft(run, off = run.offseason) {
       continue;
     }
     if (slot.owner === 'me') break;
-    const best = pickDraftCandidate(slot, pool, d.log, findTeam(slot.owner));
-    if (best.realRookie) {
+    const official=usesOfficialMarket(run);
+    const candidates=official?pool.filter(p=>isOfficialDraftable(run,p)):pool;
+    if(!candidates.length)throw Error('选秀名单出现归属冲突，本签未消耗');
+    const best = pickDraftCandidate(slot, candidates, d.log, findTeam(slot.owner));
+    if(official){
+      const assigned=recordOfficialAIPick(run,slot,best,d.year);
+      if(!assigned.ok)throw Error('选秀未能确认归属：'+assigned.reason);
+    }else if (best.realRookie) {
       const price = Math.round(best.salary * 0.65 * 2) / 2;
       setRookieRights(run, { ...best, price, contract: 3, market: true }, slot.owner);
     }

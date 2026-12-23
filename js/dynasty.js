@@ -1,3 +1,4 @@
+import {usesOfficialMarket,beginOfficialMarketYear,refreshOfficialFreeAgency,availableToSign,noteUserSigning,noteUserDeparture,officialOpeningBlock,deferMarketDex,signingCard,officialUserTurn,atomicHumanDraft,noteOfficialRenewal} from './sim/official-market.js';
 import { hasFourthReserve } from './sim/fourth-reserve.js';
 import { playerFocus, redistributeGrowth, focusReceipt } from './sim/rookie-development.js';
 import { openBidding, reservedBidMoney, summerSeats, ageSummerContracts } from './sim/summer-contracts.js';
@@ -545,6 +546,7 @@ export function runOffseason(run) {
   if (expandedSettlementBlocked(run)) return null;
   // 防重复进休赛期：连点「进入休赛期」不该让人多老一岁、历史多一条
   if (run.offseason) return run.offseason;
+  if(usesOfficialMarket(run)&&!beginOfficialMarketYear(run).ok)return null;
   settlePledgeSeason(run);
   // 交易次数全季共享（常规赛 + 休赛期）：进休赛期不清零，下一季开打才重置
   ensureTrades(run);
@@ -572,7 +574,7 @@ export function runOffseason(run) {
   saved.push(snapshot);
   run.savedLineups = saved.sort((a,b) => b.paper-a.paper).slice(0,3);
 
-  ageSummerContracts(run);
+  if(!usesOfficialMarket(run))ageSummerContracts(run);
   developTrackedRookies(run, shouldRetire);
   const aged = [];
   const retired = [];
@@ -706,6 +708,7 @@ export function runOffseason(run) {
     picksLeft: 0,
     signed: [],
   };
+  if(usesOfficialMarket(run)){run.phase='offseason';refreshOfficialFreeAgency(run);}
   initDraftState(run, run.offseason, { showLottery: nextSeason <= DYNASTY_MAX_SEASONS });
   run.phase = 'offseason';
   recomputeCap(run);
@@ -779,12 +782,14 @@ export function nextCap(run) {
 export function resign(run, pid, years = 3, { overCap = false } = {}) {
   const p = (run.roster || []).find((x) => x.id === pid);
   if (!p) return { ok: false, msg: '不在名单里' };
+  if(usesOfficialMarket(run)&&(!Number.isInteger(years)||years<1||!run.offseason?.expiring?.includes(pid)))return {ok:false,msg:'没有待续约合同'};
   const { price, delta, left } = renewalQuote(run, p);
   if (left < 0 && !overCap) return { ok: false, msg: `续约还差 $${-left}M，可开启超帽` };
   const over = Math.max(0, Math.round((delta - Math.max(0, run.cap)) * 10) / 10);
   if (over > 0) run.taxOwed = Math.round(((run.taxOwed || 0) + over) * 10) / 10;
   p.price = price;
   p.contract = years;
+  noteOfficialRenewal(run,p,years);
   delete p.resignPrice;
   delete p.salaryCut;
   run.roster = run.roster.map((x) => (x.id === pid ? p : x));
@@ -820,6 +825,7 @@ export function release(run, pid) {
     rememberTeamDeparture(run, p);
     maybeRetireJersey(run, p);
     setRookieRights(run, p, 'fa');
+    noteUserDeparture(run,p);
   }
   run.roster = (run.roster || []).filter((x) => x.id !== pid);
   // 只有在休赛期才有到期名单；赛季中裁人不该崩
@@ -836,6 +842,8 @@ export function signingPrice(run, player, rookie = false) {
 
 /** 只读报价：先检查选秀权、球员归属、指定裁员和净薪资，再允许一次性签约。 */
 export function signingQuote(run, player, { rookie = false, market = false, cutId = null, replace = false, overCap = false, summerPremium = 0, roundSettlement = false } = {}) {
+  player=signingCard(run,player,{rookie,market});
+  if(!player||usesOfficialMarket(run)&&!availableToSign(run,player))return {ok:false,msg:'已被球队签约或持有选秀权'};
   const bids = openBidding(run);
   if (market && bids && !roundSettlement) return {ok:false,msg:'已参加分轮自由市场，请先揭晓本轮报价。'};
   if (summerPremium !== 0 && !(market && bids && roundSettlement && [1.5,3].includes(summerPremium))) return {ok:false,msg:'无效竞价'};
@@ -877,6 +885,12 @@ export function signingQuote(run, player, { rookie = false, market = false, cutI
 }
 
 export function signPlayer(run, player, options = {}) {
+  if(usesOfficialMarket(run)&&run.phase==='offseason'){
+    if(options.rookie&&!deferMarketDex(run))return atomicHumanDraft(run,player,options);
+    if(!options.rookie&&!player?.walkOn&&!officialUserTurn(run,player))return {ok:false,msg:'请在公开轮次中操作，或揭晓已封盘的竞价'};
+  }
+  player=signingCard(run,player,options);
+  if(!player)return {ok:false,msg:'已经不在公共市场或选秀池'};
   const quote = signingQuote(run, player, options);
   if (!quote.ok) return quote;
   const { rookie = false } = options;
@@ -903,13 +917,14 @@ export function signPlayer(run, player, options = {}) {
   claimJerseyNumber(run, entry);
   if (rookie && run.offseason && isRankedRun(run)) entry.ownDraftSeason = (run.seasonNo || 1) + 1;
   run.roster.push(entry);
-  removeFromTradeRosters(run, [entry.id]);
+  noteUserSigning(run,entry,rookie);
+  if(!usesOfficialMarket(run))removeFromTradeRosters(run, [entry.id]);
   setRookieRights(run, entry, 'me');
   if (rookie && run.offseason?.draft) recordDraftPick(run, player);
   // 图鉴用：记下你带过哪些人（跨存档计数，带够次数出铜/银/金框）
   run.seenIds = run.seenIds || [];
   if (!run.seenIds.includes(entry.id)) run.seenIds.push(entry.id);
-  bumpDex(run, entry.id);
+  if(!deferMarketDex(run))bumpDex(run, entry.id);
   // 休赛期相关记账：赛季中（比如买断）签人不该崩
   if (run.offseason) {
     updateOffseasonExpiring(run, [], [entry]);
@@ -931,6 +946,7 @@ export function signPlayer(run, player, options = {}) {
 
 /** 进入下一季：赛季状态全部重置，名单和年龄带过去 */
 export function startNextSeason(run) {
+  if(usesOfficialMarket(run)&&!canStartSeason(run).ok)return run;
   if (openBidding(run)) return run;
   if ((run.seasonNo || 1) >= DYNASTY_MAX_SEASONS) return run;
   finishDraftOnDeparture(run);
@@ -968,6 +984,7 @@ export function startNextSeason(run) {
 
 /** 王朝能不能开下一季：人要够 8 个；工资帽超了也能开，但本季超出的部分下季扣回来 */
 export function canStartSeason(run) {
+  if(usesOfficialMarket(run)){const blocked=officialOpeningBlock(run);if(blocked)return {ok:false,msg:blocked};}
   if (openBidding(run)) return {ok:false,msg:'请先到补位页揭晓或跳过剩余自由市场轮次。'};
   if ((run.roster || []).length < 8) return { ok: false, msg: `名单只有 ${run.roster.length} 人，还差 ${8 - run.roster.length} 个` };
   // 到期合同必须先处理：不然 contract 会一路减成负数，球员白占名额和工资
