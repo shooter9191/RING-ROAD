@@ -13,7 +13,7 @@ try{for(const width of [390,1440]){
  await p.evaluate(async()=>{const s=await import('/js/state.js'),{POOL}=await import('/js/data/players.js'),r=APP.state;r.system='twin-towers';r.roster=structuredClone(POOL.slice(-8)).map(p=>({...p,price:p.salary}));s.autoLineup(r);r.phase='lineup';r.revealDone=true;r.trainingPoints=6;r.training.off=6;if(!s.saveState(r))throw Error('fixture');APP.go('lineup');});
  await p.getByRole('button',{name:/出征常规赛/}).click();await p.waitForFunction(()=>APP.state?.phase==='season');assert.equal(await p.evaluate(()=>APP.state.season.games.length),15);
  assert.equal(await p.evaluate(async()=> (await import('/js/ui/rank-format.js')).rankFormat(APP.state)),'unified15');
- await p.getByRole('button',{name:'看联盟实力前瞻'}).click();assert.equal(await p.locator('.ln-team').count(),15);
+ await p.getByRole('button',{name:'看联盟实力前瞻'}).click();await p.getByRole('heading',{name:'联盟实力前瞻'}).waitFor();assert.equal(await p.locator('.ln-team').count(),15);
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  await p.reload({waitUntil:'domcontentloaded'});await p.locator('[data-act=resume]').click();await p.waitForFunction(()=>APP.state?.phase==='season');assert.equal(await p.evaluate(()=>APP.state.season.games.length),15);
  const fixture=JSON.parse(readFileSync(process.env.SUMMER_FIXTURE));
