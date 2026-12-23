@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';import {readFileSync,writeFileSync} from
 import {newRun,autoLineup} from '../js/state.js';import {POOL} from '../js/data/players.js';import {seasonTeams,findTeam} from '../js/data/teams.js';
 import {initLeague,seedContracts} from '../js/dynasty.js';import {quickSim} from '../js/screens/season.js';import {ensurePickAssets} from '../js/sim/draft-assets.js';
 import {requestOfficialRoster,enterOfficialSeason} from '../js/sim/official-activation.js';
-import {officialAssets} from '../js/sim/official-trade.js';import {officialRoster,publicFreeAgents} from '../js/sim/ai-contract-ledger.js';
+import {officialAssets} from '../js/sim/official-trade.js';import {officialRoster,officialPayroll,publicFreeAgents} from '../js/sim/ai-contract-ledger.js';
 import {evaluateTrade,executeTrade,ownedPicks} from '../js/sim/trade-market.js';import {newMarketView,officialGroups} from '../js/ui/trade-market-view.js';
 import {setTradeWatch,tradeWatchlist,suggestTradeSweetener,applyTradeSweetener} from '../js/sim/trade-desk-tools.js';
 import {officialDeskHistory} from '../js/sim/trade-journal.js';
@@ -19,8 +19,8 @@ const stale=structuredClone(r);if(s.kind==='pick')stale.league.picks.find(p=>p.i
 assert.equal(applyTradeSweetener(stale,z,s),null);
 if(process.env.DESK_FIXTURES)writeFileSync(process.env.DESK_FIXTURES+'/regular.json',JSON.stringify({r:{...r,tradeWatch:[]},z,s,plus}));
 const q=evaluateTrade(r,plus);assert.ok(q.ok&&q.accepted);
-const unchanged=JSON.stringify(r);assert.ok(!executeTrade(r,plus,{persist:()=>false}).done);assert.equal(JSON.stringify(r),unchanged);
-assert.ok(executeTrade(r,plus).done);const e=r.league.officialTransactions[1].find(e=>e.kind==='trade');
+const theirBefore=officialPayroll(r,z.teamId);const unchanged=JSON.stringify(r);assert.ok(!executeTrade(r,plus,{persist:()=>false}).done);assert.equal(JSON.stringify(r),unchanged);
+assert.ok(executeTrade(r,plus).done);assert.equal(officialPayroll(r,z.teamId).salary10,theirBefore.limit10-q.otherRoom10);assert.equal(officialPayroll(r,z.teamId).room10,q.otherRoom10);const e=r.league.officialTransactions[1].find(e=>e.kind==='trade');
 assert.equal(tradeWatchlist(r)[0].status,'own');r.tradeJournal=[{invented:true}];const hist=officialDeskHistory(r);assert.equal(hist.length,1);assert.deepEqual(hist[0].in.map(a=>a.id),e.in.map(a=>a.id));assert.equal(hist[0].balance.ask,q.ask);assert.equal(e.balance.rawValue.ask,q.rawValue.ask);assert.ok(e.in.every(a=>Number.isFinite(a.value)));
 r.league.officialTransactions[1].push({...e,kind:'ai-trade',from:'other'});assert.equal(officialDeskHistory(r).length,1);assert.equal(officialDeskHistory({...r,league:{...r.league,officialTransactions:{}}}).length,0);
 console.log('✓ 15 real teams 5+3, no inventory ghost, exact watch, verified one-asset sweetener only, stale rejection and single genuine receipt',z,s.id);

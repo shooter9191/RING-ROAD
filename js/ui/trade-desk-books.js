@@ -19,6 +19,18 @@ export function balanceText(q) {
   return {net,ask,precisionGap};
 }
 
+// Payroll and quote come from the official AI team ledger; never apply the player's subsidy to them.
+export function opponentFinance(pay,quote){
+ const block=el('section.tr-opponent-finance',{role:'region','aria-label':'对方工资账'});
+ if(!pay||!Number.isSafeInteger(quote.otherRoom10)){block.append(el('small',{text:'对方工资账暂不能核实'}));return block;}
+ const amount=n=>el('data'+(n<0?'.neg':''),{value:n,text:'$'+(n/10).toFixed(1)+'M'});
+ block.append(el('b',{text:'对方工资账 · 成交前 → 成交后'}),
+  el('span',{},['合同工资 ',amount(pay.salary10),' → ',amount(pay.limit10-quote.otherRoom10)]),
+  el('span',{},['剩余空间 ',amount(pay.room10),' → ',amount(quote.otherRoom10)]),
+  el('small',{},['工资帽 ',amount(pay.limit10),' · ',pay.count,' → ',quote.otherCount,' 人']));
+ return block;
+}
+
 const button=(label,key,fn)=>{const b=el('button.btn.btn-outline.btn-sm',{type:'button',text:label});
   b.dataset.tradeFocus=key; b.onclick=fn;return b; };
 function persistWatch(run,id,on){

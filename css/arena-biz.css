@@ -1482,3 +1482,6 @@
 .tr-receipt summary{cursor:pointer;min-height:44px;align-content:center}.tr-receipt p,.tr-sweetener,.tr-signed-balance{font:600 12px/1.55 var(--rb-sans)}
 .tr-desk-books button,.tr-sweetener button,.tr-sweet-undo{min-height:44px}
 #screen-offseason .offseason:has(.tr-desk-books){padding-bottom:210px}
+
+.tr-opponent-finance{display:grid;gap:3px;padding:8px;border-left:2px solid var(--rb-line2);font:600 12px/1.5 var(--rb-sans)}
+.tr-opponent-finance small{color:var(--rb-muted)}.tr-opponent-finance .neg{color:var(--rb-bad,var(--rb-ivory))}

@@ -1,6 +1,6 @@
 import {activeTradeSubsidy10,subsidyBuffText,subsidyRate} from '../sim/trade-subsidy.js';
 import {usesOfficialTrade} from '../sim/official-trade.js';
-import {publicFreeAgents,officialRoster} from '../sim/ai-contract-ledger.js';
+import {publicFreeAgents,officialRoster,officialPayroll} from '../sim/ai-contract-ledger.js';
 import {noteUserSigning,noteUserDeparture,availableToSign} from '../sim/official-market.js';
 // 交易市场：全季三笔额度，AI 问价 + 玩家自建多球员/选秀签打包报价。
 import { rookieRightsOf, lockedRealRookiePersons, setRookieRights } from '../sim/real-rookie-draft.js';
@@ -34,7 +34,7 @@ import { tradeQuoteBar } from '../ui/trade-quote-bar.js';
 import { tradeDraft, selectTradeTeam, toggleTradeSide, clearTradeDraft, summarizeTradeSide } from '../ui/trade-workspace-state.js';
 
 import { suggestTradeSweetener, applyTradeSweetener, tradeWatchlist } from '../sim/trade-desk-tools.js';
-import { balanceText, tradeBooks, starTradeRow } from '../ui/trade-desk-books.js';
+import { balanceText, tradeBooks, starTradeRow, opponentFinance } from '../ui/trade-desk-books.js';
 import { newMarketView, officialGroups, sortMarketPicks } from '../ui/trade-market-view.js';
 import { groupedMarket, marketSelect } from '../ui/trade-market-controls.js';
 
@@ -490,6 +490,8 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
     };
     chooser.append(select);
     wrap.append(chooser);
+    const theirPay=official?officialPayroll(run,state.teamId):null;
+    if(theirPay)wrap.append(el('small.tr-market-note',{text:'对方现有 '+theirPay.count+' 人 · 合同工资 $'+(theirPay.salary10/10).toFixed(1)+'M · 剩余空间 $'+(theirPay.room10/10).toFixed(1)+'M'}));
     if (teamNote) wrap.append(el('p.tr-eval-hint', { role: 'status', text: teamNote }));
     const secondary = el('div.tr-secondary-links');
     const assistantToggle = el('button.btn.btn-outline.btn-sm', {
@@ -619,6 +621,7 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
       } else salary.innerHTML = `换入薪资 <b>$${money(ev.incomingSalary)}M</b> · 送出腾出 <b>$${money(ev.outgoingSalary)}M</b> · 交易后${ev.left < 0 ? '超帽' : '剩余'} <b class="${ev.left < 0 ? 'neg' : ''}">$${money(Math.abs(ev.left))}M</b>`;
       evBox.append(salary);
       if(official){
+      evBox.append(opponentFinance(theirPay,ev));
       evBox.append(el('p.tr-signed-balance',{text:'交易天平：'+balance.net+'；'+balance.ask+'。净差不等于能成交。'}));
       if(sweetUndo){
         const undo=el('button.btn.btn-outline.btn-sm.tr-sweet-undo',{type:'button',text:'撤销这次补价'});

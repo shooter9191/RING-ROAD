@@ -55,6 +55,11 @@ try{
    assert.match(await box.locator('.tr-signed-balance').innerText(),/净差不等于能成交/);
  }
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+ const proposal=summer?z:w.plus,expected=await p.evaluate(async z=>{const r=APP.state,pay=(await import('/js/sim/ai-contract-ledger.js')).officialPayroll(r,z.teamId),q=(await import('/js/sim/trade-market.js')).evaluateTrade(r,z);
+  return [pay.salary10,pay.limit10-q.otherRoom10,pay.room10,q.otherRoom10,pay.limit10];},proposal);
+ const ledger=box.getByRole('region',{name:'对方工资账'});assert.equal(await ledger.count(),1,'must show actual AI cap even on accepted quote');
+ assert.deepEqual(await ledger.locator('data').evaluateAll(xs=>xs.map(x=>Number(x.value))),expected);
+ const rendered=await ledger.innerText();for(const n of expected)assert.ok(rendered.includes((n/10).toFixed(1)),rendered);assert.ok(!/补贴/.test(rendered));
  const submit=box.getByRole('button',{name:/提交报价 · 成交后/});
  if(mode==='stale'){
    const other=await ctx.newPage();await other.goto(origin);await other.waitForFunction(()=>!!window.APP);
