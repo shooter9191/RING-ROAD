@@ -60,3 +60,14 @@ console.log('✓ 3 seeds × official 8, regular quick/restore parity, real playo
  }
 }
 console.log('✓ Seed 424242: 2019 Toronto p164 sits at injury 1, then returns without changing old DNP; corrupt frozen card/position/seat/rating fails before any writes.');
+{
+ const {regularGameSeed}=await import('../js/sim/regular-game-seed.js'),{createGame,simulate,simulateFull}=await import('../js/sim/engine.js');
+ const {makeRegularBreak,resumeRegularBreak}=await import('../js/sim/regular-break.js'),{settleGame}=await import('../js/sim/settle-game.js');
+ const r=fresh(424242),f=r.season.games[0],team=findTeam(f.oppId);assert.ok(enableOfficialCourtLab(r));
+ const g=createGame({run:r,profile:teamProfile(r),opponent:opponentAtLiveTipoff(r,team,{},0,null),home:f.home,seed:regularGameSeed(r)});
+ while(g.stage==='playing')simulate(g);r.regularBreak=makeRegularBreak(r,g);assert.ok(resumeRegularBreak(r));
+ const d=JSON.parse(JSON.stringify(r));assert.ok(enableOfficialCourtLab(d));d.regularBreak.game.rosters.them[0].pos='C';d.regularBreak.game.rosters.them[0].r.off=88;
+ const before=JSON.stringify(d);assert.equal(resumeRegularBreak(d),null);assert.equal(JSON.stringify(d),before);
+ const broken=structuredClone(d.regularBreak.game);simulateFull(broken);assert.throws(()=>settleGame(d,broken,d.season.games[0]),/凭据/);assert.equal(JSON.stringify(d),before);
+}
+console.log('✓ An otherwise intact Q1 checkpoint with altered opposing position/rating cannot resume, be saved again or settle; original backup unchanged.');

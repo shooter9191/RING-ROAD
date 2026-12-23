@@ -107,13 +107,26 @@ export function officialStandingsInputs(r){
   const sim=simulateLeague(teams,strength,r.seed,count,year(r),null,b?.rounds||[]);
   return {strength,playerRating:count?b.rounds[count-1].playerRating:null,...sim};
 }
+// The engine stores substitutions, fouls, fatigue and form elsewhere. Only compare immutable opponent inputs.
+const immutableActor=p=>[p?.id,p?.sourceId,p?.personId,p?.pos,p?.altPos,p?.num,p?.cn,p?.en,p?.faceId,p?.era,
+  p?.rosterOrigin,p?.realRookie,p?.injured,p?.resting,p?.usage,p?.overall,
+  ...['off','def','play','reb','phys','clutch'].map(k=>p?.r?.[k]),p?.stats,p?.traits];
+export function matchesOfficialGame(r,game,teamId,where){
+  if(!usesOfficialCourt(r))return true;
+  try{
+    const t={id:teamId},key=fixtureKey(r,t,where),snap=seasonBook(r)?.fixtures[key];validateFixture(r,t,key,snap);
+    const opp=snap.opponent,ps=game?.rosters?.them;
+    return Array.isArray(ps)&&ps.length===8&&game.oppName===opp.name&&game.oppAbbr===opp.abbr&&game.oppStyle===opp.style&&
+      ps.every((p,i)=>JSON.stringify(immutableActor(p))===JSON.stringify(immutableActor(opp.players[i])));
+  }catch{return false;}
+}
 // Prepare before any player stats or settlement writes. Existing receipts only replay recorded win/loss, never today's roster.
 export function prepareOfficialRound(r,fixture,game){
   const b=seasonBook(r),i=r.season.idx, snap=b?.fixtures['r'+i];
   check(snap&&snap.teamId===fixture.oppId,'缺少开球凭据');
   validateFixture(r,{id:fixture.oppId},'r'+i,snap);
   check(game?.stage==='final'&&Number.isSafeInteger(game.score.us)&&Number.isSafeInteger(game.score.them)&&game.score.us!==game.score.them,'缺少有效终场');
-  check(game.rosters.them.every((p,j)=>p.sourceId===snap.opponent.players[j]?.sourceId)&&game.rosters.them.length===8,'出场身份与开球名单不符');
+  check(matchesOfficialGame(r,game,fixture.oppId,{regularIndex:i}),'比赛名单与开球凭据不符');
   const inputs=[...b.rounds,{strength:snap.strength}],computed=simulateLeague(seasonTeams(r),snap.strength,r.seed,i+1,year(r),null,inputs);
   return {season:year(r),round:i,playerRating:snap.playerRating,strength:copy(snap.strength),matches:computed.lastMatches};
 }
