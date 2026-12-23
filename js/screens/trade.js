@@ -29,6 +29,8 @@ import { rememberTeamDeparture, restoreTeamCareer } from '../sim/team-career.js'
 import { tradeQuoteBar } from '../ui/trade-quote-bar.js';
 import { tradeDraft, selectTradeTeam, toggleTradeSide, clearTradeDraft, summarizeTradeSide } from '../ui/trade-workspace-state.js';
 
+import { suggestTradeSweetener, applyTradeSweetener, tradeWatchlist } from '../sim/trade-desk-tools.js';
+import { balanceText, tradeBooks, starTradeRow } from '../ui/trade-desk-books.js';
 import { marketGroups, sortMarketPicks } from '../ui/trade-market-view.js';
 import { groupedMarket, marketSelect } from '../ui/trade-market-controls.js';
 
@@ -108,7 +110,7 @@ function paint(host, app) {
     const b = el('button.btn.btn-primary', { text: '回到赛季' });
     b.onclick = () => { saveState(run); app.go('season'); };
     done.append(b);
-    wrap.append(done);
+    wrap.append(done,tradeBooks(run));
   } else {
     const offers = el('div.offers');
     for (const o of t.offers) {
@@ -278,7 +280,10 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
   let teamNote = '';
   const ai = { position: '', minInput: '', plans: [], note: '', applied: null };
   const wrap = el('section.tr-desk');
-  const clearAi = () => { ai.plans = []; ai.note = ''; ai.applied = null; };
+  const bookState={};
+  let sweetCache, sweetUndo, dismissed, sweetNote='';
+  const resetSweet=()=>{sweetCache=null;sweetUndo=null;dismissed=null;sweetNote='';};
+  const clearAi = () => { resetSweet(); ai.plans = []; ai.note = ''; ai.applied = null; };
 
   const toggle = (arr, id, max, label) => {
     const i = arr.indexOf(id);
@@ -424,7 +429,7 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
         const apply = el('button.tr-ai-apply', { type: 'button', text: ai.applied === key ? '已填入下方报价' : '套用方案' });
         apply.disabled = ai.applied === key;
         apply.onclick = () => {
-          selectTradeTeam(state, plan.teamId);
+          resetSweet();selectTradeTeam(state, plan.teamId);
           state.outIds = [...plan.outIds]; state.outPickIds = [...plan.outPickIds];
           state.inIds = [...plan.inIds]; state.inPickIds = [...plan.inPickIds];
           ai.applied = key;
@@ -486,7 +491,18 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
       assist.hidden = !state.assistantOpen;
       assistantToggle.setAttribute('aria-expanded', String(state.assistantOpen));
     };
-    wrap.append(secondary, assist);
+    wrap.append(secondary, assist, tradeBooks(run, id => {
+      const w=tradeWatchlist(run).find(x=>x.id===id && x.status==='available');
+      const p=w && rosters[w.teamId]?.find(x=>x.id===id && withinSigningRating(run,x));
+      if(!p || !teams.some(t=>t.id===w.teamId)){ toast('这张时期卡现在不能交易', 'bad');draw();return; }
+      selectTradeTeam(state,w.teamId);
+      state.inIds=[id];state.inPickIds=[];state.compactSide='in';state.wideSides.in=true;
+      state.marketView.position='';state.marketView.open={first:true,reserve:true};
+      clearAi();teamNote='已锁定目标：'+playerName(p)+'，我方筹码保留。';
+      bookState.open='';draw();
+      const row=[...wrap.querySelectorAll('.tr-asset')].find(n=>n.dataset.kind==='in' && n.dataset.id===id);
+      row?.focus({preventScroll:true});row?.scrollIntoView({block:'center'});
+    },bookState,draw));
     const selectedPicks = [...myPicks.filter((p) => state.outPickIds.includes(p.id)),
       ...theirPicks.filter((p) => state.inPickIds.includes(p.id))];
     const intelYears = tradeIntelYears(run, selectedPicks.length ? selectedPicks : [...myPicks, ...theirPicks]);
@@ -537,10 +553,10 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
       return p ? playerName(p) : null;
     }, (id) => { const p = theirPicks.find((x) => x.id === id); return p ? pickLabel(run, p) : null; });
     const inSide = sideBox('我想换来', inSummary, 'in',
-      [groupedMarket(view, groups, p => assetRow(p, {
+      [groupedMarket(view, groups, p => starTradeRow(run,p,assetRow(p, {
         run, kind: 'in', selected: state.inIds.includes(p.id), need: needs.some((x) => positionsOf(p).includes(x)), needs,
         onClick: () => { toggle(state.inIds, p.id, 3, '换入球员'); clearAi(); draw(); },
-      }), draw)], pickRows(theirPicks, 'in'));
+      }),draw), draw)], pickRows(theirPicks, 'in'));
     const syncSides = () => {
       const compact = compactDesk();
       for (const [side, item] of [['out', outSide], ['in', inSide]]) {
@@ -558,6 +574,9 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
 
     const proposal = { teamId: state.teamId, outIds: state.outIds, inIds: state.inIds, outPickIds: state.outPickIds, inPickIds: state.inPickIds };
     const ev = evaluateTrade(run, proposal);
+    const balance=balanceText(ev);
+    const quoteKey=JSON.stringify([run.seasonNo,run.phase,run.season?.idx,proposal,ev.ask,ev.outValue,ev.inValue,ev.left,ev.reasons]);
+    const liveProposal=()=>({teamId:state.teamId,outIds:state.outIds,inIds:state.inIds,outPickIds:state.outPickIds,inPickIds:state.inPickIds});
     const evBox = el('div.tr-eval.tr-quote-target', { id: 'trade-quote-evaluation', tabindex: '-1', role: 'region', 'aria-label': '报价评估' });
     const haveBoth = state.outIds.length + state.outPickIds.length > 0 && state.inIds.length + state.inPickIds.length > 0;
     if (!haveBoth) {
@@ -574,20 +593,40 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
       const fill = el('i');
       fill.style.width = Math.max(0, Math.min(100, ev.ask ? (ev.outValue / ev.ask) * 100 : 0)).toFixed(1) + '%';
       meter.append(fill);
-      const status = el('strong', { text: ev.accepted ? '筹码足够，对方愿意成交' : ev.inValue > 0 ? `还差 ${ev.gap.toFixed(2)} 交易值` : '等待选择' });
+      const status = el('strong', { text: ev.ok && ev.accepted ? '筹码与名单条件均满足' : ev.accepted ? '估值达标，仍需处理薪资或名单' : balance.precisionGap ? '实际报价略低于要价' : ev.inValue > 0 ? `还差 ${ev.gap.toFixed(2)} 交易值` : '等待选择' });
       bar.append(info, meter, status);
       evBox.append(bar);
       const salary = el('p.tr-eval-money');
       salary.innerHTML = `换入薪资 <b>$${money(ev.incomingSalary)}M</b> · 送出腾出 <b>$${money(ev.outgoingSalary)}M</b> · 交易后${ev.left < 0 ? '超帽' : '剩余'} <b class="${ev.left < 0 ? 'neg' : ''}">$${money(Math.abs(ev.left))}M</b>`;
       evBox.append(salary);
-      if (ev.inValue > 0) {
-        const note = ev.accepted
-          ? '换入球星的年龄折价/年轻筹码的成长价值已算进估值。'
-          : ev.reasons.includes('对方认为筹码还不够')
-            ? `还差 ${ev.gap.toFixed(2)}：加一个次轮签（${pickTradeValue({ round: 2 }).toFixed(2)}）通常能补上。`
-            : '';
-        if (note) evBox.append(el('p.tr-eval-hint', { text: note }));
+      evBox.append(el('p.tr-signed-balance',{text:'交易天平：'+balance.net+'；'+balance.ask+'。净差不等于能成交。'}));
+      if(sweetUndo){
+        const undo=el('button.btn.btn-outline.btn-sm.tr-sweet-undo',{type:'button',text:'撤销这次补价'});
+        undo.onclick=()=>{const {key,id}=sweetUndo;state[key]=state[key].filter(x=>x!==id);clearAi();draw();};
+        evBox.append(undo);
+      }else if(dismissed!==quoteKey && ev.ask>0 && Math.abs(ev.outValue-ev.ask)<=Math.min(1.5,ev.ask*.25)+1e-6){
+        if(sweetCache?.key!==quoteKey)sweetCache={key:quoteKey,s:suggestTradeSweetener(run,proposal)};
+        const s=sweetCache.s;
+        if(s){
+          const side=s.side==='out', assets=s.kind==='pick' ? (side?myPicks:theirPicks) : (side?run.roster:incoming);
+          const a=assets.find(x=>x.id===s.id);
+          if(a){
+            const name=s.kind==='pick'?pickLabel(run,a):playerName(a);
+            const suggestion=el('div.tr-sweetener');
+            suggestion.append(el('span',{text:'补价建议：'+(side?'我方加上 ':'请对方加上 ')+name+'，与要价的距离 '+Math.abs(s.before.askDifference).toFixed(2)+' → '+Math.abs(s.after.askDifference).toFixed(2)}));
+            const add=el('button.btn.btn-outline.btn-sm.tr-sweet-add',{type:'button',text:'加入筹码'});
+            add.onclick=()=>{
+              const updated=applyTradeSweetener(run,liveProposal(),s);clearAi();
+              if(updated){const key=s.side+(s.kind==='pick'?'PickIds':'Ids');state[key]=updated[key];sweetUndo={key,id:s.id};}
+              else sweetNote='这条建议已失效，未添加筹码。';
+              draw();
+            };
+            const skip=el('button.btn.btn-ghost.btn-sm',{type:'button',text:'暂不用'});
+            skip.onclick=()=>{dismissed=quoteKey;draw();};suggestion.append(add,skip);evBox.append(suggestion);
+          }
+        }
       }
+      if(sweetNote)evBox.append(el('p.tr-eval-hint',{role:'status',text:sweetNote}));
       if (ev.reasons.length) {
         const ul = el('div.tr-reasons');
         for (const reason of ev.reasons) ul.append(el('span', { text: reason }));
@@ -627,7 +666,7 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
     }
     if (chips.childElementCount) {
       quote.querySelector('.tr-quote-report').append(el('small', {
-        text: '筹码估值：送出 ' + ev.outValue.toFixed(2) + ' · 换入 ' + ev.inValue.toFixed(2),
+        text: '送出 ' + ev.outValue.toFixed(2) + ' · 换入 ' + ev.inValue.toFixed(2) + ' ｜ ' + balance.net + (haveBoth?' · '+balance.ask:''),
       }));
       quote.append(chips);
     }
