@@ -1,3 +1,6 @@
+import {mayMigrate,enterOfficialSummer} from '../sim/official-activation.js';
+import {markedOfficial} from '../sim/official-mode.js';
+import {preserveRosterOriginal} from '../state.js';
 import { sealSeasonControl } from '../ui/dynasty-duel.js';
 import { inOfflineSpace } from '../save-space.js';
 import { seasonDigest } from '../ui/season15-desk.js';
@@ -315,10 +318,19 @@ export function render(host, app) {
   const actions = el('div.res-actions');
   // 王朝主线：打完这一季进休赛期，名单和年龄带过去。单赛季玩法 / 每日 1 季 / 每周 5 季到点就结束
   if (canContinueDynasty(run)) {
-    const offseasonBtn = el('button.btn.btn-primary.btn-xl', { text: '进入休赛期' });
+    const official=markedOfficial(run);
+    const offseasonBtn = el('button.btn.btn-primary.btn-xl', { text: official && run.seasonNo===15?'结算第 15 季，结束王朝':'进入休赛期' });
+    const commitOfficial=migrate=>{
+      if(app.state!==run||run.phase!=='result')return;
+      const res=enterOfficialSummer(run,{migrate,backup:preserveRosterOriginal});
+      if(!res.ok){toast(res.reason+(migrate?'；也可以按旧制进入休赛期。':''),'bad');return;}
+      if(!saveState(res.run,{activate:false,notify:false})){toast('休赛期未写入，请回标题载入最新存档或释放空间。','bad');return;}
+      app.state=res.run;app.go(res.run.phase==='legacy'?'legacy':'offseason');
+    };
     const proceed = () => {
       if (!archive(run, champion)) return;
-      runOffseason(run);
+      if(official){commitOfficial(false);return;}
+      if(!runOffseason(run)){toast('休赛期未能结算','bad');return;}
       saveState(run);
       app.go('offseason');
     };
@@ -335,6 +347,12 @@ export function render(host, app) {
       });
     };
     next.append(offseasonBtn);
+    if(mayMigrate(run)){
+      const adopt=el('button.btn.btn-outline',{text:'备份旧档，改用正式阵容'});
+      adopt.onclick=()=>modal({title:'从下季启用正式阵容？',body:'本季比赛、战报和原有合同保留。只在这个休赛期开始前建账；原档可在「我的存档」恢复。未领的本季特训会结束。',trapFocus:true,
+        actions:[{label:'暂不迁移'},{label:'备份并启用',kind:'btn-primary',onClick:()=>commitOfficial(true)}]});
+      next.append(adopt);
+    }
   } else {
     actions.append(el('p.res-endnote', {
       text: single

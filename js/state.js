@@ -820,6 +820,33 @@ export function exportUnsavedRun(run) {
   const kits = inOfflineSpace() ? [] : [...kitArchive()];
   return backupPackage(id, slots, kits, false);
 }
+// Independent immutable migration original. It is outside slot bodies and can be restored to an empty slot.
+const rosterBackupPrefix=()=>saveDirectoryKey()+'.roster-original.';
+export function preserveRosterOriginal(serialized){
+ try{
+  const old=JSON.parse(serialized),entry=listSaveSlots({strict:true}).find(e=>e.id===old.slotId)?.run;
+  if(!old.saveInstanceId || !old.saveRevision || !entry || entry.saveInstanceId!==old.saveInstanceId ||
+    entry.saveRevision!==old.saveRevision || old.phase!=='result'||old.officialDynasty||inOfflineSpace())return false;
+  const k=rosterBackupPrefix()+old.saveInstanceId+'.'+old.saveRevision,stored=localStorage.getItem(k);
+  if(stored!==null)return stored===serialized;
+  localStorage.setItem(k,serialized);return localStorage.getItem(k)===serialized;
+ }catch{return false;}
+}
+export function rosterOriginals(){
+ const found=[];
+ try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k?.startsWith(rosterBackupPrefix()))continue;
+   const r=JSON.parse(localStorage.getItem(k));if(validRun(r)&&r.saveInstanceId&&r.saveRevision&&k===rosterBackupPrefix()+r.saveInstanceId+'.'+r.saveRevision)
+   found.push({key:k,slot:r.slotId,season:r.seasonNo,team:r.team?.name||'球队'});}
+ }catch{/* unrecognised records are never imported */}return found;
+}
+export function loadRosterOriginal(key){
+ if(!rosterOriginals().some(x=>x.key===key))return null;
+ try{return JSON.parse(localStorage.getItem(key));}catch{return null;}
+}
+export function restoreRosterOriginal(key){
+ const r=loadRosterOriginal(key);if(!r||!reserveSaveSlot(r))return false;
+ return saveState(r,{activate:false,notify:false});
+}
 const rescueTickets=new WeakMap(),rescuePrefix=()=>saveDirectoryKey()+'.recovery.';
 export function recoveryOriginalFiles(){
   const rows=[];

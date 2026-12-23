@@ -1,3 +1,4 @@
+import {durableCourt} from './official-mode.js';
 // Isolated court bridge: no production entry point enrolls a save while financial writers are legacy.
 import { seasonTeams } from '../data/teams.js';
 import { playerName } from '../data/player-editions.js';
@@ -13,7 +14,7 @@ const check=(yes,msg)=>{if(!yes)throw Error('正式阵容：'+msg);};
 const year=r=>r.seasonNo||1;
 const copy=v=>structuredClone(v);
 const eligible=r=>r?.mode==='blind' && isRankedRun(r) && !isExpandedSeason(r) && !r.dynastyEnded;
-export function usesOfficialCourt(r){return lab.has(r)&&eligible(r);}
+export function usesOfficialCourt(r){return (durableCourt(r)||lab.has(r))&&eligible(r);}
 export function enableOfficialCourtLab(r){
   if(!eligible(r)||!officialPayroll(r,seasonTeams(r)[0]?.id))return false;
   lab.add(r);return true;

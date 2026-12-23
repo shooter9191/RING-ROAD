@@ -1,3 +1,7 @@
+import {durableOfficial} from '../sim/official-mode.js';
+import {playOfficialMarketRound} from '../sim/official-market.js';
+import {openingRosterIssues} from '../sim/ai-contract-ledger.js';
+import {finishDraftOnDeparture} from '../sim/draft-assets.js';
 import {trialOfficialTrade} from '../sim/official-trade.js';
 // 休赛期向导：成长 → 续约 → 选秀 → 补位 → 交易 → 开始下一季
 import { focusReceiptText } from '../sim/rookie-development.js';
@@ -19,7 +23,7 @@ import { overallOf, teamProfile, posLabel } from '../sim/ratings.js';
 import { saveState, ROSTER_SIZE } from '../state.js';
 import { buildOffers, applyRumorDiscount, tradeCard, tradeWorkspace, offerProposal, reviewTrade, leagueOffersDisclosure } from './trade.js';
 import { makeWalkOn } from '../data/rookies.js';
-import { bumpDex } from '../ui/dex.js';
+import { bumpDex,stageDex } from '../ui/dex.js';
 import { marketSummary } from '../sim/social.js';
 import { ensureTrades, tradeLimitReached, tradesLeft } from '../sim/market.js';
 import {
@@ -594,6 +598,40 @@ function fillStep(run, off, host, app) {
   });
   if (bids) sec.append(bids);
   if (openBidding(run)) return sec;
+  const official=durableOfficial(run);
+  function commitSummer(action,dexId){
+    if(app.state!==run||run.offseason!==off)return {ok:false,msg:'画面已过期，请回到补位页重试'};
+    const d=structuredClone(run),flush=stageDex(d);
+    try{const res=action(d);if(!res.ok)return {ok:false,msg:res.reason||res.msg};
+      if(dexId)bumpDex(d,dexId);
+      if(!saveState(d,{activate:false,notify:false}))return {ok:false,msg:'未写入，请回标题载入最新存档或释放空间。'};
+      Object.assign(run,d);flush();return res;
+    }catch(e){return {ok:false,msg:e.message};}
+  }
+  const passActions=(all=false)=>{
+    const res=commitSummer(d=>{let n=0;do{
+      const x=playOfficialMarketRound(d,{round:(d.offseason.publicRound||0)+1,pass:true});if(!x.ok)return x;n++;
+      if(all&&n>=20&&openingRosterIssues(d,d.seasonNo+1).length)return {ok:false,reason:'有正式合同仍未能完成，未结算任何轮次'};
+    }while(all&&openingRosterIssues(d,d.seasonNo+1).length);return {ok:true,n};});
+    toast(res.ok?'已结算 '+res.n+' 轮，真实签约已记账':res.msg,res.ok?'good':'bad');if(res.ok)paint(host,app);
+  };
+  if(official){
+    const turns=el('section.walkon-box',{'aria-label':'普通自由市场轮次'});
+    turns.append(el('b',{text:'普通自由市场 · 各队轮流补位'}));
+    if(!off.draft?.complete){
+      turns.append(el('p',{text:'先完成本届选秀，再进入普通自由市场。'}));
+      turns.append(el('button.btn.btn-outline.btn-sm',{text:'放弃剩余自有签，让 AI 完成本届选秀',onclick:()=>modal({title:'放弃本届剩余选秀签？',body:'只放弃你还没用的本届签；其他球队会按真实顺位选择。',trapFocus:true,
+        actions:[{label:'留住签位'},{label:'确认弃签',onClick:()=>{
+          const x=commitSummer(d=>{finishDraftOnDeparture(d);return {ok:!!d.offseason.draft.complete};});
+          if(x.ok)paint(host,app);else toast(x.msg||'未完成选秀','bad');
+        }}]})}));sec.append(turns);return sec;
+    }
+    const issues=openingRosterIssues(run,run.seasonNo+1),n=(off.publicRound||0)+1;
+    turns.append(el('p',{text:'第 '+n+' 轮。你可以选一名自由球员，也可以跳过；之后每支 AI 队按真实空位、合同和工资最多行动一次。和上方两轮加价竞标分开。'}));
+    turns.append(el('button.btn.btn-outline.btn-sm',{text:'跳过我的本轮报价',onclick:()=>passActions(false)}));
+    if(issues.length)turns.append(el('button.btn.btn-outline.btn-sm',{text:'本季不再报价，推进到各队补齐',onclick:()=>passActions(true)}));
+    sec.append(turns);
+  }
   if (canStartSeason(run).code === 'official-cap') {
     const high = el('section.walkon-box', {role:'region','aria-label':'调整新季工资'});
     high.append(el('b',{text:'调整新季工资'}), el('p',{text:'从这里选择离队球员，再用公共市场或 $0 落选秀补满八人。不会自动改合同或裁人。'}));
@@ -620,7 +658,7 @@ function fillStep(run, off, host, app) {
   const market = marketSummary(run);
   const controls = overCapBar(run, off, host, app);
   controls.prepend(el('span', { text: market.tier.name + (market.discount ? ' · 签约价已减 ' + Math.round(market.discount * 100) + '%' : '') }));
-  sec.append(controls);
+  if(!official)sec.append(controls);
   const list = el('div.market-list');
   const marketCard = (p, cut) => {
     const price = signingPrice(run, p);
@@ -634,6 +672,9 @@ function fillStep(run, off, host, app) {
     } else if (full) values.append(el('small', { text: '选择替换' }));
     else if (gap > 0) values.append(el('small', { text: (off.overCap ? '超帽 ' : '差 ') + '$' + money(gap) + 'M' }));
     card.onclick = () => {
+      if(official){
+        reviewSigning(run,p,{market:true},()=>{toast(p.cn+' 已签约，本轮已结算','good');paint(host,app);},cut?.id,cutId=>commitSummer(d=>playOfficialMarketRound(d,{round:(d.offseason.publicRound||0)+1,playerId:p.id,cutId,deferDex:true}),p.id));return;
+      }
       if (!full && gap > 0 && !off.overCap) {
         const bar = host.querySelector('.off-bar');
         bar.querySelector('.market-alert')?.remove();
@@ -827,6 +868,12 @@ function footer(run, off, host, app, quoteDock) {
       }
       started = true;
       go.disabled = true;
+      if(durableOfficial(run)){
+        const d=structuredClone(run);
+        try{startNextSeason(d);if(d.phase!=='season'||!saveState(d,{activate:false,notify:false}))throw Error('新赛季未写入');}
+        catch(e){started=false;go.disabled=false;toast(e.message+'，请回标题读档','bad');return;}
+        app.state=d;toast('第 '+d.seasonNo+' 季开始','good');app.go('season');return;
+      }
       startNextSeason(run);
       saveState(run);
       toast(`第 ${run.seasonNo} 季开始`, 'good');

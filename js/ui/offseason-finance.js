@@ -53,9 +53,9 @@ export function payrollPanel(run, expiring) {
 }
 
 /** 空位仍按原规则直接签；满员必须点选一名未锁定队员，预览与确认走同一个签约校验。 */
-export function reviewSigning(run, p, options, onSigned, preferredCutId = null) {
-  let overCap = !!run.offseason?.overCap;
-  const act = cutId => signPlayer(run, p, { ...options, cutId, overCap });
+export function reviewSigning(run, p, options, onSigned, preferredCutId = null, perform = null) {
+  let overCap = !perform && !!run.offseason?.overCap;
+  const act = cutId => perform ? perform(cutId) : signPlayer(run, p, { ...options, cutId, overCap });
   if (run.roster.length < ROSTER_SIZE) {
     const result = act(null);
     if (result.ok) onSigned(result); else toast(result.msg, 'bad');
@@ -90,7 +90,7 @@ export function reviewSigning(run, p, options, onSigned, preferredCutId = null) 
   tax.checked = overCap;
   tax.onchange = () => { overCap = tax.checked; update(); };
   body.append(el('p', { text: `签下${p.cn}需要 ${amount(signingPrice(run, p, options.rookie))}。满员换人只扣净薪资，确认后才生效。` }),
-    choices, el('label.off-cut-tax', {}, [tax, '允许本次超帽签约（下季工资帽可能扣减）']), status,
+    choices, ...(perform?[]:[el('label.off-cut-tax', {}, [tax, '允许本次超帽签约（下季工资帽可能扣减）'])]), status,
     el('div.modal-actions', {}, [cancel, confirm]));
   const title = '满员签约 · 选择裁员';
   const dialog = modal({ title, body, onClose: () => { if (opener?.isConnected) opener.focus({ preventScroll: true }); } });

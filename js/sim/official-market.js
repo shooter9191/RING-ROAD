@@ -1,3 +1,4 @@
+import {durableOfficial} from './official-mode.js';
 import {signPlayer,signingPrice,signingQuote,marketMul} from '../dynasty.js';
 import {makeWalkOn,makeFreeAgents} from '../data/rookies.js';
 import {bumpDex} from '../ui/dex.js';
@@ -35,7 +36,7 @@ export function enableOfficialMarketLab(r){
   if(!eligible(r)||!officialPayroll(r,seasonTeams(r)[0]?.id))return false;
   enabled.add(r);return true;
 }
-export const usesOfficialMarket=r=>enabled.has(r)&&eligible(r);
+export const usesOfficialMarket=r=>(durableOfficial(r)||enabled.has(r))&&eligible(r);
 export function officialTransactions(r,season){return structuredClone(r.league?.officialTransactions?.[season]||[]);}
 function append(r,evt){
   const logs=r.league.officialTransactions ||= {}, log=logs[evt.season]||=[];
@@ -184,7 +185,7 @@ function releaseAI(r,t,q){
   append(r,{season:l.year,kind:'release',...who(p,t.id),from:t.id,to:'fa',salary10:q.salary10,priorEnd:q.end});
 }
 // One explicit player turn, then a deterministic turn for each AI club. Browsing has no side effects.
-export function playOfficialMarketRound(r,{round,pass=false,playerId=null,cutId=null}={}){
+export function playOfficialMarketRound(r,{round,pass=false,playerId=null,cutId=null,deferDex=false}={}){
   if(!usesOfficialMarket(r)||!foundLedger(r)||!r.offseason?.draft?.complete||r.phase!=='offseason'||openBidding(r)||
     r.league.contractLedger.marketOpened!==nextYear(r)||round!==(r.offseason.publicRound||0)+1||(!pass===!playerId)||pass&&cutId)
     return fail('本轮不可操作或已结算');
@@ -225,6 +226,6 @@ export function playOfficialMarketRound(r,{round,pass=false,playerId=null,cutId=
   }
   if(!foundLedger(d))return fail('结算后的归属冲突');d.offseason.publicRound=round;refreshOfficialFreeAgency(d);
   // Commit only when every participant succeeded. A rejected quote does not unlock the user's local player collection.
-  Object.assign(r,d);if(playerId)bumpDex(r,playerId);
+  Object.assign(r,d);if(playerId&&!deferDex)bumpDex(r,playerId);
   return {ok:true,round};
 }

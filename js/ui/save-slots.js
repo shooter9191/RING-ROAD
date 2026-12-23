@@ -1,3 +1,4 @@
+import {rosterOriginals,loadRosterOriginal,restoreRosterOriginal} from '../state.js';
 import { inExperimentSpace, inRescueSpace, inOfflineSpace, spaceName } from '../save-space.js';
 // 多存档槽：查看、切换、删除；满槽开新局时也在这里选要覆盖的旧档。
 import { isRescueScenario, isExpandedSeason } from '../sim/season-format.js';
@@ -163,6 +164,13 @@ export function openSaveSlots(opts = {}) {
 
   const originalDownloads=()=>{
     const group=el('div.saves-transfer');
+    for(const {key,season,team} of rosterOriginals()){
+      const dl=el('button.slot-btn.saves-transfer-btn',{type:'button',text:team+' · S'+season+' 迁移前备份'});
+      dl.onclick=()=>{const r=loadRosterOriginal(key);if(r)download(exportUnsavedRun(r),'ring-road-before-official.json');};
+      const restore=el('button.slot-btn.saves-transfer-btn',{type:'button',text:'还原到空槽（保留当前进度）'});
+      restore.onclick=()=>{const ok=restoreRosterOriginal(key);toast(ok?'迁移前原档已另存到空槽':'未能还原，请检查是否有空槽及剩余空间',ok?'good':'bad');paint();};
+      group.append(dl,restore);
+    }
     for(const [i,key] of recoveryOriginalFiles().entries()){
       const keep=el('button.slot-btn.saves-transfer-btn',{type:'button',text:i?'下载较早救援原件 '+(i+1):'下载上次救援的损坏原件'});
       keep.onclick=()=>{const raw=readRecoveryOriginal(key);if(raw)download(raw,'ring-road-damaged-original.json');};group.append(keep);
