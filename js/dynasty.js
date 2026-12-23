@@ -1,4 +1,4 @@
-import {usesOfficialMarket,beginOfficialMarketYear,refreshOfficialFreeAgency,availableToSign,noteUserSigning,noteUserDeparture} from './sim/official-market.js';
+import {usesOfficialMarket,beginOfficialMarketYear,refreshOfficialFreeAgency,availableToSign,noteUserSigning,noteUserDeparture,officialOpeningBlock,deferMarketDex,signingCard} from './sim/official-market.js';
 import { hasFourthReserve } from './sim/fourth-reserve.js';
 import { playerFocus, redistributeGrowth, focusReceipt } from './sim/rookie-development.js';
 import { openBidding, reservedBidMoney, summerSeats, ageSummerContracts } from './sim/summer-contracts.js';
@@ -840,7 +840,8 @@ export function signingPrice(run, player, rookie = false) {
 
 /** 只读报价：先检查选秀权、球员归属、指定裁员和净薪资，再允许一次性签约。 */
 export function signingQuote(run, player, { rookie = false, market = false, cutId = null, replace = false, overCap = false, summerPremium = 0, roundSettlement = false } = {}) {
-  if(usesOfficialMarket(run)&&!availableToSign(run,player))return {ok:false,msg:'已被球队签约或持有选秀权'};
+  player=signingCard(run,player,{rookie,market});
+  if(!player||usesOfficialMarket(run)&&!availableToSign(run,player))return {ok:false,msg:'已被球队签约或持有选秀权'};
   const bids = openBidding(run);
   if (market && bids && !roundSettlement) return {ok:false,msg:'已参加分轮自由市场，请先揭晓本轮报价。'};
   if (summerPremium !== 0 && !(market && bids && roundSettlement && [1.5,3].includes(summerPremium))) return {ok:false,msg:'无效竞价'};
@@ -882,6 +883,8 @@ export function signingQuote(run, player, { rookie = false, market = false, cutI
 }
 
 export function signPlayer(run, player, options = {}) {
+  player=signingCard(run,player,options);
+  if(!player)return {ok:false,msg:'已经不在公共市场或选秀池'};
   const quote = signingQuote(run, player, options);
   if (!quote.ok) return quote;
   const { rookie = false } = options;
@@ -915,7 +918,7 @@ export function signPlayer(run, player, options = {}) {
   // 图鉴用：记下你带过哪些人（跨存档计数，带够次数出铜/银/金框）
   run.seenIds = run.seenIds || [];
   if (!run.seenIds.includes(entry.id)) run.seenIds.push(entry.id);
-  bumpDex(run, entry.id);
+  if(!deferMarketDex(run))bumpDex(run, entry.id);
   // 休赛期相关记账：赛季中（比如买断）签人不该崩
   if (run.offseason) {
     updateOffseasonExpiring(run, [], [entry]);
@@ -937,6 +940,7 @@ export function signPlayer(run, player, options = {}) {
 
 /** 进入下一季：赛季状态全部重置，名单和年龄带过去 */
 export function startNextSeason(run) {
+  if(usesOfficialMarket(run)&&!canStartSeason(run).ok)return run;
   if (openBidding(run)) return run;
   if ((run.seasonNo || 1) >= DYNASTY_MAX_SEASONS) return run;
   finishDraftOnDeparture(run);
@@ -974,6 +978,7 @@ export function startNextSeason(run) {
 
 /** 王朝能不能开下一季：人要够 8 个；工资帽超了也能开，但本季超出的部分下季扣回来 */
 export function canStartSeason(run) {
+  if(usesOfficialMarket(run)){const blocked=officialOpeningBlock(run);if(blocked)return {ok:false,msg:blocked};}
   if (openBidding(run)) return {ok:false,msg:'请先到补位页揭晓或跳过剩余自由市场轮次。'};
   if ((run.roster || []).length < 8) return { ok: false, msg: `名单只有 ${run.roster.length} 人，还差 ${8 - run.roster.length} 个` };
   // 到期合同必须先处理：不然 contract 会一路减成负数，球员白占名额和工资

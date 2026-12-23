@@ -1,14 +1,19 @@
+import {signPlayer,signingPrice,signingQuote} from '../dynasty.js';
+import {makeWalkOn,makeFreeAgents} from '../data/rookies.js';
+import {bumpDex} from '../ui/dex.js';
+import {openBidding} from './summer-contracts.js';
 // Lab only: no production entry point enables these writers until the bilateral trade cutover.
 import { isRankedRun } from '../data/challenges.js';
 import { seasonTeams } from '../data/teams.js';
 import { personIdOf } from '../data/player-editions.js';
 import { isExpandedSeason } from './season-format.js';
-import { publicFreeAgents, officialRoster, officialPayroll, reserveUnsignedRookie, decideUnsignedRookie } from './ai-contract-ledger.js';
+import { openingRosterIssues, publicFreeAgents, officialRoster, officialPayroll, reserveUnsignedRookie, decideUnsignedRookie } from './ai-contract-ledger.js';
 import { rotationFits } from './opponent-rotation.js';
 import { positionsOf } from './ratings.js';
 import { setRookieRights } from './real-rookie-draft.js';
 
-const enabled=new WeakSet();
+const enabled=new WeakSet(),draftTransaction=new WeakSet();
+export const deferMarketDex=r=>draftTransaction.has(r);
 const fail=reason=>({ok:false,reason});
 const eligible=r=>r?.mode==='blind'&&isRankedRun(r)&&!isExpandedSeason(r)&&!r.dynastyEnded;
 export function enableOfficialMarketLab(r){
@@ -116,6 +121,18 @@ export function officialTeamNeeds(r,team){
   const used=new Set(fixed.map(q=>q.seat));
   return {open:Array.from({length:8},(_,i)=>i).filter(i=>!used.has(i)),room:pay.room10/10,fixed:fixed.map(q=>q.player)};
 }
+// UI rows are previews. Resolve the current instance before quoting and signing (may have grown or been released).
+export function signingCard(r,p,options={}){
+  if(!usesOfficialMarket(r))return p;
+  if(options.rookie)return r.offseason?.rookies?.find(q=>q.id===p?.id)||null;
+  if(p?.walkOn)return p;
+  const card=publicFreeAgents(r).find(q=>q.id===p?.id);
+  // Ordinary midseason generated candidates are sourced by regularFreeAgents and validated again in its-signing entry.
+  if(card||r.offseason)return card||null;
+  const m=/^regfa-([0-9]+)-([0-5])$/.exec(p?.id);if(!m||Number(m[1])!==r.seasonNo)return null;
+  const candidates=makeFreeAgents({...r,seed:(r.seed^0x78164401)>>>0,virtualNameMap:{}},6),candidate=candidates[Number(m[2])];
+  return candidate&&!r.virtualNameMap?.[candidate.cn]?{...candidate,id:p.id,en:'Season '+r.seasonNo+' Free Agent '+(Number(m[2])+1)}:null;
+}
 export function availableToSign(r,p){
   if(!foundLedger(r)||!p?.id)return false;
   const l=r.league.contractLedger,persons=Object.values(l.teams).flatMap(t=>t.rows).concat(Object.values(l.pending),l.ending);
@@ -125,7 +142,7 @@ export function availableToSign(r,p){
 export function officialMarketSigning(r,teamId,p,{seat,price,season,source='summer-sign'}){
   if(!usesOfficialMarket(r)||season!==nextYear(r)||r.phase!=='offseason'||!r.offseason||!availableToSign(r,p))return fail('不是尚可签的公开球员');
   const salary10=Math.round(price*10), t=r.league.contractLedger.teams[teamId], original=publicFreeAgents(r).find(x=>x.id===p.id);
-  if(!original||!Number.isFinite(price)||price<=0||Math.abs(price*10-salary10)>1e-6||!t||
+  if(!original||!Number.isFinite(price)||(price<=0&&!(price===0&&original.walkOn&&source==='replacement'))||Math.abs(price*10-salary10)>1e-6||!t||
     !Number.isInteger(seat)||seat<0||seat>=8||t.rows.length>=8||t.rows.some(q=>q.seat===seat||q.personId===personIdOf(original))||
     officialPayroll(r,teamId).room10<salary10)return fail('空位、归属或薪资不满足');
   if(!rotationFits(original,seat,positionsOf))return fail('位置不符');
@@ -135,4 +152,63 @@ export function officialMarketSigning(r,teamId,p,{seat,price,season,source='summ
   t.rows.push(q);t.rows.sort((a,b)=>a.seat-b.seat);r.offseason.fa=r.offseason.fa.filter(x=>x.id!==p2.id);
   append(r,{season,kind:source,...who(p2,teamId),from:'fa',to:teamId,salary10,start:season,end:season+1,term:2});
   return {ok:true};
+}
+export function officialOpeningBlock(r){
+  if(!foundLedger(r))return '正式名册损坏';
+  if(!r.offseason?.draft?.complete)return '先完成本届选秀';
+  if(r.roster?.length!==8)return '本队常规赛必须恰好八人';
+  const issues=openingRosterIssues(r,nextYear(r));
+  if(issues.length)return '正式名单尚未就绪：'+issues.slice(0,4).map(e=>[e.teamId,e.code].filter(Boolean).join('/')).join('、');
+  return null;
+}
+const order=(a,b)=>String(a).localeCompare(String(b));
+function releaseAI(r,t,q){
+  const l=r.league.contractLedger,p={...structuredClone(q.player),contract:0,fa:true};
+  t.rows=t.rows.filter(row=>row.cardId!==q.cardId);l.released[p.id]=p;setRookieRights(r,p,'fa');
+  append(r,{season:l.year,kind:'release',...who(p,t.id),from:t.id,to:'fa',salary10:q.salary10,priorEnd:q.end});
+}
+// One explicit player turn, then a deterministic turn for each AI club. Browsing has no side effects.
+export function playOfficialMarketRound(r,{round,pass=false,playerId=null,cutId=null}={}){
+  if(!usesOfficialMarket(r)||!foundLedger(r)||!r.offseason?.draft?.complete||r.phase!=='offseason'||openBidding(r)||
+    r.league.contractLedger.marketOpened!==nextYear(r)||round!==(r.offseason.publicRound||0)+1||(!pass===!playerId)||pass&&cutId)
+    return fail('本轮不可操作或已结算');
+  const d=structuredClone(r);enabled.add(d);draftTransaction.add(d);const season=nextYear(d),l=d.league.contractLedger;
+  refreshOfficialFreeAgency(d);
+  if(!pass){
+    const p=d.offseason.fa.find(x=>x.id===playerId);
+    if(!p||!signingQuote(d,p,{market:true,cutId}).ok||!signPlayer(d,p,{market:true,cutId}).ok)return fail('本队报价未通过');
+  }
+  const teams=Object.values(l.teams).sort((a,b)=>order(a.id,b.id));
+  for(const t of teams){
+    let {open,room}=officialTeamNeeds(d,t);
+    const claims=Object.values(l.pending).filter(q=>q.teamId===t.id).sort((a,b)=>b.player.overall-a.player.overall||order(a.cardId,b.cardId));
+    if(claims.length){
+      const q=claims[0],p=q.player,wage=signingPrice(d,p,true);
+      // Preserve paid starters and guaranteed summer or draft deals. Only a stronger compatible new pick can displace an initial bench card.
+      if(t.rows.length===8){
+        const upgrade=t.rows.filter(c=>c.seat>=5&&c.source==='initial'&&rotationFits(p,c.seat,positionsOf)&&
+          p.overall>c.player.overall&&wage<=room+c.salary10/10&&!t.rows.some(x=>x!==c&&x.personId===q.personId))
+          .sort((a,b)=>a.player.overall-b.player.overall||order(a.cardId,b.cardId))[0];
+        if(upgrade)releaseAI(d,t,upgrade);
+      }
+      const ok=decideOfficialDraftRight(d,t.id,q.cardId,'sign');
+      if(!ok.ok&&!decideOfficialDraftRight(d,t.id,q.cardId,'release').ok)return fail('无法结算新秀权利 '+q.cardId);
+      continue;
+    }
+    if(!open.length)continue;
+    const seat=Math.min(...open),pool=publicFreeAgents(d);
+    const candidate=pool.filter(p=>!t.rows.some(q=>q.personId===personIdOf(p))&&rotationFits(p,seat,positionsOf)&&
+      Number.isFinite(signingPrice(d,p))&&signingPrice(d,p)>0&&signingPrice(d,p)<=room)
+      .sort((a,b)=>b.overall-a.overall||signingPrice(d,a)-signingPrice(d,b)||order(a.id,b.id))[0];
+    let p=candidate,src='fa-sign';
+    if(!p){
+      p=makeWalkOn(d,['PG','SG','SF','PF','C','PG','SF','C'][seat]);src='replacement';l.released[p.id]={...p,fa:true};
+    }
+    const signed=officialMarketSigning(d,t.id,p,{seat,price:signingPrice(d,p),season,source:src});
+    if(!signed.ok)return fail('公开市场报价失效 '+t.id+' '+signed.reason);
+  }
+  if(!foundLedger(d))return fail('结算后的归属冲突');d.offseason.publicRound=round;refreshOfficialFreeAgency(d);
+  // Commit only when every participant succeeded. A rejected quote does not unlock the user's local player collection.
+  Object.assign(r,d);if(playerId)bumpDex(r,playerId);
+  return {ok:true,round};
 }

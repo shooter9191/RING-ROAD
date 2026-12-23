@@ -318,7 +318,7 @@ export function publicFreeAgents(run){
       run.roster.some(c=>c.id===p.id)||(run.retiredIds||[]).includes(p.id)||l.ending.some(c=>c.cardId===p.id))continue;
     extras.set(p.id,p);
   }
-  return [...historical,...extras.values()].map(clone);
+  return [...historical,...extras.values()].map(p=>({...clone(p),age:Number.isFinite(p.age)?p.age:marketAgeOf(p)}));
 }
 export function openingRosterIssues(run,year){
   const l=readableLedger(run);
