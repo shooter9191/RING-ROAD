@@ -1,3 +1,4 @@
+import {readFormat,queryFormat,boardName,signedFields,formatTag} from './_competition.js';
 // 挑战记录 API：谁用哪套阵容、以多少分差赢下了哪支王朝。
 // GET  /api/records            → 全部记录（按分差降序，取前 50）
 // GET  /api/records?teamId=x   → 某支王朝的记录
@@ -16,9 +17,10 @@ const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
 export async function onRequestGet({ request, env }) {
   if (!kvReady(env)) return bad('kv not bound', 500);
+  const format=queryFormat(request);if(!format)return bad('invalid competition format');
   const url = new URL(request.url);
   const teamId = url.searchParams.get('teamId');
-  const all = await readRows(env, KEY);
+  const all = await readRows(env, boardName(KEY,format));
   if (!all) return bad('榜单暂时读不到，请稍后重试', 503);
   // 同一个人用同一套阵容打同一支队只留最好的一次（KV 最终一致，读的时候兜底）
   const best = new Map();
@@ -31,7 +33,7 @@ export async function onRequestGet({ request, env }) {
   const rows = [...best.values()]
     .sort((a, b) => b.margin - a.margin || a.ts - b.ts)
     .slice(0, teamId ? 20 : 50);
-  return json({ ok: true, records: rows });
+  return json({ ok: true, ...formatTag(format), records: rows });
 }
 
 export async function onRequestPost({ request, env }) {
@@ -42,12 +44,13 @@ export async function onRequestPost({ request, env }) {
   } catch (e) {
     return bad('bad json');
   }
+  const format=readFormat(body?.competitionFormat);if(!format)return bad('invalid competition format');
   const FIELDS = ['teamId', 'by', 'lineName', 'margin', 'us', 'them'];
   for (const f of FIELDS) {
     if (body[f] === undefined || body[f] === null) return bad(`missing ${f}`);
   }
   // 验签：字段顺序必须和 js/ui/online.js 的 submitRecord 一致，用原样发来的值
-  const v = await verify(body, FIELDS.map((f) => body[f]));
+  const v = await verify(body, signedFields(FIELDS.map((f) => body[f]),format));
   if (!v.ok) return bad(v.msg);
 
   for (const f of ['margin', 'us', 'them']) {
@@ -60,6 +63,7 @@ export async function onRequestPost({ request, env }) {
   if (margin > 999) return bad('margin out of range');
 
   const row = {
+    ...formatTag(format),
     id: crypto.randomUUID().slice(0, 8),
     teamId: clampStr(body.teamId, 32),
     teamName: clampStr(body.teamName, 24),
@@ -73,9 +77,14 @@ export async function onRequestPost({ request, env }) {
     device: clampStr(body.device, 32),
     ts: Date.now(),
   };
+  if(format==='unified15'){
+    const clubs=await readRows(env,boardName('teams',format));
+    if(!clubs)return bad('榜单暂时读不到，请稍后重试',503);
+    if(!clubs.some(t=>t.id===row.teamId))return bad('team is not on this competition board');
+  }
   const rl = await rateLimit(env, String(body.device), 'record', 30);
   if (!rl.ok) return bad('daily limit reached', 429);
-  const all = await readRows(env, KEY);
+  const all = await readRows(env, boardName(KEY,format));
   if (!all) return bad('榜单暂时读不到，请稍后重试', 503);
   // 同一个人用同一套阵容打同一支队，只记最好的一次
   const same = all.find((r) => r.teamId === row.teamId && r.by === row.by && r.lineName === row.lineName);
@@ -83,20 +92,20 @@ export async function onRequestPost({ request, env }) {
     if (row.margin > same.margin) Object.assign(same, { margin: row.margin, us: row.us, them: row.them, paper: row.paper, ts: row.ts });
     all.sort((a, b) => b.margin - a.margin || a.ts - b.ts);
     try {
-      await env.LB.put(KEY, JSON.stringify(all.slice(0, MAX_ROWS)));
+      await env.LB.put(boardName(KEY,format), JSON.stringify(all.slice(0, MAX_ROWS)));
     } catch (e) {
       return bad('store failed', 500);
     }
-    return json({ ok: true, id: same.id, updated: true });
+    return json({ ok: true, ...formatTag(format), id: same.id, updated: true });
   }
   all.push(row);
   all.sort((a, b) => b.margin - a.margin || a.ts - b.ts);
   try {
-    await env.LB.put(KEY, JSON.stringify(all.slice(0, MAX_ROWS)));
+    await env.LB.put(boardName(KEY,format), JSON.stringify(all.slice(0, MAX_ROWS)));
   } catch (e) {
     return bad('store failed', 500);
   }
-  return json({ ok: true, id: row.id });
+  return json({ ok: true, ...formatTag(format), id: row.id });
 }
 
 export async function onRequestOptions() {

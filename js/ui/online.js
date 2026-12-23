@@ -27,14 +27,20 @@ const API = '/api/leaderboard';
 const TEAM_API = '/api/teams';
 const RECORD_API = '/api/records';
 const SEED_API = '/api/daily';
+const fmtTag=f=>f==='unified15'?{competitionFormat:f}:{};
+const fOf=row=>row?.competitionFormat===undefined?'legacy10':row.competitionFormat==='unified15'?'unified15':null;
+const blocked={ok:false,online:false,rejected:true,msg:'该赛制不能进入正式榜'};
+const apiFormat=(path,f)=>f==='unified15'?path+(path.includes('?')?'&':'?')+'competitionFormat='+f:path;
+const verifiedReply=(res,f)=>res.ok&&(f!=='unified15'||res.data.competitionFormat===f);
+const sigFields=(parts,f)=>f==='unified15'?[...parts,f]:parts;
 const LOCAL_KEY = 'r2r.board';
 
 const int = (v) => Math.round(Number(v) || 0);
 const str = (v, max) => String(v == null ? '' : v).slice(0, max);
 
-function localTop() {
+function localTop(f='legacy10') {
   try {
-    const raw = localStorage.getItem(LOCAL_KEY);
+    const raw = localStorage.getItem(f==='unified15'?LOCAL_KEY+':unified15':LOCAL_KEY);
     const list = raw ? JSON.parse(raw) : [];
     return Array.isArray(list) ? list : [];
   } catch (e) {
@@ -42,8 +48,8 @@ function localTop() {
   }
 }
 
-function saveLocal(list) {
-  try { localStorage.setItem(LOCAL_KEY, JSON.stringify(list.slice(0, 50))); } catch (e) { /* ignore */ }
+function saveLocal(list,f='legacy10') {
+  try { localStorage.setItem(f==='unified15'?LOCAL_KEY+':unified15':LOCAL_KEY, JSON.stringify(list.slice(0, 50))); } catch (e) { /* ignore */ }
 }
 
 /**
@@ -76,21 +82,24 @@ async function request(path, init, retry = !init.method) {
   return { reached: true, ok: false, status: r.status, msg: r.ok ? '榜单数据格式异常' : `服务器返回 ${r.status}` };
 }
 
-export async function fetchTop() {
-  const res = await request(API, { cache: 'no-store' });
-  if (res.ok && Array.isArray(res.data.top)) {
-    saveLocal(res.data.top);
+export async function fetchTop(format='legacy10') {
+  if(!['legacy10','unified15'].includes(format))return {online:false,top:[],records:[],msg:blocked.msg};
+  const res = await request(apiFormat(API,format), { cache: 'no-store' });
+  if (verifiedReply(res,format) && Array.isArray(res.data.top)) {
+    saveLocal(res.data.top,format);
     return { online: true, top: res.data.top, msg: '' };
   }
-  return { online: false, top: localTop(), msg: res.msg || '榜单数据格式异常' };
+  return { online: false, top: localTop(format), msg: res.msg || '榜单数据格式异常' };
 }
 
 export async function submitScore(row) {
+  const format=fOf(row);if(!format)return blocked;
   if (inOfflineSpace()) return {ok:false,rejected:true,msg:'本机模式不上传成绩或阵容。'};
   // 签的就是发出去的这份，两边永远对得上
   const name = str(row.name, 24).trim();
-  if (!name) return { online: false, ok: false, rejected: true, msg: '先填写经理名字，再上传成绩', top: localTop() };
+  if (!name) return { online: false, ok: false, rejected: true, msg: '先填写经理名字，再上传成绩', top: localTop(format) };
   const payload = {
+    ...fmtTag(format),
     key: str(row.key, 64),
     name,
     score: int(row.score),
@@ -101,44 +110,48 @@ export async function submitScore(row) {
   };
   const device = deviceId();
   // 签名字段顺序必须和 functions/api/leaderboard.js 里的 parts 完全一致
-  const sig = await sign([device, payload.name, payload.score, payload.seasons, payload.titles, payload.jerseys, payload.best]);
+  const sig = await sign(sigFields([device, payload.name, payload.score, payload.seasons, payload.titles, payload.jerseys, payload.best],format));
   const res = await request(API, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ ...payload, device, sig }),
   });
-  if (res.ok) {
-    saveLocal(res.data.top || []);
+  if(res.ok&&!verifiedReply(res,format))return {...blocked,msg:'服务端尚未支持十五场分榜'};
+  if (verifiedReply(res,format)) {
+    saveLocal(res.data.top || [],format);
     return { online: true, ok: true, id: res.data.id, rank: res.data.rank, dup: !!res.data.dup, top: res.data.top || [] };
   }
   if (res.rejected) {
     // 被服务端拒绝：别装成本地已上传，也别假装是网络问题
-    return { online: false, ok: false, rejected: true, status: res.status, msg: res.msg, top: localTop() };
+    return { online: false, ok: false, rejected: true, status: res.status, msg: res.msg, top: localTop(format) };
   }
   // 没联上网：至少在本机看到自己（同一个存档只占一行，别每进一次结算页就多一条）
-  const list = localTop();
+  const list = localTop(format);
   const mine = { ...payload, id: 'local-' + Date.now(), ts: Date.now() };
   const at = payload.key ? list.findIndex((x) => x.key === payload.key) : -1;
   if (at >= 0) { mine.id = list[at].id; list[at] = mine; }
   else list.push(mine);
   list.sort((a, b) => b.score - a.score);
-  saveLocal(list);
+  saveLocal(list,format);
   return { online: false, ok: false, msg: res.msg, id: mine.id, rank: list.findIndex((x) => x.id === mine.id) + 1, top: list.slice(0, 50) };
 }
 
 /** 挑战王朝：前 10 支 */
-export async function fetchChallenges() {
-  const res = await request(TEAM_API, { cache: 'no-store' });
-  if (res.ok && Array.isArray(res.data.top)) return { online: true, top: res.data.top, msg: '' };
+export async function fetchChallenges(format='legacy10') {
+  if(!['legacy10','unified15'].includes(format))return {online:false,top:[],records:[],msg:blocked.msg};
+  const res = await request(apiFormat(TEAM_API,format), { cache: 'no-store' });
+  if (verifiedReply(res,format) && Array.isArray(res.data.top)) return { online: true, top: res.data.top, msg: '' };
   return { online: false, top: [], msg: res.msg || '榜单数据格式异常' };
 }
 
 export async function submitChallenge(entry) {
+  const format=fOf(entry);if(!format)return blocked;
   if (inOfflineSpace()) return {ok:false,rejected:true,msg:'本机模式不上传成绩或阵容。'};
   const players = Array.isArray(entry.players) ? entry.players.slice(0, 8) : [];
   const name = str(entry.name, 24).trim();
   if (!name) return { online: false, ok: false, rejected: true, msg: '先填写经理名字，再上传阵容' };
   const payload = {
+    ...fmtTag(format),
     key: str(entry.key, 64),
     name,
     seasonNo: int(entry.seasonNo),
@@ -149,34 +162,38 @@ export async function submitChallenge(entry) {
     players,
   };
   const device = deviceId();
-  const sig = await sign([
+  const sig = await sign(sigFields([
     device, payload.name, payload.seasonNo, payload.paper, payload.w, payload.l,
     payload.champion ? 1 : 0, players.length, players[0]?.cn || '',
-  ]);
+  ],format));
   const res = await request(TEAM_API, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ ...payload, device, sig }),
   });
-  if (res.ok) {
+  if(res.ok&&!verifiedReply(res,format))return {...blocked,msg:'服务端尚未支持十五场分榜'};
+  if (verifiedReply(res,format)) {
     return { online: true, ok: true, id: res.data.id, rank: res.data.rank, dup: !!res.data.dup, top: res.data.top || [] };
   }
   return { online: false, ok: false, rejected: !!res.rejected, status: res.status, msg: res.msg, top: [] };
 }
 
 /** 挑战战绩：全部 / 某支王朝 */
-export async function fetchRecords(teamId) {
+export async function fetchRecords(teamId, format='legacy10') {
   const url = teamId ? `${RECORD_API}?teamId=${encodeURIComponent(teamId)}` : RECORD_API;
-  const res = await request(url, { cache: 'no-store' });
-  if (res.ok && Array.isArray(res.data.records)) return { online: true, records: res.data.records, msg: '' };
+  if(!['legacy10','unified15'].includes(format))return {online:false,top:[],records:[],msg:blocked.msg};
+  const res = await request(apiFormat(url,format), { cache: 'no-store' });
+  if (verifiedReply(res,format) && Array.isArray(res.data.records)) return { online: true, records: res.data.records, msg: '' };
   return { online: false, records: [], msg: res.msg || '' };
 }
 
 export async function submitRecord(row) {
+  const format=fOf(row);if(!format)return blocked;
   if (inOfflineSpace()) return {ok:false,rejected:true,msg:'本机模式不上传成绩或阵容。'};
   const by = str(row.by, 24).trim();
   if (!by) return { online: false, ok: false, rejected: true, msg: '先填写经理名字，再上传战绩', id: null };
   const payload = {
+    ...fmtTag(format),
     teamId: str(row.teamId, 32),
     teamName: str(row.teamName, 24),
     by,
@@ -187,7 +204,7 @@ export async function submitRecord(row) {
     paper: int(row.paper),
   };
   const device = deviceId();
-  const sig = await sign([device, payload.teamId, payload.by, payload.lineName, payload.margin, payload.us, payload.them]);
+  const sig = await sign(sigFields([device, payload.teamId, payload.by, payload.lineName, payload.margin, payload.us, payload.them],format));
   const res = await request(RECORD_API, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -198,19 +215,22 @@ export async function submitRecord(row) {
 }
 
 /** 每日 / 每周种子榜：前 50 条 */
-export async function fetchDaily(period, key) {
+export async function fetchDaily(period, key, format='legacy10') {
   const url = `${SEED_API}?period=${encodeURIComponent(period)}&key=${encodeURIComponent(key)}`;
-  const res = await request(url, { cache: 'no-store' });
-  if (res.ok && Array.isArray(res.data.top)) return { online: true, top: res.data.top, msg: '' };
+  if(!['legacy10','unified15'].includes(format))return {online:false,top:[],records:[],msg:blocked.msg};
+  const res = await request(apiFormat(url,format), { cache: 'no-store' });
+  if (verifiedReply(res,format) && Array.isArray(res.data.top)) return { online: true, top: res.data.top, msg: '' };
   return { online: false, top: [], msg: res.msg || '榜单数据格式异常' };
 }
 
 /** 提交一条种子成绩；签名顺序必须和 functions/api/daily.js 一致 */
 export async function submitDaily(row) {
+  const format=fOf(row);if(!format)return blocked;
   if (inOfflineSpace()) return {ok:false,rejected:true,msg:'本机模式不上传成绩或阵容。'};
   const name = str(row.name, 24).trim();
   if (!name) return { online: false, ok: false, rejected: true, msg: '先填写经理名字，再提交种子榜', rank: 0, top: [] };
   const payload = {
+    ...fmtTag(format),
     period: str(row.period, 8),
     key: str(row.key, 16),
     name,
@@ -223,38 +243,39 @@ export async function submitDaily(row) {
   };
   const device = deviceId();
   if (payload.period === 'daily' && row.manager) payload.manager = str(row.manager, 12);
-  const sig = await sign([
+  const sig = await sign(sigFields([
     device, payload.period, payload.key, payload.name, payload.team,
     payload.score, payload.wins, payload.losses, payload.champion, payload.seasons,
     ...(payload.manager ? [payload.manager] : []),
-  ]);
+  ],format));
   const res = await request(SEED_API, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ ...payload, device, sig }),
   });
-  if (res.ok) {
+  if(res.ok&&!verifiedReply(res,format))return {...blocked,msg:'服务端尚未支持十五场分榜'};
+  if (verifiedReply(res,format)) {
     return { online: true, ok: true, id: res.data.id, rank: res.data.rank, dup: !!res.data.dup, top: res.data.top || [] };
   }
   return { online: false, ok: false, rejected: !!res.rejected, status: res.status, msg: res.msg, rank: 0, top: [] };
 }
 
 const fmt = (n) => Number(n || 0).toLocaleString('zh-CN');
-export async function loadBoard(host) {
+export async function loadBoard(host,format='unified15') {
   host.textContent = '正在连接王朝排行榜…';
-  const { top, online, msg } = await fetchTop();
-  renderBoard(host, { top, online, note: msg });
+  const { top, online, msg } = await fetchTop(format);
+  renderBoard(host, { top, online, note: msg,format });
   if (!online) {
     const retry = document.createElement('button');
     retry.className = 'btn btn-outline btn-sm';
     retry.textContent = '重新连接';
-    retry.onclick = () => loadBoard(host);
+    retry.onclick = () => loadBoard(host,format);
     host.append(retry);
   }
 }
 
 /** 渲染榜单到容器里。note：拉不到时把真实原因写出来，别一律说成「未联网」 */
-export function renderBoard(host, { top, online, highlightId, note } = {}) {
+export function renderBoard(host, { top, online, highlightId, note,format='legacy10' } = {}) {
   host.innerHTML = '';
   const head = document.createElement('div');
   head.className = 'lb-head';
@@ -262,7 +283,8 @@ export function renderBoard(host, { top, online, highlightId, note } = {}) {
     ? '实时 · 全世界同一张榜'
     : (note ? `没拉到榜单（${note}）· 只显示本机记录` : '未联网 · 只显示本机记录');
   head.innerHTML = `<b>王朝排行榜</b><span></span>`;
-  head.querySelector('span').textContent = tip;
+  head.querySelector('span').textContent = (format==='unified15'?'十五场正式榜':'旧十场历史榜')+' · '+tip;
+  const other=document.createElement('button');other.className='btn btn-outline btn-sm';other.textContent=format==='unified15'?'看旧十场历史':'看十五场正式榜';other.onclick=()=>loadBoard(host,format==='unified15'?'legacy10':'unified15');head.append(other);
   host.append(head);
 
   const list = document.createElement('div');
