@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {newRun,autoLineup,simulateStandings} from '../js/state.js';
+import {newRun,autoLineup,simulateStandings,buildSchedule} from '../js/state.js';
 import {POOL} from '../js/data/players.js';
 import {initLeague,seedContracts} from '../js/dynasty.js';
 import {requestOfficialRoster,enterOfficialSeason,officialHealth} from '../js/sim/official-activation.js';
@@ -37,8 +37,8 @@ const fake=structuredClone(s),receipt=fake.league.officialCourtSeasons[1].rounds
 receipt.winner=receipt.winner===receipt.a?receipt.b:receipt.a;assert.notEqual(officialHealth(fake),null);
 const duplicate=structuredClone(s);duplicate.season.games[14].oppId=duplicate.season.games[0].oppId;assert.notEqual(officialHealth(duplicate),null);
 // Historical fixtures are separate from the new schedule. A real prior-ten season migrates only after the summer.
-import {enterOfficialSummer} from '../js/sim/official-activation.js';
-import {canStartSeason,startNextSeason,release,signPlayer} from '../js/dynasty.js';
+import {enterOfficialSummer,mayMigrate} from '../js/sim/official-activation.js';
+import {canStartSeason,startNextSeason,release,signPlayer,runOffseason} from '../js/dynasty.js';
 import {finishDraftOnDeparture} from '../js/sim/draft-assets.js';
 import {makeWalkOn} from '../js/data/rookies.js';
 import {openingRosterIssues} from '../js/sim/ai-contract-ledger.js';
@@ -83,3 +83,20 @@ const f=v.season.games[0];assert.ok(quickSim(v,findTeam(f.oppId),f).g);
 assert.equal(rookieRightsOf(v,injured.player).player.injury,1);
 assert.equal(v.league.contractLedger.teams[bye.id].rows.find(x=>x.cardId===injured.cardId).player.injury,1);
 console.log('new league old-bye medical mirror heals exactly once',bye.id,injured.player.cn);
+
+// Old ordinary account already in a settled summer: don't replay that summer or fabricate its ledger.
+// At the next genuine fifteen-game result, it may explicitly adopt verified official contracts.
+const l=newRun({seed:73});l.phase='lineup';l.system='twin-towers';l.roster=structuredClone(POOL.slice(-8)).map(p=>({...p,price:p.salary}));
+initLeague(l);seedContracts(l);autoLineup(l);buildSchedule(l);l.phase='season';finalize(l);
+assert.ok(runOffseason(l));finishDraftOnDeparture(l);
+for(const p of [...l.roster])if(l.offseason.expiring.includes(p.id))release(l,p.id);
+while(l.roster.length<8)assert.ok(signPlayer(l,makeWalkOn(l,['PG','SG','SF','PF','C'][l.roster.length%5])).ok);
+assert.ok(canStartSeason(l).ok);startNextSeason(l,{unifyFormat:true});assert.equal(l.season.games.length,15);assert.ok(!l.league.contractLedger);
+finalize(l);assert.equal(l.season.idx,15);assert.ok(mayMigrate(l));
+const raw=JSON.stringify(l);let n=0;
+assert.equal(enterOfficialSummer(l,{migrate:true,backup:()=>false}).ok,false);assert.equal(JSON.stringify(l),raw);
+const bad=structuredClone(l);bad.season.games[14].result=null;assert.equal(mayMigrate(bad),false);assert.equal(enterOfficialSummer(bad,{migrate:true,backup:()=>++n}).ok,false);assert.equal(n,0);
+const adopted=enterOfficialSummer(l,{migrate:true,backup:t=>{assert.equal(t,raw);return true;}});
+assert.ok(adopted.ok,adopted.reason);assert.equal(JSON.stringify(l),raw);assert.equal(adopted.run.league.officialSummers[3].before,null);
+assert.equal(adopted.run.officialDynasty.competitionFormat,undefined);
+console.log('old ordinary summer→mixed15→true next boundary can safely adopt, backup rejection leaves original untouched');
