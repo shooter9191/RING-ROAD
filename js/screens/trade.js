@@ -29,6 +29,9 @@ import { rememberTeamDeparture, restoreTeamCareer } from '../sim/team-career.js'
 import { tradeQuoteBar } from '../ui/trade-quote-bar.js';
 import { tradeDraft, selectTradeTeam, toggleTradeSide, clearTradeDraft, summarizeTradeSide } from '../ui/trade-workspace-state.js';
 
+import { marketGroups, sortMarketPicks } from '../ui/trade-market-view.js';
+import { groupedMarket, marketSelect } from '../ui/trade-market-controls.js';
+
 const compactDesk = () => globalThis.matchMedia?.('(max-width: 760px)').matches ?? false;
 
 export function tradeIntelYears(run, picks) {
@@ -421,7 +424,7 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
         const apply = el('button.tr-ai-apply', { type: 'button', text: ai.applied === key ? '已填入下方报价' : '套用方案' });
         apply.disabled = ai.applied === key;
         apply.onclick = () => {
-          state.teamId = plan.teamId;
+          selectTradeTeam(state, plan.teamId);
           state.outIds = [...plan.outIds]; state.outPickIds = [...plan.outPickIds];
           state.inIds = [...plan.inIds]; state.inPickIds = [...plan.inPickIds];
           ai.applied = key;
@@ -441,7 +444,7 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
   const draw = () => {
     ensureTrades(run);
     const rosters = ensureLeagueRosters(run);
-    if (!teams.some((t) => t.id === state.teamId)) state.teamId = teams[0]?.id || '';
+    if (!teams.some((t) => t.id === state.teamId)) selectTradeTeam(state, teams[0]?.id || '');
     const target = marketTeam(run, state.teamId);
     state.outIds = state.outIds.filter((id) => run.roster.some((p) => p.id === id && !p.locked));
     state.inIds = state.inIds.filter((id) => (rosters[state.teamId] || []).some((p) => p.id === id));
@@ -511,31 +514,34 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
       const p = run.roster.find((x) => x.id === id);
       return p ? playerName(p) : null;
     }, (id) => { const p = myPicks.find((x) => x.id === id); return p ? pickLabel(run, p) : null; });
+    const view = state.marketView;
+    const pickRows = (picks, kind) => {
+      if (!picks.length) return [];
+      const field = marketSelect('签位排序', 'pick-sort-' + kind, view.pickSort[kind],
+        [['value', '估值从高到低'], ['year', '较近年份优先']], v => { view.pickSort[kind] = v; draw(); });
+      return [field, ...sortMarketPicks(picks, view.pickSort[kind], pickMarket).map(pick =>
+        pickRow(run, pick, kind, pickMarket, state[kind + 'PickIds'].includes(pick.id), () => {
+          toggle(state[kind + 'PickIds'], pick.id, 3, '选秀签'); clearAi(); draw();
+        }))];
+    };
     const outSide = sideBox('我送出', outSummary, 'out',
       run.roster.slice().sort((a, b) => playerTradeValue(b) - playerTradeValue(a)).map((p) => assetRow(p, {
         run,
         kind: 'out', selected: state.outIds.includes(p.id), locked: !!p.locked,
         onClick: () => { if (p.locked) { toast('锁定球员不能送出，先去阵容页解锁', 'bad'); return; } toggle(state.outIds, p.id, 3, '送出球员'); clearAi(); draw(); },
-      })), myPicks.map((pick) => pickRow(run, pick, 'out', pickMarket, state.outPickIds.includes(pick.id), () => {
-        toggle(state.outPickIds, pick.id, 3, '送出选秀签'); clearAi(); draw();
-      })));
+      })), pickRows(myPicks, 'out'));
     const needs = lineupAssessment(run).needs;
-    const incoming = (rosters[state.teamId] || []).filter(p => withinSigningRating(run, p)).sort((a, b) => {
-      const na = needs.some((x) => positionsOf(a).includes(x)) ? 0 : 1;
-      const nb = needs.some((x) => positionsOf(b).includes(x)) ? 0 : 1;
-      return na - nb || (b.overall ?? overallOf(b.r)) - (a.overall ?? overallOf(a.r));
-    });
+    const incoming = (rosters[state.teamId] || []).filter(p => withinSigningRating(run, p));
+    const groups = marketGroups(incoming, view, p => incomingTradePrice(run, p));
     const inSummary = summarizeTradeSide(state, 'in', (id) => {
       const p = incoming.find((x) => x.id === id);
       return p ? playerName(p) : null;
     }, (id) => { const p = theirPicks.find((x) => x.id === id); return p ? pickLabel(run, p) : null; });
     const inSide = sideBox('我想换来', inSummary, 'in',
-      incoming.map((p) => assetRow(p, {
+      [groupedMarket(view, groups, p => assetRow(p, {
         run, kind: 'in', selected: state.inIds.includes(p.id), need: needs.some((x) => positionsOf(p).includes(x)), needs,
         onClick: () => { toggle(state.inIds, p.id, 3, '换入球员'); clearAi(); draw(); },
-      })), theirPicks.map((pick) => pickRow(run, pick, 'in', pickMarket, state.inPickIds.includes(pick.id), () => {
-        toggle(state.inPickIds, pick.id, 3, '换入选秀签'); clearAi(); draw();
-      })));
+      }), draw)], pickRows(theirPicks, 'in'));
     const syncSides = () => {
       const compact = compactDesk();
       for (const [side, item] of [['out', outSide], ['in', inSide]]) {
@@ -599,6 +605,28 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
     }
     wrap.append(evBox);
     const quote = tradeQuoteBar(proposal, ev, evBox);
+    const chips = el('div.tr-quote-chips', { 'aria-label': '已选筹码，点按移除' });
+    for (const [side, title, players, picks] of [['out','送出',run.roster,myPicks], ['in','换入',incoming,theirPicks]]) {
+      const tray = el('div.tr-quote-tray', { role:'group', 'aria-label':title });
+      tray.append(el('b', { text:title }));
+      for (const [key, list, label] of [[side + 'Ids',players,playerName], [side + 'PickIds',picks,p => pickLabel(run,p)]]) {
+        for (const id of state[key]) {
+          const item = list.find(x => x.id === id);
+          if (!item) continue;
+          const name = label(item);
+          const chip = el('button.tr-quote-chip',{ type:'button', text: name + ' ×', title:name, 'aria-label':'移除' + title + '：' + name });
+          chip.onclick = () => {
+            state[key] = state[key].filter(k => k !== id);
+            clearAi(); draw();
+            const next = (quoteDock || wrap).querySelector('.tr-quote-chip, .tr-quote-bar .btn');
+            next?.focus({ preventScroll: true });
+          };
+          tray.append(chip);
+        }
+      }
+      if (tray.children.length > 1) chips.append(tray);
+    }
+    if (chips.childElementCount) quote.append(chips);
     if (quoteDock) quoteDock.replaceChildren(quote); else wrap.append(quote);
     if (focusKey) {
       const replacement = [...wrap.querySelectorAll('[data-trade-focus]')].find((el) => el.dataset.tradeFocus === focusKey);

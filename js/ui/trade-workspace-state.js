@@ -1,4 +1,5 @@
 // 草稿只存在当前会话内：切到风向或回赛季不丢，下季、成交或切档不带走。
+import { newMarketView } from './trade-market-view.js';
 const drafts = new WeakMap();
 
 export function tradeDraft(run, teamId) {
@@ -6,7 +7,7 @@ export function tradeDraft(run, teamId) {
   let saved = drafts.get(run);
   if (!saved || saved.season !== season) {
     saved = {
-      season, teamId, outIds: [], inIds: [], outPickIds: [], inPickIds: [],
+      season, teamId, marketView: newMarketView(), outIds: [], inIds: [], outPickIds: [], inPickIds: [],
       compactSide: 'out', wideSides: { out: true, in: true }, assistantOpen: false,
     };
     drafts.set(run, saved);
@@ -20,6 +21,7 @@ export function selectTradeTeam(draft, id) {
   if (draft.teamId === id) return false;
   const cleared = Boolean(draft.inIds.length || draft.inPickIds.length);
   draft.teamId = id;
+  draft.marketView = newMarketView();
   draft.inIds = [];
   draft.inPickIds = [];
   draft.compactSide = 'in';
