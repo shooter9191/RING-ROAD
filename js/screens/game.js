@@ -32,7 +32,7 @@ import { trapCore } from '../sim/trap-read.js';
 import {
   createGame, simulate as simulateEngine, nextQuarter, substitute, autoSubs, timeout as callTimeout,
   setTactic, clockText, boxRows, winner, OFF_TACTICS, DEF_TACTICS, onCourtOf, makeOpponent,
-  teamFromSnapshot, CLUTCH_PLAYS, setGamePlan, setMatchup, MATRIX,
+  teamFromSnapshot, CLUTCH_PLAYS, setClutchPlay, setGamePlan, setMatchup, MATRIX,
 } from '../sim/engine.js';
 import { attackRoleOf } from '../sim/roles.js';
 import { tacticLedgerLines } from '../sim/tactic-ledger.js';
@@ -1531,8 +1531,7 @@ function autoClutch(c) {
 function runClutch(c, plan, shooterId) {
   const g = c.game;
   if (!alive(c) || g.stage !== 'clutch') return;
-  g.clutch = { play: plan.id, shooterId, tempo: plan.tempo };
-  g.tactics.us.off = plan.id;
+  setClutchPlay(g, plan.id, shooterId);
   ensureAnimQuarter(c, g);
   c.clutchQuota = c.animUsed + (c.animUsed % 2 ? 1 : 2);
   g.stage = 'playing';

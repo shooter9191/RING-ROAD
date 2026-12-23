@@ -85,11 +85,15 @@ export function draftOrder(run, standings = null) {
   const rest = lottery.filter((row) => !top.includes(row));
   const playoffs = rows.slice(0, 8).reverse();
   const order = [...top, ...rest, ...playoffs].map((row) => row.id);
-  // 冠军无论常规赛第几，都拿最后一签。
-  const meAt = order.indexOf('me');
-  if (run.champion && meAt >= 0 && meAt !== order.length - 1) {
-    order.splice(meAt, 1);
-    order.push('me');
+  // 玩家总决赛落败时直接进结算，旧档也可能只留决赛胜者，未填 bracket.champion。
+  // 没打出决赛的赛季不猜冠军；调整原属签序，不挪动已交易的所有权。
+  const final = run.bracket?.rounds?.[2]?.series?.[0];
+  const finalWinner = final?.done && [final.a, final.b].includes(final.winner) ? final.winner : null;
+  const champion = run.champion ? 'me' : run.bracket?.champion || finalWinner;
+  const at = order.indexOf(champion);
+  if (at >= 0 && at !== order.length - 1) {
+    order.splice(at, 1);
+    order.push(champion);
   }
   return order;
 }

@@ -59,7 +59,14 @@ function chainResultBlock(ev, app) {
   const box = el('div.res-chain' + (good ? '' : '.is-miss'));
   const head = el('div.res-chain-h');
   let title;
-  if (ev.fullClear) title = '四环合印 · 链上宗师';
+  if (ev.stored === false) {
+    head.append(el('em', { text:r.stageName }), el('b', { text:'链上收藏尚未保存' }));
+    box.append(head, el('p', { text:'暂时写不进陈列柜。请保留这份结算存档，释放空间后重试。' }),
+      el('button.btn.btn-primary.btn-sm', { type:'button', text:'重试保存挑战奖励', onclick:() => app.go('result') }));
+    return box;
+  }
+  if (ev.confirmed) title = '本局链环已入柜';
+  else if (ev.fullClear) title = '四环合印 · 链上宗师';
   else if (ev.gauntlet?.done) title = '铁链四连 · 铁链不坏';
   else if (ev.firstClear) title = `链环${r.numeral}「${r.ringName}」入柜`;
   else if (ev.reClear) title = `链环${r.numeral}「${r.ringName}」再次入柜`;
@@ -70,6 +77,7 @@ function chainResultBlock(ev, app) {
   box.append(head);
 
   const lines = [];
+  if (ev.confirmed) lines.push('陈列柜中已有本局凭据，通关次数不重复累加。');
   if (ev.firstClear) lines.push('首通阵容已收录，冠军特刊和纪事已解锁。');
   if (ev.reClear) lines.push('通关次数已更新，保留首通阵容。');
   if (ev.echo) lines.push(ev.echo.won ? `挑战码 ${ev.echo.code}：已攻克${ev.echo.firstWin ? '（首次）' : ''}，记入挑战回响。` : `挑战码 ${ev.echo.code}：这次没攻克，结果已记入挑战回响，可以再试。`);
@@ -128,8 +136,8 @@ export function render(host, app) {
 
   // 挑战链奖励：链环入柜、解锁称号/皮肤/篮球、挑战码回响、铁链推进（只写收藏，不改数值）
   // 从陈列柜或数据馆返回时重用本局结果，不能重复记通关。
-  const chainEvents = run.chainEvents || recordChainResult(run, champion);
-  if (chainEvents && !run.chainEvents) {
+  const chainEvents = recordChainResult(run, champion);
+  if (chainEvents?.stored !== false && chainEvents && run.chainEvents !== chainEvents) {
     run.chainEvents = chainEvents;
     saveState(run);
   }

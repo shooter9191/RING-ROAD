@@ -45,19 +45,14 @@ function resultWin(result) {
   return typeof result.win === 'boolean' ? result.win : null;
 }
 
-/** 没有 playerGames：保留原 15 支 AI + 轮空；有：16 队同一赛程，只结算玩家真正打过的轮次。 */
-export function simulateLeague(teams, strength, seed, rounds, seasonNo = 1, playerGames = null) {
+// 排名与伤停共用已结算轮次。读取赛程本身不修改伤停，也不预测以后会打的比赛。
+export function* settledLeagueRounds(teams, rounds, playerGames = null) {
   const ids = teams.map(t => t.id);
-  const allIds = playerGames ? [...ids, 'me'] : ids;
-  const rec = Object.fromEntries(allIds.map(id => [id, { w: 0, l: 0 }]));
-  const streak = Object.fromEntries(allIds.map(id => [id, 0]));
-  const last5 = Object.fromEntries(allIds.map(id => [id, []]));
   let list = [...ids, null];
   // 无赛表、非本联盟或同队被约两次时都不能造出一套积分榜。
   if (playerGames && (playerGames.length !== 15 || new Set(playerGames.map(g => g?.oppId)).size !== 15
       || playerGames.some(g => !ids.includes(g?.oppId)))) rounds = 0;
   for (let round = 0; round < rounds; round++) {
-    const rr = rng((seed ^ Math.imul(round + 1, 2654435761) ^ Math.imul(seasonNo, 40503)) >>> 0);
     const playerWin = playerGames ? resultWin(playerGames[round]?.result) : null;
     if (playerGames && playerWin === null) break;
     const roundGames = playerGames ? expandedRoundPairs(playerGames, round) : [];
@@ -68,6 +63,20 @@ export function simulateLeague(teams, strength, seed, rounds, seasonNo = 1, play
         if (a && b) roundGames.push([a, b]);
       }
     }
+    yield { round, roundGames, playerWin };
+    if (!playerGames) list = [list[0], list[list.length - 1], ...list.slice(1, list.length - 1)];
+  }
+}
+
+/** 没有 playerGames：保留原 15 支 AI + 轮空；有：16 队同一赛程，只结算玩家真正打过的轮次。 */
+export function simulateLeague(teams, strength, seed, rounds, seasonNo = 1, playerGames = null) {
+  const ids = teams.map(t => t.id);
+  const allIds = playerGames ? [...ids, 'me'] : ids;
+  const rec = Object.fromEntries(allIds.map(id => [id, { w: 0, l: 0 }]));
+  const streak = Object.fromEntries(allIds.map(id => [id, 0]));
+  const last5 = Object.fromEntries(allIds.map(id => [id, []]));
+  for (const { round, roundGames, playerWin } of settledLeagueRounds(teams, rounds, playerGames)) {
+    const rr = rng((seed ^ Math.imul(round + 1, 2654435761) ^ Math.imul(seasonNo, 40503)) >>> 0);
     // 同轮所有比赛先定状态再结算，避免某支队的状态受别的场次顺序影响
     const skill = {};
     for (const t of teams) {
@@ -86,7 +95,6 @@ export function simulateLeague(teams, strength, seed, rounds, seasonNo = 1, play
       if (last5[win].length > 5) last5[win].shift();
       if (last5[lose].length > 5) last5[lose].shift();
     }
-    if (!playerGames) list = [list[0], list[list.length - 1], ...list.slice(1, list.length - 1)];
   }
   const formOf = {};
   for (const id of allIds) formOf[id] = formSummary(last5[id], streak[id]);

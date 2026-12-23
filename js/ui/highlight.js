@@ -1,6 +1,6 @@
 // 比赛集锦：快速模拟之后，用球场把关键回合演一遍。
 // 不改变比赛结果，只做「看完再走」的转播层；可跳过。
-import { el } from './dom.js';
+import { containDialogFocus, el } from './dom.js';
 import { createPixelCourt } from './court-pixel.js';
 import { Sfx } from './audio.js';
 import { paletteOf } from '../data/chain-rewards.js';
@@ -99,6 +99,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
   let court;
   try { court = createPixelCourt(courtHost, { highlight: true, tall: window.matchMedia('(max-width: 680px)').matches }); }
   catch { return null; }
+  const origin = document.activeElement;
   document.body.append(ov);
   document.body.classList.add('hl-open');
 
@@ -134,6 +135,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
   let closed = false;
   const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
 
+  let releaseFocus;
   const closeAll = () => {
     if (closed) return;
     stopped = true;
@@ -147,7 +149,9 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
     }
     finished = true;
     court.dispose();
+    releaseFocus?.();
     ov.remove();
+    if (origin?.isConnected && !origin.disabled) origin.focus({ preventScroll:true });
     document.body.classList.remove('hl-open');
     if (direct) onClose?.();
   };
@@ -217,6 +221,7 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
   close.onclick = closeAll;
   ov.onclick = (ev) => { if (ev.target === ov) closeAll(); };
 
+  releaseFocus = containDialogFocus(ov, { onEscape:closeAll });
   // 开场稍停就放第一个回合
   timers.push(setTimeout(() => runPlay(0), 350));
   return { close: closeAll };

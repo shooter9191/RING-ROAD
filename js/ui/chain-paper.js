@@ -412,7 +412,7 @@ export async function buildChampionPaper(stageId, snapshot) {
   const manager = s(snap.manager) || '匿名经理';
   const rec = snap.record && typeof snap.record === 'object' ? snap.record : {};
   const record = `${intOf(rec.w)}-${intOf(rec.l)}`;
-  const date = dateOf(snap.clearedAt) || todayStr();
+  const date = dateOf(snap.clearedAt) || (snap.recovered ? '日期未记录' : todayStr());
   const roster = (Array.isArray(snap.roster) ? snap.roster : [])
     .filter((p) => p && typeof p === 'object')
     .slice(0, 8)

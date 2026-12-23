@@ -204,6 +204,7 @@ function archive(run) {
     seed: run.seed,
     createdAt: run.createdAt,
     saveInstanceId: run.saveInstanceId,
+    recoveryOriginId: run.recoveryOriginId,
     onlineKeyId: run.onlineKeyId,
     legacy: {
       score: L.score || 0, seasons: L.seasons || 0, titles: L.titles || 0,

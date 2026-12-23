@@ -9,7 +9,7 @@ import { winner } from '../js/sim/engine.js';
 import { newRun, dealHand, pickCard, autoLineup, buildSchedule,
   reserveSaveSlot, saveState, loadState } from '../js/state.js';
 import { seedContracts, runOffseason, resign, release, signPlayer,
-  startNextSeason, canStartSeason } from '../js/dynasty.js';
+  startNextSeason, canStartSeason, leagueStarBoard } from '../js/dynasty.js';
 import { quickSim } from '../js/screens/season.js';
 import { currentSeries, quickPlayoffGame, settleQuickPlayoffGame, simOthers,
   advanceRound, applyReward } from '../js/screens/bracket.js';
@@ -22,6 +22,7 @@ const seeds = Number(process.argv[2] || 2), seasons = Number(process.argv[3] || 
 const measure = process.argv.includes('--measure');
 const failures = new Map();
 const report = { seeds, seasons, regular: 0, playoffs: 0, wins: 0, titles: 0,
+  publicMvpQualifiers: 0, publicMvpChecks: 0, finalsOriginalPicks: { ai: 0, me: 0 },
   reloads: 0, picksUsed: 0, trades: 0, playerTrades: 0, injuryChecks: 0 };
 function check(ok, msg) {
   if (ok) return;
@@ -121,6 +122,14 @@ for (let i = 0; i < seeds; i++) {
         run = persist(run);
       }
     }
+    // 在季后赛第一场开打前冻结公开三条件，用刚打完的真实常规赛账本作对照。
+    const first = leagueStarBoard(run)[0];
+    const mvp = first?.mine && run.season.seed <= 2 &&
+      (run.stats.players[first.id]?.pts || 0) >= 20 * run.stats.team.games ? [first.id] : [];
+    const awards = (run.season.regularAwards || []).filter(a => a.kind === 'mvp').map(a => a.pid);
+    report.publicMvpChecks++;
+    report.publicMvpQualifiers += mvp.length;
+    check(JSON.stringify(awards) === JSON.stringify(mvp), 'MVP differs from public regular-season conditions');
     while(run.phase==='playoffs') {
       const info=currentSeries(run);
       assert.ok(info);
@@ -138,7 +147,15 @@ for (let i = 0; i < seeds; i++) {
     assert.equal(run.stats.team.games, run.stats.wins+run.stats.losses);
     assert.equal(run.season.record.w + run.season.record.l,10);
     run = persist(run);
+    // 玩家缺席的后续轮次可能根本未模拟：仅核对该局真打完并留下胜者的总决赛。
+    const final = run.bracket?.rounds?.[2]?.series?.[0];
+    const champion = final?.done && [final.a, final.b].includes(final.winner) ? final.winner : null;
     const off=runOffseason(run);
+    if (champion && off.draft?.slots?.length === 32) {
+      report.finalsOriginalPicks[champion === 'me' ? 'me' : 'ai']++;
+      for (const round of [1, 2]) check(off.draft.slots.filter(s => s.round === round).at(-1)?.orig === champion,
+        'actual Finals champion original pick not last in round ' + round);
+    }
     ownedPicks(run,'me');
     consumed(run);
     for (const id of off.expiring.slice()) {

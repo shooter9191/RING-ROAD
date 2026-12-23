@@ -1,5 +1,6 @@
 // 挑战链（四关）的非数值奖励：链环收藏、称号、球队皮肤、篮球皮肤、挑战码、铁链四连。
 // 这里只写「收藏与外观」——没有任何 bonus / buff / cap / 概率 字段，也不改比赛与经营数值。
+import { inExperimentSpace } from '../save-space.js';
 import { allowsOnlineForFormat } from '../sim/season-format.js';
 import { overallOf } from '../sim/ratings.js';
 import { loadNick } from '../ui/player.js';
@@ -126,6 +127,7 @@ export function emptyChain() {
   return {
     v: 1,
     stages: {},
+    receipts: [], // 同一局只记一次（独立于可更换的槽修订号）
     activeTitle: null,
     activeSkin: null,
     activeBall: 'classic',
@@ -156,6 +158,7 @@ function normStage(raw) {
   const roster = Array.isArray(raw.roster) ? raw.roster.filter((p) => p && p.id) : [];
   const rec = raw.record && typeof raw.record === 'object' ? raw.record : { w: 0, l: 0 };
   return {
+    ...(raw.recovered ? { recovered: true } : {}),
     clearedAt: typeof raw.clearedAt === 'string' ? raw.clearedAt : iso(),
     lastClearAt: typeof raw.lastClearAt === 'string' ? raw.lastClearAt : (typeof raw.clearedAt === 'string' ? raw.clearedAt : iso()),
     seed: Number.isFinite(Number(raw.seed)) ? Number(raw.seed) : null,
@@ -181,6 +184,7 @@ function sanitize(raw) {
   const base = emptyChain();
   if (!raw || typeof raw !== 'object') return base;
   const chain = base;
+  chain.receipts = [...new Set((Array.isArray(raw.receipts) ? raw.receipts : []).filter(x => typeof x === 'string'))];
   for (const id of CHAIN_ORDER) {
     const st = normStage(raw.stages?.[id]);
     if (st) chain.stages[id] = st;
@@ -465,7 +469,7 @@ export function abandonGauntlet(chain) {
 
 /* ---------------- 记录一次挑战结果 ---------------- */
 
-function snapshot(run, id) {
+function snapshot(run, id, now) {
   const rec = run.season?.record || { w: 0, l: 0 };
   const roster = (run.roster || []).map((p) => ({
     id: String(p.id),
@@ -476,8 +480,8 @@ function snapshot(run, id) {
   }));
   const team = run.team || {};
   return {
-    clearedAt: iso(),
-    lastClearAt: iso(),
+    clearedAt: iso(now),
+    lastClearAt: iso(now),
     seed: Number.isFinite(Number(run.seed)) ? Number(run.seed) : null,
     manager: loadNick() || '匿名经理',
     team: {
@@ -495,6 +499,115 @@ function snapshot(run, id) {
   };
 }
 
+function receiptId(run, id, won) {
+  const key = run.onlineKeyId || run.recoveryOriginId || run.saveInstanceId ||
+    (run.createdAt != null ? `${run.createdAt}|${run.seed}` : null);
+  return key && `${id}|${won ? 'W' : 'L'}|${key}`;
+}
+
+// 旧格式没有全局陈列柜。只从本槽确实结算的这场挑战取证，不按队名、徽章或普通冠军猜阵容。
+function recoverWitness(chain, run) {
+  const id = run?.challenge?.id;
+  if (!isChainStage(id) || !allowsOnlineForFormat(run) || run.mode === 'free' || run.period || run.phase !== 'result') return;
+  const ev = run.chainEvents?.stageId === id ? run.chainEvents : null;
+  const won = run.champion === true && (!run.bracket?.champion || run.bracket.champion === 'me');
+  if (!ev && (run.chainCode || run.chainGauntlet)) return; // 尚未结算的附带结果交回真实入口处理。
+  const restoredStage = won && !chain.stages[id];
+  if (restoredStage) {
+    const st = snapshot(run, id);
+    // 没存下的首通时间/经理不从导入当天/本机姓名补造。
+    chain.stages[id] = { ...st, recovered: true, manager: '未记录', clearedAt: '', lastClearAt: '' };
+    if (!chain.chosen.title) chain.activeTitle = isChainComplete(chain) ? 'master' : CHAIN_REWARDS[id].title;
+    if (!chain.chosen.skin) chain.activeSkin = isChainComplete(chain) ? 'full' : CHAIN_REWARDS[id].skin;
+    if (!chain.chosen.ball) chain.activeBall = isChainComplete(chain) ? 'full' : CHAIN_REWARDS[id].ball;
+  }
+  const code = parseChainCode(run.chainCode);
+  if (ev?.echo && code?.stageId === id && code.code === ev.echo.code && !chain.echoes.some(e => e.code === code.code)) {
+    chain.echoes.push({ code: code.code, stage:id, won:won && ev.echo.won === true, at:'', manager:'未记录', team:run.team, record:run.season?.record, attempts:1 });
+    chain.echoes = chain.echoes.slice(0,20);
+  }
+  if (won && isChainComplete(chain) && id === CHAIN_ORDER[3] && run.chainGauntlet?.index === 3 && ev?.gauntlet?.done) {
+    chain.gauntlet.wins = Math.max(chain.gauntlet.wins, Number(ev.gauntlet.wins) || 1);
+  }
+  const key = receiptId(run, id, won);
+  // 新的尚未走结算入柜流程的档不要提前吃掉挑战码或铁链的结算机会。
+  if (key && (ev || restoredStage) && !chain.receipts.includes(key)) chain.receipts.push(key);
+}
+
+export function validChainArchive(raw) {
+  const obj = o => o && typeof o === 'object' && !Array.isArray(o);
+  return !!(obj(raw) && raw.v === 1 && obj(raw.stages) && obj(raw.chosen) && obj(raw.gauntlet)
+    && Object.entries(raw.stages).every(([id,s]) => isChainStage(id) && obj(s) && obj(s.record)
+      && obj(s.team) && Array.isArray(s.roster) && s.roster.every(p => obj(p) && typeof p.id === 'string')
+      && typeof s.clearedAt === 'string' && Number.isInteger(s.clearCount) && s.clearCount >= 1)
+    && Array.isArray(raw.echoes) && raw.echoes.length <= 20 && raw.echoes.every(e => obj(e) && isChainStage(e.stage) && parseChainCode(e.code)?.stageId === e.stage)
+    && (raw.receipts === undefined || Array.isArray(raw.receipts) && raw.receipts.every(x => typeof x === 'string' && x.length <= 240)));
+}
+
+export function chainArchive() {
+  // 与界面的容错读取不同，备份不能把损坏的收藏冒充空柜导出。
+  const text = localStorage.getItem(CHAIN_KEY);
+  if (!text) return undefined;
+  const raw = JSON.parse(text);
+  if (raw?.v !== 1 || !raw.stages || typeof raw.stages !== 'object' || Array.isArray(raw.stages)
+    || Object.entries(raw.stages).some(([id,s]) => !isChainStage(id) || !s?.team || !s.record || !Array.isArray(s.roster))) {
+    throw Error('链上收藏记录损坏');
+  }
+  const archive = sanitize(raw);
+  if (!validChainArchive(archive)) throw Error('链上收藏记录损坏');
+  return archive;
+}
+
+// 纯合并，不写盘。相同备份不能叠加次数；没有逐局凭据的老汇总采取可证实的较大值。
+export function mergeChainArchive(source, incoming, runs = []) {
+  const chain = sanitize(source || incoming);
+  if (source && incoming) {
+    const other = sanitize(incoming);
+    chain.receipts = [...new Set([...chain.receipts, ...other.receipts])];
+    for (const id of CHAIN_ORDER) {
+      const a = chain.stages[id], b = other.stages[id];
+      if (!b) continue;
+      if (!a) { chain.stages[id] = b; continue; }
+      const bFirst = !b.recovered && (a.recovered || b.clearedAt && b.clearedAt < a.clearedAt);
+      chain.stages[id] = { ...(bFirst ? b : a), clearCount: Math.max(a.clearCount, b.clearCount, chain.receipts.filter(k => k.startsWith(id+'|W|')).length),
+        lastClearAt: [a.lastClearAt, b.lastClearAt].sort().at(-1) };
+    }
+    for (const e of other.echoes) {
+      const prev = chain.echoes.find(x => x.code === e.code);
+      if (!prev) chain.echoes.push(e);
+      else {
+        const attempts = Math.max(prev.attempts, e.attempts);
+        if (!prev.won && e.won) Object.assign(prev, e);
+        prev.attempts = attempts;
+      }
+    }
+    chain.echoes = chain.echoes.slice(0,20);
+    const g = chain.gauntlet, h = other.gauntlet;
+    // 已在进行的本机铁链不能被较老备份倒退或重开；两次独立尝试也不拼成四连。
+    if (!g.startedAt && h.startedAt) chain.gauntlet = { ...h };
+    chain.gauntlet.wins = Math.max(g.wins,h.wins);
+    chain.gauntlet.tries = Math.max(g.tries,h.tries);
+    for (const [choice,active] of [['title','activeTitle'],['skin','activeSkin'],['ball','activeBall']]) {
+      if (!chain.chosen[choice] && (other.chosen[choice] || !Object.keys(source.stages).length)) {
+        chain[active] = other[active]; chain.chosen[choice] = other.chosen[choice];
+      }
+    }
+  }
+  // 先恢复有首通凭据的阵容；若只剩复通冠军则明确显示为留存阵容。
+  for (const run of [...runs].sort((a,b) => Number(!!b?.chainEvents?.firstClear)-Number(!!a?.chainEvents?.firstClear))) recoverWitness(chain,run);
+  return sanitize(chain);
+}
+
+/** 打开陈列柜时也核对留存的真正结算。读写失败保留原柜，不在页面上提前点亮。 */
+export function reconcileChainSaves(runs) {
+  try {
+    const chain = chainArchive() || emptyChain();
+    const restored = mergeChainArchive(chain, null, runs);
+    if (JSON.stringify(chain) === JSON.stringify(restored)) return {chain};
+    return saveChain(restored) ? {chain:restored} : {chain,pending:true};
+  } catch { return {chain:loadChain(), pending:true}; }
+}
+
 function rewardIdList(chain) {
   const titles = unlockedTitles(chain).map((t) => t.id);
   const skins = unlockedSkins(chain).map((s) => s.id);
@@ -509,8 +622,10 @@ function rewardIdList(chain) {
  */
 export function recordChainResult(run, champion = false, now = new Date()) {
   const id = run?.challenge?.id;
-  if (!isChainStage(id) || !run || !allowsOnlineForFormat(run)) return null;
-  const chain = loadChain();
+  if (inExperimentSpace() || !isChainStage(id) || run.mode === 'free' || run.period || !allowsOnlineForFormat(run)) return null;
+  let chain, readable = true;
+  try { chain = chainArchive() || emptyChain(); }
+  catch { chain = emptyChain(); readable = false; }
   const before = rewardIdList(chain);
   const events = {
     stageId: id,
@@ -526,9 +641,20 @@ export function recordChainResult(run, champion = false, now = new Date()) {
     gauntlet: null,
   };
 
+  const key = receiptId(run, id, champion);
+  const cached = run.chainEvents?.stageId === id ? run.chainEvents : null;
+  if (cached?.stored !== false && cached) {
+    // 老客户端缓存过“入柜”事件却未必真的写入。重开结算时只修缺证的柜，不重复加次数。
+    const repaired = mergeChainArchive(chain, null, [run]);
+    if (!readable || JSON.stringify(repaired) !== JSON.stringify(chain) && !saveChain(repaired)) return { ...cached, stored: false };
+    return cached;
+  }
+  if (key && chain.receipts.includes(key)) return { ...events, confirmed: champion, stored: true };
+  let logged = false;
+
   if (champion) {
     if (!chain.stages[id]) {
-      chain.stages[id] = snapshot(run, id);
+      chain.stages[id] = snapshot(run, id, now);
       events.firstClear = true;
     } else {
       chain.stages[id].clearCount = (chain.stages[id].clearCount || 1) + 1;
@@ -568,12 +694,12 @@ export function recordChainResult(run, champion = false, now = new Date()) {
         chain.echoes = chain.echoes.slice(0, 20);
         events.echo = { code: parsed.code, stageId: parsed.stageId, won: !!champion, firstWin: !!champion };
       }
-      run.chainResultLogged = true;
+      logged = true;
     }
   }
 
   // 铁链四连：记下一关 / 通关 / 断了
-  if (run.chainGauntlet && !run.chainGauntlet._logged && !run.chainResultLogged) {
+  if (run.chainGauntlet && !run.chainGauntlet._logged && !run.chainResultLogged && !logged) {
     const g = chain.gauntlet;
     const index = Math.min(3, Math.max(0, Math.round(Number(run.chainGauntlet.index) || 0)));
     if (champion) {
@@ -601,7 +727,7 @@ export function recordChainResult(run, champion = false, now = new Date()) {
       g.brokenAt = id;
       events.gauntlet = { broken: true, done: false, index, stageId: id };
     }
-    run.chainResultLogged = true;
+    logged = true;
   }
 
   // 没手动选过外观时，自动换上最新解锁的；全通则换全套链环金。
@@ -630,7 +756,9 @@ export function recordChainResult(run, champion = false, now = new Date()) {
   events.skin = activeSkin(chain);
   events.ball = activeBall(chain);
 
-  saveChain(chain);
+  if (key && (champion || logged)) chain.receipts.push(key);
+  events.stored = readable && saveChain(chain);
+  if (events.stored && logged) run.chainResultLogged = true;
   return events;
 }
 

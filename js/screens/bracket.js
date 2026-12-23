@@ -12,6 +12,7 @@ import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
 import { paletteOf } from '../data/chain-rewards.js';
 import { settleGame } from '../sim/settle-game.js';
+import { recoverOpponentRookies } from '../sim/real-rookie-draft.js';
 import { gameRecaps } from '../sim/game-recaps.js';
 import { hashStr } from '../ui/hash.js';
 import { PLANS } from '../data/scouting.js';
@@ -179,6 +180,8 @@ function simOthers(run) {
     const pA = 1 / (1 + Math.exp(-(strengthA - strengthB) / 4));
     while (s.w.a < needs && s.w.b < needs) {
       if (r() < pA) s.w.a++; else s.w.b++;
+      recoverOpponentRookies(run, s.a);
+      recoverOpponentRookies(run, s.b);
     }
     s.done = true;
     s.winner = s.w.a > s.w.b ? s.a : s.b;
@@ -527,7 +530,11 @@ function actionCard(run, info, host, app) {
     deployment.append(el('option', { value: p.id, text: p.id === memory?.planId ? `沿用：${p.name}` : p.name }));
   }
   deployment.value = savedPlayoffPlan(run, info) || '';
+  const prepSeason = run.seasonNo;
   deployment.onchange = () => {
+    if (app.state !== run || app.screen !== 'bracket' || run.seasonNo !== prepSeason || !run.bracket || run.phase === 'result') return;
+    const now = currentSeries(run);
+    if (!now || now.series !== info.series || now.gameNo !== info.gameNo || now.roundIndex !== info.roundIndex) return;
     const next = playoffPrepFor(run, info, deployment.value);
     const previous = run.playoffPrep;
     if (next) run.playoffPrep = next;

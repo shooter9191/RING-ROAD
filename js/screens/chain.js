@@ -1,5 +1,7 @@
 // 链上陈列柜：挑战链四关的非数值奖励——链环、称号、球队皮肤、篮球皮肤、特刊与纪事、挑战码、铁链四连。
 // 所有按钮只改收藏与外观；不碰比赛、经营、榜单或签名。
+import { listSaveSlots } from '../state.js';
+import { inExperimentSpace } from '../save-space.js';
 import { el, toast, modal } from '../ui/dom.js';
 import { reportTabs } from '../ui/chrome.js';
 import { playerFace } from '../ui/photo.js';
@@ -12,7 +14,7 @@ import { loreFor } from '../data/chain-lore.js';
 import {
   CHAIN_ORDER, CHAIN_REWARDS, CHAIN_TITLES, CHAIN_SKINS, CHAIN_BALLS,
   TITLE_LIST, SKIN_LIST, BALL_LIST,
-  loadChain, chainSummary, setActiveTitle, setActiveSkin, setActiveBall,
+  reconcileChainSaves, chainSummary, setActiveTitle, setActiveSkin, setActiveBall,
   clearActiveSkin, codeForStage, parseChainCode, abandonGauntlet,
   localDay,
 } from '../data/chain-rewards.js';
@@ -122,7 +124,8 @@ function openCompilation(chain) {
 }
 
 export function render(host, app, { from = 'title', origin, stage, tab } = {}) {
-  const chain = loadChain();
+  if (inExperimentSpace()) { app.go('title'); return; }
+  const {chain, pending} = reconcileChainSaves(listSaveSlots().map(s => s.run));
   const sum = chainSummary(chain);
   const manager = loadNick() || '匿名经理';
   host.innerHTML = '';
@@ -140,6 +143,7 @@ export function render(host, app, { from = 'title', origin, stage, tab } = {}) {
   };
 
   const wrap = el('div.chain-room');
+  if (pending) wrap.append(el('p.ch-note', { role:'status', text:'链上收藏暂未恢复。请保留结算存档，检查浏览器存储后再打开陈列柜。' }));
   wrap.dataset.chainCount = String(sum.count);
   wrap.dataset.chainTitle = sum.title?.id || '';
   wrap.dataset.chainSkin = sum.skin?.id || '';
@@ -283,7 +287,7 @@ export function render(host, app, { from = 'title', origin, stage, tab } = {}) {
     card.style.setProperty('--ring', r.ringColor);
     const body = el('div.cr-stage-body');
     const bh = el('div.cr-stage-head');
-    bh.append(el('b', { text: r.stageName }), el('em', { text: st ? '首通阵容' : r.ringName }));
+    bh.append(el('b', { text: r.stageName }), el('em', { text: st ? (st.recovered ? '存档留存阵容' : '首通阵容') : r.ringName }));
     body.append(bh);
     if (st) {
       body.append(el('p.cr-stage-meta', {

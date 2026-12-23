@@ -3,7 +3,7 @@ import { POOL, POOL_BY_ID } from '../data/players.js';
 import { findTeam } from '../data/teams.js';
 import { coachRead, opponentTacticsFor } from '../data/scouting.js';
 import { teamProfile } from './ratings.js';
-import { CLUTCH_PLAYS, DEF_TACTICS, clockText, createGame, makeOpponent, simulate } from './engine.js';
+import { CLUTCH_PLAYS, setClutchPlay, DEF_TACTICS, clockText, createGame, makeOpponent, simulate } from './engine.js';
 
 const SEED = 6096; // 固定训练局面，重试可以对比选择，不是可以重掷的赛季比赛。
 const FIVE = ['p127', 'p109', 'p108', 'p101', 'p049']; // 教学阵容，不是历史球队
@@ -40,8 +40,7 @@ export function playDrill(playId, leadId) {
   if (!plan || !LEADS.includes(leadId)) return null;
   const g = freshGame();
   // 和临场关键回合相同：主攻人获得更多球权，而不是指定谁必定出手。
-  g.clutch = { play: plan.id, shooterId: leadId, tempo: plan.tempo };
-  g.tactics.us.off = plan.id;
+  setClutchPlay(g, plan.id, leadId);
   simulate(g, { stopAtClutch: false, maxPossessions: 1 });
   const ev = g.courtEvents.at(-1);
   const player = g.rosters.us.find((p) => p.id === ev?.by);

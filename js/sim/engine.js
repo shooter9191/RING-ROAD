@@ -516,9 +516,9 @@ function isClutchTime(game) {
 
 /* ---------------------------------------------------------------- 单次球权 */
 
-function simPossession(game, side, r, replay) {
+function simPossession(game, side, r, replay, tickClock) {
   const before = tacticSnapshot(game, side);
-  const ev = simPossessionCore(game, side, r, replay);
+  const ev = simPossessionCore(game, side, r, replay, tickClock);
   if (ev) {
     // 结算后、换人前记一次犯规。只作展示，不再抽签，不参与轮换。
     if (ev.kind === 'ft' || ev.andOne) {
@@ -537,7 +537,7 @@ function simPossession(game, side, r, replay) {
   return ev;
 }
 
-function simPossessionCore(game, side, r, replay) {
+function simPossessionCore(game, side, r, replay, tickClock) {
   const other = side === 'us' ? 'them' : 'us';
   const off = onCourtOf(game, side);
   const def = onCourtOf(game, other);
@@ -567,7 +567,6 @@ function simPossessionCore(game, side, r, replay) {
     game.box[p.id].sec += 14;
   }
 
-  const clutch = isClutchTime(game);
   const defAvg = defStrength(game, other);
   const stam = staminaAvg(game, side);
 
@@ -580,29 +579,37 @@ function simPossessionCore(game, side, r, replay) {
       + (pair ? clamp((82 - pair.handler.r.play) * 0.001, -0.018, 0.035) : 0),
     0.055, 0.19,
   );
-  if (r() < toProb) {
-    const culprit = pair?.handler || weightedPick(r, off, usageWeights(game, side));
+  const turnover = (culprit, call = null, canUseDefSig = true) => {
     game.box[culprit.id].to++;
     const stealer = weightedPick(r, def, def.map((p) => Math.pow(p.r.def / 60, 2) * profileOf(p).stl));
     game.box[stealer.id].stl++;
     const stealSig = signatureOf(stealer);
-    const gloveSig = STEAL_KEYS.has(stealSig?.key) && sigFire(game, stealer);
+    const gloveSig = canUseDefSig && STEAL_KEYS.has(stealSig?.key) && sigFire(game, stealer);
     // 蝙蝠侠领防抢断后直接推快攻：下一回合小幅加成（不再重复报招牌技）
     if (gloveSig && stealSig.key === 'pippen_lock') {
       (game.sigFastBuff ||= {})[other] = { amt: 0.03, until: sigTick(game) + 3 };
       game.momentum = clamp(game.momentum + (other === 'us' ? 0.3 : -0.3), -1, 1);
     }
-    return { kind: 'to', side, by: culprit.id, stealerId: stealer.id, ...(pairEvent ? { pair: pairEvent } : {}), sig: gloveSig ? stealSig.name : null,
+    return { kind: 'to', side, by: culprit.id, stealerId: stealer.id, ...(call ? { pair: call } : {}), sig: gloveSig ? stealSig.name : null,
       text: gloveSig ? stealSig.line : `${culprit.cn} 失误，${stealer.cn} 抢断` };
-  }
+  };
+  if (r() < toProb) return turnover(pair?.handler || weightedPick(r, off, usageWeights(game, side)), pairEvent);
 
-  // 前场篮板后还能再出手一次
-  let attemptNo = 0;
-  let last = null;
+  // 同一球权可连续摘板。每次投失摘板都推进比赛时钟；只有钟响才能以进攻板收尾。
   let putbackBy = null; // 摩西·马龙摘下前场板，下一投就是他的补篮
   let defenseSpent = false; // 同一球权的前板续投、干扰后封盖不能再扣第二次防守招牌
-  while (attemptNo < 2) {
-    attemptNo++;
+  for (let attemptNo = 1; ; attemptNo++) {
+    if (attemptNo === 3) {
+      // 前两次机会的随机流与旧规则一致；额外续攻使用本球权的独立流，不借下个球权的掷点。
+      r = rng(hashStr(`offensive-rebound|${game.seed}|${game.q}|${game.posCount}|${side}`));
+    }
+    // 原有第一次前板快速补投保留；再抢下的球重新组织，可以被真实抢断，但不能无故丢球。
+    if (attemptNo > 2) replay.lastWasPutback = !!putbackBy;
+    if (attemptNo > 2 && !putbackBy && r() < toProb) {
+      const ballHandler = off.find(p => p.id === replay.boards.at(-1).by);
+      return turnover(ballHandler, null, !defenseSpent);
+    }
+    const clutch = isClutchTime(game);
     const pairShot = attemptNo === 1 ? pairEvent : null;
     const first = pairShot ? pair.partner
       : putbackBy && off.includes(putbackBy) ? putbackBy : weightedPick(r, off, usageWeights(game, side));
@@ -758,10 +765,9 @@ function simPossessionCore(game, side, r, replay) {
       makeProb = clamp(makeProb * mod, 0.12, 0.82);
     }
 
-    game.box[shooter.id].fga++;
-    if (isThree) game.box[shooter.id].tpa++;
-
     if (r() < makeProb) {
+      game.box[shooter.id].fga++;
+      if (isThree) game.box[shooter.id].tpa++;
       const pts = isThree ? 3 : 2;
       // 命中之后只有「and-1」这一种罚球，几率小；「2+2」的四分打基本不存在
       const powerSig = ['powerdunk','wade_step'].includes(signatureOf(shooter)?.key) && !isThree && r() < 0.3 && sigFire(game, shooter);
@@ -833,29 +839,35 @@ function simPossessionCore(game, side, r, replay) {
         text: `${ftSig ? ftSig.line + '，' : ''}${shooter.cn} 投篮被犯规，两罚 ${made === 2 ? '全中' : made === 1 ? '一中' : '不中'}` });
     }
 
+    // 真正投失才算出手；上面的投篮犯规两罚不占 FGA。
+    game.box[shooter.id].fga++;
+    if (isThree) game.box[shooter.id].tpa++;
+
     // 篮板：体系篮板加成影响前场篮板概率（我方 +，对面 -）
     const bReb = (game.bonus?.[side]?.reb || 0) - (game.bonus?.[other]?.reb || 0);
     const orbProb = clamp(0.26 + (rebStrength(game, side) - rebStrength(game, other)) * 0.004 + bReb * 0.005, 0.12, 0.42);
+    let board = null;
     if (r() < orbProb) {
       const rebounder = weightedPick(r, off, off.map((p) => p.r.reb * profileOf(p).reb));
-      game.box[rebounder.id].orb++;
-      if (['moses_putback','ad_lob'].includes(signatureOf(rebounder)?.key) && sigUsed(game, rebounder) < 2) putbackBy = rebounder;
-      last = { kind: 'orb', side, by: rebounder.id, shotBy: shooter.id, attempt: isThree ? 3 : 2,
+      // 连续前板后，内线在篮下抢回的球可就地补篮，不凭空交给未接球的外线射手。
+      if ((attemptNo >= 2 && inside && ['PF','C'].includes(rebounder.pos))
+        || (['moses_putback','ad_lob'].includes(signatureOf(rebounder)?.key) && sigUsed(game, rebounder) < 2)) putbackBy = rebounder;
+      board = { kind: 'orb', side, by: rebounder.id, shotBy: shooter.id, attempt: isThree ? 3 : 2,
         ...(defSig ? { sig: defSig.name, sigDefender: contest.player.id } : {}),
         text: `${shooter.cn} 投失，${rebounder.cn} 摘下前场篮板` };
-      last = noteTrap(last);
-      replay.boardAttempt = last; // 续投若变成罚球，这才是最后一次运动战出手。
-      if (attemptNo === 1 && (trap || pairShot || defSig)) replay.firstBoard = pairShot ? { ...last, pair: pairShot } : last;
-      continue;
+    } else {
+      const saver = off.find((p) => signatureOf(p)?.key === 'save');
+      if (saver && attemptNo === 1 && r() < 0.12 && sigFire(game, saver)) {
+        board = { kind: 'orb', side, by: saver.id, shotBy: shooter.id, attempt: isThree ? 3 : 2, sig: '平行救球',
+          text: signatureOf(saver).line };
+      }
     }
-    const saver = off.find((p) => signatureOf(p)?.key === 'save');
-    if (saver && attemptNo < 2 && r() < 0.12 && sigFire(game, saver)) {
-      game.box[saver.id].orb++;
-      last = { kind: 'orb', side, by: saver.id, shotBy: shooter.id, attempt: isThree ? 3 : 2, sig: '平行救球',
-        text: signatureOf(saver).line };
-      last = noteTrap(last);
-      replay.save = pairShot ? { ...last, pair: pairShot } : last; // 下一投会覆盖 last，转播仍需保留这次救球。
-      replay.boardAttempt = last;
+    if (board) {
+      game.box[board.by].orb++;
+      const clock = tickClock(true);
+      board = noteTrap({ ...board, ...(pairShot ? { pair: pairShot } : {}), clock });
+      replay.boards.push(board);
+      if (clock <= 0) return board;
       continue;
     }
     const rebounder = weightedPick(r, def, def.map((p) => p.r.reb * profileOf(p).reb));
@@ -882,7 +894,6 @@ function simPossessionCore(game, side, r, replay) {
       sigDefender: blockSig ? blocker.id : defSig ? contest.player.id : null,
     });
   }
-  return last || { kind: 'miss', side, text: '篮板混战，球权易手' };
 }
 
 /**
@@ -1007,7 +1018,7 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
   game.courtEvents = courtEvents;
   const onCourtNow = () => ({ us: [...game.onCourt.us], them: [...game.onCourt.them] });
   const emit = (ev) => {
-    if (ev) { ev.clock = game.clock; ev.q = game.q; ev.onCourt ||= onCourtNow(); events.push(ev); }
+    if (ev) { ev.clock ??= game.clock; ev.q = game.q; ev.onCourt ||= onCourtNow(); events.push(ev); }
   };
   const pace = (game.teamRating.us.pace + game.teamRating.them.pace) / 2;
   const secPer = 2880 / (pace * 2);
@@ -1015,32 +1026,74 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
 
   while (game.clock > 0 && guard++ < 500) {
     if (untilClock !== null && game.clock <= untilClock) break;
-    // 每个回合按当前比分/时间/本节回合数定种子：逐回合临场与整节快进走同一条路，结果不会分叉
-    const r = rng((game.seed ^ (game.q * 7919) ^ (game.score.us * 31 + game.score.them * 17)
-      ^ Math.round(game.clock * 7) ^ ((game.posCount || 0) * 104729)) >>> 0);
+    // 球权的基础随机流按同一基准时间/比分取样。第二个前板以后的额外攻段各自取样，
+    // 它真得的分和真花的秒都保留，但不重抽其后所有本无关的球权。战术/追分判断始终用场上真值。
+    const extra = game._renewalRngOffset;
+    const drawScoreKey = game.score.us * 31 + game.score.them * 17 - (extra?.scoreKey || 0);
+    const drawClock = game.clock + (extra?.q === game.q ? extra.seconds : 0);
+    const r = rng((game.seed ^ (game.q * 7919) ^ drawScoreKey
+      ^ Math.round(drawClock * 7) ^ ((game.posCount || 0) * 104729)) >>> 0);
     applyCoreWindow(game, substitute);
     const side = nextSide(game);
     countCorePossession(game, side);
     const beforeShot = game.score[side];
     observeDeficit(game);
-    const replay = {};
-    const ev = simPossession(game, side, r, replay);
+    const replay = { boards: [] };
+    const beforeClock = game.clock;
+    const other = side === 'us' ? 'them' : 'us';
+    // 卡片写的是节奏倍率，而非耗时倍率；主动抢三分不能把对手的出手时间一并缩短。
+    const tempoMod = (OFF_TEMPO[game.tactics[side]?.off] || 1)
+      * (DEF_TEMPO[game.tactics[other]?.def] || 1) / (side === 'us' ? game.clutch?.tempo || 1 : 1);
+    let remaining = beforeClock;
+    const tickClock = (board = false) => {
+      // secPer 是整个球权（含一次快速补投）的平均时间，不是每次投篮的用时。
+      // 沿用原第一波进攻的随机判定与总时长。首次前板的时刻只在此总时长内单独分配，
+      // 不提前消耗决定下一投的随机数；反复摘板续攻才另开最多14秒的钟。
+      if (board && replay.boards.length === 0) {
+        const tempoSec = secPer * tempoMod;
+        const early = Math.min(beforeClock, 24, tempoSec * 0.82);
+        const late = Math.min(beforeClock, 24, tempoSec * 1.18);
+        const rr = rng((game.seed ^ (game.q * 31337) ^ ((game.posCount + 1) * 104723)) >>> 0);
+        // 接近节末须提前出手；不足0.3秒时只留一次即时终结，不虚构接球后再投。
+        const used = beforeClock <= 0.3 ? beforeClock : Math.max(late - 14, early * (0.6 + rr() * 0.3));
+        remaining = Math.max(0, beforeClock - used);
+        if (remaining === 0) game.clock = 0;
+        return remaining;
+      }
+      if (replay.boards.length <= 1) {
+        const target = Math.min(24, secPer * (0.82 + r() * 0.36) * tempoMod);
+        const end = Math.max(0, beforeClock - target, replay.boards.length ? remaining - 14 : 0);
+        if (board && replay.boards.length === 1 && end > 0) {
+          // 两次前板意味着这一攻有多次短补投。把本球权剩余的时长留给这些尝试，
+          // 而不是每多记一次真实出手就又扣掉一整个常规进攻。若第二板已在节末则不能续。
+          replay.budgetEnd = end;
+          remaining = Math.max(0, remaining - Math.min(14, Math.max(0.3, (remaining - end) / 2)));
+        } else remaining = end;
+      } else {
+        // 就地补篮至少一个动作，重新传出组织至少包含出球与终结；特别长的篮板争抢可超出原预算。
+        const minAction = replay.lastWasPutback ? 1 : 3;
+        const left = Math.max(0, remaining - replay.budgetEnd);
+        const seconds = Math.min(14, Math.max(minAction, board ? left / 2 : left));
+        remaining = Math.max(0, remaining - seconds);
+      }
+      game.clock = remaining;
+      return remaining;
+    };
+    const ev = simPossession(game, side, r, replay, tickClock);
     if (!ev) break;
+    if (ev.kind !== 'orb') tickClock(); // 抢到前板时已走钟；若正好节末，不再出手。
+    if (replay.budgetEnd != null) {
+      const ext = game._renewalRngOffset ||= { scoreKey: 0, q: game.q, seconds: 0 };
+      if (ext.q !== game.q) { ext.q = game.q; ext.seconds = 0; }
+      ext.scoreKey += (game.score[side] - beforeShot) * (side === 'us' ? 31 : 17);
+      ext.seconds += Math.max(0, replay.budgetEnd - game.clock);
+    }
     observeDeficit(game);
     ev.onCourt = onCourtNow(); // 结算时的十人，不是此球结束后的换人名单
-    const other = side === 'us' ? 'them' : 'us';
-    // 关键两分钟：选「强攻篮下」会把节奏拖慢，「抢三分」会把节奏拉快
-    const tempoMod = (game.clutch?.tempo || 1)
-      * (OFF_TEMPO[game.tactics[side]?.off] || 1)
-      * (DEF_TEMPO[game.tactics[other]?.def] || 1);
-    const clockDelta = secPer * (0.82 + r() * 0.36) * tempoMod;
-    // 出场秒数先按每回合 14 秒记的，这里校正成时钟实际扣掉的秒数（最后一回合不超节末），
-    // 免得快节奏下首发出场时间超过 48 分钟。
-    const playedSec = Math.min(clockDelta, Math.max(0, game.clock));
+    const playedSec = beforeClock - game.clock;
     for (const side2 of ['us', 'them']) {
       for (const pid of game.onCourt[side2]) game.box[pid].sec += playedSec - 14;
     }
-    game.clock -= clockDelta;
     // 文字播报会筛掉普通投失，终场镜头必须在筛选之前单独记下；
     // 不限定最后两分钟，保证每场都能回放最后一球。
     if (ev.kind === 'orb') {
@@ -1055,30 +1108,23 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
       // 只回放运动战出手，比分停在这一投之后，排除加罚和后续罚球。
       const score = { ...game.score, [side]: beforeShot + (ev.pts || 0) };
       game.lastAttempt = { ...ev, q: game.q, clock: Math.max(0, game.clock), score };
-    } else if (ev.kind === 'ft' && replay.boardAttempt) {
-      const board = replay.boardAttempt;
+    } else if (replay.boards.length) {
+      const board = replay.boards.at(-1);
       // 只修回放/战报，沿用原有的绝杀判奖与比赛记账。后续无运动战出手的回合不能清掉它。
       game.replayBoardAttempt = { kind: 'miss', side, by: board.shotBy, attempt: board.attempt,
-        sigDefender: board.sigDefender, onCourt: ev.onCourt, q: game.q, clock: Math.max(0, game.clock),
+        sigDefender: board.sigDefender, onCourt: ev.onCourt, q: game.q, clock: board.clock,
         score: { ...game.score, [side]: beforeShot } };
     }
     // 临场画面要看每个回合，不只是文字播报里留下的进球和失误。
     // 救球先于二次出手；连续前板也要保留最后一次投失。
-    const showBoard = board => {
+    for (const board of replay.boards) {
+      // 单个普通前板不挤进精选；连续前板须能看到完整顺序。节末最后一板只播一次。
+      if (board !== ev && replay.boards.length < 2 && !board.sig && !board.trap && !board.pair) continue;
       const attempt = { ...board, kind: 'miss', by: board.shotBy, offensiveBoard: board.by };
-      courtEvents.push({ ...attempt, seq: possessionSequence(game, side, attempt), onCourt: onCourtNow(), clock: Math.max(0, game.clock), q: game.q });
-    };
-    if (replay.firstBoard) {
-      showBoard(replay.firstBoard);
-      emit(replay.firstBoard);
+      courtEvents.push({ ...attempt, seq: possessionSequence(game, side, attempt), onCourt: onCourtNow(), q: game.q });
+      if (board !== ev) emit(board);
     }
-    if (replay.save) {
-      showBoard(replay.save);
-      emit(replay.save);
-    }
-    if (ev.kind === 'orb') {
-      showBoard(ev);
-    } else if (['make', 'miss', 'ft', 'to'].includes(ev.kind)) {
+    if (['make', 'miss', 'ft', 'to'].includes(ev.kind)) {
       courtEvents.push({ ...ev, onCourt: onCourtNow(), clock: Math.max(0, game.clock), q: game.q });
     }
     // 每 18 个回合让电脑自己调整一次轮换；按本节累计，保证逐回合临场与整节快进一致
@@ -1121,7 +1167,8 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
         game.clock = 300;
         game.posCount = 0;
         game.stage = 'playing';
-        game.clutchStarted = true;
+        clearPeriodCalls(game);
+        resetQuarterLedger(game);
         emit({ kind: 'clutch', text: `打平，进入第 ${game.q - 4} 个加时。` });
         return events;
       }
@@ -1140,18 +1187,31 @@ function nextSide(game) {
   return 'them';
 }
 
+// 关键打法把当节的常规进攻临时覆盖，节末切回原战术；之后手动改过的常规战术不倒退。
+export function setClutchPlay(game, id, shooterId) {
+  const plan = CLUTCH_PLAY_BY_ID[id];
+  if (!plan) return;
+  game.clutch = { play: id, shooterId, tempo: plan.tempo, priorOff: game.clutch?.priorOff || game.tactics.us.off };
+  game.tactics.us.off = id;
+}
+
+function clearPeriodCalls(game) {
+  if (game.clutch?.priorOff && game.tactics.us.off === game.clutch.play) game.tactics.us.off = game.clutch.priorOff;
+  game.clutch = null;
+  game.clutchStarted = false;
+  game.focus = null;
+  game.pairCall = null;
+}
+
 export function nextQuarter(game) {
   if (game.stage === 'final') return;
   game.q += 1;
   game.clock = game.q >= 5 ? 300 : 720;
   game.stage = 'playing';
-  game.clutchStarted = false;
+  clearPeriodCalls(game);
   game.posCount = 0;
   game.momentum = 0;
   game.run = { us: 0, them: 0 };
-  // 「主打谁」只顶一节，新一节默认回到均衡
-  game.focus = null;
-  if (game.pairCall) game.pairCall = null;
   for (const side of ['us', 'them']) {
     for (const p of game.rosters[side]) {
       const st = game.state[p.id];
@@ -1236,7 +1296,10 @@ export function timeout(game, side) {
 }
 
 export function setTactic(game, side, kind, id) {
-  if (kind === 'off') game.tactics[side].off = id;
+  if (kind === 'off') {
+    game.tactics[side].off = id;
+    if (side === 'us' && game.clutch) game.clutch.priorOff = id;
+  }
   else game.tactics[side].def = id;
 }
 

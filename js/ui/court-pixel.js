@@ -8,9 +8,10 @@
 // 最后一球回放用同一个渲染器画近景，和全场是同一套小人。
 import { hashStr } from './hash.js';
 import { createReplayClock } from './replay-clock.js';
+import { courtNameParts } from './court-names.js';
 import { realSurface, surface, freezeSurface, partTile, frameBody, replayBody, bodyBounds } from './court-render-cache.js';
 import { uniformPainter } from './uniform-paint.js';
-import { el } from './dom.js';
+import { containDialogFocus, el } from './dom.js';
 import { appearanceId, lookOf } from '../data/player-looks.js';
 import { VIRTUAL_ATLAS } from '../data/virtual-face.js';
 import { FACE_ATLAS } from '../data/face-atlas.js';
@@ -3817,35 +3818,6 @@ export function createPixelCourt(host, opts = {}) {
   }
 
   // 名字标签用 DOM 画（缩放后依然清晰），但位置由骨骼算出的头顶决定，所以起跳、身高、镜头都对得上
-  function labelOf(rec) {
-    const p = rec.p;
-    if (!p || !p.cn) return '';
-    const cn = String(p.cn).trim();
-    // 英文名（带空格）：只留姓氏，太长才截断
-    if (/\s/.test(cn) && !cn.includes('·')) {
-      const last = cn.split(/\s+/).pop();
-      return last.length > 10 ? `${last.slice(0, 9)}…` : last;
-    }
-    // 中文名原样显示；只有特别长的（卡里姆·阿卜杜勒-贾巴尔这种）才只留最后一段
-    if (cn.length <= 8) return cn;
-    const last = cn.split('·').pop().split('-').pop().trim();
-    return last.length > 6 ? `${last.slice(0, 5)}…` : last;
-  }
-
-  /** 名字牌上的短名：只留姓氏（勒布朗·詹姆斯 → 詹姆斯，卡里姆·阿卜杜勒-贾巴尔 → 贾巴尔） */
-  function shortLabel(rec) {
-    const p = rec.p;
-    if (!p || !p.cn) return '';
-    const cn = String(p.cn).trim();
-    if (/\s/.test(cn) && !cn.includes('·')) {
-      const last = cn.split(/\s+/).pop();
-      return last.length > 9 ? `${last.slice(0, 8)}…` : last;
-    }
-    if (cn.length <= 4) return cn;                         // 姚明、易建联：本来就短
-    const seg = cn.split('·').pop().split('-').pop().trim();
-    return seg.length > 5 ? `${seg.slice(0, 4)}…` : seg;
-  }
-
   function updateNameTags(now = courtTime) {
     const cw = canvas.clientWidth || W;
     const ch = canvas.clientHeight || (W * VH) / W;
@@ -3889,7 +3861,11 @@ export function createPixelCourt(host, opts = {}) {
         || (state.shot && state.shot.key === key) || (rec.hotUntil || 0) > now;
       if (!paused && !hot) { tag.style.display = 'none'; continue; }
       const mode = hot ? 'full' : (compact ? 'num' : 'short');
-      const label = mode === 'full' ? labelOf(rec) : mode === 'short' ? shortLabel(rec) : '';
+      if (!rec.plateNames || rec.plateSource !== rec.p?.cn) {
+        rec.plateSource = rec.p?.cn;
+        rec.plateNames = courtNameParts(rec.plateSource);
+      }
+      const label = mode === 'num' ? '' : rec.plateNames[mode];
       const num = rec.num != null ? String(rec.num) : '';
       const sig = `${mode}|${num}|${label}`;
       if (tag.dataset.sig !== sig) {
@@ -5402,7 +5378,7 @@ export function playClutchShot({
     ov.append(card);
     document.body.append(ov);
 
-    skip.focus?.({ preventScroll: true });
+    let releaseFocus;
 
     const start = performance.now();
     let done = false;
@@ -5415,15 +5391,14 @@ export function playClutchShot({
       clearTimeout(closeTimer);
       signal?.removeEventListener('abort', onAbort);
       if (skipped) Sfx.stopAll();
+      releaseFocus?.();
       ov.remove();
       if (origin?.isConnected) origin.focus?.({ preventScroll: true });
-      document.removeEventListener('keydown', onKey);
       resolve(!!skipped);
     };
-    const onKey = (e) => { if (e.key === 'Escape') close(true); };
     const onAbort = () => close(true);
     signal?.addEventListener('abort', onAbort, {once:true});
-    document.addEventListener('keydown', onKey);
+    releaseFocus = containDialogFocus(ov, { onEscape:onAbort });
     skip.onclick = () => close(true);
     ov.onclick = (e) => { if (e.target === ov) close(true); };
 

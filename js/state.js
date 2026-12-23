@@ -7,13 +7,13 @@ import { CURRENT_SAVE_KEY, LEGACY_SAVE_KEY, legacyArchive, overlayDirectory } fr
 export { LEGACY_SAVE_KEY };
 import { captureSigning } from './sim/signing-receipts.js';
 import { rng, shuffle, clamp, randInt, pick } from './ui/dom.js';
-import { POS_ORDER, scoutLine, identityClue, teamProfile, overallOf, fitFactor, positionsOf } from './sim/ratings.js';
+import { POS_ORDER, scoutLine, identityClue, matchesIdentityClue, teamProfile, overallOf, fitFactor, positionsOf } from './sim/ratings.js';
 import { LEGEND_TEAMS, CITIES, NICKNAMES, PALETTES } from './data/league.js';
 import { seasonTeams } from './data/teams.js';
 import { corePositions } from './data/systems.js';
 import { filterPool } from './data/challenges.js';
 import { personIdOf } from './data/player-editions.js';
-import { paletteOf } from './data/chain-rewards.js';
+import { CHAIN_KEY, chainArchive, emptyChain, isChainStage, mergeChainArchive, validChainArchive, paletteOf } from './data/chain-rewards.js';
 import { KIT_KEY, earnedKits, kitArchive, validKitArchive } from './data/kit-collection.js';
 import { simulateLeague, formSummary } from './sim/league-life.js';
 import { isExpandedSeason, allowsOnlineForFormat, regularSeasonLength, tradeWindowAfter, backToBackGame } from './sim/season-format.js';
@@ -142,7 +142,9 @@ export function makeCard(run, pool, r, priceHint, decoyPool = pool) {
     if (others.length) {
       const decoy = pick(r, others);
       const fake = identityClue(decoy, r);
-      if (fake !== clueTruth) { clue = fake; clueFake = true; }
+      // 另一张牌的线索也可能恰好属实。保留已抽出的文字与后续随机序列。
+      clue = fake;
+      clueFake = !matchesIdentityClue(p, clue);
     }
   }
 
@@ -152,7 +154,7 @@ export function makeCard(run, pool, r, priceHint, decoyPool = pool) {
     noise,
     scout: scoutLine(p, r),
     clue,
-    clueTruth,
+    clueTruth: clueFake ? clueTruth : clue,
     clueSource: source.label,
     clueTrust: source.trust,
     clueFake,
@@ -650,7 +652,10 @@ export function saveState(run, { activate = true, notify = true } = {}) {
 export function recoverSaveToEmptySlot(run) {
   const previousId = run.slotId;
   if (!reserveSaveSlot(run)) return false;
+  const origin = run.recoveryOriginId;
+  if (!run.onlineKeyId && run.saveInstanceId) run.recoveryOriginId ||= run.saveInstanceId;
   if (saveState(run)) return true;
+  if (!origin) delete run.recoveryOriginId;
   reservations.delete(run);
   run.slotId = previousId;
   return false;
@@ -742,6 +747,7 @@ export function clearSave() {
 export const SAVE_EXPORT_FORMAT = 'ring-road-saves';
 export const SAVE_EXPORT_FORMAT_VERSION = 2;
 const EXPERIMENTAL_EXPORT_VERSION = 3;
+const COLLECTION_EXPORT_VERSION = 4; // 仅含正式链上收藏时使用。旧读档器会明确拒绝而不是悄悄丢柜。
 
 function backupHeader(slots) {
   // 含实验档的整库和单档应急包都用专用版本；正式 0.32.2 的解析器会在写盘之前拒绝。
@@ -750,14 +756,34 @@ function backupHeader(slots) {
     : { format: SAVE_EXPORT_FORMAT, formatVersion: SAVE_EXPORT_FORMAT_VERSION };
 }
 
-function saveChecksum(activeId, slots, kits) {
-  const text = JSON.stringify({ activeId, slots, kits });
+function saveChecksum(activeId, slots, kits, chain) {
+  const text = JSON.stringify({ activeId, slots, kits, chain });
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     hash ^= text.charCodeAt(i);
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
   return hash.toString(16).padStart(8, '0');
+}
+
+function backupPackage(activeId, slots, kits, includeWholeShelf = true) {
+  let chain, incompleteShelf = false;
+  const header = backupHeader(slots);
+  if (!inExperimentSpace() && header.formatVersion === SAVE_EXPORT_FORMAT_VERSION) {
+    // 单档应急导出不依赖全局收藏可读，也不夹带无关王朝的首通阵容。
+    let local;
+    if (includeWholeShelf) {
+      try { local = chainArchive(); } catch { incompleteShelf = true; } // 不能为坏柜连完好槽也放弃备份。
+    }
+    const archive = mergeChainArchive(local, null, slots.map(s => s.run));
+    if (JSON.stringify(archive) !== JSON.stringify(emptyChain())) {
+      chain = archive;
+      header.formatVersion = COLLECTION_EXPORT_VERSION;
+    }
+  }
+  return { ...header, exportedAt: new Date().toISOString(), activeId, slots, kits,
+    ...(chain ? { chain } : {}), ...(incompleteShelf ? { incompleteShelf:true } : {}),
+    checksum: saveChecksum(activeId, slots, kits, chain) };
 }
 
 /** 把当前全部 6 个槽打包成可下载的导出对象（深拷贝，改它不影响存档）。 */
@@ -772,14 +798,7 @@ export function exportSaveData() {
   });
   const activeId = slots.some((s) => s.id === data.activeId && s.run) ? data.activeId : null;
   const kits = inExperimentSpace() ? [] : [...kitArchive()];
-  return {
-    ...backupHeader(slots),
-    exportedAt: new Date().toISOString(),
-    activeId,
-    slots,
-    kits,
-    checksum: saveChecksum(activeId, slots, kits),
-  };
+  return backupPackage(activeId, slots, kits);
 }
 
 // 只打包一份未写盘的 run；导入界面会明确提示该文件将替换全部槽。
@@ -790,9 +809,7 @@ export function exportUnsavedRun(run) {
     ? { id, updatedAt: Date.now(), run: JSON.parse(JSON.stringify(run)) }
     : { id: slot, updatedAt: null, run: null });
   const kits = inExperimentSpace() ? [] : [...kitArchive()];
-  return { ...backupHeader(slots),
-    exportedAt: new Date().toISOString(), activeId: id, slots, kits,
-    checksum: saveChecksum(id, slots, kits) };
+  return backupPackage(id, slots, kits, false);
 }
 const rescueTickets=new WeakMap(),rescuePrefix=()=>saveDirectoryKey()+'.recovery.';
 export function recoveryOriginalFiles(){
@@ -821,7 +838,7 @@ export function exportHealthySlots(){
   const r=rescueSnapshot();if(!r||!r.healthy.length)throw Error('没有可确认完好的槽位');
   const by=new Map(r.healthy.map(e=>[e.id,e])), slots=SAVE_SLOT_IDS.map(id=>by.has(id)?{id,updatedAt:by.get(id).updatedAt,run:JSON.parse(JSON.stringify(by.get(id).run))}:{id,updatedAt:null,run:null});
   const activeId=by.has(r.current.activeId)?r.current.activeId:r.healthy[0].id,kits=inExperimentSpace()?[]:[...kitArchive()];
-  return {...backupHeader(slots),exportedAt:new Date().toISOString(),activeId,slots,kits,checksum:saveChecksum(activeId,slots,kits)};
+  return backupPackage(activeId, slots, kits, false);
 }
 function prepareRescue(occupied,meta){
   const r=rescueSnapshot();if(!r)return null;
@@ -844,7 +861,7 @@ function importRescue(payload){
     for(const {from,to} of targets){
       if(!SAVE_SLOT_IDS.includes(to)||protectedIds.has(to)||seen.has(to))throw Error('目标槽不可写');seen.add(to);
       const fromSlot=occupied.find(e=>e.id===from),run=JSON.parse(JSON.stringify(fromSlot.run));
-      run.slotId=to;run.saveInstanceId=newSaveToken();run.saveRevision=newSaveToken();
+      setImportedIdentity(run, to);
       const e={id:to,run,updatedAt:fromSlot.updatedAt||Date.now()},i=entries.findIndex(x=>x.id===to);
       if(i<0)entries.push(e);else entries[i]=e;
     }
@@ -862,6 +879,14 @@ function importRescue(payload){
     try{if(savedOriginal&&localStorage.getItem(savedOriginal)===originalText)localStorage.removeItem(savedOriginal);}catch{}
     return {ok:false,error:'无法安全保留原件或完成写入。原存档未被替换，请检查存储空间再试。'};}
 }
+// 槽冲突检测需要新实例。早期没有 onlineKeyId 的王朝保留原实例供本地回执识别，不改线上 key。
+function setImportedIdentity(run, slotId) {
+  if (!run.onlineKeyId && run.saveInstanceId) run.recoveryOriginId ||= run.saveInstanceId;
+  run.slotId = slotId;
+  run.saveInstanceId = newSaveToken();
+  run.saveRevision = newSaveToken();
+}
+
 function saveFingerprint(data) {
   return JSON.stringify(data.slots.map(e => [e.id, e.run.saveInstanceId, e.run.saveRevision]));
 }
@@ -877,8 +902,12 @@ export function parseSaveExport(text) {
     return { ok: false, error: '这不是《冠军之路》的存档文件，导入已取消，现有存档没有动。' };
   }
   const experimentalBackup = data.formatVersion === EXPERIMENTAL_EXPORT_VERSION && data.seasonFormat === 'expanded15';
-  if (data.formatVersion !== 1 && data.formatVersion !== SAVE_EXPORT_FORMAT_VERSION && !experimentalBackup) {
+  const hasCollection = data.formatVersion === COLLECTION_EXPORT_VERSION && !data.seasonFormat;
+  if (data.formatVersion !== 1 && data.formatVersion !== SAVE_EXPORT_FORMAT_VERSION && !experimentalBackup && !hasCollection) {
     return { ok: false, error: '存档文件版本对不上（可能来自更新的游戏版本），导入已取消，现有存档没有动。' };
+  }
+  if (hasCollection ? !validChainArchive(data.chain) : data.chain !== undefined) {
+    return { ok: false, error: '链上收藏数据有误，现有存档没有动。' };
   }
   if (data.formatVersion === 1 ? data.kits !== undefined : !validKitArchive(data.kits)) {
     return { ok:false, error:'球衣收藏数据有误，现有存档没有动。' };
@@ -915,7 +944,7 @@ export function parseSaveExport(text) {
   }
   if (typeof data.checksum !== 'string' || data.checksum !== saveChecksum(data.activeId ?? null, data.slots.length === SAVE_SLOT_LIMIT
     ? SAVE_SLOT_IDS.map((id) => data.slots.find((s) => s.id === id))
-    : slots, data.kits)) {
+    : slots, data.kits, data.chain)) {
     return { ok: false, error: '存档文件校验和对不上，文件可能损坏或被改过，导入已取消，现有存档没有动。' };
   }
   // 先校验完整原件，再按当前区域择取。旧私测混合 v3 的两部分能分别救回，绝不跨区写。
@@ -934,9 +963,9 @@ export function parseSaveExport(text) {
   return {
     ok: true,
     exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : '',
-    experimental: experimentalBackup, skippedOtherSpace, imported: occupied.length,
+    experimental: experimentalBackup, skippedOtherSpace, imported: occupied.length, incompleteShelf: data.incompleteShelf === true,
     overwritten: current.slots.length,
-    payload: { activeId, space:saveDirectoryKey(), expectedStorage: saveFingerprint(current), kits:experimentalBackup ? [] : data.kits || [], slots: occupied.map((s) => ({ id: s.id, updatedAt: s.updatedAt || 0, run: s.run })) },
+    payload: { activeId, ...(hasCollection ? { chain:data.chain } : {}), space:saveDirectoryKey(), expectedStorage: saveFingerprint(current), kits:experimentalBackup ? [] : data.kits || [], slots: occupied.map((s) => ({ id: s.id, updatedAt: s.updatedAt || 0, run: s.run })) },
   };
 }
 
@@ -945,6 +974,7 @@ export function importSaveData(payload) {
   if(payload?.rescue)return importRescue(payload);
   if (!payload || (payload.space && payload.space !== saveDirectoryKey()) || !Array.isArray(payload.slots)) return { ok: false, error: '没有可导入的存档数据。' };
   const { kits = [] } = payload;
+  if (payload.chain !== undefined && (inExperimentSpace() || !validChainArchive(payload.chain))) return { ok:false, error:'链上收藏数据有误，现有存档没有动。' };
   if (!validKitArchive(kits)) return { ok:false, error:'球衣收藏数据有误，现有存档没有动。' };
   const seen = new Set();
   for (const s of payload.slots) {
@@ -956,9 +986,7 @@ export function importSaveData(payload) {
   const slots = payload.slots
     .map((s) => {
       const run = JSON.parse(JSON.stringify(s.run));
-      run.slotId = s.id;
-      run.saveInstanceId = newSaveToken();
-      run.saveRevision = newSaveToken();
+      setImportedIdentity(run, s.id);
       return { id: s.id, updatedAt: Number.isFinite(s.updatedAt) ? s.updatedAt : Date.now(), run };
     })
     .sort((a, b) => SAVE_SLOT_IDS.indexOf(a.id) - SAVE_SLOT_IDS.indexOf(b.id));
@@ -972,19 +1000,30 @@ export function importSaveData(payload) {
       writeSaves({v:2,activeId,slots},current);
       return {ok:true,imported:slots.length,activeId};
     }
-    // 先合并收藏，槽位写入失败时还原原来的收藏。
-    const before = localStorage.getItem(KIT_KEY);
-    const archive = kitArchive();
-    const size = archive.size;
-    for (const id of kits) archive.add(id);
-    for (const id of earnedKits(slots.map(s=>s.run))) archive.add(id);
-    if (archive.size > size) localStorage.setItem(KIT_KEY, JSON.stringify([...archive]));
+    // 收藏与槽作为一项导入；任何一处失败都不声称导入成功，并逐项还原本次已写内容。
+    const original = [];
+    const change = (key, value) => {
+      const before = localStorage.getItem(key);
+      localStorage.setItem(key, value);
+      original.push([key, before, value]);
+    };
     try {
+      const archive = kitArchive(), size = archive.size;
+      for (const id of kits) archive.add(id);
+      for (const id of earnedKits(slots.map(s => s.run))) archive.add(id);
+      if (archive.size > size) change(KIT_KEY, JSON.stringify([...archive]));
+      if (payload.chain || slots.some(s => s.run.phase === 'result' && isChainStage(s.run.challenge?.id))) {
+        const local = chainArchive(), prior = JSON.stringify(local || emptyChain());
+        const merged = JSON.stringify(mergeChainArchive(local, payload.chain, slots.map(s => s.run)));
+        if (prior !== merged) change(CHAIN_KEY, merged);
+      }
       writeSaves({ v: 2, activeId, slots }, current);
     } catch (error) {
-      if (archive.size > size) {
-        if (before === null) localStorage.removeItem(KIT_KEY);
-        else localStorage.setItem(KIT_KEY,before);
+      for (const [key, before, value] of original.reverse()) {
+        if (localStorage.getItem(key) === value) {
+          if (before === null) localStorage.removeItem(key);
+          else localStorage.setItem(key, before);
+        }
       }
       throw error;
     }

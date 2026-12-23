@@ -23,7 +23,7 @@ function openStill(shot, signal) {
   const origin = document.activeElement;
   return new Promise(resolve => {
     let close;
-    const dialog = modal({ title: '最后一球', body: stillShotCard(shot),
+    const dialog = modal({ title: '最后一球', trapFocus:true, body: stillShotCard(shot),
       actions: [{ label: '看完了', kind: 'btn-primary' }], onClose: () => {
         if (close) signal?.removeEventListener('abort', close);
         if (origin?.isConnected) origin.focus?.({ preventScroll: true });
@@ -31,10 +31,6 @@ function openStill(shot, signal) {
       } });
     dialog.box?.classList.add('paper-modal');
     dialog.box?.setAttribute('data-theme', 'paper');
-    dialog.box?.setAttribute('role', 'dialog');
-    dialog.box?.setAttribute('aria-label', '最后一球');
-    dialog.box?.setAttribute('aria-modal', 'true');
-    dialog.box?.querySelector('button')?.focus({ preventScroll: true });
     if (!dialog.box) resolve(true);
     else { close = dialog.close; signal?.addEventListener('abort', close, { once:true }); }
   });
