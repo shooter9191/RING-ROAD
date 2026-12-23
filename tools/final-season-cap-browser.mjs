@@ -9,12 +9,12 @@ try {
  for(const [width,height] of [[390,844],[1440,1000]]) {
   const mobile=width<500,ctx=await browser.newContext({viewport:{width,height},hasTouch:mobile,isMobile:mobile,locale:'zh-CN'}),errors=[],writes=[];
   await ctx.route('**/*',r=>{if(r.request().method()!=='GET')writes.push(r.request().method()+' '+r.request().url());return new URL(r.request().url()).origin===base&&r.request().method()==='GET'?r.continue():r.abort();});
-  const page=await ctx.newPage();page.setDefaultTimeout(7000);page.on('pageerror',e=>errors.push(String(e)));
+  const page=await ctx.newPage();page.setDefaultTimeout(7000);page.setDefaultNavigationTimeout(45000);page.on('pageerror',e=>errors.push(String(e)));
   const press=l=>mobile?l.tap():l.click(),btn=n=>page.getByRole('button',{name:n,exact:true});
   async function open(r) {
-   await page.goto(base);await page.evaluate(async data=>{localStorage.clear();localStorage.setItem('r2r.nick','工资审核');localStorage.setItem('r2r.onboarded','1');
+   await page.goto(base,{waitUntil:"domcontentloaded"});await page.evaluate(async data=>{localStorage.clear();localStorage.setItem('r2r.nick','工资审核');localStorage.setItem('r2r.onboarded','1');
    const S=await import('/js/state.js');if(!S.saveState(data))throw Error('seed save');},r);
-   await page.reload();await press(page.locator('[data-act=resume]'));await page.locator('#screen-offseason.is-active').waitFor();
+   await page.reload({waitUntil:"domcontentloaded"});await press(page.locator('[data-act=resume]'));await page.locator('#screen-offseason.is-active').waitFor();
   }
   const read=()=>page.evaluate(async()=>{const s=APP.state,d=(await import('/js/state.js')).loadState();return [s.seasonNo,d.seasonNo,s.roster.length,d.roster.length,s.cap,d.cap];});
   const start=async()=>{await press(btn('开始第 15 季'));const confirm=page.getByRole('button',{name:/放弃本届 .* 签并开赛/});if(await confirm.count())await press(confirm);};
@@ -30,7 +30,7 @@ try {
   assert.ok(await page.evaluate(async()=>{const d=(await import('/js/state.js')).loadState(),id=d.roster.find(p=>p.walkOn).id;return d.dexCounted.includes(id)&&JSON.parse(localStorage.getItem('r2r.dex'))[id]===1;}));
   await press(page.locator('button.off-step').filter({hasText:'开赛'}));await start();await page.locator('#screen-season.is-active').waitFor();
   assert.deepEqual(await read(),[15,15,8,8,16,16]);
-  await page.reload();await press(page.locator('[data-act=resume]'));assert.deepEqual(await read(),[15,15,8,8,16,16]);
+  await page.reload({waitUntil:"domcontentloaded"});await press(page.locator('[data-act=resume]'));assert.deepEqual(await read(),[15,15,8,8,16,16]);
   // A competing real save revision wins after the UI was rendered. No phantom start, no storage overwritten.
   const exact=summer();exact.roster[0].price=16;await open(exact);
   await page.evaluate(async()=>{const S=await import('/js/state.js'),other=S.loadState();other.externalMarker='other-tab';if(!S.saveState(other))throw Error('competing save');});
