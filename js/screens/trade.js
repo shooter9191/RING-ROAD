@@ -16,7 +16,7 @@ import {
 } from '../sim/market.js';
 import {
   buildOffers, offerPlayers, offerPicks, applyRumorDiscount, evaluateTrade, executeTrade, tradeLineupPreview,
-  ensureLeagueRosters, ownedPicks, marketTeam, incomingTradePrice,
+  ensureLeagueRosters, ownedPicks, incomingTradePrice,
 } from '../sim/trade-market.js';
 import { recommendTrades } from '../sim/trade-assistant.js';
 import { removeFromTradeRosters } from '../sim/player-ownership.js';
@@ -445,7 +445,6 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
     ensureTrades(run);
     const rosters = ensureLeagueRosters(run);
     if (!teams.some((t) => t.id === state.teamId)) selectTradeTeam(state, teams[0]?.id || '');
-    const target = marketTeam(run, state.teamId);
     state.outIds = state.outIds.filter((id) => run.roster.some((p) => p.id === id && !p.locked));
     state.inIds = state.inIds.filter((id) => (rosters[state.teamId] || []).some((p) => p.id === id));
     const myPicks = ownedPicks(run, 'me');
@@ -626,7 +625,12 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
       }
       if (tray.children.length > 1) chips.append(tray);
     }
-    if (chips.childElementCount) quote.append(chips);
+    if (chips.childElementCount) {
+      quote.querySelector('.tr-quote-report').append(el('small', {
+        text: '筹码估值：送出 ' + ev.outValue.toFixed(2) + ' · 换入 ' + ev.inValue.toFixed(2),
+      }));
+      quote.append(chips);
+    }
     if (quoteDock) quoteDock.replaceChildren(quote); else wrap.append(quote);
     if (focusKey) {
       const replacement = [...wrap.querySelectorAll('[data-trade-focus]')].find((el) => el.dataset.tradeFocus === focusKey);
@@ -689,7 +693,12 @@ function pickRow(run, pick, kind, market, selected, onClick) {
   b.dataset.kind = kind;
   b.dataset.tradeFocus = `pick:${kind}:${pick.id}`;
   b.setAttribute('aria-pressed', String(selected));
-  b.append(el('i'), renderTradePickInfo(run, pick, market), el('em', { text: pickTradeValue(pick, market).toFixed(2) }));
+  const value = pickTradeValue(pick, market);
+  const info = renderTradePickInfo(run, pick, market);
+  const base = pickTradeValue({ round: 1 });
+  const tier = pick.round === 2 ? '次轮底价' : value > base ? '高于首轮起价' : value < base ? '低于首轮起价' : '首轮起价';
+  info.append(el('small', { text: '估值档：' + tier }));
+  b.append(el('i'), info, el('em', { text: value.toFixed(2) }));
   b.onclick = onClick;
   return b;
 }
