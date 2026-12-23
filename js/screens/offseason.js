@@ -18,7 +18,8 @@ import { overallOf, teamProfile, posLabel } from '../sim/ratings.js';
 import { saveState, ROSTER_SIZE } from '../state.js';
 import { buildOffers, applyRumorDiscount, tradeCard, tradeWorkspace, offerProposal, reviewTrade, leagueOffersDisclosure } from './trade.js';
 import { makeWalkOn } from '../data/rookies.js';
-import { bumpDex, stageDex } from '../ui/dex.js';
+import { bumpDex } from '../ui/dex.js';
+import { preparingFinal, durableSummerAction } from '../ui/final-summer-save.js';
 import { marketSummary } from '../sim/social.js';
 import { ensureTrades, tradeLimitReached, tradesLeft } from '../sim/market.js';
 import {
@@ -82,14 +83,9 @@ const viewedStep = off => terminal(off) ? (off.step === 'summary' ? 'summary' : 
 // 只在持久化成功后替换当前状态。旧标签或写满的存储不能假装已经开季/裁人。
 function commitFinal(run, app, change) {
   if (app.state !== run || !run.offseason) return false;
-  const trial = structuredClone(run);
-  if (!change(trial)) return false;
-  if (!saveState(trial, { notify: false })) {
-    toast('未能保存，请重新载入最新存档后再试。本次变更没有生效。', 'bad');
-    return false;
-  }
-  Object.assign(run, trial);
-  return true;
+  const res = durableSummerAction(run, (trial, onDex) => ({ok:!!change(trial, onDex)}));
+  if (!res.ok && res.msg) toast(res.msg, 'bad');
+  return res.ok;
 }
 
 function finalBudgetPanel(run, off, host, app, allowMoves) {
@@ -334,9 +330,12 @@ function resignStep(run, off, host, app) {
     const yes = el('button.renew-yes', { 'aria-label': '续约' + p.cn, text: left < 0 && !off.overCap && !reducingFinalSummerDeficit(run, left) ? '差 $' + money(-left) + 'M' : '续约' });
     yes.disabled = left < 0 && !off.overCap && !reducingFinalSummerDeficit(run, left);
     yes.onclick = () => {
-      const r = resign(run, p.id, 3, { overCap: !!off.overCap });
+      if (run.offseason !== off) return;
+      const keep = state => (state.offseason.expiring || []).includes(p.id)
+        ? resign(state, p.id, 3, { overCap: !!state.offseason.overCap }) : {ok:false,msg:'这份合同已处理'};
+      const r = preparingFinal(run) ? durableSummerAction(run, keep) : keep(run);
       if (!r.ok) { toast(r.msg, 'bad'); return; }
-      saveState(run);
+      if (!r.durable) saveState(run);
       paint(host, app);
     };
     const no = el('button.renew-no', { 'aria-label': '放走' + p.cn, text: '放走' });
@@ -344,8 +343,10 @@ function resignStep(run, off, host, app) {
       title: '放走' + p.cn + '？',
       body: '这会空出一个名额，需要通过选秀或补位重新填满。',
       actions: [{ label: '取消' }, { label: '确认放走', kind: 'btn-primary', onClick: () => {
-        release(run, p.id);
-        saveState(run);
+        if (run.offseason !== off) return;
+        if (preparingFinal(run)) {
+          if (!commitFinal(run, app, trial => trial.offseason.expiring.includes(p.id) && release(trial,p.id).ok)) return;
+        } else { release(run, p.id); saveState(run); }
         paint(host, app);
       } }],
     });
@@ -374,6 +375,13 @@ function overCapBar(run, off, host, app) {
   const forecast = nextCap(run);
   const box = el('button', { role: 'switch', 'aria-checked': String(!!off.overCap), text: '超帽签约' });
   box.onclick = () => {
+    if (preparingFinal(run)) {
+      if (run.offseason !== off || !commitFinal(run, app, trial => {
+        if (reviewDraft.has(off)) trial.offseason.step = 'draft';
+        trial.offseason.overCap = !trial.offseason.overCap;return true;
+      })) return;
+      reviewDraft.delete(off);paint(host, app);return;
+    }
     enterDraftAction(off);
     off.overCap = !off.overCap;
     saveState(run);
@@ -467,8 +475,10 @@ function pickRookie(run, off, p, host, app) {
   reviewSigning(run, p, { rookie: true }, (res) => {
     toast(res.cut ? `${p.cn} 加入，${res.cut.cn} 被裁` : `${p.cn} 加入球队`, 'good');
     reviewDraft.delete(off);
-    off.step = userPicksLeft(off) > 0 ? 'draft' : 'fill';
-    saveState(run);
+    if (!res.durable) {
+      off.step = userPicksLeft(off) > 0 ? 'draft' : 'fill';
+      saveState(run);
+    }
     paint(host, app);
   });
 }
@@ -672,7 +682,7 @@ function fillStep(run, off, host, app) {
       }
       reviewSigning(run, p, { market: true }, (res) => {
         toast(res.cut ? `${p.cn} 签约，${res.cut.cn} 离队` : `${p.cn} 签约`, 'good');
-        saveState(run);
+        if (!res.durable) saveState(run);
         paint(host, app);
       }, cut?.id);
     };
@@ -697,13 +707,11 @@ function fillStep(run, off, host, app) {
     const b = el('button.btn.btn-outline.btn-sm', { text: `${pos} · 落选秀` });
     b.onclick = () => {
       if (finalSeasonBudget(run)) {
-        let credit;
-        if (run.offseason !== off || !commitFinal(run, app, trial => {
+        if (run.offseason !== off || !commitFinal(run, app, (trial, onDex) => {
           if (trial.roster.length >= ROSTER_SIZE) return false;
           const player = makeWalkOn(trial, pos);
-          return signPlayer(trial, player, { walkOn: true, onDex: (r, id) => { credit = stageDex(r, id); } }).ok;
+          return signPlayer(trial, player, { walkOn: true, onDex }).ok;
         })) return;
-        credit();
         toast('已签下 $0 落选秀', 'good'); paint(host, app); return;
       }
       const p = makeWalkOn(run, pos);

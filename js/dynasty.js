@@ -892,7 +892,7 @@ export function signingQuote(run, player, { rookie = false, market = false, cutI
   const available = Math.round((run.cap + (cut?.price || 0)) * 10) / 10;
   const left = Math.round((available - price) * 10) / 10;
   // 免费兜底即使已超帽也能签。
-  if (price > 0 && left < 0 && !overCap && !reducingFinalSummerDeficit(run, left)) {
+  if (price > 0 && left < 0 && !overCap && (roundSettlement || !reducingFinalSummerDeficit(run, left))) {
     return { ok: false, left, msg: `签下他还差 $${-left}M。${cut ? '可换一名离队球员，或' : '可'}开启超帽签约。` };
   }
   return { ok: true, cut, price, left };

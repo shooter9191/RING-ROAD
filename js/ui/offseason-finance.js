@@ -1,4 +1,6 @@
 import { el, modal, toast } from './dom.js';
+import { preparingFinal, durableSummerAction } from './final-summer-save.js';
+import { userPicksLeft } from '../sim/draft-assets.js';
 import { money } from './chrome.js';
 import { posLabel } from '../sim/ratings.js';
 import { ROSTER_SIZE } from '../state.js';
@@ -55,7 +57,18 @@ export function payrollPanel(run, expiring) {
 /** 空位仍按原规则直接签；满员必须点选一名未锁定队员，预览与确认走同一个签约校验。 */
 export function reviewSigning(run, p, options, onSigned, preferredCutId = null) {
   let overCap = !!run.offseason?.overCap;
-  const act = cutId => signPlayer(run, p, { ...options, cutId, overCap });
+  const off=run.offseason, final=preparingFinal(run);
+  const act = cutId => {
+    if (!final) return signPlayer(run, p, { ...options, cutId, overCap });
+    if (!preparingFinal(run) || off!==run.offseason) return {ok:false,msg:'名单已经更新，请重新选择。'};
+    return durableSummerAction(run,(trial,onDex) => {
+      const live=(options.rookie?trial.offseason.rookies:trial.offseason.fa)?.find(x=>x.id===p.id);
+      if (!live) return {ok:false,msg:'球员已经离开市场。'};
+      const res=signPlayer(trial,live,{...options,cutId,overCap,onDex});
+      if (res.ok && options.rookie) trial.offseason.step=userPicksLeft(trial.offseason)>0?'draft':'fill';
+      return res;
+    });
+  };
   if (run.roster.length < ROSTER_SIZE) {
     const result = act(null);
     if (result.ok) onSigned(result); else toast(result.msg, 'bad');

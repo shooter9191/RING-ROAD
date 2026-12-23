@@ -35,9 +35,37 @@ try {
   const exact=summer();exact.roster[0].price=16;await open(exact);
   await page.evaluate(async()=>{const S=await import('/js/state.js'),other=S.loadState();other.externalMarker='other-tab';if(!S.saveState(other))throw Error('competing save');});
   await start();assert.equal((await read())[0],14);assert.ok(await page.evaluate(async()=>(await import('/js/state.js')).loadState().externalMarker==='other-tab'));
+  const competing=()=>page.evaluate(async()=>{const S=await import('/js/state.js'),other=S.loadState();other.externalMarker='other-tab';if(!S.saveState(other))throw Error('competing save');});
+  const snapshot=()=>page.evaluate(()=>JSON.stringify([APP.state,Object.entries(localStorage).sort()]));
+  const heavy=summer();heavy.roster.forEach(p=>p.price=30);heavy.season.storyCapBonus=0;heavy.cap=-100;
+  // Submit a real accepted one-for-one salary-reducing trade in the visible trade desk.
+  heavy.offseason.step='trade';await open(heavy);
+  const deal=await page.evaluate(async()=>{const {ensureLeagueRosters,evaluateTrade}=await import('/js/sim/trade-market.js');const r=structuredClone(APP.state);
+    for(const [teamId,os] of Object.entries(ensureLeagueRosters(r)))for(const take of os)for(const give of r.roster){
+      const z={teamId,outIds:[give.id],inIds:[take.id]},q=evaluateTrade(r,z);if(q.ok&&q.left>r.cap&&q.left<0)return z;
+    }throw Error('expected a real salary-saving trade');});
+  await page.getByRole('combobox',{name:'交易对象'}).selectOption(deal.teamId);
+  for(const [side,asset] of [['out',deal.outIds[0]],['in',deal.inIds[0]]]){
+    const toggle=page.locator('.tr-side-toggle.'+side);if(await toggle.getAttribute('aria-expanded')==='false')await press(toggle);
+    await press(page.locator('.tr-asset[data-kind="'+side+'"][data-id="'+asset+'"]'));
+  }
+  await competing();const tradeBefore=await snapshot();await press(page.locator('#trade-quote-evaluation button').filter({hasText:'提交报价'}));
+  assert.equal(await snapshot()===tradeBefore,true,'stale trade kept run, current save and shared dex unchanged');
+  // A selected FA replaces a more expensive teammate, after the two-tab race.
+  heavy.offseason.step='fill';await open(heavy);
+  const target=await page.evaluate(async()=>{const D=await import('/js/dynasty.js');const r=APP.state;
+    return r.offseason.fa.find(p=>D.signingPrice(r,p)<30 && D.signingQuote(r,p,{market:true,cutId:r.roster[0].id}).ok).id;});
+  const fa=heavy.offseason.fa.find(p=>p.id===target), showAll=page.getByRole('button',{name:/查看全部 .* 人/});
+  if(await showAll.isVisible())await press(showAll);const tile=page.locator('.market-list button.market-player').filter({hasText:fa.cn}).first();await press(tile);
+  const modal=page.getByRole('dialog',{name:'满员签约 · 选择裁员'});await modal.getByRole('radio',{name:'选择'+heavy.roster[0].cn+'离队'}).check();
+  await competing();const faBefore=await snapshot();await press(btn('确认裁员并签约'));assert.equal(await snapshot()===faBefore,true,'stale FA signing kept both rosters and dex unchanged');
+  // A discounted renewal while still over cap is an active transaction as well.
+  heavy.offseason.step='resign';heavy.offseason.expiring=[heavy.roster[0].id];heavy.roster[0].contract=0;heavy.roster[0].resignPrice=5;
+  await open(heavy);await competing();const renewBefore=await snapshot();
+  await press(btn('续约'+heavy.roster[0].cn));assert.equal(await snapshot()===renewBefore,true,'stale renewal changed neither contract nor save');
   const term=summer(15);term.career.seasons=15;term.offseason.step='fill';await open(term);
   assert.equal(await btn('结束王朝，算总账').count(),1);assert.equal(await page.locator('.off-step').count(),2);
   assert.equal(await page.locator('.wo-row,.market-list').count(),0);assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
-  console.log(width+'px: locked→manual cut→$0 refill→durable S15 start/reload; stale start stayed S14; terminal no recruiting.');await ctx.close();
+  console.log(width+'px: locked→manual cut→$0 refill→durable S15 start/reload; stale start stayed S14; stale trade/FA/renew rejected; terminal no recruiting.');await ctx.close();
  }
 } finally {await browser.close();}

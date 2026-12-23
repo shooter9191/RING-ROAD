@@ -348,7 +348,7 @@ export function tradeLineupPreview(run, evaluation) {
   return { before: summarize(current), after: summarize(after) };
 }
 
-export function executeTrade(run, proposal) {
+export function executeTrade(run, proposal, {onDex = bumpDex} = {}) {
   if (terminalSummer(run) || expandedWindowClosed(run)) return { ...closedQuote(run), done: false };
   if (tradeLimitReached(run)) return { done: false, reasons: ['本季交易额度已用完'] };
   const check = evaluateTrade(run, proposal);
@@ -396,7 +396,7 @@ export function executeTrade(run, proposal) {
     advanceDraft(run, run.offseason);
     settleDraftFollowups(run, run.offseason);
   }
-  for (const p of kept) bumpDex(run, p.id);
+  for (const p of kept) onDex(run, p.id);
   const t = ensureTrades(run);
   spendTrade(run, kept.map((p) => p.id), {
     seasonNo: run.seasonNo || 1, teamId, outIds, inIds, outPickIds, inPickIds,

@@ -5,6 +5,7 @@ import { appBar, money, sectionTitle } from '../ui/chrome.js';
 import { seasonTeams } from '../data/teams.js';
 import { ALL_PLAYERS, personIdOf, playerName } from '../data/player-editions.js';
 import { overallOf, lineupAssessment, POS_CN, positionsOf, posLabel } from '../sim/ratings.js';
+import { preparingFinal, durableSummerAction } from '../ui/final-summer-save.js';
 import { saveState } from '../state.js';
 import { bumpDex } from '../ui/dex.js';
 import { renderRumorList } from './social.js';
@@ -178,12 +179,16 @@ export function leagueOffersDisclosure(list) {
 }
 
 export function reviewTrade(run, proposal, onChange) {
-  const check = evaluateTrade(run, proposal);
+  const final=preparingFinal(run), off=run.offseason;
+  const read = () => final ? structuredClone(run) : run;
+  const check = evaluateTrade(read(), proposal);
   const commit = (cutIds = []) => {
-    const res = executeTrade(run, { ...proposal, cutIds });
+    if (final && run.offseason !== off) return false;
+    const z={...proposal,cutIds};
+    const res = final ? durableSummerAction(run,(trial,onDex)=>executeTrade(trial,z,{onDex})) : executeTrade(run,z);
     if (!res.done) { toast(res.reasons[0] || '报价已失效，请重新选择', 'bad'); return false; }
     clearTradeDraft(run);
-    saveState(run);
+    if (!res.durable) saveState(run);
     const names = res.incoming.map((p) => p.cn).join('、');
     const notice = res.cuts.length ? ` · 裁掉 ${res.cuts.map((p) => p.cn).join('、')}`
       : run.roster.length < 8 ? ` · 还差 ${8 - run.roster.length} 人，去自由市场补齐` : '';
@@ -201,7 +206,8 @@ export function reviewTrade(run, proposal, onChange) {
   const buttons = [];
   const confirm = el('button.btn.btn-primary', { text: '确认交易并裁员' });
   function update() {
-    const ev = evaluateTrade(run, { ...proposal, cutIds: [...chosen] });
+    const view=read();
+    const ev = evaluateTrade(view, { ...proposal, cutIds: [...chosen] });
     confirm.disabled = !(ev.ok && ev.accepted);
     for (const [id, b] of buttons) {
       b.setAttribute('aria-pressed', String(chosen.has(id)));
@@ -209,7 +215,7 @@ export function reviewTrade(run, proposal, onChange) {
     }
     live.textContent = chosen.size < check.cutNeeded ? `已选 ${chosen.size} / ${check.cutNeeded}`
       : ev.ok ? `成交后 8 人 · ${ev.left < 0 ? '仍然超帽' : '剩余工资帽'} $${money(Math.abs(ev.left))}M` : ev.reasons.join('；');
-    const projected = tradeLineupPreview(run, ev);
+    const projected = tradeLineupPreview(view, ev);
     preview.replaceChildren(...(projected ? [lineupPreviewPanel(projected, false)] : []));
   }
   for (const p of check.cutOptions) {
