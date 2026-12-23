@@ -42,7 +42,7 @@ try{
  assert.match(await b('fold-first').innerText(),/首发席 · 5/);assert.match(await b('fold-reserve').innerText(),/替补席 · 3/);await b('fold-reserve').click();
  const ids=await box.locator('.tr-asset[data-kind=in]').evaluateAll(ns=>ns.map(n=>n.dataset.id));
  const rows=r.league.contractLedger.teams[z.teamId].rows;assert.deepEqual(ids.sort(),rows.map(q=>q.cardId).sort());
- for(const q of rows){assert.match(await b('player:in:'+q.cardId).innerText(),new RegExp('剩 '+(q.end-(r.seasonNo+(summer?1:0))+1)+' 年'));} 
+ for(const q of rows){assert.match(await b('player:in:'+q.cardId).innerText(),new RegExp('剩 '+(q.end-(r.seasonNo+(summer?1:0))+1)+' 年'));}
  await side('out');for(const id of z.outIds)await b('player:out:'+id).click();
  for(const id of z.outPickIds||[])await b('pick:out:'+id).click();
  await side('in');await b('star:'+z.inIds[0]).click();
