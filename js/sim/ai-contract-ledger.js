@@ -109,7 +109,7 @@ function historicalPool(run,ledger,year) {
     if(locked.has(who))continue;
     const debut=run.league.debut[p.id]??run.league.debut[who]??1;
     const until=run.league.until?.[p.id]??run.league.until?.[who]??DYNASTY_MAX_SEASONS;
-    if(debut<=year&&year<=until)out.push(p);
+    if(debut<=year&&year<=until)out.push(ledger.released[p.id]||p);
   }
   return out;
 }

@@ -1,4 +1,4 @@
-import {usesOfficialMarket} from './sim/official-market.js';
+import {usesOfficialMarket,beginOfficialMarketYear,refreshOfficialFreeAgency,availableToSign,noteUserSigning,noteUserDeparture} from './sim/official-market.js';
 import { hasFourthReserve } from './sim/fourth-reserve.js';
 import { playerFocus, redistributeGrowth, focusReceipt } from './sim/rookie-development.js';
 import { openBidding, reservedBidMoney, summerSeats, ageSummerContracts } from './sim/summer-contracts.js';
@@ -546,6 +546,7 @@ export function runOffseason(run) {
   if (expandedSettlementBlocked(run)) return null;
   // 防重复进休赛期：连点「进入休赛期」不该让人多老一岁、历史多一条
   if (run.offseason) return run.offseason;
+  if(usesOfficialMarket(run)&&!beginOfficialMarketYear(run).ok)return null;
   settlePledgeSeason(run);
   // 交易次数全季共享（常规赛 + 休赛期）：进休赛期不清零，下一季开打才重置
   ensureTrades(run);
@@ -573,7 +574,7 @@ export function runOffseason(run) {
   saved.push(snapshot);
   run.savedLineups = saved.sort((a,b) => b.paper-a.paper).slice(0,3);
 
-  ageSummerContracts(run);
+  if(!usesOfficialMarket(run))ageSummerContracts(run);
   developTrackedRookies(run, shouldRetire);
   const aged = [];
   const retired = [];
@@ -707,7 +708,7 @@ export function runOffseason(run) {
     picksLeft: 0,
     signed: [],
   };
-  if(usesOfficialMarket(run))run.phase='offseason';
+  if(usesOfficialMarket(run)){run.phase='offseason';refreshOfficialFreeAgency(run);}
   initDraftState(run, run.offseason, { showLottery: nextSeason <= DYNASTY_MAX_SEASONS });
   run.phase = 'offseason';
   recomputeCap(run);
@@ -822,6 +823,7 @@ export function release(run, pid) {
     rememberTeamDeparture(run, p);
     maybeRetireJersey(run, p);
     setRookieRights(run, p, 'fa');
+    noteUserDeparture(run,p);
   }
   run.roster = (run.roster || []).filter((x) => x.id !== pid);
   // 只有在休赛期才有到期名单；赛季中裁人不该崩
@@ -838,6 +840,7 @@ export function signingPrice(run, player, rookie = false) {
 
 /** 只读报价：先检查选秀权、球员归属、指定裁员和净薪资，再允许一次性签约。 */
 export function signingQuote(run, player, { rookie = false, market = false, cutId = null, replace = false, overCap = false, summerPremium = 0, roundSettlement = false } = {}) {
+  if(usesOfficialMarket(run)&&!availableToSign(run,player))return {ok:false,msg:'已被球队签约或持有选秀权'};
   const bids = openBidding(run);
   if (market && bids && !roundSettlement) return {ok:false,msg:'已参加分轮自由市场，请先揭晓本轮报价。'};
   if (summerPremium !== 0 && !(market && bids && roundSettlement && [1.5,3].includes(summerPremium))) return {ok:false,msg:'无效竞价'};
@@ -905,7 +908,8 @@ export function signPlayer(run, player, options = {}) {
   claimJerseyNumber(run, entry);
   if (rookie && run.offseason && isRankedRun(run)) entry.ownDraftSeason = (run.seasonNo || 1) + 1;
   run.roster.push(entry);
-  removeFromTradeRosters(run, [entry.id]);
+  noteUserSigning(run,entry,rookie);
+  if(!usesOfficialMarket(run))removeFromTradeRosters(run, [entry.id]);
   setRookieRights(run, entry, 'me');
   if (rookie && run.offseason?.draft) recordDraftPick(run, player);
   // 图鉴用：记下你带过哪些人（跨存档计数，带够次数出铜/银/金框）

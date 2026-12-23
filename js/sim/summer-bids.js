@@ -1,3 +1,4 @@
+import {usesOfficialMarket,officialTeamNeeds,officialMarketSigning,availableToSign} from './official-market.js';
 // 标准王朝可选的两轮竞价。每队每轮一份报价，球员只接受最高有效报价。
 // 轮次开始即封盘 AI 报价；没有择人动作/读档能重投。只有揭晓才写合同和名单。
 import { seasonTeams } from '../data/teams.js';
@@ -20,12 +21,13 @@ export function canJoinBids(run) {
 }
 // 真人卡及历史版本只走原有入队、选秀权属；AI 首版只竞争有独立身份的生成自由人与落选新人。
 export const contestable = p => !!p && !p.realRookie && !p.walkOn && !ALL_BY_ID[p.id] && (p.undrafted || /^fa\d+-\d+$/.test(p.id));
-const eligibleAI = (run,p) => contestable(p) && !run.roster.some(x=>personIdOf(x)===personIdOf(p)) &&
+const eligibleAI = (run,p) => usesOfficialMarket(run) ? availableToSign(run,p) : contestable(p) && !run.roster.some(x=>personIdOf(x)===personIdOf(p)) &&
   !Object.values(run.league.aiRosters || {}).some(list=>list.some(x=>personIdOf(x)===personIdOf(p)));
 
 // 非具名替补原先由位置池临时填充。先保留新秀（包括伤停与未当场上阵的已签者）
 // 和已有自由合同；从实际可用的席位与工资余额，给每个对手发一份报价的资格。
 function teamNeeds(run,team) {
+  if(usesOfficialMarket(run))return officialTeamNeeds(run,team);
   const year=run.seasonNo+1, future={...run,seasonNo:year}, cards=activePool(future,team.id);
   const slots=makeOpponent(team,cards,hashStr(team.id+':'+year)).players;
   const open=[],fixed=[];
@@ -119,6 +121,11 @@ export function settleBids(run,round) {
       }
     }
     if (top) {
+      if(usesOfficialMarket(run)){
+        if(officialMarketSigning(run,top.teamId,p,{seat:top.seat,price:top.price,season:m.year}).ok)
+          winners.push({pid,cn:p.cn,teamId:top.teamId,teamName:teamName(run,top.teamId),price:top.price});
+        continue;
+      }
       const entry={...p,r:{...p.r},salary:top.price,price:top.price,contract:2,market:true,summerTeam:top.teamId,
         summerSeat:top.seat,summerStart:m.year,summerEnd:m.year+1};
       // 浏览和冻结报价不生成全联盟资产库；第一次实际签约才开既有权属账。

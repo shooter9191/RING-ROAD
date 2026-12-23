@@ -3,7 +3,9 @@ import { isRankedRun } from '../data/challenges.js';
 import { seasonTeams } from '../data/teams.js';
 import { personIdOf } from '../data/player-editions.js';
 import { isExpandedSeason } from './season-format.js';
-import { officialRoster, officialPayroll, reserveUnsignedRookie, decideUnsignedRookie } from './ai-contract-ledger.js';
+import { publicFreeAgents, officialRoster, officialPayroll, reserveUnsignedRookie, decideUnsignedRookie } from './ai-contract-ledger.js';
+import { rotationFits } from './opponent-rotation.js';
+import { positionsOf } from './ratings.js';
 import { setRookieRights } from './real-rookie-draft.js';
 
 const enabled=new WeakSet();
@@ -50,4 +52,87 @@ export function recordOfficialAIPick(r,slot,p,season){
   // If affordable and a genuine slot is open, sign at 65% rookie scale/3y. Otherwise the actual pick remains pending, no salary yet.
   const sign=decideOfficialDraftRight(r,slot.owner,p.id,'sign');
   return {ok:true,status:sign.ok?'signed':'pending'};
+}
+export function noteUserDeparture(r,p){
+  if(!usesOfficialMarket(r))return;
+  const l=r.league.contractLedger;l.released[p.id]={...structuredClone(p),contract:0,fa:true};
+  if(r.offseason&&!r.offseason.fa.some(q=>q.id===p.id))r.offseason.fa.push(l.released[p.id]);
+  append(r,{season:r.phase==='offseason'?r.seasonNo+1:r.seasonNo,kind:'release',...who(p,'me'),from:'me',to:'fa'});
+}
+export function noteUserSigning(r,p,rookie){
+  if(!usesOfficialMarket(r))return;
+  const year=r.phase==='offseason'?r.seasonNo+1:r.seasonNo;
+  delete r.league.contractLedger.released[p.id];
+  append(r,{season:year,kind:rookie?'draft-sign':'sign',...who(p,'me'),from:rookie?'draft':'fa',to:'me',
+    salary10:Math.round(p.price*10),start:year,end:year+p.contract-1,term:p.contract});
+}
+export function syncOfficialRookieGrowth(r,right,retired){
+  if(!usesOfficialMarket(r))return false;
+  const l=r.league.contractLedger,p=right.player,team=l.teams[right.owner],row=team?.rows.find(q=>q.cardId===p.id);
+  if(row){
+    p.contract=Math.max(0,row.end-l.year+1);p.price=row.salary10/10;
+    if(retired){
+      team.rows=team.rows.filter(q=>q.cardId!==p.id);
+      append(r,{season:l.year,kind:'retire',...who(p,team.id),from:team.id,to:'retired'});
+    }else row.player={...structuredClone(p),salary:row.salary10/10};
+  }else if(right.owner==='fa'){
+    p.contract=0;if(retired)delete l.released[p.id];else l.released[p.id]=structuredClone(p);
+  }
+  return true;
+}
+const nextYear=r=>(r.seasonNo||1)+1;
+const cap10=y=>Math.min(1580,1400+18*(y-1));
+const foundLedger=r=>officialPayroll(r,seasonTeams(r)[0]?.id)?r.league.contractLedger:null;
+// Open once before the next draft. No legacy pseudo-roster renewals or guessed old bargains.
+export function beginOfficialMarketYear(r){
+  const l=usesOfficialMarket(r)&&foundLedger(r), season=nextYear(r);
+  if(!l||season>15)return fail('正式市场年份无效');
+  if(l.marketOpened===season)return {ok:true,existing:true};
+  if(l.year!==season&&l.year!==season-1)return fail('正式合同年份不连续');
+  if(Object.values(l.pending).some(q=>q.expiresBeforeSeason<season))return fail('有往年未处理的新秀权利');
+  for(const team of Object.values(l.teams)){
+    const remove=team.rows.filter(q=>q.end<season);
+    team.rows=team.rows.filter(q=>q.end>=season);team.limit10=cap10(season);
+    for(const q of team.rows)q.player.contract=q.end-season+1;
+    for(const q of remove){
+      const p={...q.player,contract:0,fa:true};l.released[q.cardId]=p;setRookieRights(r,p,'fa');
+      append(r,{season,kind:'expire',...who(p,team.id),from:team.id,to:'fa',salary10:q.salary10,start:q.start,end:q.end,term:q.term});
+    }
+  }
+  for(const q of l.ending){
+    const p={...q.player,contract:0,fa:true};l.released[q.cardId]=p;setRookieRights(r,p,'fa');
+    append(r,{season,kind:'expire',...who(p,q.teamId),from:q.teamId,to:'fa',salary10:q.salary10,start:q.start,end:q.end,term:q.term});
+  }
+  l.year=season;l.marketOpened=season;l.ending=[];
+  return {ok:true};
+}
+export function refreshOfficialFreeAgency(r){
+  if(!usesOfficialMarket(r)||!foundLedger(r)||!r.offseason)return false;
+  r.offseason.fa=publicFreeAgents(r).map(p=>({...p,fa:true}));return true;
+}
+export function officialTeamNeeds(r,team){
+  const fixed=officialRoster(r,team.id), pay=officialPayroll(r,team.id);
+  if(!pay)return {open:[],room:0,fixed:[]};
+  const used=new Set(fixed.map(q=>q.seat));
+  return {open:Array.from({length:8},(_,i)=>i).filter(i=>!used.has(i)),room:pay.room10/10,fixed:fixed.map(q=>q.player)};
+}
+export function availableToSign(r,p){
+  if(!foundLedger(r)||!p?.id)return false;
+  const l=r.league.contractLedger,persons=Object.values(l.teams).flatMap(t=>t.rows).concat(Object.values(l.pending),l.ending);
+  return !(r.retiredIds||[]).includes(p.id)&&!persons.some(q=>q.cardId===p.id||((p.realRookie||q.player.realRookie)&&q.personId===personIdOf(p)))&&
+    !r.roster.some(q=>q.id===p.id||((p.realRookie||q.realRookie)&&personIdOf(q)===personIdOf(p)));
+}
+export function officialMarketSigning(r,teamId,p,{seat,price,season,source='summer-sign'}){
+  if(!usesOfficialMarket(r)||season!==nextYear(r)||r.phase!=='offseason'||!r.offseason||!availableToSign(r,p))return fail('不是尚可签的公开球员');
+  const salary10=Math.round(price*10), t=r.league.contractLedger.teams[teamId], original=publicFreeAgents(r).find(x=>x.id===p.id);
+  if(!original||!Number.isFinite(price)||price<=0||Math.abs(price*10-salary10)>1e-6||!t||
+    !Number.isInteger(seat)||seat<0||seat>=8||t.rows.length>=8||t.rows.some(q=>q.seat===seat||q.personId===personIdOf(original))||
+    officialPayroll(r,teamId).room10<salary10)return fail('空位、归属或薪资不满足');
+  if(!rotationFits(original,seat,positionsOf))return fail('位置不符');
+  const p2={...structuredClone(original),salary:price,price,contract:2,market:true,...(source==='summer-sign'&&{summerTeam:teamId,summerSeat:seat,summerStart:season,summerEnd:season+1})};
+  const q={teamId,cardId:p2.id,personId:personIdOf(p2),player:p2,salary10,start:season,end:season+1,term:2,seat,source};
+  delete r.league.contractLedger.released[p2.id];setRookieRights(r,p2,teamId);
+  t.rows.push(q);t.rows.sort((a,b)=>a.seat-b.seat);r.offseason.fa=r.offseason.fa.filter(x=>x.id!==p2.id);
+  append(r,{season,kind:source,...who(p2,teamId),from:'fa',to:teamId,salary10,start:season,end:season+1,term:2});
+  return {ok:true};
 }
