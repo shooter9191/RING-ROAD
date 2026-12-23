@@ -1,3 +1,4 @@
+import {durableOfficial} from './official-mode.js';
 import {signPlayer,signingPrice,signingQuote,marketMul} from '../dynasty.js';
 import {makeWalkOn,makeFreeAgents} from '../data/rookies.js';
 import {bumpDex} from '../ui/dex.js';
@@ -35,7 +36,7 @@ export function enableOfficialMarketLab(r){
   if(!eligible(r)||!officialPayroll(r,seasonTeams(r)[0]?.id))return false;
   enabled.add(r);return true;
 }
-export const usesOfficialMarket=r=>enabled.has(r)&&eligible(r);
+export const usesOfficialMarket=r=>(durableOfficial(r)||enabled.has(r))&&eligible(r);
 export function officialTransactions(r,season){return structuredClone(r.league?.officialTransactions?.[season]||[]);}
 function append(r,evt){
   const logs=r.league.officialTransactions ||= {}, log=logs[evt.season]||=[];
@@ -138,11 +139,23 @@ export function officialTeamNeeds(r,team){
   return {open:Array.from({length:8},(_,i)=>i).filter(i=>!used.has(i)),room:pay.room10/10,fixed:fixed.map(q=>q.player)};
 }
 // UI rows are previews. Resolve the current instance before quoting and signing (may have grown or been released).
+// One read-only filter pass shares one authoritative catalog and ownership index. Otherwise showing 300
+// affordable candidates rebuilds/clones the entire public catalog 300 times on the user's phone.
+const quoteFrame=new WeakMap();
+export function withPublicQuotePreview(r,fn){
+ if(!usesOfficialMarket(r)||!r.offseason||quoteFrame.has(r))return fn();
+ const l=foundLedger(r),catalog=l?publicFreeAgents(r):[],ids=new Set(r.retiredIds||[]),people=new Set(),real=new Set();
+ if(l)for(const a of [...Object.values(l.teams).flatMap(t=>t.rows),...Object.values(l.pending),...l.ending,...r.roster.map(player=>({cardId:player.id,personId:personIdOf(player),player}))]){
+   ids.add(a.cardId);people.add(a.personId);if(a.player.realRookie)real.add(a.personId);
+ }
+ quoteFrame.set(r,{cards:new Map(catalog.map(p=>[p.id,p])),available:p=>!!l&&!!p?.id&&!ids.has(p.id)&&!real.has(personIdOf(p))&&(!p.realRookie||!people.has(personIdOf(p)))});
+ try{return fn();}finally{quoteFrame.delete(r);}
+}
 export function signingCard(r,p,options={}){
   if(!usesOfficialMarket(r))return p;
   if(options.rookie)return r.offseason?.rookies?.find(q=>q.id===p?.id)||null;
   if(p?.walkOn)return p;
-  const card=publicFreeAgents(r).find(q=>q.id===p?.id);
+  const frame=quoteFrame.get(r),card=frame?frame.cards.get(p?.id):publicFreeAgents(r).find(q=>q.id===p?.id);
   // Ordinary midseason generated candidates are sourced by regularFreeAgents and validated again in its-signing entry.
   if(card||r.offseason)return card||null;
   const m=/^regfa-([0-9]+)-([0-5])$/.exec(p?.id);if(!m||Number(m[1])!==r.seasonNo)return null;
@@ -150,6 +163,7 @@ export function signingCard(r,p,options={}){
   return candidate&&!r.virtualNameMap?.[candidate.cn]?{...candidate,id:p.id,en:'Season '+r.seasonNo+' Free Agent '+(Number(m[2])+1)}:null;
 }
 export function availableToSign(r,p){
+  const frame=quoteFrame.get(r);if(frame)return frame.available(p);
   if(!foundLedger(r)||!p?.id)return false;
   const l=r.league.contractLedger,persons=Object.values(l.teams).flatMap(t=>t.rows).concat(Object.values(l.pending),l.ending);
   return !(r.retiredIds||[]).includes(p.id)&&!persons.some(q=>q.cardId===p.id||((p.realRookie||q.player.realRookie)&&q.personId===personIdOf(p)))&&
@@ -184,7 +198,7 @@ function releaseAI(r,t,q){
   append(r,{season:l.year,kind:'release',...who(p,t.id),from:t.id,to:'fa',salary10:q.salary10,priorEnd:q.end});
 }
 // One explicit player turn, then a deterministic turn for each AI club. Browsing has no side effects.
-export function playOfficialMarketRound(r,{round,pass=false,playerId=null,cutId=null}={}){
+export function playOfficialMarketRound(r,{round,pass=false,playerId=null,cutId=null,deferDex=false}={}){
   if(!usesOfficialMarket(r)||!foundLedger(r)||!r.offseason?.draft?.complete||r.phase!=='offseason'||openBidding(r)||
     r.league.contractLedger.marketOpened!==nextYear(r)||round!==(r.offseason.publicRound||0)+1||(!pass===!playerId)||pass&&cutId)
     return fail('本轮不可操作或已结算');
@@ -225,6 +239,6 @@ export function playOfficialMarketRound(r,{round,pass=false,playerId=null,cutId=
   }
   if(!foundLedger(d))return fail('结算后的归属冲突');d.offseason.publicRound=round;refreshOfficialFreeAgency(d);
   // Commit only when every participant succeeded. A rejected quote does not unlock the user's local player collection.
-  Object.assign(r,d);if(playerId)bumpDex(r,playerId);
+  Object.assign(r,d);if(playerId&&!deferDex)bumpDex(r,playerId);
   return {ok:true,round};
 }

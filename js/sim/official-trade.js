@@ -1,3 +1,4 @@
+import {durableOfficial} from './official-mode.js';
 import {makeWalkOn,makeFreeAgents} from '../data/rookies.js';
 import {setRookieRights} from './real-rookie-draft.js';
 // Gated, bilateral only: the live path never enables this until every ownership consumer is ready.
@@ -10,7 +11,7 @@ import {usesOfficialCourt,enableOfficialCourtLab} from './official-court.js';
 import {regularTradeWindow} from './market.js';
 import {markSubsidyMode,subsidyRate,tradeReceiptIssue} from './trade-subsidy.js';
 const lab=new WeakSet(),POS=['PG','SG','SF','PF','C'];
-export const usesOfficialTrade=r=>lab.has(r)&&usesOfficialMarket(r);
+export const usesOfficialTrade=r=>(durableOfficial(r)||lab.has(r))&&usesOfficialMarket(r);
 export function enableOfficialTradeLab(r){if(!usesOfficialMarket(r))return false;lab.add(r);markSubsidyMode(r);return true;}
 export function trialOfficialTrade(r){
  const d=structuredClone(r);if(!enableOfficialMarketLab(d)||!enableOfficialTradeLab(d))return null;

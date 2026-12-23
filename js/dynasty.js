@@ -1,3 +1,7 @@
+import {officialHealth} from './sim/official-integrity.js';
+import {durableOfficial,markedOfficial,inVerifiedMigration} from './sim/official-mode.js';
+import {beginSummerFacts,closeSummerFacts} from './sim/official-summer.js';
+import {openOfficialSeason} from './sim/official-court.js';
 import {activeTradeSubsidy10,subsidyMode,tradeReceiptIssue} from './sim/trade-subsidy.js';
 import {usesOfficialMarket,beginOfficialMarketYear,refreshOfficialFreeAgency,availableToSign,noteUserSigning,noteUserDeparture,officialOpeningBlock,deferMarketDex,signingCard,officialUserTurn,atomicHumanDraft,noteOfficialRenewal} from './sim/official-market.js';
 import { hasFourthReserve } from './sim/fourth-reserve.js';
@@ -544,6 +548,8 @@ export function resignPriceOf(run, p) {
 
 /** 赛季结束：记账 → 老化 → 退役 → 合同到期 */
 export function runOffseason(run) {
+  if(markedOfficial(run)&&!inVerifiedMigration(run)&&officialHealth(run))return null;
+  if(run.dynastyEnded && markedOfficial(run))return run.legacy;
   if (expandedSettlementBlocked(run)) return null;
   // 防重复进休赛期：连点「进入休赛期」不该让人多老一岁、历史多一条
   if (run.offseason) return run.offseason;
@@ -553,7 +559,8 @@ export function runOffseason(run) {
   const closingCredit10=subsidyMode(run)?activeTradeSubsidy10(run):0;
   const subsidyClosing=closingCredit10 ? {year:run.seasonNo,relief10:closingCredit10,
     netRoom10:Math.round(recomputeCap({...run})*10)} : null;
-  if(usesOfficialMarket(run)&&!beginOfficialMarketYear(run).ok)return null;
+  const terminal=usesOfficialMarket(run)&&run.seasonNo===DYNASTY_MAX_SEASONS;
+  if(!terminal){beginSummerFacts(run);if(usesOfficialMarket(run)&&!beginOfficialMarketYear(run).ok)return null;}
   settlePledgeSeason(run);
   // 交易次数全季共享（常规赛 + 休赛期）：进休赛期不清零，下一季开打才重置
   ensureTrades(run);
@@ -641,6 +648,35 @@ export function runOffseason(run) {
   if (run.rookieDevelopment) delete run.rookieDevelopment; // 离队者、已兑现及过期的选择都不带到下一季。
   run.roster = (run.roster || []).filter((p) => !retired.includes(p.id));
 
+  // 王朝编年史：每季留一条，数据馆里能一季一季翻
+  const recordHistory=()=>{
+    const games = Math.max(1, run.stats?.team?.games || 0);
+    const rows = Object.entries(run.stats?.players || {}).filter(([, s]) => s.gp > 0).map(([id, s]) => ({
+      id, cn: s.name || (run.roster || []).find(p => p.id === id)?.cn || ALL_PLAYERS.find(p => p.id === id)?.cn || '未知球员',
+      ppg: (s.pts || 0) / s.gp, rpg: (s.reb || 0) / s.gp, apg: (s.ast || 0) / s.gp,
+    })).sort((a, b) => b.ppg - a.ppg);
+    run.history = run.history || [];
+    run.history.push({
+      seasonNo: run.seasonNo || 1,
+      w: run.season?.record?.w || 0,
+      l: run.season?.record?.l || 0,
+      seed: run.season?.seed || 0,
+      champion: !!run.champion,
+      round: run.bracket?.round ?? 0,
+      eliminated: !!run.eliminated,
+      ppg: Math.round(((run.stats?.team?.pts || 0) / games) * 10) / 10,
+      opp: Math.round(((run.stats?.team?.opp || 0) / games) * 10) / 10,
+      paper: run.paperBefore,
+      cap: Math.round((capLimit(run) - (run.cap || 0)) * 10) / 10,
+      awards: awards.map((a) => ({ cn: a.cn, label: a.label, kind: a.kind })),
+      jerseys: honored.map((j) => ({ cn: j.cn, num: j.num })),
+      top: rows.slice(0, 3).map((r) => ({ cn: r.cn, ppg: Math.round(r.ppg * 10) / 10, rpg: Math.round(r.rpg * 10) / 10, apg: Math.round(r.apg * 10) / 10 })),
+    });
+  }
+
+  // The actual final season is archived once. There is no S16 draft, market, or payroll.
+  if(terminal){recordHistory();endDynasty(run);return run.legacy;}
+
   // 自由球员池：虚拟老将 + 下季刚登场的真实新人（各取一点，让「新人」真的被遇到）
   const nextSeason = (run.seasonNo || 1) + 1;
   const fa = [...makeFreeAgents(run, 10), ...realRookieFreeAgents(run)];
@@ -675,32 +711,7 @@ export function runOffseason(run) {
   for (const p of marketStars) fa.push(p);
   fa.sort((a, b) => b.overall - a.overall);
 
-  // 王朝编年史：每季留一条，数据馆里能一季一季翻
-  {
-    const games = Math.max(1, run.stats?.team?.games || 0);
-    const rows = Object.entries(run.stats?.players || {}).filter(([, s]) => s.gp > 0).map(([id, s]) => ({
-      id, cn: s.name || (run.roster || []).find(p => p.id === id)?.cn || ALL_PLAYERS.find(p => p.id === id)?.cn || '未知球员',
-      ppg: (s.pts || 0) / s.gp, rpg: (s.reb || 0) / s.gp, apg: (s.ast || 0) / s.gp,
-    })).sort((a, b) => b.ppg - a.ppg);
-    run.history = run.history || [];
-    run.history.push({
-      seasonNo: run.seasonNo || 1,
-      w: run.season?.record?.w || 0,
-      l: run.season?.record?.l || 0,
-      seed: run.season?.seed || 0,
-      champion: !!run.champion,
-      round: run.bracket?.round ?? 0,
-      eliminated: !!run.eliminated,
-      ppg: Math.round(((run.stats?.team?.pts || 0) / games) * 10) / 10,
-      opp: Math.round(((run.stats?.team?.opp || 0) / games) * 10) / 10,
-      paper: run.paperBefore,
-      cap: Math.round((capLimit(run) - (run.cap || 0)) * 10) / 10,
-      awards: awards.map((a) => ({ cn: a.cn, label: a.label, kind: a.kind })),
-      jerseys: honored.map((j) => ({ cn: j.cn, num: j.num })),
-      top: rows.slice(0, 3).map((r) => ({ cn: r.cn, ppg: Math.round(r.ppg * 10) / 10, rpg: Math.round(r.rpg * 10) / 10, apg: Math.round(r.apg * 10) / 10 })),
-    });
-  }
-
+  recordHistory();
   run.offseason = {
     step: 'summary',
     ...(subsidyClosing && {subsidyClosing}),
@@ -815,7 +826,10 @@ export function renewalPlan(run, keepIds) {
   const keep = new Set(keepIds);
   const fixed = (run.roster || []).filter(p => !expiring.has(p.id));
   const renewed = (run.roster || []).filter(p => expiring.has(p.id) && keep.has(p.id)).map(p => ({ ...p }));
-  const trial = { ...run, roster: [...fixed, ...renewed], offseason: { ...run.offseason, expiring: renewed.map(p => p.id) } };
+  // A display-only renewal forecast must never append evidence to the real summer.
+  const yearKey=(run.seasonNo||1)+1,logs=run.league?.officialTransactions;
+  const isolated=durableOfficial(run)?{league:{...run.league,officialTransactions:{...logs,[yearKey]:[...(logs?.[yearKey]||[])]}}}:{};
+  const trial = { ...run, ...isolated, roster: [...fixed, ...renewed], offseason: { ...run.offseason, expiring: renewed.map(p => p.id) } };
   recomputeCap(trial);
   for (const p of renewed) resign(trial, p.id, 3, { overCap: true });
   const forecast = nextCap(trial);
@@ -990,6 +1004,7 @@ export function startNextSeason(run) {
   refreshLineup(run);
   run.phase = 'season';
   ensureDraftClasses(run, DYNASTY_MAX_SEASONS);
+  if(durableOfficial(run)){openOfficialSeason(run);closeSummerFacts(run);}
   return run;
 }
 

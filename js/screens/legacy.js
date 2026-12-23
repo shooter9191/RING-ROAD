@@ -1,3 +1,4 @@
+import {requestOfficialRoster} from '../sim/official-activation.js';
 // 王朝结算：15 季（或自己收尾）之后，把穹顶上的球衣换算成分数，可以传排行榜。
 import { isRescueScenario, isExpandedSeason, allowsOnlineForFormat } from '../sim/season-format.js';
 import { el, toast } from '../ui/dom.js';
@@ -84,7 +85,7 @@ function paint(host, app) {
   // 自动上传：不用手动点，名字直接用首页取的那个（「老郑的西雅图猛犸」）
   const form = el('div.lg-upload');
   const name = run.legacyUploadName || teamLabel(run) || `${run.team.city}${run.team.name}`;
-  const label = el('label', { text: isRescueScenario(run) ? '救火经理挑战 · 本机成绩' : isExpandedSeason(run) ? '15 场实验王朝 · 本机成绩' : `正在用「${name}」这个名字自动上传成绩` });
+  const label = el('label', { text: run.officialDynasty ? '正式阵容试用 · 本机成绩' : isRescueScenario(run) ? '救火经理挑战 · 本机成绩' : isExpandedSeason(run) ? '15 场实验王朝 · 本机成绩' : `正在用「${name}」这个名字自动上传成绩` });
   const hint = el('span.lg-hint', { text: '' });
   form.append(label, hint);
   wrap.append(form);
@@ -127,11 +128,12 @@ function paint(host, app) {
 
   // 结尾
   const bar = el('div.lg-bar');
-  const again = el('button.btn.btn-outline', { text: isRescueScenario(run) ? '回救火挑战首页' : isExpandedSeason(run) ? '再开 15 场实验王朝' : '再开一段王朝' });
+  const again = el('button.btn.btn-outline', { text: run.officialDynasty ? '再开正式阵容试用王朝' : isRescueScenario(run) ? '回救火挑战首页' : isExpandedSeason(run) ? '再开 15 场实验王朝' : '再开一段王朝' });
   again.onclick = () => confirmNewRun((o = {}) => {
     if (!archive(run)) return false;
     const next = newRun({ mode: run.mode || 'blind', seasonFormat: run.seasonFormat });
     applyChallenge(next, CHALLENGE_BY_ID.standard);
+    if(run.officialDynasty&&!requestOfficialRoster(next))return false;
     next.phase = 'team';
     if (!reserveSaveSlot(next, { replaceSlot: o.replaceSlot })) { toast('6 个存档位都满了，请先选一档覆盖', 'bad'); return false; }
     if (!saveState(next)) { toast('无法保存新局，请检查浏览器存储', 'bad'); return false; }
@@ -181,7 +183,7 @@ function paint(host, app) {
 
 function archive(run) {
   if (run.__archived2) return !pendingSaveFailure(run);
-  if (isExpandedSeason(run)) {
+  if (!allowsOnlineForFormat(run)) {
     run.__archived2 = true;
     return saveState(run, { activate: false });
   }
@@ -201,7 +203,8 @@ function archive(run) {
     dynasty: L.score || 0,
     mode: run.mode,
     challenge: run.challenge && run.challenge.id !== 'standard' ? run.challenge.name : null,
-    ranked: isRankedRun(run),
+    ranked: isRankedRun(run)&&allowsOnlineForFormat(run),
+    ...(run.officialDynasty&&{officialDynasty:{...run.officialDynasty}}),
     // 存一份完整数据：万一这次没传上去，之后还能从本地补传
     seed: run.seed,
     createdAt: run.createdAt,

@@ -17,7 +17,7 @@ export function uploadProgress(row) {
 
 export function uploadRow(run, slotId = run.slotId) {
   return {
-    from: 'save', slotId, ...(isExpandedSeason(run) ? { seasonFormat: run.seasonFormat } : {}),
+    from: 'save', slotId, ...(!isExpandedSeason(run)&&!allowsOnlineForFormat(run)?{officialDynasty:true}:{}), ...(isExpandedSeason(run) ? { seasonFormat: run.seasonFormat } : {}),
     name: run.legacyUploadName || teamLabel(run) || `${run.team?.city || ''}${run.team?.name || ''}`,
     seed: run.seed, createdAt: run.createdAt, saveInstanceId: run.saveInstanceId,
     recoveryOriginId: run.recoveryOriginId, onlineKeyId: run.onlineKeyId,

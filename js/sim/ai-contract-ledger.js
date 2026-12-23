@@ -351,5 +351,9 @@ export function decideUnsignedRookie(run,teamId,cardId,action){
   const player={...clone(q.player),price:salary10/10,contract:3};
   const rows=t.rows.map(x=>({...x,seat:null}));
   rows.push({teamId,cardId,personId:q.personId,player,salary10,term:3,start:q.draftYear,end:q.draftYear+2,source:'draft',seat:null});
-  seatExisting(rows);t.rows=rows.sort((a,b)=>a.seat-b.seat);delete l.pending[cardId];return {ok:true};
+  seatExisting(rows);
+  // No ninth, fictitious bench seat: even eight signed cards can be missing a starting guard.
+  // Keep the right pending rather than committing a lineup which no public round can ever complete.
+  if(rows.some(row=>row.seat<0||row.seat>=8))return fail('签下后没有合法轮换席位');
+  t.rows=rows.sort((a,b)=>a.seat-b.seat);delete l.pending[cardId];return {ok:true};
 }

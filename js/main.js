@@ -1,3 +1,4 @@
+import {requestOfficialRoster,officialHealth} from './sim/official-activation.js';
 import { inExperimentSpace, inRescueSpace, inOfflineSpace, spaceURL } from './save-space.js';
 // 入口：界面切换、全局状态、标题页。
 import { readingRouter } from './ui/reading-router.js';
@@ -169,6 +170,7 @@ function startRun(mode = 'blind', challengeId = 'standard', opts = {}) {
   const run = newRun({ mode, seed: opts.seed != null ? opts.seed : ch.seed,
     seasonFormat: inExperimentSpace() ? 'expanded15' : undefined });
   applyChallenge(run, ch);
+  if(opts.officialRoster&&!requestOfficialRoster(run))return false;
   if (opts.code) run.chainCode = opts.code;
   if (opts.gauntletIndex != null) run.chainGauntlet = { index: opts.gauntletIndex };
   run.phase = 'team';
@@ -519,6 +521,7 @@ function resumeRun(slotId = null, expectedRevision) {
   if (!s) { toast(slotId ? (expectedRevision?'存档已变化，请重新选择。':'这个存档暂时打不开') : '还没有存档', slotId ? 'bad' : ''); return; }
   // 只校验结构：刚开局（第一签之前）名单本来就是空的，那是合法存档
   if (!s.team || !Array.isArray(s.roster)) { toast('存档损坏', 'bad'); return; }
+  const damaged=officialHealth(s);if(damaged){toast(damaged,'bad');return;}
   requireNick(() => {
     App.state = s;
     if (repairPlayoffElimination(s)) saveState(s);
@@ -533,6 +536,7 @@ function resumeRun(slotId = null, expectedRevision) {
 }
 
 function wireTitle() {
+  if(inOfflineSpace())document.querySelector('[data-act=mode-official]')?.remove();
   const menu = document.querySelector('.cover-more');
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && menu.open) {
@@ -554,6 +558,11 @@ function wireTitle() {
     if (inRescueSpace() && ['mode-expanded15','challenge'].includes(act)) return;
     if (act === 'return-standard') { location.assign(spaceURL(false)); return; }
     if (inOfflineSpace() && ['mode-standard','mode-challenge','mode-period','mode-casual','mode-run','daily','weekly','rank','daily-board','weekly-board','resume-daily','chain-room'].includes(act)) return;
+    if(act==='mode-official'&&!inOfflineSpace()){
+      Sfx.unlock();Sfx.tick();
+      confirmNewRun((o={})=>startRun('blind','standard',{replaceSlot:o.replaceSlot,officialRoster:true}));
+      return;
+    }
     if (act === 'mode-standard') {
       Sfx.unlock();
       Sfx.tick();

@@ -1,3 +1,4 @@
+import {enterOfficialSeason} from '../sim/official-activation.js';
 // 阵容与构筑：揭晓八个人、排首发、选体系、花训练点。
 import { el, toast, modal, closeModal } from '../ui/dom.js';
 import { lighten, darken } from '../ui/cards.js';
@@ -351,6 +352,12 @@ function bottomBar(run, profile, host, app) {
       : '出征常规赛 <svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5l9 7-9 7z" fill="currentColor"/></svg>',
   });
   const startSeason = () => {
+    if(!seasonStarted&&run.rosterLedgerEnrollment===1){
+      const res=enterOfficialSeason(run);
+      if(!res.ok){toast(res.reason,'bad');return;}
+      if(!saveState(res.run,{activate:false,notify:false})){toast('新季未写入，请回标题读最新存档或释放空间。','bad');return;}
+      app.state=res.run;app.go('season');return;
+    }
     run.revealDone = true;
     seedContracts(run);
     if (!seasonStarted) buildSchedule(run);

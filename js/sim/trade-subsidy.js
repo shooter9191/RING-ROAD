@@ -1,8 +1,9 @@
+import {durableOfficial} from './official-mode.js';
 // Player-team cap relief belongs to a completed transfer, not the player's contract.
 // Read the season's real receipts: no second ledger to drift on reload or clone.
 const enabled = new WeakSet();
 export const markSubsidyMode = run => enabled.add(run);
-export const subsidyMode = run => enabled.has(run);
+export const subsidyMode = run => durableOfficial(run)||enabled.has(run);
 const allowed = r => !r.offseason && r.phase !== 'offseason';
 export const subsidyRate = r => {
   const b = r.social?.buffs?.trade;
