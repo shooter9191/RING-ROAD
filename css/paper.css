@@ -2719,3 +2719,28 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
 .last-shot-still[data-theme="paper"]{padding:12px 14px;border-inline-start:3px solid var(--p-red);background:var(--p-paper-card);color:var(--p-ink);line-height:1.45;overflow-wrap:anywhere}
 .last-shot-still[data-theme="paper"] p{margin:0;color:var(--p-ink2);font-size:.86rem}
 .last-shot-still[data-theme="paper"] strong{display:block;margin:.3em 0;font:800 1.12rem/1.4 var(--rb-serif)}
+
+/* 标准王朝赛前与赛后共用的队史、收官读页。保持摘要一行可点，正文自然换行。 */
+.franchise-paper[data-theme="paper"] {
+  color:var(--rb-ink,#183335); background:var(--rb-paper,#eee1c7);
+  border:1px solid var(--rb-ink,#183335); min-width:0; max-width:100%;
+  margin:.75rem 0; overflow-wrap:anywhere; text-align:left;
+}
+.franchise-paper > summary { cursor:pointer; padding:.7rem .85rem; min-height:44px; line-height:1.45; }
+.franchise-paper > summary strong,.franchise-paper h4 {font-family:var(--rb-serif,serif)}
+.franchise-paper > summary span {display:inline-block; margin-inline-start:.65em; font-size:.86em}
+.franchise-paper .franchise-copy {padding:0 .85rem .8rem; line-height:1.55}
+.franchise-copy p {margin:.35em 0}
+.franchise-copy h4 {margin:.35em 0}
+.franchise-stat {border-top:1px solid currentColor; padding:.45rem 0}
+.franchise-source > summary {cursor:pointer; padding:.5rem 0; min-height:44px}
+
+/* 战报的独立单球权练习，和图鉴的教学镜头。 */
+.soc-last-practice,.pd-signature-lesson { border-block:1px solid var(--rb-rule);padding:.7rem 0;margin:.7rem 0;min-width:0; }
+.soc-last-practice summary { cursor:pointer;font-weight:800;min-height:44px;display:flex;align-items:center; }
+.soc-last-practice select { max-width:100%;min-height:44px;font:inherit; }
+.practice-choices { display:flex;flex-wrap:wrap;gap:.4rem;margin:.6rem 0; }
+.practice-choices button,.pd-signature-lesson button { min-height:44px;white-space:normal; }
+.practice-out,.pd-signature-lesson p { overflow-wrap:anywhere; }
+.lesson-court { position:relative;width:100%;max-width:100%;overflow:hidden; }
+.lesson-court canvas { display:block;width:100%;height:auto; }

@@ -6,6 +6,9 @@ import { findTeam } from '../data/teams.js';
 import { finalAttemptSnapshot, replayAttemptOf } from './final-attempt.js';
 import { checkedAssistFlow } from './assist-flow.js';
 import { fiveLedgerRows } from './five-ledger.js';
+import { retainFranchiseNames } from './franchise-records.js';
+
+import { archivePractice } from './practice-capture.js';
 import { archiveJerseyGames } from './jersey-keepsake.js';
 import { glassSummary } from './glass-plan.js';
 
@@ -73,6 +76,8 @@ function notableMoments(game, shot) {
   if (shot?.text) result.push(moment(shot.text, shot.q, shot.clock));
   const drawn=game?.lastOffball;
   if (drawn?.text) result.push(moment('点名无球：'+drawn.text,drawn.q,drawn.clock));
+  const zone=game?.lastZoneRead;
+  if (zone?.text) result.push(moment('高位破联防：'+zone.text,zone.q,zone.clock));
   const events = Array.isArray(game?.highlightEvents) ? game.highlightEvents : [];
   for (let i = events.length - 1; i >= 0 && result.length < 4; i--) {
     const event = events[i];
@@ -117,6 +122,7 @@ export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger
     recap: true, decisiveName: shot?.decisive ? shot.name : null,
     scoringLeader: scoring ? { cn: scoring.name, pts: scoring.pts } : entry.top,
   });
+  const lastPractice = !isExpandedSeason(run) && archivePractice(game);
   const item = {
     id, seasonNo: entry.seasonNo ?? run.seasonNo, playoff: !!entry.playoff, oppName: entry.oppName || '对手',
     us: entry.us, them: entry.them, win: !!entry.win, title: news.lead,
@@ -125,13 +131,20 @@ export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger
     ...(checkedAssistFlow(game.assistFlow, players) ? { assistFlow: structuredClone(game.assistFlow) } : {}),
     ...(fiveLedgerRows(game?.fiveLedger, entry) ? {fiveLedger:structuredClone(game.fiveLedger)} : {}),
     ...(finalAttempt ? { finalAttempt } : {}),
+    ...(lastPractice ? { lastPractice } : {}),
     ...(glass ? { glass } : {}),
+    ...(game.lastDefenseRecap?.length ? {lastDefense:structuredClone(game.lastDefenseRecap)} : {}),
     ...(entry.playoff && series ? { series: { ...series } } : {}),
     planImpact: planImpact ? structuredClone(planImpact) : null,
     tacticLedger: tacticLedger ? structuredClone(tacticLedger) : null,
   };
   run.gameRecaps = [item, ...recent].slice(0, LIMIT);
+  if (lastPractice) {
+    let kept=0;
+    for (const old of run.gameRecaps) if (old.lastPractice && ++kept > 2) delete old.lastPractice;
+  }
   archiveJerseyGames(run, item, recent);
+  retainFranchiseNames(run, item);
   return item;
 }
 

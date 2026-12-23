@@ -1,10 +1,11 @@
+import { recordBook } from '../ui/franchise-books.js';
 import { seasonDigest } from '../ui/season15-desk.js';
 // 季后赛：8 强单败淘汰，三轮。我们打的那一轮是逐场临场指挥，其余系列赛自动出结果。
 import { el, toast, modal, closeModal, rng } from '../ui/dom.js';
 import { appBar } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
-import { teamProfile, posLabel, isResting } from '../sim/ratings.js';
-import { playerName } from '../data/player-editions.js';
+import { teamProfile } from '../sim/ratings.js';
+import { medicalRotationPanel } from '../ui/medical-rotation.js';
 import { saveState, simulateStandings, oppSeed, afterDurableSave } from '../state.js';
 import { activePool, recordMatchup } from '../dynasty.js';
 import { makeOpponent, createGame, simulateFull, winner } from '../sim/engine.js';
@@ -368,6 +369,8 @@ function paint(host, app) {
 
   const info = currentSeries(run);
   if (info) wrap.append(actionCard(run, info, host, app));
+  const records = recordBook(run, true, app);
+  if (records) wrap.append(records);
   if (b.round === 0) { const deskSummary = seasonDigest(run); if (deskSummary) wrap.append(deskSummary); }
   host.append(wrap);
 }
@@ -471,40 +474,7 @@ function drawBracketLines(grid) {
   grid.append(svg);
 }
 
-/** 季后赛沿用常规赛的伤兵选择；默认休养，主动选择后两种模拟入口都读取此标记。 */
-export function playoffInjuryPanel(run, onChange) {
-  const hurt = (run.roster || []).filter(p => p.injury > 0);
-  if (!hurt.length) return null;
-  const box = el('div.se-hurt');
-  const head = el('div.sh-head');
-  const shortage = Math.max(0, 5 - (run.roster || []).filter(p => !isResting(p)).length);
-  head.append(el('i', { text: '伤兵' }), el('b', { text: `${hurt.length} 人` }),
-    el('span', { text: '带伤上＝出场按 82% 能力打、伤停 +1；休养＝不出场、伤停 -1。' }));
-  if (shortage) head.append(el('b', { text: `可出场不足五人，至少 ${shortage} 名伤员只能应急上场（伤停 +1）。` }));
-  box.append(head);
-  for (const p of hurt) {
-    const row = el('div.sh-row');
-    row.append(el('span.sh-name', { text: `${posLabel(p)} ${playerName(p)}` }),
-      el('span.sh-meta', { text: `伤停 ${p.injury} 场` }));
-    const select = playHurt => {
-      const old = p.playHurt;
-      p.playHurt = playHurt;
-      if (!saveState(run)) {
-        p.playHurt = old;
-        toast('伤病选择未保存，请先解决存档问题', 'bad');
-        return;
-      }
-      onChange();
-    };
-    const playBtn = el('button.btn.btn-sm' + (p.playHurt ? '.btn-primary' : '.btn-ghost'), { text: '带伤上' });
-    const restBtn = el('button.btn.btn-sm' + (p.playHurt ? '.btn-ghost' : '.btn-primary'), { text: '休养' });
-    playBtn.onclick = () => select(true);
-    restBtn.onclick = () => select(false);
-    row.append(playBtn, restBtn);
-    box.append(row);
-  }
-  return box;
-}
+export const playoffInjuryPanel = medicalRotationPanel;
 
 function actionCard(run, info, host, app) {
   const card = el('div.po-action');

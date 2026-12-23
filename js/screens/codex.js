@@ -1,5 +1,8 @@
 // 球员图鉴：202 张卡全貌，按位置 / 年代筛。看得到谁强、谁有标签、谁已经被你带过。
 import { el } from '../ui/dom.js';
+import { inOfflineSpace } from '../save-space.js';
+import { isExpandedSeason } from '../sim/season-format.js';
+import { signatureLesson } from '../ui/signature-lesson.js';
 import { editionComparison } from '../ui/edition-compare.js';
 import { editionKits } from '../data/edition-kits.js';
 import { jerseyName, kitPreview } from '../ui/kit-preview.js';
@@ -166,7 +169,7 @@ export function render(host, app, { from, origin, view } = {}) {
           switchView(true, team);
           kits.focus({ preventScroll: true });
           tabs.scrollIntoView({ block: 'start' });
-        }, card, state.era !== 'ALL');
+        }, card, state.era !== 'ALL', !inOfflineSpace() && !isExpandedSeason(run));
       };
       card.onclick = open;
       card.onkeydown = e => {
@@ -297,12 +300,13 @@ function fmtStat(v) {
   return Number.isFinite(v) ? String(v) : '—';
 }
 
-function openPlayer(rows, index, count, rosterIds, showKits, opener, filteredEra = false) {
+function openPlayer(rows, index, count, rosterIds, showKits, opener, filteredEra = false, allowLesson = false) {
   if (document.querySelector('.pd-overlay')) return;
   let i = index;
   let vi = -1;
   let currentPerson = '';
   let stageApi = null;
+  let lesson = null;
   const overlay = el('div.pd-overlay');
   const panel = el('div.pd-panel');
   panel.setAttribute('role', 'dialog');
@@ -336,6 +340,7 @@ function openPlayer(rows, index, count, rosterIds, showKits, opener, filteredEra
   };
 
   const close = () => {
+    lesson?.dispose(); lesson=null;
     if (stageApi) { stageApi.destroy(); stageApi = null; }
     overlay.remove();
     document.body.classList.remove('pd-open');
@@ -352,6 +357,7 @@ function openPlayer(rows, index, count, rosterIds, showKits, opener, filteredEra
   };
 
   function paint(focus = '.pd-close') {
+    lesson?.dispose(); lesson=null;
     if (stageApi) { stageApi.destroy(); stageApi = null; }
     const row = rows[i];
     const versions = editionsOf(personIdOf(row));
@@ -520,6 +526,7 @@ function openPlayer(rows, index, count, rosterIds, showKits, opener, filteredEra
     stageFoot.append(stageBtn);
     stage.append(stageHead, wardrobe, stageCanvas, stageFoot);
     side.append(stage);
+    if(allowLesson && (lesson=signatureLesson(p))) side.append(lesson.node);
     const era = p.edition;
     const story = archiveProse(p);
     if (story.bio) side.append(el('h3.pd-h', { text: era?.estimated ? '时期说明' : '生涯' }), el('p.pd-blurb', { text: story.bio }));
