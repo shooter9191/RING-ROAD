@@ -27,3 +27,18 @@ assert.ok(q);assert.deepEqual([q.salary10,q.start,q.end,q.term],[own.price*10,2,
 assert.ok(!d.league.aiRosters?.[t.id]?.some(x=>x.id===q.cardId));const once=JSON.stringify(d);assert.ok(!settleBids(d,1).ok);assert.equal(JSON.stringify(d),once);
 assert.ok(settleBids(d,2).ok);assert.ok(officialTransactions(d,2).some(e=>e.kind==='summer-sign'&&e.cardId===q.cardId&&e.salary10===q.salary10));
 console.log('✓ One real expiring bench contract actually vacates payroll; shared public FA, two frozen bid rounds, exact winning price/years/seat in official roster, no duplicate legacy signing.');
+// Real input: neither the player's fan discount nor directly clicking an old market button controls AI or public turn order.
+{
+ const {signPlayer,release,resign,renewalPlan}=await import('../js/dynasty.js'),low=structuredClone(r),high=structuredClone(r);
+ for(const [x,n] of [[low,0],[high,3000000]]){assert.ok(enableOfficialMarketLab(x));x.social={...(x.social||{}),fans:n};delete x.offseason.summerBids;assert.ok(startBids(x).ok);}
+ assert.deepEqual(low.offseason.summerBids.offers,high.offseason.summerBids.offers);
+ const x=structuredClone(r);assert.ok(enableOfficialMarketLab(x));delete x.offseason.summerBids;release(x,x.roster[0].id);release(x,x.roster[0].id);
+ const pool=x.offseason.fa.filter(p=>!p.walkOn&&p.salary<=x.cap);const before=JSON.stringify(x);
+ for(const p of pool.slice(0,2))assert.ok(!signPlayer(x,p,{market:true}).ok);
+ assert.equal(JSON.stringify(x),before);
+ const my=x.roster[0];x.offseason.expiring=[my.id];my.contract=0;my.resignPrice=11.5;
+ const now=JSON.stringify(x);renewalPlan(x,[my.id]);assert.equal(JSON.stringify(x),now);
+ assert.ok(resign(x,my.id,3,{overCap:true}).ok);assert.ok(!resign(x,my.id,3,{overCap:true}).ok);
+ const events=officialTransactions(x,2).filter(e=>e.kind==='renew'&&e.cardId===my.id);assert.equal(events.length,1);
+ assert.deepEqual([events[0].from,events[0].to,events[0].start,events[0].end,events[0].term,events[0].salary10],['me','me',2,4,3,115]);
+}

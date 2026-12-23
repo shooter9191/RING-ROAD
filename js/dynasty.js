@@ -1,4 +1,4 @@
-import {usesOfficialMarket,beginOfficialMarketYear,refreshOfficialFreeAgency,availableToSign,noteUserSigning,noteUserDeparture,officialOpeningBlock,deferMarketDex,signingCard} from './sim/official-market.js';
+import {usesOfficialMarket,beginOfficialMarketYear,refreshOfficialFreeAgency,availableToSign,noteUserSigning,noteUserDeparture,officialOpeningBlock,deferMarketDex,signingCard,officialUserTurn,atomicHumanDraft,noteOfficialRenewal} from './sim/official-market.js';
 import { hasFourthReserve } from './sim/fourth-reserve.js';
 import { playerFocus, redistributeGrowth, focusReceipt } from './sim/rookie-development.js';
 import { openBidding, reservedBidMoney, summerSeats, ageSummerContracts } from './sim/summer-contracts.js';
@@ -782,12 +782,14 @@ export function nextCap(run) {
 export function resign(run, pid, years = 3, { overCap = false } = {}) {
   const p = (run.roster || []).find((x) => x.id === pid);
   if (!p) return { ok: false, msg: '不在名单里' };
+  if(usesOfficialMarket(run)&&(!Number.isInteger(years)||years<1||!run.offseason?.expiring?.includes(pid)))return {ok:false,msg:'没有待续约合同'};
   const { price, delta, left } = renewalQuote(run, p);
   if (left < 0 && !overCap) return { ok: false, msg: `续约还差 $${-left}M，可开启超帽` };
   const over = Math.max(0, Math.round((delta - Math.max(0, run.cap)) * 10) / 10);
   if (over > 0) run.taxOwed = Math.round(((run.taxOwed || 0) + over) * 10) / 10;
   p.price = price;
   p.contract = years;
+  noteOfficialRenewal(run,p,years);
   delete p.resignPrice;
   delete p.salaryCut;
   run.roster = run.roster.map((x) => (x.id === pid ? p : x));
@@ -883,6 +885,10 @@ export function signingQuote(run, player, { rookie = false, market = false, cutI
 }
 
 export function signPlayer(run, player, options = {}) {
+  if(usesOfficialMarket(run)&&run.phase==='offseason'){
+    if(options.rookie&&!deferMarketDex(run))return atomicHumanDraft(run,player,options);
+    if(!options.rookie&&!player?.walkOn&&!officialUserTurn(run,player))return {ok:false,msg:'请在公开轮次中操作，或揭晓已封盘的竞价'};
+  }
   player=signingCard(run,player,options);
   if(!player)return {ok:false,msg:'已经不在公共市场或选秀池'};
   const quote = signingQuote(run, player, options);
