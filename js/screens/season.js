@@ -1,3 +1,4 @@
+import {usesOfficialCourt,previewOfficialOpponent,lockOfficialOpponent} from '../sim/official-court.js';
 import { medicalRotationPanel } from '../ui/medical-rotation.js';
 import { recordBook, raceBook } from '../ui/franchise-books.js';
 import { duelControl } from '../ui/dynasty-duel.js';
@@ -299,16 +300,18 @@ function nextCard(run, profile, game, host, app, idx) {
   vs.append(el('span', { text: 'VS' }));
   vs.append(el('em', { text: game.home ? '主场' : '客场' }));
 
+  const officialPreview=usesOfficialCourt(run)?previewOfficialOpponent(run,team):null;
+  const shownTeam=officialPreview||team;
   const them = el('div.ng-team.right');
   them.append(badge(team.abbr, team.color));
   them.append(el('b', { text: team.name }));
-  them.append(el('span', { text: `纸面 ${Math.round((team.off + team.def) / 2)}` }));
+  them.append(el('span', { text: `纸面 ${Math.round((shownTeam.off + shownTeam.def) / 2)}` }));
 
   body.append(us, vs, them);
   card.append(body);
 
-  const opp = makeOpponent(team, activePool(run, team.id), oppSeed(run, idx));
-  const report = scoutReport(team, opp.players, profile);
+  const opp = officialPreview || makeOpponent(team, activePool(run, team.id), oppSeed(run, idx));
+  const report = scoutReport(shownTeam, opp.players, profile);
   const note = el('p.ng-note', { text: team.blurb });
   const star = report.stars[0]?.p;
   if (star) note.append(el('em', { text: ` 本场重点盯防：${playerName(star)}（${attackRoleOf(star).name}）` }));
@@ -615,9 +618,10 @@ function quickSim(run, team, game) {
   if (regularRosterMissing(run)) return { g: null, text: '先去自由市场补齐 8 人' };
   const idx = run.season.idx;
   if (game.result || game !== run.season.games[idx]) return { g: null, text: '请按赛程顺序进行比赛' };
+  const officialOpp=usesOfficialCourt(run)?lockOfficialOpponent(run,team,{regularIndex:idx}):null;
   prepareGameLineup(run);
   const useProfile = teamProfile(run);
-  const opp = makeOpponent(team, activePool(run, team.id), oppSeed(run, idx));
+  const opp = officialOpp||makeOpponent(team, activePool(run, team.id), oppSeed(run, idx));
   const plan = PLAN_BY_ID[game.plan] || null;
   const g = createGame({ run, profile: useProfile, opponent: opp, home: game.home, seed: regularGameSeed(run, idx), plan, fatigue: game.b2b ? 0.12 : 0 });
   simulateFull(g);

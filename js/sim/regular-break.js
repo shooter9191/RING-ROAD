@@ -1,3 +1,4 @@
+import {matchesOfficialGame} from './official-court.js';
 // 常规赛唯一一个节末停点随原存档一起写。临场引擎按 seed、实际钟/比分及球权计数取样；
 // 保留整个比赛的 JSON 状态（含随机数偏移、轮换等新增状态），而非按比分重建一局。
 import { regularGameSeed } from './regular-game-seed.js';
@@ -15,6 +16,7 @@ function validBoundary(g, run) {
   if (!g || g.stage !== 'break' || g.clock !== 0 || ![1,2,3].includes(g.q) ||
       g.seed !== regularGameSeed(run) || !Array.isArray(g.quarters) || g.quarters.length !== g.q ||
       !g.rotationStarters || !g.planBase || !g.run || !g.possession) return false;
+  if(!matchesOfficialGame(run,g,run.season?.games?.[run.season.idx]?.oppId,{regularIndex:run.season.idx}))return false;
   return sides.every(side => {
     const ps = g.rosters?.[side], on = g.onCourt?.[side];
     if (!Array.isArray(ps) || ps.length < 5 || !Array.isArray(on) || on.length !== 5 ||

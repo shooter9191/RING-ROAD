@@ -1,3 +1,4 @@
+import {usesOfficialCourt,officialStandingsInputs} from './sim/official-court.js';
 import { moveLegacyRescues } from './rescue-save-migration.js';
 import { inOfflineSpace, inExperimentSpace, inRescueSpace, EXPERIMENT_SAVE_KEY, RESCUE_SAVE_KEY } from './save-space.js';
 // 存档与流程：盲选、阵容、赛程、交易、季后赛，全部塞进一个可 JSON 化的对象。
@@ -369,14 +370,15 @@ export function simulateStandings(run) {
   const expanded = isExpandedSeason(run);
   const rounds = Math.max(0, Math.min(regularSeasonLength(run), run.season.idx || 0));
   const teams = seasonTeams(run);
-  const strength = Object.fromEntries(teams.map((t) => [t.id, (t.off + t.def) / 2]));
+  const official=usesOfficialCourt(run)?officialStandingsInputs(run):null;
+  const strength = official?.strength || Object.fromEntries(teams.map((t) => [t.id, (t.off + t.def) / 2]));
 
   // 活联盟：每轮状态会波动，连胜/连败也会带一点势头
-  const { rec, formOf } = simulateLeague(teams, strength, run.seed, rounds, run.seasonNo || 1,
+  const { rec, formOf } = official || simulateLeague(teams, strength, run.seed, rounds, run.seasonNo || 1,
     expanded ? run.season.games || [] : null);
 
   let myRating = 0;
-  try { myRating = teamProfile(run).overall; } catch (e) { myRating = 0; }
+  try { myRating = official?.playerRating ?? teamProfile(run).overall; } catch (e) { myRating = 0; }
 
   const rows = teams.map((t) => ({
     id: t.id, name: t.name, color: t.color,
