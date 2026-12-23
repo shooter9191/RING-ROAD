@@ -83,6 +83,7 @@ export function noteUserSigning(r,p,rookie){
   if(!usesOfficialMarket(r))return;
   const year=r.phase==='offseason'?r.seasonNo+1:r.seasonNo;
   delete r.league.contractLedger.released[p.id];
+  p.officialContract={salary10:Math.round(p.price*10),start:year,end:year+p.contract-1,term:p.contract,origin:rookie?'draft':'fa'};
   append(r,{season:year,kind:rookie?'draft-sign':'sign',...who(p,'me'),from:rookie?'draft':'fa',to:'me',
     salary10:Math.round(p.price*10),start:year,end:year+p.contract-1,term:p.contract});
 }

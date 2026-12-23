@@ -286,6 +286,9 @@ export function installRosterLedger(run,{boundary,backup}={}){
     try{if(typeof backup!=='function'||backup(JSON.stringify(run))!==true)return fail('旧档备份未成功');}
     catch{return fail('旧档备份未成功');}
   }
+  // Only a fresh S1 opening proves when an existing player contract began. Never infer a migrated start.
+  if(boundary==='new')for(const p of run.roster)if(!p.officialContract&&Number.isInteger(p.contract)&&p.contract>0&&Number.isFinite(p.price))
+    p.officialContract={start:year,term:p.contract,end:year+p.contract-1,salary10:Math.round(p.price*10),origin:'initial'};
   run.league.contractLedger=result.ledger;
   return {ok:true,status:'installed',year,needsResolution:[...result.ledger.needsResolution]};
 }

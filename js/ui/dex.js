@@ -18,20 +18,28 @@ function saveDex(dex) {
   } catch (e) { /* 隐私模式就算了 */ }
 }
 
+// A trial records collection membership in its save body, but cannot write the device-wide Dex until that save succeeds.
+const stages=new WeakMap();
+export function stageDex(run){
+  const gains=new Set();stages.set(run,gains);
+  return ()=>{if(stages.get(run)!==gains)return;stages.delete(run);if(!gains.size)return;
+    const live=loadDex();for(const id of gains)live[id]=(live[id]||0)+1;saveDex(live);};
+}
 /** 这一局里第一次带进名单才算一次，反复签同一个人不刷框 */
 export function bumpDex(run, ids) {
   if (isExpandedSeason(run)) return {}; // 实验招募不累计到正式图鉴。
   const list = Array.isArray(ids) ? ids : [ids];
-  const dex = loadDex();
+  const batch=stages.get(run);
+  const dex = batch?{}:loadDex();
   run.dexCounted = run.dexCounted || [];
   let changed = false;
   for (const id of list) {
     if (!id || run.dexCounted.includes(id)) continue;
     run.dexCounted.push(id);
-    dex[id] = (dex[id] || 0) + 1;
+    if(batch)batch.add(id);else dex[id] = (dex[id] || 0) + 1;
     changed = true;
   }
-  if (changed) saveDex(dex);
+  if (changed&&!batch) saveDex(dex);
   return dex;
 }
 

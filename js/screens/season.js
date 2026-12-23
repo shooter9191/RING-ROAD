@@ -1,3 +1,5 @@
+import {renderTradeCorrection} from '../ui/official-roster-correction.js';
+import {officialTradeRosterIssue} from '../sim/official-trade.js';
 import {usesOfficialCourt,previewOfficialOpponent,lockOfficialOpponent} from '../sim/official-court.js';
 import { medicalRotationPanel } from '../ui/medical-rotation.js';
 import { recordBook, raceBook } from '../ui/franchise-books.js';
@@ -47,6 +49,7 @@ export function render(host, app) {
   if (run.phase === 'lineup' || run.phase === 'draft') { app.go(run.phase); return; }
   if (!run.season.games.length && !(expandedBatch(run) && run.season.idx > 0)) buildSchedule(run);
   if (run.regularBreak) { renderBreakReturn(host, app); return; }
+  if(renderTradeCorrection(host,app,()=>render(host,app)))return;
   paint(host, app);
   if (!hasSeasonDesk(run)) maybeNewsFlash(run);
 }
@@ -405,7 +408,7 @@ function nextCard(run, profile, game, host, app, idx) {
       done();
     }
   };
-  if (regularRosterMissing(run)) { play.disabled = true; sim.disabled = true; }
+  if (regularRosterMissing(run)||officialTradeRosterIssue(run)) { play.disabled = true; sim.disabled = true; }
   actions.append(play, sim);
   card.append(actions);
 
@@ -614,6 +617,7 @@ function tradeBanner(run, app) {
 }
 
 function quickSim(run, team, game) {
+  const issue=officialTradeRosterIssue(run);if(issue)return {g:null,text:issue};
   if (run.regularBreak) return { g:null, text:'先回到已保存的节间' };
   if (regularRosterMissing(run)) return { g: null, text: '先去自由市场补齐 8 人' };
   const idx = run.season.idx;
@@ -654,7 +658,7 @@ function* batchSteps(run, start) {
   if (!season || run.phase !== 'season' || !isRankedRun(run)) return result;
   if (!start || season.games[season.idx] !== start || start.result) return { ...result, stop: 'stale' };
   if (run.regularBreak) return { ...result, stop:'checkpoint' };
-  if (regularRosterMissing(run)) return { ...result, stop: 'roster' };
+  if (regularRosterMissing(run)||officialTradeRosterIssue(run)) return { ...result, stop: 'roster' };
   if (!goalProgress(season)) return { ...result, stop: 'goal' };
   if (batchNeedsDecision(run)) return { ...result, stop: 'story' };
   if ((run.roster || []).some(p => p.injury > 0)) return { ...result, stop: 'injury' };
@@ -671,7 +675,7 @@ function* batchSteps(run, start) {
         || !fixture || fixture !== expected || fixture.result) return { ...result, stop: 'stale' };
     if (batchNeedsDecision(run)) return { ...result, stop: 'story' };
     if ((run.roster || []).some(p => p.injury > 0)) return { ...result, stop: 'injury' };
-    if (regularRosterMissing(run)) return { ...result, stop: 'roster' };
+    if (regularRosterMissing(run)||officialTradeRosterIssue(run)) return { ...result, stop: 'roster' };
     const opponent = findTeam(fixture.oppId);
     if (!opponent) return result;
     const { g } = quickSim(run, opponent, fixture);
