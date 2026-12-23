@@ -317,6 +317,7 @@ export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds
   const result={
     ok: reasons.length === 0, accepted, team, teamId,
     outPlayers, inPlayers, outPicks, inPicks,
+    ...(official&&{rawValue:{outValue,inValue,ask},assetValues:Object.fromEntries([...outPlayers,...inPlayers].map(p=>[p.id,playerTradeValue(p)]).concat([...outPicks,...inPicks].map(p=>[p.id,pickTradeValue(p,market)])))}),
     outValue: Math.round(outValue * 100) / 100, inValue: Math.round(inValue * 100) / 100,
     ask: Math.round(ask * 100) / 100, gap: Math.round(gap * 100) / 100,
     ...(benefit && {...benefit, grossSalary10:grossRoster.filter(p=>!cutsValid||!chosenCuts.has(p.id)).reduce((n,p)=>n+Math.round((p.price??0)*10),0)}),

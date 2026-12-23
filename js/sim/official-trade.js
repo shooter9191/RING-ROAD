@@ -77,13 +77,14 @@ export function transferOfficials(r,e,proposal,incoming,cuts){
  }
  t.rows.push(...shipped);reseat(t.rows);
  for(const p of cuts)l.released[p.id]={...structuredClone(p),fa:true,contract:0};
- const asset=(q,from,to)=>({kind:'player',id:q.cardId,personId:q.personId,from,to,cn:q.player.cn,
+ const asset=(q,from,to)=>({kind:'player',id:q.cardId,personId:q.personId,from,to,cn:q.player.cn,value:e.assetValues?.[q.cardId],pos:q.player.pos,overall:q.player.overall,
    salary10:q.salary10,start:q.start,end:q.end,term:q.term,originalTerm:q.start==null?null:q.end-q.start+1,remaining:q.end-season+1});
- const picks=(xs,from,to)=>xs.map(x=>({kind:'pick',id:x.id,from,to,year:x.year,round:x.round,originalTeam:x.orig}));
+ const picks=(xs,from,to)=>xs.map(x=>({kind:'pick',id:x.id,from,to,year:x.year,round:x.round,originalTeam:x.orig,value:e.assetValues?.[x.id]}));
  const log=r.league.officialTransactions||={},events=log[season]||=[];
  const out=[...shipped.map(q=>asset(q,'me',t.id)),...picks(e.outPicks,'me',t.id)];
  const inc=[...removed.map(q=>{const a=asset(q,t.id,'me');const g=e.grants.find(x=>x.id===a.id);return g?{...a,subsidy10:g.amount10}:a;}),...picks(e.inPicks,t.id,'me')];
- events.push({season,sequence:events.length+1,kind:'trade',teamId:t.id,from:'me',to:t.id,out,in:inc,cuts:cuts.map(p=>p.id),
+ events.push({season,sequence:events.length+1,kind:'trade',phase:r.phase,gameIndex:r.season?.idx??null,seasonNo:r.seasonNo,
+   balance:{outValue:e.outValue,inValue:e.inValue,ask:e.ask,gap:e.gap,accepted:e.accepted,rawValue:e.rawValue},teamId:t.id,from:'me',to:t.id,out,in:inc,cuts:cuts.map(p=>p.id),
    ...(subsidyRate(r)&&{subsidyRule:{source:'social-rumor',ratePct:8,beneficiary:'me',season}})});
  for(const p of cuts)events.push({season,sequence:events.length+1,kind:'release',cardId:p.id,personId:personIdOf(p),from:'me',to:'fa'});
  const journal=r.tradeJournal||=[];journal.push({schema:1,seasonNo:r.seasonNo,phase:r.phase,teamId:t.id,out:structuredClone(out),in:structuredClone(inc),cutIds:cuts.map(p=>p.id)});
