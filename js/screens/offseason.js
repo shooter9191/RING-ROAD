@@ -3,7 +3,8 @@ import {durableOfficial} from '../sim/official-mode.js';
 import {playOfficialMarketRound} from '../sim/official-market.js';
 import {openingRosterIssues} from '../sim/ai-contract-ledger.js';
 import {finishDraftOnDeparture} from '../sim/draft-assets.js';
-import {trialOfficialTrade,reconcileTradeTeam} from '../sim/official-trade.js';
+import {tradeBooks} from '../ui/trade-desk-books.js';
+import {usesOfficialTrade,trialOfficialTrade,reconcileTradeTeam} from '../sim/official-trade.js';
 // 休赛期向导：成长 → 续约 → 选秀 → 补位 → 交易 → 开始下一季
 import { focusReceiptText } from '../sim/rookie-development.js';
 import { settleDraftFollowups } from '../sim/draft-followups.js';
@@ -746,7 +747,7 @@ function tradeStep(run, off, host, app, quoteDock) {
     const done = el('div.tr-done');
     done.append(el('h3', { text: '本季三笔交易额度已用完' }));
     done.append(el('p', { text: '下一季常规赛开始时会恢复 3 笔额度。' }));
-    sec.append(done);
+    sec.append(done);if(usesOfficialTrade(run))sec.append(tradeBooks(run));
     return sec;
   }
   if (!t.offers.length) t.offers = buildOffers(run);
