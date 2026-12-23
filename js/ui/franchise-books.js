@@ -43,24 +43,26 @@ export function recordBook(run, playoff, app=null, id=null) {
 }
 
 export function raceBook(run, rows) {
-  if(!standardBooks(run) || ![8,9].includes(run.season?.idx)) return null;
+  const unified=run.seasonFormat==='unified15';
+  if(!standardBooks(run) || !(unified?[13,14]:[8,9]).includes(run.season?.idx)) return null;
   const teams=seasonTeams(run); // 既已确定的本局联盟成员；不读取未来比赛的随机结果。
   const race=publicRace(run,teams,rows);
-  if(!race) return null;
+  if(!race) return unified?box('收官形势板','赛程或战绩凭据不完整，暂不预测前八','franchise-race'):null;
   const remain=race.cases.length-1, {cases,scenarios}=race;
-  const label=cases[0].assured===scenarios?'已经锁定前八':cases[remain].excluded===scenarios?'已无缘前八':'前八席位待定';
+  const label=cases[0].assured===(cases[0].scenarios??scenarios)?'已经锁定前八':cases[remain].excluded===(cases[remain].scenarios??scenarios)?'已无缘前八':'前八席位待定';
   const section=box('收官形势板','还剩 '+remain+' 场 · '+label,'franchise-race');
   const body=el('div.franchise-copy');
   for (const c of [...cases].reverse()) {
     const h=c.hint;
     const clue=h ? ' 第 '+h.round+' 轮'+h.winner+'胜'+h.loser+(h.kind==='enough'?'，就能确保我们晋级。':'是必要条件，但单靠这一场不保证晋级。') : '';
-    body.append(para((remain===1?(c.w?'末轮赢球':'末轮输球'):'剩余 '+c.w+' 胜 '+(remain-c.w)+' 负')+'：'+qualification(c,scenarios)+'。'+clue));
+    body.append(para((remain===1?(c.w?'末轮赢球':'末轮输球'):'剩余 '+c.w+' 胜 '+(remain-c.w)+' 负')+'：'+qualification(c,c.scenarios??scenarios)+'。'+clue));
   }
   body.append(para('按胜场减负场排名，不比净胜分。同战绩要等收官时的球队实力排序，这里不提前判定。'));
-  const schedule=el('details.franchise-source',{},el('summary',{text:'查看余下轮次的对阵与轮空'}));
-  const name=new Map(teams.map(t=>[t.id,t.name]));
+  const schedule=el('details.franchise-source',{},el('summary',{text:unified?'查看余下轮次完整对阵':'查看余下轮次的对阵与轮空'}));
+  const name=new Map([...teams.map(t=>[t.id,t.name]),['me','我们']]);
   for (const {round,roundGames} of race.rounds) {
     const used=new Set(roundGames.flat());
+    if(unified){schedule.append(el('h4',{text:'第 '+(round+1)+' 轮 · 16 队全部参赛'}),para(roundGames.map(([a,b])=>name.get(a)+' 对 '+name.get(b)).join('；')+'。'));continue;}
     schedule.append(el('h4',{text:'第 '+(round+1)+' 轮 · 我们对 '+run.season.games[round].oppName}),
       para('AI 独立赛程：'+roundGames.map(([a,b])=>name.get(a)+' 对 '+name.get(b)).join('；')+'。'),
       para('本轮 AI 轮空：'+teams.find(t=>!used.has(t.id)).name+'。'));
