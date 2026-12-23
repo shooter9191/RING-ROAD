@@ -357,3 +357,19 @@
   #gamePanel .break-card .pc-actions .btn { min-height: 44px; }
   #gamePanel .break-card :is(.tp b,.tp-edge), body[data-screen="game"] .tac-board :is(.tb-pick b,.tb-edge) { font-size: 12px; }
 }
+
+/* 临场控制台：全局 XL 票根的 38px 尾部装饰不能挤掉小屏按钮的第一个字。 */
+@media (max-width:760px),(max-height:520px) and (pointer:coarse){
+  #screen-game .game-panel{
+    padding-inline:max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right));
+    padding-bottom:calc(8px + env(safe-area-inset-bottom));
+  }
+  #gamePanel .break-card .pc-actions,#gamePanel .clutch-actions{
+    display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);align-items:stretch;gap:6px;
+  }
+  #gamePanel .break-card .pc-actions .btn,#gamePanel .clutch-actions .btn{
+    min-width:0;min-height:44px;margin:0;padding:6px 5px;gap:3px;
+    text-align:center;justify-content:center;white-space:normal;line-height:1.35;clip-path:none;
+  }
+  #gamePanel :is(.break-card .pc-actions,.clutch-actions) .btn-xl{padding-right:5px!important}
+}

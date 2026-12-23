@@ -1694,16 +1694,18 @@ async function showFinal(c) {
   document.body.classList.add('panel-open');
 
   const card = el('div.panel-card.final');
+  const body = el('div.final-scroll', { role:'region', 'aria-label':'比赛结果与统计', tabindex:'0' });
+  card.append(body);
   const head = el('div.pc-title');
   head.append(el('h3', { text: won ? '赢了' : '输了' }));
   head.append(el('span', { text: `${g.score.us} - ${g.score.them}` }));
-  card.append(head);
-  card.append(el('p.pc-sub', {
+  body.append(head);
+  body.append(el('p.pc-sub', {
     text: `${g.oppName}。${won ? '这一夜属于你。' : '下一次，把最后三分钟拿回来。'}`,
   }));
 
-  if (!c.exhibition) card.append(el('p.pc-sub', { text: '本场比分与战报已保存。' }));
-  if (still) card.append(stillShotCard(still));
+  if (!c.exhibition) body.append(el('p.pc-sub', { text: '本场比分与战报已保存。' }));
+  if (still) body.append(stillShotCard(still));
 
   // 本场最佳：两边一起算，谁打得好给谁
   const mvp = pickMvp(g);
@@ -1722,7 +1724,7 @@ async function showFinal(c) {
       text: `${mb.pts} 分 · ${mb.orb + mb.drb} 篮板 · ${mb.ast} 助攻 · ${mb.fgm}/${mb.fga} 投篮${mb.tpm ? ` · ${mb.tpm}/${mb.tpa} 三分` : ''}`,
     }));
     potg.append(info);
-    card.append(potg);
+    body.append(potg);
   }
 
   const miles = gameMilestones(g);
@@ -1730,7 +1732,7 @@ async function showFinal(c) {
     const row = el('div.miles');
     row.append(el('span.miles-label', { text: '本场里程碑' }));
     for (const m of miles) row.append(el('span.mile', { text: m.text }));
-    card.append(row);
+    body.append(row);
   }
 
   if (c.exhibition) {
@@ -1762,36 +1764,44 @@ async function showFinal(c) {
       t.onclick = () => paintBox(side);
       tabs.append(t);
     }
-    card.append(tabs, box);
+    body.append(tabs, box);
     paintBox('us');
   }
 
   if (g.quarters?.length) {
-    const splits = el('div.bs-tabs.game-recap-splits', { 'aria-label': '分节得分', role: 'group' });
+    const splits = el('dl.game-recap-splits', { 'aria-label': '分节得分' });
     for (const [i, q] of g.quarters.entries()) {
-      splits.append(el('span', { text: `${i < 4 ? '第 ' + (i + 1) + ' 节' : '加时 ' + (i - 3)} · ${q.us}–${q.them}` }));
+      const segment=el('div');
+      segment.append(el('dt', { text: i < 4 ? '第 ' + (i + 1) + ' 节' : '加时 ' + (i - 3) }),
+        el('dd', { text: q.us + '–' + q.them }));
+      splits.append(segment);
     }
-    card.append(splits);
+    body.append(splits);
   }
   const totals = recapTeamTotals(g);
   if (totals?.us && totals?.them) {
-    const summary = el('div.boxscore.game-recap-totals', { 'aria-label': '两队总体数据', role: 'group' });
-    const headers = el('div.bs-row.bs-head');
-    for (const label of ['球队', '篮板', '助攻', '失误', '投篮', '三分']) headers.append(el('span', { text: label }));
-    summary.append(headers);
+    // 两队对比不是球员明细；独立表格按内容分列，而非给“球队”预留姓名和头像的空间。
+    const summary = el('table.game-recap-totals', { 'aria-label': '两队总体数据' });
+    const headers = el('tr');
+    for (const label of ['球队', '篮板', '助攻', '失误', '投篮', '三分']) headers.append(el('th', { scope:'col', text:label }));
+    const rows = el('tbody');
     for (const [side, label] of [['us', '我们'], ['them', '对手']]) {
       const t = totals[side];
-      const row = el('div.bs-row');
-      for (const v of [label, t.reb, t.ast, t.to, t.fga == null || t.fgm == null ? '—' : `${t.fgm}/${t.fga}`, t.tpa == null || t.tpm == null ? '—' : `${t.tpm}/${t.tpa}`]) {
-        row.append(el('span', { text: String(v ?? '—') }));
+      const row = el('tr');
+      row.append(el('th', { scope:'row', text:label }));
+      for (const v of [t.reb, t.ast, t.to, t.fga == null || t.fgm == null ? '—' : `${t.fgm}/${t.fga}`, t.tpa == null || t.tpm == null ? '—' : `${t.tpm}/${t.tpa}`]) {
+        row.append(el('td', { text: String(v ?? '—') }));
       }
-      summary.append(row);
+      rows.append(row);
     }
-    card.append(summary);
+    const thead = el('thead');
+    thead.append(headers);
+    summary.append(thead, rows);
+    body.append(summary);
   }
 
   const actions = el('div.pc-actions');
-  const cont = el('button.btn.btn-primary.btn-xl', { text: '继续' });
+  const cont = el('button.btn.btn-primary', { text: '继续' });
   cont.onclick = () => {
     if (c.done) return;
     c.done = true;
