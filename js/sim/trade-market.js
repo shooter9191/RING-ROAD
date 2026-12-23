@@ -17,7 +17,7 @@ import { ROSTER_SIZE } from '../state.js';
 import { recordDraftPickTrade, settleDraftFollowups } from './draft-followups.js';
 import { repairTradeRosterOwnership, removeFromTradeRosters } from './player-ownership.js';
 import { tradeDiscount } from './social.js';
-import { isExpandedSeason } from './season-format.js';
+import { isLongSeason } from './season-format.js';
 import { terminalSummer, reducingFinalSummerDeficit, isActive, maybeRetireJersey, recomputeCap, refreshLineup, updateOffseasonExpiring } from '../dynasty.js';
 import { bumpDex, stageDex } from '../ui/dex.js';
 import { rememberTeamDeparture, restoreTeamCareer } from './team-career.js';
@@ -229,7 +229,7 @@ export function buildOffers(run) {
 }
 
 // 旧模式的内部询价接口维持兼容；实验档的已过期按钮不得创建报价缓存或改动资产。
-const expandedWindowClosed = run => isExpandedSeason(run) && run.phase !== 'offseason'
+const expandedWindowClosed = run => isLongSeason(run) && run.phase !== 'offseason'
   && !regularTradeWindow(run).inWindow;
 
 const closedQuote = run => ({

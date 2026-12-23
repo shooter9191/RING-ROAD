@@ -1,8 +1,8 @@
 // 只在这场真正结算时记七场的排名；不拿日后阵容或排名倒推当时的位置。
-import { isExpandedSeason, tradeWindowAfter } from './season-format.js';
+import { isLongSeason, tradeWindowAfter } from './season-format.js';
 
 function fromGames(run, rows) {
-  if (!isExpandedSeason(run) || run.season?.games?.length !== 15 || run.season.idx < tradeWindowAfter(run)) return null;
+  if (!isLongSeason(run) || run.season?.games?.length !== 15 || run.season.idx < tradeWindowAfter(run)) return null;
   const games = run.season.games.slice(0, tradeWindowAfter(run)).map(g => g.result);
   if (!games.every(g => g && Number.isFinite(g.us) && Number.isFinite(g.them) && g.us !== g.them)) return null;
   const wins = games.filter(g => g.us > g.them).length;
@@ -15,12 +15,12 @@ function fromGames(run, rows) {
 }
 
 export function captureMidpoint(run, standingsFor) {
-  if (!isExpandedSeason(run) || run.season.idx !== tradeWindowAfter(run) || run.season.midseasonReport) return;
+  if (!isLongSeason(run) || run.season.idx !== tradeWindowAfter(run) || run.season.midseasonReport) return;
   const report = fromGames(run, standingsFor(run));
   if (report) run.season.midseasonReport = report;
 }
 
 export function midpointReport(run) {
-  if (!isExpandedSeason(run) || run.season?.games?.length !== 15 || run.season.idx < tradeWindowAfter(run)) return null;
+  if (!isLongSeason(run) || run.season?.games?.length !== 15 || run.season.idx < tradeWindowAfter(run)) return null;
   return run.season.midseasonReport || fromGames(run, null);
 }

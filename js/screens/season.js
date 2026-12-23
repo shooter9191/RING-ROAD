@@ -39,7 +39,7 @@ import { playerName } from '../data/player-editions.js';
 import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
 import { STORY_GAMES, seasonStory, resolveStory } from '../sim/season-stories.js';
-import { isRescueScenario, isExpandedSeason as expandedBatch } from '../sim/season-format.js';
+import { isRescueScenario, isLongSeason as expandedBatch } from '../sim/season-format.js';
 import { playerFace } from '../ui/photo.js';
 import { latestGameNews, gameNews } from '../sim/news.js';
 import { tradesLeft, tradeLimitReached, regularTradeWindow } from '../sim/market.js';

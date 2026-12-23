@@ -131,9 +131,9 @@ function paint(host, app) {
   const again = el('button.btn.btn-outline', { text: run.officialDynasty ? '再开正式阵容试用王朝' : isRescueScenario(run) ? '回救火挑战首页' : isExpandedSeason(run) ? '再开 15 场实验王朝' : '再开一段王朝' });
   again.onclick = () => confirmNewRun((o = {}) => {
     if (!archive(run)) return false;
-    const next = newRun({ mode: run.mode || 'blind', seasonFormat: run.seasonFormat });
+    const next = newRun({ mode: run.mode || 'blind', seasonFormat: isExpandedSeason(run) ? run.seasonFormat : 'unified15' });
     applyChallenge(next, CHALLENGE_BY_ID.standard);
-    if(run.officialDynasty&&!requestOfficialRoster(next))return false;
+    if(next.mode==='blind'&&next.seasonFormat==='unified15'&&!requestOfficialRoster(next))return false;
     next.phase = 'team';
     if (!reserveSaveSlot(next, { replaceSlot: o.replaceSlot })) { toast('6 个存档位都满了，请先选一档覆盖', 'bad'); return false; }
     if (!saveState(next)) { toast('无法保存新局，请检查浏览器存储', 'bad'); return false; }

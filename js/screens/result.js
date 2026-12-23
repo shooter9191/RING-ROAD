@@ -1,4 +1,4 @@
-import {mayMigrate,enterOfficialSummer} from '../sim/official-activation.js';
+import {mayMigrate,enterOfficialSummer,requestOfficialRoster} from '../sim/official-activation.js';
 import {markedOfficial} from '../sim/official-mode.js';
 import {preserveRosterOriginal} from '../state.js';
 import { sealSeasonControl } from '../ui/dynasty-duel.js';
@@ -372,8 +372,9 @@ export function render(host, app) {
     }
     confirmNewRun((o = {}) => {
       if (!archive(run, champion)) return false;
-      const next = newRun({ mode: run.mode || 'blind', seasonFormat: run.seasonFormat });
+      const next = newRun({ mode: run.mode || 'blind', seasonFormat: isExpandedSeason(run) ? run.seasonFormat : 'unified15' });
       applyChallenge(next, CHALLENGE_BY_ID.standard);
+      if(next.mode==='blind'&&next.seasonFormat==='unified15'&&!requestOfficialRoster(next))return false;
       next.phase = 'team';
       if (!reserveSaveSlot(next, { replaceSlot: o.replaceSlot })) { toast('6 个存档位都满了，请先选一档覆盖', 'bad'); return false; }
       if (!saveState(next)) { toast('无法保存新局，请检查浏览器存储', 'bad'); return false; }

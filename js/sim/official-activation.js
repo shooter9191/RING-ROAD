@@ -7,7 +7,7 @@ import {buildSchedule} from '../state.js';
 import {seedContracts,runOffseason} from '../dynasty.js';
 const fail=reason=>({ok:false,reason});
 export const requestOfficialRoster=r=>eligibleOfficial(r)&&!markedOfficial(r)&&enrollNewRosterSave(r);
-function mark(d,boundary){const x={schema:1,boundary,fromSeason:d.seasonNo+(boundary==='offseason'?1:0)};d.officialDynasty=x;d.league.officialActivation={...x};d.league.contractLedger.activationSchema=1;d.league.officialSummers={};}
+function mark(d,boundary){const x={schema:1,boundary,fromSeason:d.seasonNo+(boundary==='offseason'?1:0),...(boundary==='new'&&d.seasonFormat==='unified15'&&{competitionFormat:'unified15'})};d.officialDynasty=x;d.league.officialActivation={...x};d.league.contractLedger.activationSchema=1;d.league.officialSummers={};}
 export function enterOfficialSeason(r){
  if(r?.rosterLedgerEnrollment!==1||markedOfficial(r)||!eligibleOfficial(r)||r.phase!=='lineup'||r.seasonNo!==1||r.season?.games?.length)return fail('不是正式新档首次出征');
  const d=structuredClone(r);seedContracts(d);const ok=installRosterLedger(d,{boundary:'new'});if(!ok.ok||ok.status!=='installed')return fail(ok.reason||'已有不明名册');

@@ -135,7 +135,7 @@ export function render(host, app) {
   } else if (isExpandedSeason(run)) {
     length.append(el('p.ts-note', { text: `实验王朝：每季 ${regularSeasonLength(run)} 场常规赛，打完第 ${tradeWindowAfter(run)} 场开放交易。王朝最多 15 季；战绩只留本机，不上正式榜。` }));
   } else {
-    length.append(el('p.ts-note', { text: '标准局：一个王朝最多 15 季，每年休赛期都可以提前收官；按穹顶总分上王朝排行榜。' }));
+    length.append(el('p.ts-note', { text: '标准局：每季十五场，最多十五季；每年休赛期都可以提前收官。按穹顶总分上同赛制王朝排行榜。' }));
   }
   form.append(length);
 

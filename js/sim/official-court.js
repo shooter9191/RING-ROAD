@@ -4,7 +4,7 @@ import { seasonTeams } from '../data/teams.js';
 import { playerName } from '../data/player-editions.js';
 import { isRankedRun } from '../data/challenges.js';
 import { officialPayroll, officialRoster, openingRosterIssues } from './ai-contract-ledger.js';
-import { isExpandedSeason } from './season-format.js';
+import { isExpandedSeason,isLongSeason,regularSeasonLength } from './season-format.js';
 import { hashStr } from '../ui/hash.js';
 import { teamProfile } from './ratings.js';
 import { simulateLeague } from './league-life.js';
@@ -48,7 +48,7 @@ function assemble(team,rows){
 function seasonBook(r){
   const b=r.league?.officialCourtSeasons?.[year(r)];
   if(!b) {check(r.season?.idx===0,'已结算的轮次没有凭据，不追造');return null;}
-  check(b.schema===1&&b.season===year(r)&&Array.isArray(b.rounds)&&b.rounds.length===r.season.idx&&b.fixtures&&b.opening?.teams?.length===15,'赛季凭据不完整');
+  check(b.schema===1&&b.season===year(r)&&(b.regularLength??10)===regularSeasonLength(r)&&Array.isArray(b.rounds)&&b.rounds.length===r.season.idx&&b.fixtures&&b.opening?.teams?.length===15,'赛季凭据不完整');
   check(b.rounds.every((v,i)=>v?.season===year(r)&&v.round===i&&Array.isArray(v.matches)&&v.strength&&Number.isFinite(v.playerRating)&&r.season.games[i]?.result),'历史轮次不完整');
   return b;
 }
@@ -58,7 +58,7 @@ const levels=r=>Object.fromEntries(seasonTeams(r).map(t=>[t.id,strengthOf(previe
 function freshBook(r){
   const teams=seasonTeams(r).map(t=>{const rows=playerRows(r,t.id),opp=assemble(t,rows);return {id:t.id,name:t.name,strength:strengthOf(opp),
     players:rows.map(q=>({cardId:q.cardId,personId:q.personId,cn:q.player.cn,overall:q.player.overall,seat:q.seat,salary10:q.salary10,start:q.start,end:q.end,term:q.term}))};});
-  return {schema:1,season:year(r),opening:{season:year(r),teams},fixtures:{},rounds:[]};
+  return {schema:1,season:year(r),...(isLongSeason(r)&&{regularLength:15}),opening:{season:year(r),teams},fixtures:{},rounds:[]};
 }
 export function openingRosterSnapshot(r,season=year(r)){
   const b=r.league?.officialCourtSeasons?.[season];return b?.season===season&&b.schema===1?copy(b.opening):null;
@@ -67,17 +67,19 @@ export function openingRosterSnapshot(r,season=year(r)){
 export function validCurrentCourt(r){
  try {
   const b=seasonBook(r),games=r.season?.games,i=r.season?.idx;
-  if(!b || !Number.isInteger(i)||i<0||i>10||games?.length!==10||b.opening.season!==r.seasonNo)return false;
+  const total=regularSeasonLength(r);
+  if(!b || !Number.isInteger(i)||i<0||i>total||games?.length!==total||b.opening.season!==r.seasonNo)return false;
   const teams=seasonTeams(r),ids=new Set(teams.map(t=>t.id));
+  if(new Set(games.map(g=>g.oppId)).size!==total||games.some(g=>!ids.has(g.oppId)))return false;
   if(b.opening.teams.some(t=>!ids.delete(t.id)||!Number.isFinite(t.strength)||t.players?.length!==8)||ids.size)return false;
   let w=0,l=0;
-  for(let n=0;n<10;n++){const g=games[n],z=g?.result;
+  for(let n=0;n<total;n++){const g=games[n],z=g?.result;
    if(n>=i){if(z)return false;continue;}
    if(!Number.isSafeInteger(z?.us)||!Number.isSafeInteger(z?.them)||z.us===z.them||!b.fixtures['r'+n])return false;
    validateFixture(r,{id:g.oppId},'r'+n,b.fixtures['r'+n]);if(z.us>z.them)w++;else l++;
   }
   if(r.season.record?.w!==w||r.season.record?.l!==l)return false;
-  if(['playoffs','bracket','result','offseason','legacy'].includes(r.phase)&&i!==10)return false;
+  if(['playoffs','bracket','result','offseason','legacy'].includes(r.phase)&&i!==total)return false;
   if(i>0)officialStandingsInputs(r);
   if(['result','offseason','legacy'].includes(r.phase)&&!settledPostseason(r,b.fixtures,teams))return false;
   return true;
@@ -115,7 +117,7 @@ export function openOfficialSeason(r){
 }
 function fixtureKey(r,t,where){
   if(Number.isInteger(where?.regularIndex)){
-    const i=where.regularIndex;check(i>=0&&i<10&&r.season.games[i]?.oppId===t.id,'比赛与赛程不符');return 'r'+i;
+    const i=where.regularIndex;check(i>=0&&i<regularSeasonLength(r)&&r.season.games[i]?.oppId===t.id,'比赛与赛程不符');return 'r'+i;
   }
   check(where?.oppId===t.id&&Number.isInteger(where.roundIndex)&&where.roundIndex>=0&&where.roundIndex<=2&&
     Number.isInteger(where.gameNo)&&where.gameNo>=1&&where.gameNo<=(where.roundIndex===2?7:5),'系列赛场次无效');
@@ -148,7 +150,7 @@ export function lockOfficialOpponent(r,t,where){
 export function officialStandingsInputs(r){
   const b=seasonBook(r),teams=seasonTeams(r),count=b?.rounds.length||0;
   const strength=count?copy(b.rounds[count-1].strength):b?Object.fromEntries(b.opening.teams.map(t=>[t.id,t.strength])):levels(r);
-  const sim=simulateLeague(teams,strength,r.seed,count,year(r),null,b?.rounds||[]);
+  const sim=simulateLeague(teams,strength,r.seed,count,year(r),isLongSeason(r)?r.season.games:null,b?.rounds||[]);
   return {strength,playerRating:count?b.rounds[count-1].playerRating:null,...sim};
 }
 // The engine stores substitutions, fouls, fatigue and form elsewhere. Only compare immutable opponent inputs.
@@ -171,6 +173,8 @@ export function prepareOfficialRound(r,fixture,game){
   validateFixture(r,{id:fixture.oppId},'r'+i,snap);
   check(game?.stage==='final'&&Number.isSafeInteger(game.score.us)&&Number.isSafeInteger(game.score.them)&&game.score.us!==game.score.them,'缺少有效终场');
   check(matchesOfficialGame(r,game,fixture.oppId,{regularIndex:i}),'比赛名单与开球凭据不符');
-  const inputs=[...b.rounds,{strength:snap.strength}],computed=simulateLeague(seasonTeams(r),snap.strength,r.seed,i+1,year(r),null,inputs);
+  const games=isLongSeason(r)?r.season.games.map((g,j)=>j===i?{...g,result:{us:game.score.us,them:game.score.them}}:g):null;
+  const inputs=[...b.rounds,{strength:snap.strength}],computed=simulateLeague(seasonTeams(r),snap.strength,r.seed,i+1,year(r),games,inputs);
+  check(!games||computed.lastMatches?.length===8,'联盟同轮赛果不完整');
   return {season:year(r),round:i,playerRating:snap.playerRating,strength:copy(snap.strength),matches:computed.lastMatches};
 }

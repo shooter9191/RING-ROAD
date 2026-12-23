@@ -1,6 +1,6 @@
 // 只保存目标和领奖凭据。进度直接从常规赛赛果推算，季后赛不会计入。
 import { overallOf } from './ratings.js';
-import { isExpandedSeason } from './season-format.js';
+import { isLongSeason } from './season-format.js';
 
 const definitions = [
   {
@@ -23,7 +23,7 @@ const goals = long => definitions.map(({ expanded, rule, ...goal }) => {
 });
 export const GOALS = goals(false);
 const LONG_GOALS = goals(true);
-export const goalsFor = run => isExpandedSeason(run) ? LONG_GOALS : GOALS;
+export const goalsFor = run => isLongSeason(run) ? LONG_GOALS : GOALS;
 
 export const SKILLS = { off: '进攻', def: '防守', clutch: '关键球' };
 
@@ -31,7 +31,7 @@ export function selectGoal(run, id) {
   const { season } = run;
   if (run.phase !== 'season' || season.idx || !GOALS.some((g) => g.id === id)) return false;
   // 收据与同一份目标同行；旧档仍只有 id，按旧门槛结算，不凭赛程长度猜。
-  season.goal = isExpandedSeason(run) ? { id, seasonFormat: run.seasonFormat } : { id };
+  season.goal = isLongSeason(run) ? { id, seasonFormat: run.seasonFormat } : { id };
   return true;
 }
 

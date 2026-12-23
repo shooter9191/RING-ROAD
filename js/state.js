@@ -18,7 +18,7 @@ import { personIdOf } from './data/player-editions.js';
 import { CHAIN_KEY, chainArchive, emptyChain, isChainStage, mergeChainArchive, validChainArchive, paletteOf } from './data/chain-rewards.js';
 import { KIT_KEY, earnedKits, kitArchive, validKitArchive } from './data/kit-collection.js';
 import { simulateLeague, formSummary } from './sim/league-life.js';
-import { isExpandedSeason, isRescueScenario, RESCUE_FORMAT, allowsOnlineForFormat, regularSeasonLength, tradeWindowAfter, backToBackGame } from './sim/season-format.js';
+import { isExpandedSeason, isRescueScenario, RESCUE_FORMAT, UNIFIED_FORMAT, isLongSeason, needsFormatUpgrade, allowsOnlineForFormat, regularSeasonLength, tradeWindowAfter, backToBackGame } from './sim/season-format.js';
 import { rotateOpponents } from './sim/schedule-rotation.js';
 import { entryAgeOf, repairInitialContracts, repairVeteranAges } from './sim/market.js';
 
@@ -86,6 +86,7 @@ export function newRun({ mode = 'blind', seed = Date.now(), seasonFormat } = {})
     onlineKeyId: newSaveToken(), // 联网成绩的稳定身份，导入/另存不改
     mode,
     ...(mode === 'blind' && seasonFormat === 'expanded15' ? { seasonFormat } : {}),
+    ...(seasonFormat === UNIFIED_FORMAT ? {seasonFormat,seasonFormatHistory:[{fromSeason:1,format:UNIFIED_FORMAT}]} : {}),
     phase: 'system',
     // 王朝：第几季、每季战绩、生涯累计
     seasonNo: 1,
@@ -346,7 +347,7 @@ export function buildSchedule(run, rotation) {
   const r = rng((run.seed ^ 0x51ed2701 ^ ((run.seasonNo || 1) * 2246822519)) >>> 0);
   // 两种赛制共用这批固定球队和种子。标准王朝照旧轮换，实验王朝每季全部交手。
   const seededTeams = shuffle(r, seasonTeams(run));
-  const expanded = isExpandedSeason(run);
+  const expanded = isLongSeason(run);
   const teams = expanded ? seededTeams : rotation ? rotateOpponents(seededTeams, rotation) : seededTeams.slice(0, 10);
   const games = teams.map((t, i) => ({
     id: `g${i + 1}`,
@@ -367,7 +368,7 @@ export function buildSchedule(run, rotation) {
 
 /** 十场局保留原来 AI 联赛 + 玩家战绩的口径；十五场局让玩家也参加同一个单循环。 */
 export function simulateStandings(run) {
-  const expanded = isExpandedSeason(run);
+  const expanded = isLongSeason(run);
   const rounds = Math.max(0, Math.min(regularSeasonLength(run), run.season.idx || 0));
   const teams = seasonTeams(run);
   const official=usesOfficialCourt(run)?officialStandingsInputs(run):null;
@@ -409,7 +410,7 @@ export function simulateStandings(run) {
 
 /** 存档里的种子本身不是完赛证据：复用积分榜对实际比赛的校验，不补写赛果。 */
 export function expandedSettlementBlocked(run) {
-  if (!isExpandedSeason(run)) return false;
+  if (!isLongSeason(run)) return false;
   const s = run.season, total = regularSeasonLength(run);
   if (s?.idx !== total || !Number.isInteger(s.seed) || s.seed < 1 || s.seed > 16) return true;
   const me = simulateStandings(run).find(row => row.me);
@@ -422,7 +423,7 @@ export function finalizeRegular(run) {
   const rows = simulateStandings(run);
   const me = rows.find((r) => r.me);
   // 实验局只在第15份真实赛果入账后锁定种子；看排名或遇到缺口都不提前晋级。
-  if (isExpandedSeason(run) && me.w + me.l < regularSeasonLength(run)) return rows;
+  if (isLongSeason(run) && me.w + me.l < regularSeasonLength(run)) return rows;
   run.season.standings = rows;
   run.season.seed = me ? me.seed : 99;
   run.phase = run.season.seed <= 8 ? 'playoffs' : 'result';
@@ -822,11 +823,14 @@ export function exportUnsavedRun(run) {
 }
 // Independent immutable migration original. It is outside slot bodies and can be restored to an empty slot.
 const rosterBackupPrefix=()=>saveDirectoryKey()+'.roster-original.';
-export function preserveRosterOriginal(serialized){
+export function preserveRosterOriginal(serialized,{formatUpgrade=false}={}){
  try{
   const old=JSON.parse(serialized),entry=listSaveSlots({strict:true}).find(e=>e.id===old.slotId)?.run;
   if(!old.saveInstanceId || !old.saveRevision || !entry || entry.saveInstanceId!==old.saveInstanceId ||
-    entry.saveRevision!==old.saveRevision || old.phase!=='result'||old.officialDynasty||inOfflineSpace())return false;
+    entry.saveRevision!==old.saveRevision || inOfflineSpace() ||
+    (formatUpgrade?!needsFormatUpgrade(old):old.phase!=='result'||old.officialDynasty) ||
+    (formatUpgrade&&!needsFormatUpgrade(entry)))return false;
+  if(formatUpgrade)serialized=JSON.stringify(entry);
   const k=rosterBackupPrefix()+old.saveInstanceId+'.'+old.saveRevision,stored=localStorage.getItem(k);
   if(stored!==null)return stored===serialized;
   localStorage.setItem(k,serialized);return localStorage.getItem(k)===serialized;
