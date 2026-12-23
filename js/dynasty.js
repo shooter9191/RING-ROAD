@@ -1,4 +1,4 @@
-import {activeTradeSubsidy10,subsidyMode} from './sim/trade-subsidy.js';
+import {activeTradeSubsidy10,subsidyMode,tradeReceiptIssue} from './sim/trade-subsidy.js';
 import {usesOfficialMarket,beginOfficialMarketYear,refreshOfficialFreeAgency,availableToSign,noteUserSigning,noteUserDeparture,officialOpeningBlock,deferMarketDex,signingCard,officialUserTurn,atomicHumanDraft,noteOfficialRenewal} from './sim/official-market.js';
 import { hasFourthReserve } from './sim/fourth-reserve.js';
 import { playerFocus, redistributeGrowth, focusReceipt } from './sim/rookie-development.js';
@@ -547,6 +547,12 @@ export function runOffseason(run) {
   if (expandedSettlementBlocked(run)) return null;
   // 防重复进休赛期：连点「进入休赛期」不该让人多老一岁、历史多一条
   if (run.offseason) return run.offseason;
+  if(subsidyMode(run) && tradeReceiptIssue(run))return null;
+  // Close the ending season on the taxed team's actual cap charge, before summer expires relief.
+  // No snapshot for legacy/zero-credit games: their existing luxury-tax rules remain unchanged.
+  const closingCredit10=subsidyMode(run)?activeTradeSubsidy10(run):0;
+  const subsidyClosing=closingCredit10 ? {year:run.seasonNo,relief10:closingCredit10,
+    netRoom10:Math.round(recomputeCap({...run})*10)} : null;
   if(usesOfficialMarket(run)&&!beginOfficialMarketYear(run).ok)return null;
   settlePledgeSeason(run);
   // 交易次数全季共享（常规赛 + 休赛期）：进休赛期不清零，下一季开打才重置
@@ -697,6 +703,7 @@ export function runOffseason(run) {
 
   run.offseason = {
     step: 'summary',
+    ...(subsidyClosing && {subsidyClosing}),
     seasonNo: run.seasonNo || 1,
     aged,
     retired,
@@ -771,8 +778,11 @@ export function renewalQuote(run, p) {
   return { price, delta, left };
 }
 
-export function nextCap(run) {
-  const tax = Math.max(0, -run.cap, run.taxOwed || 0);
+export function nextCap(run, {withoutTax=false}={}) {
+  const close=run.offseason?.subsidyClosing;
+  const settled=close && close.year===run.offseason.seasonNo && Number.isSafeInteger(close.netRoom10)
+    && Number.isSafeInteger(close.relief10) && close.relief10>0;
+  const tax = withoutTax ? 0 : Math.max(0, settled ? -close.netRoom10/10 : -run.cap, run.taxOwed || 0);
   const grown = (run.baseCap || BASE_CAP) + 1.8 - Math.round(tax * 5) / 10;
   const base = Math.round(clamp(grown, 128, 158) * 10) / 10;
   // 球市加成随队，支线的一季预算不属于下季工资帽。
@@ -809,7 +819,7 @@ export function renewalPlan(run, keepIds) {
   recomputeCap(trial);
   for (const p of renewed) resign(trial, p.id, 3, { overCap: true });
   const forecast = nextCap(trial);
-  const untaxed = nextCap({ ...trial, taxOwed: 0, cap: Math.max(0, trial.cap) });
+  const untaxed = nextCap(trial,{withoutTax:true});
   const year = run.seasonNo || 1;
   const sum = (players, term) => Math.round(players.reduce((n, p) => n + (p.contract >= term ? p.price || 0 : 0), 0) * 10) / 10;
   const commitments = [];

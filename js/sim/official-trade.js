@@ -8,7 +8,7 @@ import {openingRosterIssues,publicFreeAgents,officialRoster,officialPayroll} fro
 import {enableOfficialMarketLab,usesOfficialMarket,aiSigningPrice} from './official-market.js';
 import {usesOfficialCourt,enableOfficialCourtLab} from './official-court.js';
 import {regularTradeWindow} from './market.js';
-import {markSubsidyMode} from './trade-subsidy.js';
+import {markSubsidyMode,subsidyRate,tradeReceiptIssue} from './trade-subsidy.js';
 const lab=new WeakSet(),POS=['PG','SG','SF','PF','C'];
 export const usesOfficialTrade=r=>lab.has(r)&&usesOfficialMarket(r);
 export function enableOfficialTradeLab(r){if(!usesOfficialMarket(r))return false;lab.add(r);markSubsidyMode(r);return true;}
@@ -27,6 +27,7 @@ export const officialAssets=(r,id)=>officialRoster(r,id).map(q=>({...q.player,pr
  contract:q.end-when(r)+1,officialContract:before(q),market:true}));
 export const officialTradeLists=r=>Object.fromEntries(seasonTeams(r).map(t=>[t.id,officialAssets(r,t.id)]));
 export function checkOfficialTrade(r,e){
+ const issue=tradeReceiptIssue(r);if(issue){e.reasons.push(issue);e.ok=false;return e;}
  const pay=officialPayroll(r,e.teamId);
  if(!pay){e.reasons.push('对方正式名册或工资账损坏');e.ok=false;return e;}
  if(!(r.phase==='offseason'||regularTradeWindow(r).open)||r.regularBreak)e.reasons.push('当前不在可成交的交易窗口');
@@ -81,12 +82,14 @@ export function transferOfficials(r,e,proposal,incoming,cuts){
  const log=r.league.officialTransactions||={},events=log[season]||=[];
  const out=[...shipped.map(q=>asset(q,'me',t.id)),...picks(e.outPicks,'me',t.id)];
  const inc=[...removed.map(q=>{const a=asset(q,t.id,'me');const g=e.grants.find(x=>x.id===a.id);return g?{...a,subsidy10:g.amount10}:a;}),...picks(e.inPicks,t.id,'me')];
- events.push({season,sequence:events.length+1,kind:'trade',teamId:t.id,from:'me',to:t.id,out,in:inc,cuts:cuts.map(p=>p.id)});
+ events.push({season,sequence:events.length+1,kind:'trade',teamId:t.id,from:'me',to:t.id,out,in:inc,cuts:cuts.map(p=>p.id),
+   ...(subsidyRate(r)&&{subsidyRule:{source:'social-rumor',ratePct:8,beneficiary:'me',season}})});
  for(const p of cuts)events.push({season,sequence:events.length+1,kind:'release',cardId:p.id,personId:personIdOf(p),from:'me',to:'fa'});
  const journal=r.tradeJournal||=[];journal.push({schema:1,seasonNo:r.seasonNo,phase:r.phase,teamId:t.id,out:structuredClone(out),in:structuredClone(inc),cutIds:cuts.map(p=>p.id)});
 }
 export function officialTradeRosterIssue(r){
  if(!usesOfficialTrade(r))return null;
+ const receiptIssue=tradeReceiptIssue(r);if(receiptIssue)return receiptIssue;
  if(r.roster.length!==8)return '本队现有 '+r.roster.length+' 人，补签或裁员回到八人才能继续';
  const issues=openingRosterIssues(r,when(r)).filter(e=>e.code!=='pending');
  return issues.length?'正式名单尚需补裁：'+issues.map(e=>[e.teamId,e.code].join('/')).slice(0,3).join('、'):null;
@@ -98,6 +101,7 @@ function trySeats(rows){
 // Explicit, post-trade action; never force the user's cut or invent a replacement out of the old dynasty inventory.
 export function reconcileTradeTeam(r,id){
  if(!usesOfficialTrade(r)||r.roster.length!==8||!['season','offseason'].includes(r.phase))return {ok:false,reason:'请先决定本队的补签或裁员'};
+ const issue=tradeReceiptIssue(r);if(issue)return {ok:false,reason:issue};
  const events=r.league.officialTransactions?.[when(r)]||[];
  if(!events.some(e=>e.kind==='trade'&&e.teamId===id))return {ok:false,reason:'没有这支球队的真实交易'};
  const d=trialOfficialTrade(r),l=d?.league.contractLedger,t=l?.teams[id];if(!t)return {ok:false,reason:'球队账本无效'};

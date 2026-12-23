@@ -707,8 +707,8 @@ export function tradeCard(run, o) {
   const capLeft = officialQuote?.left ?? Math.round((run.cap - delta) * 10) / 10;
   const newCount = run.roster.length + ins.length - outs.length;
   const needsCut = isRankedRun(run) && newCount > 8;
-  if (needsCut || newCount < 8) card.append(el('p.of-note', { text: needsCut ? `名额多 ${newCount - 8} 人，确认时由你决定裁谁。` : `成交后 ${newCount} / 8 人，需去自由市场补位。` }));
-  const btn = el('button.btn.btn-primary', { text: tradeLimitReached(run) ? '交易已用完' : needsCut ? '选裁员再接受' : capLeft < 0 ? '空间不足' : '接受交易' });
+  if (needsCut || newCount < 8) card.append(el('p.of-note', { text: needsCut ? (officialQuote ? `成交后多 ${newCount-8} 人，开赛前由你决定裁谁。` : `名额多 ${newCount - 8} 人，确认时由你决定裁谁。`) : `成交后 ${newCount} / 8 人，需去自由市场补位。` }));
+  const btn = el('button.btn.btn-primary', { text: tradeLimitReached(run) ? '交易已用完' : needsCut ? (officialQuote?'接受，赛前裁员':'选裁员再接受') : capLeft < 0 ? '空间不足' : '接受交易' });
   btn.disabled = tradeLimitReached(run) || (capLeft < 0 && !needsCut);
   card.append(el('div.of-decision', {}, [
     el('span', { text: (capLeft < 0 ? '还差 $' : '交易后剩 $') + money(Math.abs(capLeft)) + 'M' + (needsCut ? '（未计裁员）' : '') }), btn,

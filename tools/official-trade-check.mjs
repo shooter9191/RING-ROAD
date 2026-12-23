@@ -78,6 +78,43 @@ console.log('✓ Real G5 bilateral transfer: both sides actual salary/years, dra
  assert.equal(officialPayroll(disc,t.id).salary10,officialPayroll(x,t.id).salary10-full+Math.round(p.price*10));
  const {activeTradeSubsidy10,quoteTradeSubsidy}=await import('../js/sim/trade-subsidy.js');
  const restored=JSON.parse(JSON.stringify(disc));assert.equal(activeTradeSubsidy10(restored),benefit);
+ // A broken received event never credits arbitrary money or consumes assets; normal old receipts need no subsidy field.
+ for(const mutate of [log=>log.push(null),log=>log.push({kind:'trade',in:{}}),
+   log=>{const a=log.find(e=>e.kind==='trade').in.find(a=>a.kind==='player');delete a.salary10;a.subsidy10=800;},
+   log=>{const a=log.find(e=>e.kind==='trade').in.find(a=>a.kind==='player');a.subsidy10=a.salary10-1;},
+   log=>{const a=log.find(e=>e.kind==='trade').in.find(a=>a.kind==='player');a.from='unknown';},
+   log=>{delete log.find(e=>e.kind==='trade').subsidyRule;},
+   log=>{const e=log.find(e=>e.kind==='trade');e.subsidyRule.ratePct=79;},
+   log=>{const a=log.find(e=>e.kind==='trade').in.find(a=>a.kind==='player');a.salary10+=100;a.subsidy10=a.salary10-Math.round(a.salary10*92/100);}
+ ]) {
+   const bad=structuredClone(disc);enableOfficialMarketLab(bad);enableOfficialTradeLab(bad);
+   mutate(bad.league.officialTransactions[1]);assert.equal(activeTradeSubsidy10(bad),0);
+   assert.equal(recomputeCap(bad),-benefit/10);const snapshot=JSON.stringify(bad);
+   assert.match(evaluateTrade(bad,z).reasons.join('/'),/回执异常/);assert.ok(!executeTrade(bad,z).done);
+   assert.equal(JSON.stringify(bad),snapshot);
+ }
+ // Exercise an actual three-trade cycle, not just a fabricated duplicate receipt.
+ const cycle=JSON.parse(noWrite);enableOfficialMarketLab(cycle);enableOfficialCourtLab(cycle);enableOfficialTradeLab(cycle);
+ cycle.scoutSpend=0;recomputeCap(cycle);assert.ok(executeTrade(cycle,z).done);
+ const cyclePicks=cycle.league.picks.filter(q=>q.owner==='me'&&q.year===3).map(q=>q.id);
+ let cycleClosed=false;
+ outer: for(const team of clubs){
+   for(const other of officialRoster(cycle,team.id)){
+     const sell={teamId:team.id,outIds:[asset.id],inIds:[other.cardId]};
+     if(!evaluateTrade(cycle,sell).ok)continue;
+     const d=JSON.parse(JSON.stringify(cycle));enableOfficialMarketLab(d);enableOfficialCourtLab(d);enableOfficialTradeLab(d);
+     assert.ok(executeTrade(d,sell).done);
+     for(const pay of d.roster){
+       const buy={teamId:team.id,outIds:[pay.id],inIds:[asset.id],outPickIds:cyclePicks};
+       const check=evaluateTrade(d,buy);if(!check.ok)continue;
+       assert.equal(check.grant10,0);assert.ok(executeTrade(d,buy).done);
+       assert.ok(d.roster.some(p=>p.id===asset.id));assert.equal(activeTradeSubsidy10(d,[asset]),0);
+       assert.equal(officialTransactions(d,1).filter(e=>e.kind==='trade').length,3);
+       console.log('✓ real trade-back',team.id,asset.id,'once per card even after transfer and return');cycleClosed=true;break outer;
+     }
+   }
+ }
+ assert.ok(cycleClosed,'find a legal real three-trade sequence');
  release(disc,asset.id);assert.equal(disc.cap,(full-benefit)/10);assert.equal(activeTradeSubsidy10(disc),0);
  assert.deepEqual(quoteTradeSubsidy(disc,[asset],[],[]).grants,[]);
  // Reacquiring the released card as a free agent is a new contract, not a second cap credit.
@@ -85,6 +122,19 @@ console.log('✓ Real G5 bilateral transfer: both sides actual salary/years, dra
  assert.equal(officialTransactions(disc,1).filter(e=>e.kind==='trade').flatMap(e=>e.in).filter(q=>q.id===asset.id&&q.subsidy10>0).length,1);
  const summerTest=JSON.parse(noWrite);assert.ok(enableOfficialMarketLab(summerTest));assert.ok(enableOfficialCourtLab(summerTest));assert.ok(enableOfficialTradeLab(summerTest));
  assert.ok(executeTrade(summerTest,z).done);for(let i=5;i<10;i++){const f=summerTest.season.games[i];quickSim(summerTest,findTeam(f.oppId),f);}
+ // Current-year taxable shortfall is settled BEFORE credit expires, independently of next-year eligibility.
+ for(const over10 of [0,2]){
+   const c=structuredClone(summerTest);enableOfficialMarketLab(c);enableOfficialCourtLab(c);enableOfficialTradeLab(c);c.phase='result';
+   c.scoutSpend=0;c.taxOwed=0;
+   // The boundary uses the actual acquired card and receipt; adjust the unrelated budget fixture, not a player's contract.
+   const {capLimit}=await import('../js/sim/social.js');
+   const gross=c.roster.reduce((n,p)=>n+Math.round(p.price*10),0);
+   c.baseCap=(gross-benefit-over10+(!over10?5:0))/10-(capLimit(c)-c.baseCap);
+   assert.equal(recomputeCap(c),over10?-0.2:0.5);assert.ok(runOffseason(c));
+   assert.equal(activeTradeSubsidy10(c),0);
+   const {nextCap}=await import('../js/dynasty.js');assert.equal(nextCap(c).tax,over10/10);
+   assert.equal(nextCap({...c,taxOwed:2.3}).tax,2.3,'explicit uninsured tax still applies');
+ }
  summerTest.phase='result';assert.ok(runOffseason(summerTest));assert.equal(activeTradeSubsidy10(summerTest),0);
  assert.deepEqual(quoteTradeSubsidy(summerTest,[asset],[],[]).grants,[]);
  console.log('✓ capped proposal at exact 0.0M, 0.1M-over rejected; unchanged contract and AI payroll; saved receipt, no duplicate on return, release and summer expiry');
