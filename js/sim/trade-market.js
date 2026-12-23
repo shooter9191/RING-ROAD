@@ -1,3 +1,4 @@
+import { captureTradeReceipt, recordTradeReceipt } from './trade-journal.js';
 // 交易市场：对手有持续存在的名单、可交易的未来签；估值同时看即战力、年龄与签位。
 import { rng, shuffle } from '../ui/dom.js';
 import { ALL_PLAYERS, personIdOf } from '../data/player-editions.js';
@@ -355,6 +356,7 @@ export function executeTrade(run, proposal) {
   if (!check.ok || !check.accepted) return { ...check, done: false };
   const { teamId, outIds = [], inIds = [], outPickIds = [], inPickIds = [] } = proposal;
   const rosters = ensureLeagueRosters(run);
+  const receipt = captureTradeReceipt(run, check);
   const { roster, incoming, cuts } = tradeRoster(run, check);
   for (const p of check.outPlayers) {
     rememberTeamDeparture(run, p);
@@ -405,6 +407,7 @@ export function executeTrade(run, proposal) {
   t.offers = [];
   recomputeCap(run);
   refreshLineup(run);
+  recordTradeReceipt(run, receipt);
   return { ...check, done: true, incoming: kept, cuts, tradesLeft: tradesLeft(run) };
 }
 
