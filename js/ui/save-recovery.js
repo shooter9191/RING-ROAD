@@ -74,7 +74,7 @@ function showRecovery(app) {
     const confirm = modal({
       title: '确定丢弃本页未存进度？',
       body: '此页尚未写盘的操作将永久丢失，回到标题后只能继续已有存档。请先确认已下载应急存档，或确实不需要这些进度。',
-      dismissible: false,
+      dismissible: false, trapFocus: true,
       actions: [
         { label: '返回保护页面', keepOpen: true, onClick: () => { recoveryBox = null; showRecovery(app); } },
         { label: '确认放弃并返回', kind: 'btn-outline saves-danger', keepOpen: true, onClick: () => {
@@ -87,9 +87,8 @@ function showRecovery(app) {
     });
     recoveryBox = confirm.box;
   } });
-  const dialog = modal({ title: '进度未保存 · 已暂停', body, actions, dismissible: false });
+  const dialog = modal({ title: '进度未保存 · 已暂停', body, actions, dismissible: false, trapFocus: true });
   recoveryBox = dialog.box;
-  recoveryBox?.querySelector('button')?.focus({ preventScroll: true });
 }
 
 export function installSaveRecovery(app) {
@@ -109,8 +108,8 @@ export function installSaveRecovery(app) {
       if (!blockedRun || !pendingSaveFailure(blockedRun) || recoveryBox?.contains(event.target)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      recoveryBox = null;
-      showRecovery(app);
+      if (recoveryBox?.isConnected) recoveryBox.querySelector('button')?.focus({ preventScroll: true });
+      else showRecovery(app);
     }, true);
   }
   window.addEventListener('beforeunload', event => {

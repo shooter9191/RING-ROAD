@@ -1,4 +1,4 @@
 // 当前版本号：与 package.json 和更新日志最新一条保持一致。
 // 规则：第一条更新是 0.1.0；大改（新玩法/新模式、长期新系统、画面/引擎换代、重大规则/内容包）升第二位并清零第三位；其余新功能/页面/动画/数值/视觉细化/修复只升第三位，拿不准按小改算。
 // 每次玩家可见改动后同步更新本文件、package.json 和 js/data/changelog.js；详见 AGENTS.md「更新日志与版本号」。
-export const APP_VERSION = '0.33.1';
+export const APP_VERSION = '0.33.2';

@@ -22,7 +22,7 @@ import { signingBook } from '../ui/signing-receipts.js';
 
 let pickSlot = null;
 
-export function render(host, app) {
+export function render(host, app, { signingFeedback } = {}) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
   if (run.phase === 'draft') { app.go('draft'); return; }
@@ -30,8 +30,8 @@ export function render(host, app) {
   pickSlot = null;
 
   host.innerHTML = '';
-  if (!run.revealDone && run.mode !== 'free') reveal(host, app);
-  else paint(host, app);
+  if (!run.revealDone && run.mode !== 'free') reveal(host, app, signingFeedback);
+  else { paint(host, app); if (signingFeedback) toast(signingFeedback, 'good'); }
 }
 
 function paint(host, app) {
@@ -387,7 +387,7 @@ function bottomBar(run, profile, host, app) {
 }
 
 /* ---------- 揭晓 ---------- */
-function reveal(host, app) {
+function reveal(host, app, signingFeedback) {
   const run = app.state;
   const uniform = homeUniform(run);
   const ov = el('div.reveal', { 'data-theme': 'paper' });
@@ -398,6 +398,7 @@ function reveal(host, app) {
     text: '签满八人，球探报告到此为止。看看这套阵容到底抄到了谁。',
   }));
 
+  if (signingFeedback) inner.append(el('p.reveal-signed', { role:'status', text:signingFeedback }));
   const cards = el('div.reveal-cards');
   const nodes = [];
   const book = signingBook();

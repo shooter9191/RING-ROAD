@@ -114,12 +114,13 @@ export function openSaveSlots(opts = {}) {
     const pad = (n) => String(n).padStart(2, '0');
     const name = `ring-road-${data.seasonFormat === 'expanded15' ? '15-game-experiment' : 'saves'}-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`;
     download(data,name);
-    toast(data.seasonFormat === 'expanded15' ? '已导出实验备份，仅支持在 15 场实验版中恢复。' : `已导出 ${occupied} 个存档和 ${data.kits.length} 条球衣收藏`);
+    if (data.incompleteShelf) { toast('完好存档已导出，链上陈列柜未能完整读取。请保留原设备数据。', 'bad'); return; }
+    toast(data.seasonFormat === 'expanded15' ? '已导出实验备份，仅支持在 15 场实验版中恢复。' : `已导出 ${occupied} 个存档和 ${data.kits.length} 条球衣收藏${data.chain ? '，含链上陈列柜' : ''}`);
   };
 
   const askImport = (parsed) => {
     const scope = parsed.experimental || inExperimentSpace() ? '只处理当前'+spaceName()+'区。'+(parsed.skippedOtherSpace ? '另一区的 '+parsed.skippedOtherSpace+' 个存档不导入，不会被覆盖；保留原文件，可切换区域后单独导入。' : '另一区的存档不会改变。') : '';
-    const when = scope + (parsed.exportedAt ? `文件导出于 ${parsed.exportedAt.slice(0, 10)}。` : '');
+    const when = scope + (parsed.incompleteShelf ? '这份备份未能完整读取链上陈列柜。' : '') + (parsed.exportedAt ? `文件导出于 ${parsed.exportedAt.slice(0, 10)}。` : '');
     modal({
       title: parsed.rescue?'只救援这些槽位？':'导入存档？',
       body: el('p', {
@@ -127,7 +128,7 @@ export function openSaveSlots(opts = {}) {
           ? when+'将从备份恢复：'+parsed.targets.map(x=>'备份 '+x.from+' → 本机 '+x.to).join('，')+'。本机完好槽（'+(parsed.protected.join('、')||'无')+'）不会被覆盖。只恢复这些进度，不更改收藏；被替换的损坏原件会在本机保留。'
           : `${when}文件里有 ${parsed.imported} 个存档。导入会整体替换当前${spaceName()}区全部 ${SAVE_SLOT_LIMIT} 个槽位`
           + (parsed.overwritten ? `，现在的 ${parsed.overwritten} 个存档会被覆盖或清空，` : '，')
-          + '确认后不能撤销。球衣星标和特别版解锁记录会与本机收藏合并。建议先导出当前存档。',
+          + '确认后不能撤销。正式区的球衣和链上陈列柜会与本机已获收藏合并。建议先导出当前存档。',
       }),
       actions: [
         { label: '先不导入', onClick: () => setTimeout(() => openSaveSlots(opts), 0) },
@@ -260,7 +261,7 @@ export function openSaveSlots(opts = {}) {
           download(exportUnsavedRun(latest.run),'ring-road-old-'+fork.id+'.json');};
         body.append(el('div.saves-transfer',{},[recover,keep]));
       }
-      body.append(el('p.saves-footnote', { text: '每次行动都会自动保存。当前存档左上角标有金印。导出会打包全部 6 个槽、球衣设计、历史款星标和特别版解锁记录。换手机或清缓存前先导出备份。' }));
+      body.append(el('p.saves-footnote', { text: '每次行动都会自动保存。当前存档左上角标有金印。导出会打包全部 6 个槽、球衣设计、历史款星标和特别版解锁记录；正式备份还包含链上陈列柜。换手机或清缓存前先导出备份。' }));
     }
   };
 

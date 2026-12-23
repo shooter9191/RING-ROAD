@@ -7,7 +7,7 @@ import { homeUniform, scoutUniform } from '../data/uniforms.js';
 import { appBar, money } from '../ui/chrome.js';
 import { ALL_PLAYERS, personIdOf } from '../data/player-editions.js';
 import { PLAYER_PHOTOS } from '../data/player-photos.js';
-import { overallOf, POS_CN, gateProgress, posLabel, identityClue } from '../sim/ratings.js';
+import { overallOf, POS_CN, gateProgress, posLabel, identityClue, matchesIdentityClue } from '../sim/ratings.js';
 import { draftBudget } from '../sim/draft-budget.js';
 import { SYSTEM_BY_ID } from '../data/systems.js';
 import { runKind, runLabel } from '../data/challenges.js';
@@ -234,7 +234,7 @@ function handColumn(run, host, app) {
   rr.disabled = run.draft.rerolls <= 0;
   rr.onclick = () => {
     if (!reroll(run, ALL_PLAYERS)) {
-      toast('这个位置没有其他候选了，已保留换牌次数');
+      notifyPick(host, '这个位置没有其他候选了，已保留换牌次数');
       return;
     }
     selected = -1;
@@ -266,6 +266,16 @@ function compareOffers(run, hand) {
   }
 }
 
+// 选秀时把反馈放在操作栏的独立一行，而不是把浮层压在按钮上。
+// 选择下一张只重绘操作按钮；已经签约的消息在原位置自然消退。
+function notifyPick(host, text, kind = '') {
+  const region = host.querySelector('.draft-feedback');
+  if (!region) { toast(text, kind); return; }
+  const note = el('span', { text, class:kind });
+  region.replaceChildren(note);
+  setTimeout(() => note.remove(), 3000);
+}
+
 function paintPickBar(host, app) {
   const run = app.state;
   const free = isFree(run);
@@ -273,7 +283,8 @@ function paintPickBar(host, app) {
   const slot = slotAt(idx);
   const role = slotRole(run, idx);
   const bar = host.querySelector('.pickbar');
-  bar.innerHTML = '';
+  const feedback = bar.querySelector('.draft-feedback') || el('div.draft-feedback');
+  bar.replaceChildren(feedback);
   bar.classList.add('is-shown');
 
   if (selected < 0) {
@@ -328,24 +339,24 @@ function paintPickBar(host, app) {
       if (typeof card.clue === 'string') card.clueBeforeCheck = card.clue;
       run.draft.rerolls--;
       card.clueVerified = true;
-      const fake = Boolean(card.clueFake);
+      // 旧手牌可能把对得上本人的传闻记为假。只纠正当前核实，不回写已签的小票。
+      const fake = Boolean(card.clueFake) && !matchesIdentityClue(p, card.clue);
       card.clueResult = fake ? 'fake' : 'true';
-      // 旧档如果缺 clueTruth，用种子重新算一条真实线索，绝不继续显示旧烟雾弹
-      if (!card.clueTruth) {
-        const truthRng = rng((run.seed ^ hashStr(`clue-truth:${card.pid}`)) >>> 0);
-        card.clueTruth = identityClue(p, truthRng);
-      }
       if (fake) {
+        if (!matchesIdentityClue(p, card.clueTruth)) {
+          const truthRng = rng((run.seed ^ hashStr(`clue-truth:${card.pid}`)) >>> 0);
+          card.clueTruth = identityClue(p, truthRng);
+        }
         card.clue = card.clueTruth;
-        card.clueFake = false;
-        toast('识破了：之前那条是烟雾弹，真线索已换上', 'warn');
       } else {
-        toast('核实完成：这条线索属实', 'good');
+        card.clueTruth = card.clue;
       }
+      card.clueFake = false;
       saveState(run);
       const hand = host.querySelector('.hand');
       const offset = hand.scrollLeft;
       paint(host, app);
+      notifyPick(host, fake ? '识破了：之前那条是烟雾弹，真线索已换上' : '核实完成：这条线索属实', fake ? 'warn' : 'good');
       host.querySelector('.hand').scrollLeft = offset;
       host.querySelector('.hand .is-selected')?.focus({ preventScroll: true });
     };
@@ -356,14 +367,15 @@ function paintPickBar(host, app) {
   btn.disabled = bad;
   btn.onclick = () => {
     const res = pickCard(run, ALL_PLAYERS, selected);
-    if (!res.ok) { toast(res.msg, 'bad'); return; }
+    if (!res.ok) { notifyPick(host, res.msg, 'bad'); return; }
     saveState(run);
-    toast(free ? `${res.slot.label}：签下 ${res.player.cn}` : `${res.slot.label} 已签下 · ${ROLE_CN[role]}档`, 'good');
+    const feedback = free ? `${res.slot.label}：签下 ${res.player.cn}` : `${res.slot.label} 已签下 · ${ROLE_CN[role]}档`;
     selected = -1;
     if (run.phase === 'lineup') {
-      app.go('lineup');
+      app.go('lineup', { signingFeedback:feedback });
     } else {
       paint(host, app);
+      notifyPick(host, feedback, 'good');
       host.querySelector('.hand-head').scrollIntoView({ block: 'nearest' });
     }
   };

@@ -88,15 +88,31 @@ export function scoutLine(p, rnd) {
   return { dim, lo, hi, html: `${DIM_CN[dim]} <b>${lo}–${hi}</b>` };
 }
 
-/** 身份线索：时代 / 冠军数 / 效力过的球队 / 球衣号，随机取一条 */
-export function identityClue(p, rnd) {
-  const pool = [
+function identityClues(p) {
+  return [
     `${p.era_cn || eraCn(p.era)}`,
     p.rings > 0 ? `${p.rings} 次夺冠` : '从未夺冠',
     (p.teams || []).slice(0, 2).join(' / ') || '—',
     `#${p.num}`,
   ];
+}
+
+/** 身份线索：时代 / 冠军数 / 效力过的球队 / 球衣号，随机取一条。 */
+export function identityClue(p, rnd) {
+  const pool = identityClues(p);
   return pool[Math.floor(rnd() * pool.length)];
+}
+
+const TEAM_ALIASES = { PHX: 'PHO', BRK: 'BKN', CHO: 'CHA' };
+const clueTeam = abbr => TEAM_ALIASES[abbr] || abbr;
+
+/** 对照这张时期卡，而非和随机抽中的一条真线索比字面。球队简称可以只列其中一支。 */
+export function matchesIdentityClue(p, clue) {
+  if (!p || typeof clue !== 'string' || !clue) return false;
+  if (identityClues(p).includes(clue)) return true;
+  if (!/^[A-Z]{2,3}(?: \/ [A-Z]{2,3})*$/.test(clue)) return false;
+  const teams = (p.teams || []).map(clueTeam);
+  return clue.split(' / ').every(abbr => teams.includes(clueTeam(abbr)));
 }
 
 export function eraCn(era) {

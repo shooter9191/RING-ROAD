@@ -1,3 +1,4 @@
+import { loadChain, clearedStages } from './chain-rewards.js';
 // 单赛季局（挑战 / 娱乐局）的通关徽章：拿到总冠军才点亮，跨局累计。
 // 每日/每周走种子榜，标准局走王朝排行榜，都不发徽章。
 export const BADGES = [
@@ -13,7 +14,7 @@ export const BADGES = [
 
 const KEY = 'r2r.badges';
 
-export function loadBadges() {
+function storedBadges() {
   try {
     const raw = localStorage.getItem(KEY);
     const list = raw ? JSON.parse(raw) : [];
@@ -23,12 +24,16 @@ export function loadBadges() {
   }
 }
 
+export function loadBadges() {
+  return [...new Set([...storedBadges(), ...clearedStages(loadChain())])];
+}
+
 /** 记一枚徽章；新点亮返回 true */
 export function markBadge(id) {
-  const list = loadBadges();
+  const list = storedBadges();
   if (!id || list.includes(id)) return false;
   list.push(id);
-  try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) { /* 忽略 */ }
+  try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) { return false; }
   return true;
 }
 

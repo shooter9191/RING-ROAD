@@ -555,6 +555,8 @@ function scoutPanel(run, team, game, report, profile, host, app, bench) {
       b.append(el('em.plan-warn', { text: '我们纸面更弱，放慢节奏会更难追分' }));
     }
     b.onclick = () => {
+      // 快模先结算再播集锦；旧控件即使收到延迟事件也不能改写历史。
+      if (app.state !== run || app.screen !== 'season' || game.result || run.season.games[run.season.idx] !== game) return;
       if (game.plan === plan.id) delete game.plan;
       else game.plan = plan.id;
       saveState(run);

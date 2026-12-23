@@ -8,6 +8,9 @@ import { gameRecapOf, recordGameRecap } from './game-recaps.js';
 import { consumeGameBuffs } from './social.js';
 import { deficitEvidence } from './score-evidence.js';
 import { recoverOpponentRookies } from './real-rookie-draft.js';
+import { seasonTeams } from '../data/teams.js';
+import { isExpandedSeason } from './season-format.js';
+import { settledLeagueRounds } from './league-life.js';
 import { tacticLedgerOf } from './tactic-ledger.js';
 import { gameMilestones } from './game-milestones.js';
 
@@ -94,11 +97,11 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   accumulateBox(run, game.box, game.rosters, game.oppName);
   accumulateTeam(run, us, them);
   const injuries = tickInjuries(run, game.box);
-  recoverOpponentRookies(run, fixture.oppId);
   const hurt = rollInjury(run, (game.seed ^ (us * 31 + them * 17)) >>> 0, playoff);
   const summary = { ...injuries, hurt, feedback: '', recapId: null };
   const evidence = { planImpact: run.lastPlanImpact, tacticLedger: run.lastTacticLedger };
   if (playoff) {
+    recoverOpponentRookies(run, fixture.oppId);
     const entry = recordAlmanacGame(run, game, fixture, { won, playoff: true, oppName: game.oppName });
     const id = playoffRecapId(run, playoffInfo);
     if (id) summary.recapId = recordGameRecap(run, id, { ...entry, streak: run.almanac?.streak }, game, {
@@ -110,6 +113,15 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   if (hurt) fixture.injuryNote = `${hurt.cn} 伤停 ${hurt.injury} 场`;
   recordMatchup(run, fixture.oppId, fixture.oppName, won);
   fixture.result = { us, them, win: won, quarters: game.quarters };
+  if (Object.values(run.league?.rookieRights || {}).some(right => right.player?.injury > 0)) {
+    const played = new Set([fixture.oppId]);
+    const fixtures = isExpandedSeason(run) ? season.games : null;
+    for (const { round, roundGames } of settledLeagueRounds(seasonTeams(run), season.idx + 1, fixtures)) {
+      if (round === season.idx) for (const [a, b] of roundGames) { played.add(a); played.add(b); }
+    }
+    played.delete('me'); // 本队另由 tickInjuries 结算；十场制对手重复上榜同轮只恢复一次。
+    for (const id of played) recoverOpponentRookies(run, id);
+  }
   const entry = recordAlmanacGame(run, game, fixture, { won, oppName: fixture.oppName });
   summary.recapId = recordGameRecap(run, `s${run.seasonNo || 1}-r${season.idx + 1}`, { ...entry, streak: run.almanac?.streak }, game, evidence)?.id || null;
   season.record[won ? 'w' : 'l']++;

@@ -242,10 +242,11 @@ function regularAwardCandidates(run, stats) {
   const second = rows[1];
 
   const out = [];
+  // MVP 直接取公开联盟榜的榜首，不再暗加「还须是队内综合产出第一」的条件。
+  const leader = board[0]?.mine && rows.find(row => row.p.id === board[0].id);
+  if (leader && seed <= 2 && leader.ppg >= 20) out.push({ pid: leader.p.id, kind: 'mvp' });
   if (best) {
     const rank = rankOf(best.p.id);
-    // 联盟 MVP：联盟球星榜第一 + 球队是前二种子 + 产出够格（三个条件同时满足才给，很稀有）
-    if (rank === 1 && seed <= 2 && best.ppg >= 20) out.push({ pid: best.p.id, kind: 'mvp' });
     // 最佳阵容：联盟前五
     if (rank > 0 && rank <= 5) out.push({ pid: best.p.id, kind: rank <= 2 ? 'allNba1' : 'allNba2' });
   }
@@ -346,8 +347,7 @@ export function maybeRetireJersey(run, p) {
   if (!qualifiesForJersey(p)) return null;
   run.retiredJerseys = run.retiredJerseys || [];
   const prior = run.retiredJerseys.find(j => j.id === p.id);
-  // 同一张卡曾经获得球衣，归队后履历延续，但只更新原件，不能换号再次计分。
-  if (!prior && run.retiredJerseys.some((j) => j.num === p.num)) return null; // 一个号码只挂一次
+  // 荣誉归实际效力的球员卡：同卡返队只更新原件；不同人曾穿同号，各留其真实号码。
   const seasons = p.teamSeasons || 0;
   const titles = p.teamTitles || 0;
   const peakRaw = Math.round((p.peakOvr || p.overall || 0) * 10) / 10;

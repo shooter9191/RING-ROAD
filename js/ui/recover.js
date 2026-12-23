@@ -19,15 +19,22 @@ export function uploadRow(run, slotId = run.slotId) {
   return {
     from: 'save', slotId, ...(isExpandedSeason(run) ? { seasonFormat: run.seasonFormat } : {}),
     name: run.legacyUploadName || teamLabel(run) || `${run.team?.city || ''}${run.team?.name || ''}`,
-    seed: run.seed, createdAt: run.createdAt, saveInstanceId: run.saveInstanceId, onlineKeyId: run.onlineKeyId,
+    seed: run.seed, createdAt: run.createdAt, saveInstanceId: run.saveInstanceId,
+    recoveryOriginId: run.recoveryOriginId, onlineKeyId: run.onlineKeyId,
     legacy: run.legacy, bestSeason: run.bestSeason || null, ...uploadProgress(run),
   };
 }
 
 function sameRun(a, b) {
-  // 迁移或旧记录可能还没有 saveInstanceId，此时至少同时比对创建时间和种子；
-  // 不允许只凭槽号、种子或分数认定是同一个王朝。
-  if (a.saveInstanceId && b.saveInstanceId) return a.saveInstanceId === b.saveInstanceId;
+  // 同一王朝分支也可能停在不同赛季或不同真实结算；不要拿其中一条回执冒认另一条。
+  if (a.legacy && b.legacy && ['seasons','score','titles','jerseys','best']
+    .some(k => a.legacy[k] != null && b.legacy[k] != null && a.legacy[k] !== b.legacy[k])) return false;
+  if (a.bestSeason?.seasonNo != null && b.bestSeason?.seasonNo != null && a.bestSeason.seasonNo !== b.bestSeason.seasonNo) return false;
+  // 导入/另存会换槽实例，但不会改变王朝的联网身份。独立同种子局不可合并。
+  if (a.onlineKeyId && b.onlineKeyId) return a.onlineKeyId === b.onlineKeyId;
+  const left = a.recoveryOriginId || a.saveInstanceId;
+  const right = b.recoveryOriginId || b.saveInstanceId;
+  if (left && right) return left === right;
   return a.createdAt != null && b.createdAt != null && a.createdAt === b.createdAt && a.seed === b.seed;
 }
 
@@ -35,10 +42,17 @@ function sameRun(a, b) {
 export function pendingDynasties() {
   if (inExperimentSpace()) return [];
   const out = [];
+  function add(row) {
+    const same = out.find(x => sameRun(x, row));
+    if (!same) { out.push(row); return; }
+    same.scoreSubmitted ||= row.scoreSubmitted;
+    same.challengeSubmitted ||= row.challengeSubmitted;
+    same.bestSeason ||= row.bestSeason;
+  }
   try {
     for (const entry of listSaveSlots()) {
       const save = entry.run;
-      if (save?.legacy && isRankedRun(save) && allowsOnlineForFormat(save)) out.push(uploadRow(save, entry.id));
+      if (save?.legacy && isRankedRun(save) && allowsOnlineForFormat(save)) add(uploadRow(save, entry.id));
     }
   } catch (e) { /* 忽略 */ }
   try {
@@ -46,17 +60,12 @@ export function pendingDynasties() {
       if (!allowsOnlineForFormat(r) || !r.legacy || r.ranked === false || r.mode === 'free' || r.challenge) continue;
       const row = {
         from: 'record', name: r.legacyUploadName || r.title || '本地王朝', seed: r.seed || 0,
-        createdAt: r.createdAt, saveInstanceId: r.saveInstanceId, onlineKeyId: r.onlineKeyId,
+        createdAt: r.createdAt, saveInstanceId: r.saveInstanceId, recoveryOriginId: r.recoveryOriginId, onlineKeyId: r.onlineKeyId,
         legacy: r.legacy, bestSeason: r.bestSeason || null, id: r.ts ?? null,
         recordSnapshot: JSON.stringify(r),
         ...uploadProgress(r),
       };
-      const same = out.find(x => sameRun(x, row));
-      if (same) {
-        same.scoreSubmitted ||= row.scoreSubmitted;
-        same.challengeSubmitted ||= row.challengeSubmitted;
-        same.bestSeason ||= row.bestSeason;
-      } else out.push(row);
+      add(row);
     }
   } catch (e) { /* 忽略 */ }
   return out.filter(x => !uploadProgress(x).ok);
@@ -128,9 +137,9 @@ export function markUploaded(p, result, activeRun = null) {
   if (inExperimentSpace()) return;
   if (!result.scoreSubmitted && !result.challengeSubmitted) return;
   try {
-    const entry = listSaveSlots().find(e => (p.from !== 'save' || e.id === p.slotId) && sameRun(p, e.run));
-    const fresh = entry?.run;
-    if (fresh?.legacy && allowsOnlineForFormat(fresh)) {
+    for (const entry of listSaveSlots()) {
+      const fresh = entry.run;
+      if (!fresh?.legacy || !allowsOnlineForFormat(fresh) || !sameRun(p, fresh)) continue;
       const live = activeRun && sameRun(activeRun, fresh) && activeRun.slotId === entry.id
         && activeRun.saveRevision === fresh.saveRevision;
       const target = live ? activeRun : fresh;

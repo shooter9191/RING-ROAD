@@ -1,4 +1,4 @@
-// 两边的画面演员和已记录防守人分开；固化旧版本的逐回合、技术统计和成就轨迹。
+// 两边的画面演员和已记录防守人分开；固化本规则版本的逐回合、技术统计和成就轨迹；回放不参与比赛结算。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -6,7 +6,7 @@ import { POOL } from '../js/data/players.js';
 import { LEGEND_TEAMS } from '../js/data/league.js';
 import { teamProfile } from '../js/sim/ratings.js';
 import { configurePair } from '../js/sim/pair-play.js';
-import { createGame, makeOpponent, simulate, simulateFull } from '../js/sim/engine.js';
+import { createGame, makeOpponent, simulate, simulateFull, nextQuarter } from '../js/sim/engine.js';
 import { finalAttemptSnapshot } from '../js/sim/final-attempt.js';
 import { gameMilestones } from '../js/sim/game-milestones.js';
 import { showHighlights } from '../js/ui/highlight.js';
@@ -27,7 +27,8 @@ test('最后回合先前板、再被犯规罚球：不能播上一回合，也�
   configurePair(g,ids[0],ids[4]);
   simulate(g,{stopAtClutch:false,maxPossessions:1});
   assert.deepEqual(g.courtEvents.map(e=>e.kind),['miss','ft']); assert.equal(g.score.us,101);
-  const f=fact(g); assert.deepEqual([f.player.id,f.kind,f.clock,f.score],['p075','miss',0,{us:100,them:98}]);
+  const f=fact(g); assert.deepEqual([f.player.id,f.kind,f.clock,f.score],['p075','miss',g.courtEvents[0].clock,{us:100,them:98}]);
+  assert.ok(f.clock>0 && g.clock===0 && g.stage==='final','前板发生在哨响前，最后两罚不被伪造为运动战出手');
   assert.ok(['C','PF'].includes(f.stagedDefender.pos)); // 同场内线，不凭惯例硬填一个中锋
   assert.ok(g.courtEvents[0].onCourt.them.includes(f.stagedDefender.id));
 });
@@ -62,13 +63,23 @@ for(const side of ['us','them'])test(side+'：真封盖/干扰优先；普通画
   delete s.blocked;delete s.onCourt;assert.equal(fact(g).stagedDefender,undefined);
 });
 
-test('同种子完整比分、逐回合轨迹、每人技术统计（含分钟）和比赛里程碑不变',()=>{
+test('新规则下每个球权生成回放与整场快模：比分、轨迹、逐人统计（含分钟）、里程碑都相同',()=>{
+  // v0.33.1 的金样本含投篮犯规多计 FGA 与双前板误换球权。本版先独立对照两种推进方式，
+  // 再冻结纠正规则下的指纹。不能要求新比赛继续产生旧错误，也不会重算存档内的赛果。
   const sig=[];
   for(const seed of [2,18,23,104,8801,870001,9383,81290]){
     const g=simulateFull(game(seed));
+    const live=game(seed);live.autoManageUs=true;
+    const seen=[];while(live.stage!=='final'){
+      if(live.stage==='break')nextQuarter(live);
+      simulate(live,{stopAtClutch:false,maxPossessions:1});seen.push(...live.courtEvents);
+      fact(live); // 临场取出快照，快模不取。
+    }
+    assert.deepEqual([live.score,live.quarters,live.box,seen,gameMilestones(live)],
+      [g.score,g.quarters,g.box,g.highlightEvents,gameMilestones(g)]);
     sig.push(createHash('sha256').update(JSON.stringify([g.score,g.quarters,g.box,g.highlightEvents,gameMilestones(g)])).digest('hex'));
   }
-  assert.equal(createHash('sha256').update(sig.join(':')).digest('hex'),'f0bcfc3c74ac4c1ea4c5524194d4cafaa58bcf458f6c759a573431890c600b11');
+  assert.equal(createHash('sha256').update(sig.join(':')).digest('hex'),'b1a23659e67df2734cceee57e528d2608c3ebe0d31d384f82538ba992ebb326a');
 });
 
 test('真实存档导出/导入：旧档不造人，新档保留当时的姓名、号码和对位证据',()=>{
@@ -90,6 +101,9 @@ function fakeDom({nullCanvas=false,throwCanvas=false}={}){
     append(...nodes){for(const n of nodes){this.children.push(n);n.parent=this;}}
     remove(){if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}
     setAttribute(k,v){this[k]=v} focus(){} getContext(){if(throwCanvas)throw Error('context unavailable');return nullCanvas?null:{fillRect(){}}}
+    get tabIndex(){return this._tab ?? (this.tag==='button'?0:-1)} set tabIndex(v){this._tab=v}
+    closest(){return null} getClientRects(){return [1]}
+    querySelectorAll(){return this.children.flatMap(n=>[...(n.tag==='button'?[n]:[]),...n.querySelectorAll()])}
     querySelector(s){return this.children.flatMap(n=>[n,n.querySelector?.(s)]).filter(Boolean).find(n=>(n.className||'').split(' ').includes(s.slice(1)))||null}
     get isConnected(){return !!this.parent||this===document.body}
   }

@@ -1,5 +1,6 @@
 // 赛制：标准局 / 每日每周 / 挑战（条件链，只能盲选）/ 娱乐局（只能自选）。
 // 每项都只影响「能不能选到谁 / 有多少钱」，不碰比赛引擎的数值。
+import { loadChain, clearedStages } from './chain-rewards.js';
 import { isExpandedSeason } from '../sim/season-format.js';
 import { overallOf } from '../sim/ratings.js';
 import { hashStr } from '../ui/hash.js';
@@ -331,12 +332,12 @@ export function applyChallenge(run, challenge) {
 const CLEAR_KEY = 'r2r.cleared';
 
 export function loadCleared() {
+  const set = new Set(clearedStages(loadChain()));
   try {
     const arr = JSON.parse(localStorage.getItem(CLEAR_KEY) || '[]');
-    return new Set(Array.isArray(arr) ? arr : []);
-  } catch (e) {
-    return new Set();
-  }
+    if (Array.isArray(arr)) for (const id of arr) set.add(id);
+  } catch (e) { /* 已入柜的挑战仍有凭据 */ }
+  return set;
 }
 
 export function markCleared(id) {

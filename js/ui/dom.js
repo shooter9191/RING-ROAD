@@ -91,24 +91,21 @@ export function closeModal() {
   }
 }
 
-export function modal({ title, body, actions = [], wide = false, dismissible = true, onClose = null, trapFocus = false }) {
-  const root = $('#modalRoot');
-  if (!root) return { close() {}, box: null, root: null };
-  if (activeModalClose) closeModal();
-
-  const opener = trapFocus ? document.activeElement : null;
+// 自绘回放和普通弹窗共用一套键盘边界。上层回放打开时，下层弹窗暂停抢焦点。
+const focusScopes = [];
+export function containDialogFocus(box, { onEscape = null } = {}) {
+  focusScopes.push(box);
+  box.tabIndex = -1;
+  const active = () => focusScopes.at(-1) === box;
   const focusable = () => Array.from(box.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex]'))
     .filter(n => n.tabIndex >= 0 && !n.disabled && !n.closest('[hidden],[inert]') && n.getClientRects().length);
   const focusFirst = () => (focusable()[0] || box).focus({ preventScroll:true });
-  const onFocus = e => { if (!box.contains(e.target)) focusFirst(); };
+  const onFocus = e => { if (active() && !box.contains(e.target)) focusFirst(); };
   const onKey = e => {
-    if (dismissible && e.key === 'Escape') {
-      e.preventDefault();
-      if (trapFocus) e.stopImmediatePropagation();
-      close(); return;
-    }
-    if (!trapFocus) return;
-    if (e.key === 'Tab') {
+    if (!active()) return;
+    if (e.key === 'Escape') {
+      e.preventDefault(); e.stopImmediatePropagation(); onEscape?.();
+    } else if (e.key === 'Tab') {
       const nodes = focusable(), current = document.activeElement;
       const edge = e.shiftKey ? nodes[0] : nodes[nodes.length - 1];
       if (current === edge || !nodes.includes(current)) {
@@ -119,6 +116,27 @@ export function modal({ title, body, actions = [], wide = false, dismissible = t
       e.preventDefault(); e.stopImmediatePropagation(); focusFirst();
     }
   };
+  document.addEventListener('keydown', onKey, true);
+  document.addEventListener('focusin', onFocus, true);
+  focusFirst();
+  return () => {
+    const i = focusScopes.lastIndexOf(box);
+    if (i >= 0) focusScopes.splice(i, 1);
+    document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('focusin', onFocus, true);
+  };
+}
+
+export function modal({ title, body, actions = [], wide = false, dismissible = true, onClose = null, trapFocus = false }) {
+  const root = $('#modalRoot');
+  if (!root) return { close() {}, box: null, root: null };
+  if (activeModalClose) closeModal();
+
+  const opener = trapFocus ? document.activeElement : null;
+  let releaseFocus;
+  const onKey = e => {
+    if (dismissible && e.key === 'Escape' && !focusScopes.length) { e.preventDefault(); close(); }
+  };
   let closed = false;
   const close = () => {
     if (closed) return;
@@ -126,8 +144,8 @@ export function modal({ title, body, actions = [], wide = false, dismissible = t
     root.classList.remove('is-open');
     root.innerHTML = '';
     document.body.classList.remove('modal-open');
-    document.removeEventListener('keydown', onKey, trapFocus);
-    if (trapFocus) document.removeEventListener('focusin', onFocus, true);
+    if (releaseFocus) releaseFocus();
+    else document.removeEventListener('keydown', onKey);
     if (activeModalClose === close) activeModalClose = null;
     if (onClose) { try { onClose(); } catch (e) { /* 关闭回调出错不该影响弹窗 */ } }
     else if (opener?.isConnected) opener.focus({ preventScroll:true });
@@ -149,11 +167,10 @@ export function modal({ title, body, actions = [], wide = false, dismissible = t
   root.append(box);
   root.classList.add('is-open');
   document.body.classList.add('modal-open');
-  document.addEventListener('keydown', onKey, trapFocus);
   if (trapFocus) {
-    box.tabIndex = -1; box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true'); box.setAttribute('aria-label',title);
-    document.addEventListener('focusin', onFocus, true); focusFirst();
-  }
+    box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true'); box.setAttribute('aria-label',title);
+    releaseFocus = containDialogFocus(box, { onEscape: dismissible ? close : null });
+  } else document.addEventListener('keydown', onKey);
   root.onclick = (e) => { if (dismissible && e.target === root) close(); };
   activeModalClose = close;
   return { close, box, root };

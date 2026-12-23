@@ -17,6 +17,11 @@ class NodeDouble {
   contains(node) { return this === node || this.children.some(c=>c.contains(node)); }
   find(tag) { return [this,...this.children.flatMap(c=>c.find(tag))].filter(n=>n.tag===tag); }
   setAttribute(key,value) { this.attrs[key] = String(value); }
+  get tabIndex() { return this._tab ?? (this.tag==='button'?0:-1); }
+  set tabIndex(v) { this._tab=v; }
+  closest() { return null; }
+  getClientRects() { return [1]; }
+  querySelectorAll() { return this.find('button'); }
   querySelector(tag) { return this.find(tag)[0] || null; }
   addEventListener(type,fn) { this.events[type] = fn; }
   focus() {}

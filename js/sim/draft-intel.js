@@ -56,13 +56,16 @@ export function draftIntelWithIds(run) {
     const year = Number(key);
     if (year <= current || year > DYNASTY_MAX_SEASONS || !Array.isArray(locked)) continue;
     const currentDraft = run.offseason?.draft?.year === year ? run.offseason.draft : null;
-    if (currentDraft?.complete) continue;
-    const pool = currentDraft ? (run.offseason.rookies || []) : locked;
+    // 建棋盘时 AI 签已在后台推进。到真正进入选秀前，社媒仍只看锁定整届；
+    // 未揭晓、只揭部分顺位，甚至已抽完尚未进入选秀，都不是公开选人结果。
+    const picksPublic = currentDraft && (!currentDraft.lotteryNight || currentDraft.lotteryNight.viewed);
+    if (picksPublic && currentDraft.complete) continue;
+    const pool = picksPublic ? (run.offseason.rookies || []) : locked;
     const far = year > current + 1;
     forecast.push({
       year, focus: classFocus(pool),
       prospects: watchProspects(pool, far),
-      status: currentDraft ? 'drafting' : far ? 'far' : 'near',
+      status: picksPublic ? 'drafting' : far ? 'far' : 'near',
     });
     if (forecast.length === 2) break;
   }

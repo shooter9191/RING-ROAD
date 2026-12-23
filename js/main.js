@@ -159,6 +159,11 @@ function startRun(mode = 'blind', challengeId = 'standard', opts = {}) {
     : challengeId === 'weekly'
       ? weeklyChallenge()
       : (CHALLENGE_BY_ID[challengeId] || CHALLENGE_BY_ID.standard);
+  // 经理签名、满槽覆盖也可能跨过零点，真正保存/扣次前再核对玩家看到的期号。
+  if (ch.period && opts.periodKey !== undefined && opts.periodKey !== (ch.dailyKey || ch.weeklyKey)) {
+    modeModal('period', true);
+    return false;
+  }
   const run = newRun({ mode, seed: opts.seed != null ? opts.seed : ch.seed,
     seasonFormat: inExperimentSpace() ? 'expanded15' : undefined });
   applyChallenge(run, ch);
@@ -188,7 +193,8 @@ function startRun(mode = 'blind', challengeId = 'standard', opts = {}) {
 }
 
 /** 模式说明框：挑战模式 / 每日每周挑战 / 娱乐模式（挑战王朝也收在娱乐模式里） */
-function modeModal(kind) {
+function modeModal(kind, changedPeriod = false) {
+  let stopPeriodClock;
   const cleared = loadCleared();
   const body = el('div.mode-picker');
   let title = '模式';
@@ -250,7 +256,20 @@ function modeModal(kind) {
     const daily = dailyStatus(today.dailyKey);
     const resumable=listSaveSlots().filter(e=>e.run.period?.type==='daily' && e.run.period.key===today.dailyKey && !['result','legacy'].includes(e.run.phase));
     const week = weeklyChallenge();
-    body.append(el('p.mode-lead', { text: '同一期、同一套条件。盲选组队，打完按种子榜计分。' }));
+    body.append(el('p.mode-lead', { text: changedPeriod
+      ? '挑战已经换期。尚未开局，也没有扣次数。请核对下面的新规则，再确认开始。'
+      : '同一期、同一套条件。盲选组队，打完按种子榜计分。' }));
+    // 只在该面板打开时关注零点；后台计时器被浏览器延后时，回前台和最终点击都会复核。
+    const refreshPeriod = () => {
+      if (body.isConnected && (today.dailyKey !== dailyChallenge().dailyKey || week.weeklyKey !== weeklyChallenge().weeklyKey)) {
+        modeModal('period', true);
+      }
+    };
+    const now = new Date(), midnight = new Date(now);
+    midnight.setHours(24, 0, 0, 0);
+    const timer = setTimeout(refreshPeriod, midnight - now + 10);
+    document.addEventListener('visibilitychange', refreshPeriod);
+    stopPeriodClock = () => { clearTimeout(timer); document.removeEventListener('visibilitychange', refreshPeriod); };
     const periodGrid = el('div.mode-pick-grid');
     const periodCard = (ch, opt) => {
       const card = el('article.period-card.is-' + opt.tone);
@@ -258,7 +277,7 @@ function modeModal(kind) {
       top.append(el('span.period-flag', { text: opt.meta }), el('span.period-no', { text: opt.no }));
       const rule = el('p.period-rule');
       rule.append(el('span', { text: opt.ruleLabel }), el('b', { text: opt.ruleValue }));
-      const start = el('button.period-action', { type: 'button', 'data-act': opt.act, disabled: opt.disabled });
+      const start = el('button.period-action', { type: 'button', 'data-act': opt.act, 'data-period-key': ch.dailyKey || ch.weeklyKey, 'data-reconfirm': changedPeriod ? 'yes' : 'no', disabled: opt.disabled });
       start.append(el('span', { text: opt.cta }), el('i', { text: '→' }));
       const board = el('button.period-board', { type: 'button', 'data-act': opt.boardAct, text: opt.boardLabel });
       card.append(top, el('h4', { text: ch.name }), rule);
@@ -334,7 +353,7 @@ function modeModal(kind) {
     body.append(online);
   }
 
-  modal({ title, body, wide: true, actions: [{ label: '关闭' }] });
+  modal({ title, body, wide: true, actions: [{ label: '关闭' }], onClose: stopPeriodClock });
 }
 
 /** 排行榜弹窗：所有上传过的王朝成绩 */
@@ -544,7 +563,16 @@ function wireTitle() {
       Sfx.unlock();
       Sfx.tick();
       closeModal();
-      confirmNewRun((o = {}) => startRun('blind', act, { replaceSlot: o.replaceSlot }));
+      const ch = act === 'daily' ? dailyChallenge() : weeklyChallenge();
+      const key = ch.dailyKey || ch.weeklyKey;
+      if (key !== btn.dataset.periodKey) { modeModal('period', true); return; }
+      const start = () => confirmNewRun((o = {}) => startRun('blind', act, { replaceSlot: o.replaceSlot, periodKey: key }));
+      if (btn.dataset.reconfirm === 'yes') {
+        modal({ title: '按新一期规则开始？', body: el('p', { text:
+          key + ' · ' + (ch.dailyLabel || ch.weeklyLabel) + (act === 'daily' ? '。开局扣今天 1 次。' : '。本周连打 5 季。') }),
+          actions: [{ label: '先不开始', onClick: () => modeModal('period', true) },
+            { label: '确认新规则，开始挑战', kind: 'btn-primary', keepOpen: true, onClick: () => { closeModal(); start(); } }] });
+      } else start();
     }
     else if (act === 'daily-board') {
       const today = dailyChallenge();
@@ -576,7 +604,7 @@ function wireTitle() {
     else if (act === 'codex') App.go('codex', { from: 'title' });
     else if (act === 'chain-room') { closeModal(); App.go('chain'); }
     else if (act === 'resume') resumeRun();
-    else if (act === 'slots') { Sfx.tick(); openSaveSlots({ onResume: (id) => resumeRun(id), onChanged: refreshCover }); }
+    else if (act === 'slots') { Sfx.tick(); openSaveSlots({ onResume: (id) => resumeRun(id), onChanged: () => { refreshCover(); renderRecover(); } }); }
     else if (act === 'sound') {
       const next = !Sfx.isEnabled();
       Sfx.setEnabled(next);
