@@ -2366,12 +2366,13 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
 
 /* ---- 8.4 终场技术统计 .game .panel-card.final ---- */
 #screen-game #gamePanel .panel-card.final{
-  position:relative;max-width:940px;padding:20px 24px 18px;color:#10262b !important;text-align:left;border-radius:2px !important;overflow:auto;
+  position:relative;display:flex;flex-direction:column;max-width:940px;padding:20px 24px 18px;color:#10262b !important;text-align:left;border-radius:2px !important;overflow:hidden;
   background:var(--p-grain),linear-gradient(176deg,#fbf4e4 0%,#f2e6cf 58%,#ead8b8 100%) !important;
   background-blend-mode:multiply,normal !important;background-size:220px 220px,auto !important;
   border:1px solid #10262b !important;border-top:4px double #10262b !important;
   box-shadow:0 -24px 70px rgba(0,0,0,.58),6px 7px 0 #b23926,0 20px 60px rgba(0,0,0,.36) !important;
 }
+#screen-game #gamePanel .panel-card.final .final-scroll{min-height:0;overflow:auto;overscroll-behavior:contain}
 #screen-game #gamePanel .panel-card.final::before{content:none !important;display:none !important}
 #screen-game #gamePanel .panel-card.final .pc-title{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 6px;padding-bottom:9px;border-bottom:1px solid #10262b}
 #screen-game #gamePanel .panel-card.final .pc-title h3{font-family:var(--rb-serif);font-weight:900;font-size:clamp(26px,3.6vw,36px);line-height:1.2;letter-spacing:.08em;color:#10262b !important;margin:0}
@@ -2412,8 +2413,9 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
 #screen-game #gamePanel .panel-card.final .bs-name .bs-chip img{width:100%;height:100%;object-fit:cover;object-position:top center;display:block}
 #screen-game #gamePanel .panel-card.final .bs-name b{font-family:var(--rb-sans);font-weight:700;font-size:12px;color:#10262b;overflow:hidden;text-overflow:ellipsis}
 #screen-game #gamePanel .panel-card.final .pc-foot{font-family:var(--rb-sans);font-size:11.5px;line-height:1.65;color:#6d6049 !important;margin-top:9px}
-#screen-game #gamePanel .panel-card.final .pc-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:13px;padding-top:12px;border-top:1px dashed rgba(16,38,43,.32)}
-#screen-game #gamePanel .panel-card.final .pc-actions .btn-primary{margin-left:auto;background:#10262b !important;color:#f8ecd2 !important;border:1px solid #10262b !important;box-shadow:3px 3px 0 #b23926 !important}
+#screen-game #gamePanel .panel-card.final .pc-actions{flex:none;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(126px,160px);justify-content:end;align-items:stretch;gap:8px;margin-top:13px;padding-top:12px;border-top:1px dashed rgba(16,38,43,.32)}
+#screen-game #gamePanel .panel-card.final .pc-actions .btn{min-height:44px;margin:0;clip-path:none}
+#screen-game #gamePanel .panel-card.final .pc-actions .btn-primary{background:#10262b !important;color:#f8ecd2 !important;border:1px solid #10262b !important;box-shadow:3px 3px 0 #b23926 !important}
 #screen-game #gamePanel .panel-card.final .pc-actions .btn-outline{background:rgba(250,244,230,.4) !important;color:#10262b !important;border:1px solid #10262b !important;box-shadow:2px 2px 0 rgba(16,38,43,.22) !important}
 #screen-game #gamePanel .panel-card.final .pc-actions .btn-ghost{color:#31444a !important}
 
@@ -2616,9 +2618,25 @@ body[data-screen=almanac],body[data-screen=social],body[data-screen=changelog]{
   .pd-overlay .pd-era-tab{min-height:44px;padding:8px 12px;font-size:12px}
 }
 
-/* 终场只排两队概要；完整球员表在社媒战报。 */
-#gamePanel .game-recap-splits{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px}
-#gamePanel .game-recap-totals .bs-row{grid-template-columns:minmax(0,1.25fr) repeat(5,minmax(0,1fr))}
+/* 终场的球队对比与分节卡独立于“球员 + 五个数字”的表演赛明细样式。 */
+#gamePanel .game-recap-splits{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 8px;margin:9px 0 8px;
+}
+#gamePanel .game-recap-splits > div{min-width:0;padding:2px 4px;border-inline-start:1px solid var(--rb-rule,#9f9275)}
+#gamePanel .game-recap-splits dt{font:600 11px/1.45 var(--rb-sans);color:var(--rb-ink2,#5d5645)}
+#gamePanel .game-recap-splits dd{margin:0;font:700 14px/1.4 var(--rb-num);font-variant-numeric:tabular-nums;white-space:nowrap}
+#gamePanel .game-recap-totals{width:100%;border-collapse:collapse;border-block:1px solid var(--rb-ink,#10262b);font-variant-numeric:tabular-nums}
+#gamePanel .game-recap-totals :is(th,td){padding:5px clamp(2px,1vw,9px);text-align:right;white-space:nowrap;border-bottom:1px solid rgba(16,38,43,.15)}
+#gamePanel .game-recap-totals th{font:700 12px/1.4 var(--rb-sans);color:var(--rb-ink2,#5d5645)}
+#gamePanel .game-recap-totals thead{background:rgba(16,38,43,.06)}
+#gamePanel .game-recap-totals tr > :first-child{text-align:left}
+#gamePanel .game-recap-totals td{font:600 14px/1.4 var(--rb-num);color:var(--rb-ink,#10262b)}
+@media (max-width:760px),(max-height:520px) and (pointer:coarse){
+  #screen-game #gamePanel .panel-card.final{max-height:min(82vh,calc(100vh - 52px));max-height:min(82dvh,calc(100dvh - 52px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))}
+  #screen-game #gamePanel .panel-card.final .pc-actions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);align-items:stretch;gap:8px;padding-top:8px;margin-top:6px}
+  #screen-game #gamePanel .panel-card.final .pc-actions .btn{min-width:0;min-height:44px;margin:0;padding:8px;clip-path:none;font:700 14px/1.4 var(--rb-sans);white-space:normal}
+  #screen-game #gamePanel .panel-card.final .bs-tab{min-height:44px}
+}
 /* 社媒战报：纸面比分卡 + 可展开的比赛档案。 */
 #screen-social .soc-game-recaps { display:grid;gap:12px;min-width:0;color:var(--rb-ink,#10262b); }
 #screen-social .soc-game-recaps h2,

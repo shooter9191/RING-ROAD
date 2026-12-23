@@ -110,6 +110,10 @@ try {
       await client.send('Page.setWebLifecycleState',{state:'active'});await client.detach();
       assert.deepEqual(await disk(p),a,'真实浏览器 freeze/restore 不丢已记场次');
       await resume(p);await checkScreen(p,'season');assert.deepEqual(bookOnly(await disk(p)),bookOnly(a),'动画内重载不重算');
+      // 恢复赛季后可能有真实号外或首败提示。像玩家一样读完，再导航到战报。
+      const flash=p.locator('#modalRoot .modal:has(.news-flash)').getByRole('button',{name:'知道了',exact:true});
+      if(await flash.isVisible())await flash.click();
+      const later=button(p,'先不发了');if(await later.isVisible())await later.click();
       await p.evaluate(id=>APP.go('social',{tab:'game-recaps',recapId:id}),a.recaps[0].id);
       await report(p,a.recaps[0].finalAttempt);
     }else{
