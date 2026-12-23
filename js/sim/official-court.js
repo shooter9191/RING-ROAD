@@ -57,7 +57,7 @@ const strengthOf=o=>(o.off+o.def)/2;
 const levels=r=>Object.fromEntries(seasonTeams(r).map(t=>[t.id,strengthOf(previewOfficialOpponent(r,t))]));
 function freshBook(r){
   const teams=seasonTeams(r).map(t=>{const rows=playerRows(r,t.id),opp=assemble(t,rows);return {id:t.id,name:t.name,strength:strengthOf(opp),
-    players:rows.map(q=>({cardId:q.cardId,personId:q.personId,cn:q.player.cn,overall:q.player.overall,seat:q.seat,salary10:q.salary10,start:q.start,end:q.end}))};});
+    players:rows.map(q=>({cardId:q.cardId,personId:q.personId,cn:q.player.cn,overall:q.player.overall,seat:q.seat,salary10:q.salary10,start:q.start,end:q.end,term:q.term}))};});
   return {schema:1,season:year(r),opening:{season:year(r),teams},fixtures:{},rounds:[]};
 }
 export function openingRosterSnapshot(r,season=year(r)){
