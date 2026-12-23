@@ -75,6 +75,51 @@ assert.deepEqual(draftFollowups(noLottery).map(r=>[r.kind,r.number]), [['pick-nu
 
 console.log('✓ 选秀跟进：公开样本、首轮签交易来源、抽签／跳过、落选证据、防重复、旧档兼容、社媒配额不变');
 
+// 扩展手记需要已成交的本队首轮 + AI 最终实选真人；乐透落点、标准局的新闻门槛都不变。
+function lateSentFixture(number, format = 'expanded15') {
+  const r = fixture(); r.seasonFormat = format;
+  const pick = { id:'2-R1-me', round:1, year:2, orig:'me', owner:'me' };
+  recordDraftPickTrade(r, shop, { outPicks:[pick] });
+  const row = { pickNo:number, round:1, orig:'me', owner:shop, playerId:'p061-rookie', cn:'伯纳德·金', realRookie:true };
+  const first = { number, orig:'me', owner:shop };
+  r.offseason = {draft:{year:2, lotteryNight:{revealed:4, firsts:[first]}, complete:true, log:[row]}};
+  return {r,pick,row};
+}
+for (let n = 5; n <= 16; n++) {
+  const {r} = lateSentFixture(n);
+  const unchanged = structuredClone(r);
+  assert.equal(settleDraftFollowups(r),true);
+  const [record] = draftFollowups(r);
+  assert.deepEqual([record.kind,record.assetId,record.number,record.ownerId,record.playerId],['pick-drafted','2-R1-me',n,shop,'p061-rookie']);
+  assert.equal(draftFollowups(r).length,1,'只报确凿的选中结果，不为普通顺位额外刷一条抽签新闻');
+  const loaded = JSON.parse(JSON.stringify(r));
+  assert.equal(settleDraftFollowups(loaded),false);
+  assert.deepEqual(draftFollowups(loaded),[record]);
+  const {draftFollowupReports,...rest}=r; assert.deepEqual(rest,unchanged,'报道不能改动阵容、选秀结果、数值或粉丝');
+}
+for (const change of [
+  (r)=>{delete r.seasonFormat;}, // 标准旧档
+  (r)=>{delete r.draftFollowupContext;}, // 没有成交来源，不能从当前归属猜
+  (r)=>{r.offseason.draft.complete=false;},
+  (r)=>{r.offseason.draft.lotteryNight.revealed=3;},
+  (_,row)=>{delete row.realRookie;},
+  (_,row)=>{row.owner='me';},
+  (_,row)=>{row.orig=third;},
+  (_,row)=>{row.round=2;},
+  (_,row)=>{row.pickNo=8;}, // 不与已公开的真实顺位相符
+  (r,_,p)=>recordDraftPickTrade(r,shop,{inPicks:[p]}), // 原签又换了回来
+]) {
+  const {r,row,pick}=lateSentFixture(10);change(r,row,pick);
+  assert.equal(settleDraftFollowups(r),false);assert.deepEqual(draftFollowups(r),[]);
+}
+// 旧档若已报同一名被关注的新秀，在仍有完整交易与选秀凭据时升级成一条签位后续。
+const {r:upgraded,row:oldRow}=lateSentFixture(10);
+upgraded.draftFollowupReports=[{id:'prospect:2:'+oldRow.playerId,kind:'prospect-drafted',year:2,round:1,number:10,
+  ownerId:shop,playerId:oldRow.playerId,name:oldRow.cn}];
+assert.ok(settleDraftFollowups(upgraded));
+assert.deepEqual(draftFollowups(upgraded).map(x=>x.kind),['pick-drafted']);
+assert.equal(settleDraftFollowups(upgraded),false);
+
 // Actual matchday trade API -> offseason game board -> next-season workflow.
 const { POOL } = await import('../js/data/players.js');
 const { initLeague, runOffseason, startNextSeason } = await import('../js/dynasty.js');
