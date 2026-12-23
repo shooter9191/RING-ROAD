@@ -30,7 +30,7 @@ console.log('✓ One real expiring bench contract actually vacates payroll; shar
 // Real input: neither the player's fan discount nor directly clicking an old market button controls AI or public turn order.
 {
  const {signPlayer,release,resign,renewalPlan}=await import('../js/dynasty.js'),low=structuredClone(r),high=structuredClone(r);
- for(const [x,n] of [[low,0],[high,3000000]]){assert.ok(enableOfficialMarketLab(x));x.social={...(x.social||{}),fans:n};delete x.offseason.summerBids;assert.ok(startBids(x).ok);}
+ for(const [x,n] of [[low,0],[high,3000000]]){assert.ok(enableOfficialMarketLab(x));x.social={...(x.social||{}),followers:n};delete x.offseason.summerBids;assert.ok(startBids(x).ok);}
  assert.deepEqual(low.offseason.summerBids.offers,high.offseason.summerBids.offers);
  const x=structuredClone(r);assert.ok(enableOfficialMarketLab(x));delete x.offseason.summerBids;release(x,x.roster[0].id);release(x,x.roster[0].id);
  const pool=x.offseason.fa.filter(p=>!p.walkOn&&p.salary<=x.cap);const before=JSON.stringify(x);
