@@ -10,7 +10,7 @@ export function beginSummerFacts(r){
  const migrated=r.officialDynasty.boundary==='offseason'&&r.officialDynasty.fromSeason===y;
  const before=migrated?null:seasonTeams(r).map(t=>{
   const rows=officialRoster(r,t.id),opp=previewOfficialOpponent(r,t);
-  return {id:t.id,name:t.name,strength:(opp.off+opp.def)/2,players:rows.map(q=>({cardId:q.cardId,personId:q.personId,cn:q.player.cn,overall:q.player.overall,seat:q.seat,salary10:q.salary10,start:q.start,end:q.end}))};
+  return {id:t.id,name:t.name,strength:(opp.off+opp.def)/2,players:rows.map(q=>({cardId:q.cardId,personId:q.personId,cn:q.player.cn,overall:q.player.overall,seat:q.seat,salary10:q.salary10,start:q.start,end:q.end,term:q.term}))};
  });
  facts[y]={schema:1,id:'summer:'+r.runId+':'+y,fromSeason:r.seasonNo,season:y,startSequence:receipts(r,y)+1,endSequence:null,before,after:null};
 }

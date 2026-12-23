@@ -81,3 +81,30 @@ while(played.phase==='season'){
  }
 }
 assert.ok(encountered>0);console.log({encountered,seed:73,actualFirstSummer:es.map(e=>[e.from,e.out[0].cn,e.to,e.in[0].cn,e.gains10])});
+// Missing entries cannot be laundered by renumbering the summer marker and shrinking the journal.
+const silent=structuredClone(fixture);
+for(const [from,to,out,inc] of [[ex.from,ey.from,ex.id,ey.id],[ey.from,ex.from,ey.id,ex.id]]){
+ const owner=silent.league.contractLedger.teams[from],other=fixture.league.contractLedger.teams[to].rows.find(q=>q.cardId===inc);
+ owner.rows=owner.rows.map(q=>q.cardId===out?{...structuredClone(other),teamId:from,seat:q.seat}:q);
+}
+assert.deepEqual(openingRosterIssues(silent,2),[],'valid counts, seats, payroll and identities prove this is a missing-receipt case');
+const silence=json(silent);assert.ok(officialHealth(silent),'before + receipts must account for current contracts');assert.equal(canStartSeason(silent).ok,false);
+assert.equal(settlePeerTrades(silent),false);startNextSeason(silent);assert.equal(json(silent),silence);
+const missing=structuredClone(r),m=missing.league.officialSummers[2],l=missing.league.officialTransactions[2];l.splice(m.peerTrades.firstSequence-1,m.peerTrades.count);
+m.peerTrades.count=0;m.endSequence=l.length;assert.ok(officialHealth(missing),'erasing the two deals cannot explain actual opening ownership');
+delete m.peerTrades;assert.ok(officialHealth(missing),'omitting the new marker cannot impersonate an older save');
+// An old unknown start date is not a license to invent the original duration.
+// Seed a prior signed contract with a known original term (2) but genuinely unknown start.
+function unknown(knowsOriginal){
+ const z=only(ex.id,ey.id),row=z.league.contractLedger.teams[ex.from].rows.find(p=>p.cardId===ex.id);row.start=null;
+ const f=z.league.officialSummers[2].before.find(t=>t.id===ex.from).players.find(p=>p.cardId===ex.id);
+ const o=z.league.officialCourtSeasons[1].opening.teams.find(t=>t.id===ex.from).players.find(p=>p.cardId===ex.id);
+ for(const p of [f,o]){p.start=null;if(!knowsOriginal)delete p.term;}
+ return z;
+}
+const dated=unknown(true);startNextSeason(dated);assert.equal(dated.seasonNo,2);assert.equal(officialHealth(dated),null);
+const evt=dated.league.officialTransactions[2].find(e=>e.kind==='ai-trade');assert.ok(evt);
+assert.equal(evt.out[0].id,ex.id);assert.equal(evt.out[0].start,null);assert.equal(evt.out[0].term,2);
+evt.out[0].term=82;assert.ok(officialHealth(dated));
+const noProof=unknown(false);startNextSeason(noProof);assert.equal(noProof.seasonNo,2);assert.equal(officialHealth(noProof),null);
+assert.equal(noProof.league.officialTransactions[2].filter(e=>e.kind==='ai-trade').length,0,'original start and term both unknown in old snapshot: no peer trade');

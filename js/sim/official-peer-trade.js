@@ -1,5 +1,6 @@
 // AI managers may exchange two existing contracts only at final summer sign-off.
 // Never consume game RNG or compete with the user's accepted offseason transactions.
+import {matchesSummerMovements} from './official-summer-replay.js';
 import {durableOfficial} from './official-mode.js';
 import {openingRosterIssues} from './ai-contract-ledger.js';
 import {rotationFits} from './opponent-rotation.js';
@@ -14,7 +15,7 @@ const original=(a,b)=>a&&b&&a.personId===b.personId&&a.salary10===b.salary10&&a.
 const teamRows=(rosters,id)=>rosters?.find(t=>t.id===id)?.players;
 const find=(teams,id,card)=>teamRows(teams,id)?.find(p=>p.cardId===card);
 const traceable=(before,q,y)=>original(before,q)&&before.cn===q.player.cn&&Number.isSafeInteger(q.term)&&
-  q.term>=q.end-y+1&&(q.start===null||q.end-q.start+1===q.term);
+  q.term>=q.end-y+1&&(q.start===null?before.term===q.term:q.end-q.start+1===q.term);
 const receipt=(q,to,y)=>({kind:'player',id:q.cardId,personId:q.personId,cn:q.player.cn,from:q.teamId,to,salary10:q.salary10,
   start:q.start,end:q.end,term:q.term,remaining:q.end-y+1});
 
@@ -52,6 +53,7 @@ function candidates(r,f,log,year){
 // Check the append interval as well as both ends of BOTH actual movements. Old completed summers
 // without this marker and without peer trades remain valid; no legacy headlines are synthesized.
 export function validPeerFacts(f,log,final){
+ if(!matchesSummerMovements(f,log,final))return false;
  const m=f.peerTrades,pe=log.filter(peers);if(!m)return pe.length===0;
  if(m.schema!==1||!Number.isInteger(m.firstSequence)||m.firstSequence<f.startSequence||
     !Number.isInteger(m.count)||m.count<0||m.count>maxDeals||pe.length!==m.count||
@@ -68,7 +70,7 @@ export function validPeerFacts(f,log,final){
       !Number.isSafeInteger(a.term)||a.term<1||a.remaining!==a.end-f.season+1||a.remaining<1||a.remaining>a.term||
       (a.start!==null&&a.end-a.start+1!==a.term))return false;
    people.add(a.personId);const b=find(f.before,from,a.id),c=find(final,to,a.id);
-   return original(a,b)&&original(a,c)&&b.cn===a.cn&&c.cn===a.cn&&!find(final,from,a.id);
+   return original(a,b)&&original(a,c)&&(a.start!==null||a.term===b.term&&a.term===c.term)&&b.cn===a.cn&&c.cn===a.cn&&!find(final,from,a.id);
   });
  });
 }
@@ -78,7 +80,7 @@ export function settlePeerTrades(r){
  const y=r.seasonNo+1,l=r.league.contractLedger,f=r.league.officialSummers?.[y],logs=r.league.officialTransactions||{},log=logs[y]||[];
  if(!f||f.endSequence!==null||y>15||l?.year!==y||!Array.isArray(log)||openingRosterIssues(r,y).length)return false;
  if(f.peerTrades)return validPeerFacts(f,log,currentPeerRows(l));
- if(log.some(peers))return false;
+ if(!validPeerFacts(f,log,currentPeerRows(l)))return false;
  const teams={...l.teams},rights={...r.league.rookieRights},newLog=[...log],busy=new Set(),people=new Set();
  const stage={...r,league:{...r.league,contractLedger:{...l,teams},rookieRights:rights}};
  for(const {p,s,gains} of candidates(r,f,log,y)){
