@@ -24,7 +24,7 @@ export function mayMigrate(r){
  if(length===10)return true; // retain the original historical migration contract
  // Only a genuine ten-to-fifteen history can adopt a new ledger here; do not recreate old AI facts.
  if(r.seasonFormatHistory?.length!==2||r.seasonFormatHistory[0]?.fromSeason!==1||r.seasonFormatHistory[0]?.format!=='legacy10'||
-   r.seasonFormatHistory[1]?.format!=='unified15'||!Number.isInteger(r.seasonFormatHistory[1]?.fromSeason)||r.seasonFormatHistory[1].fromSeason>r.seasonNo)return false;
+   r.seasonFormatHistory[1]?.format!=='unified15'||!Number.isInteger(r.seasonFormatHistory[1]?.fromSeason)||r.seasonFormatHistory[1].fromSeason<2||r.seasonFormatHistory[1].fromSeason>r.seasonNo)return false;
  try{
    const w=games.filter(g=>g.result.us>g.result.them).length,l=games.filter(g=>g.result.us<g.result.them).length;
    return w+l===15&&season.record?.w===w&&season.record?.l===l&&!expandedSettlementBlocked(r)&&season.standings?.length===16&&

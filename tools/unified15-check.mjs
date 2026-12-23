@@ -96,6 +96,7 @@ finalize(l);assert.equal(l.season.idx,15);assert.ok(mayMigrate(l));
 const raw=JSON.stringify(l);let n=0;
 assert.equal(enterOfficialSummer(l,{migrate:true,backup:()=>false}).ok,false);assert.equal(JSON.stringify(l),raw);
 const bad=structuredClone(l);bad.season.games[14].result=null;assert.equal(mayMigrate(bad),false);assert.equal(enterOfficialSummer(bad,{migrate:true,backup:()=>++n}).ok,false);assert.equal(n,0);
+const impossible=structuredClone(l);impossible.seasonFormatHistory[1].fromSeason=1;assert.equal(mayMigrate(impossible),false);
 const adopted=enterOfficialSummer(l,{migrate:true,backup:t=>{assert.equal(t,raw);return true;}});
 assert.ok(adopted.ok,adopted.reason);assert.equal(JSON.stringify(l),raw);assert.equal(adopted.run.league.officialSummers[3].before,null);
 assert.equal(adopted.run.officialDynasty.competitionFormat,undefined);
