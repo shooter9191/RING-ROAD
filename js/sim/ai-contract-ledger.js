@@ -1,6 +1,6 @@
 // 阶段一：尚未接到比赛或交易入口。开启前须让全部产权写口与比赛装配一起切换。
 // 用户已有名单不在 AI 账本复制；已成交合同不根据历史库存顺序或模拟轮换倒推。
-import { ALL_PLAYERS, personIdOf } from '../data/player-editions.js';
+import { ALL_BY_ID, ALL_PLAYERS, personIdOf } from '../data/player-editions.js';
 import { seasonTeams } from '../data/teams.js';
 import { isRankedRun, DYNASTY_MAX_SEASONS } from '../data/challenges.js';
 import { isExpandedSeason } from './season-format.js';
@@ -26,24 +26,62 @@ export function enrollNewRosterSave(run){
     run.league||run.offseason||run.season?.games?.length)return false;
   run.rosterLedgerEnrollment=1;return true;
 }
+// 旧真人权属是合同/落选/退役事实的镜像，不把这份镜像再算一个人。
+function exclusiveOwnership(run,l){
+  const people=new Map(),rights=run.league.rookieRights||{};
+  const see=(player,owner)=>{
+    const id=personIdOf(player),a=people.get(id)||[];
+    a.push({card:player.id,owner,real:!!player.realRookie});people.set(id,a);
+  };
+  for(const p of run.roster)see(p,'me');
+  for(const t of Object.values(l.teams))for(const c of t.rows)see(c.player,c.teamId);
+  for(const c of l.ending)see(c.player,c.teamId);
+  for(const c of Object.values(l.pending))see(c.player,c.teamId);
+  for(const p of Object.values(l.released))see(p,'fa');
+  for(const [id,claims] of people)if((rights[id]||claims.some(c=>c.real))&&claims.length!==1)return false;
+  for(const [id,right] of Object.entries(rights)){
+    if(!right?.player?.id||personIdOf(right.player)!==id)return false;
+    const claim=people.get(id)?.[0];
+    if(claim&&(claim.card!==right.player.id||claim.owner!==right.owner))return false;
+    if(!claim&&!['retired','draft','fa'].includes(right.owner))return false;
+  }
+  return true;
+}
 function recognized(run,l){
-  if(l.schema!==1||!validYear(l.year)||!Array.isArray(l.ending)||!Array.isArray(l.needsResolution))return false;
+  if(!l||l.schema!==1||!validYear(l.year)||!Array.isArray(l.ending)||!Array.isArray(l.needsResolution))return false;
   const record=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
   if(!record(l.teams)||!record(l.pending)||!record(l.released))return false;
   const teams=seasonTeams(run);
-  if(Object.keys(l.teams).length!==teams.length)return false;
-  const ids=new Set((run.roster||[]).map(p=>p.id));
+  if(Object.keys(l.teams).length!==teams.length||!Array.isArray(run.roster)||run.roster.some(p=>!p?.id)||!run.league?.debut)return false;
+  const ids=new Set(run.roster.map(p=>p.id));
+  if(ids.size!==run.roster.length||new Set(run.roster.map(personIdOf)).size!==run.roster.length)return false;
+  const playerOK=p=>record(p)&&typeof p.id==='string'&&p.id.length>0&&record(p.r);
+  const rowOK=c=>record(c)&&playerOK(c.player)&&c.cardId===c.player.id&&c.personId===personIdOf(c.player)&&
+    Number.isInteger(c.salary10)&&c.salary10>=0&&Number.isInteger(c.term)&&c.term>0&&Number.isInteger(c.end)&&
+    (c.start==null||Number.isInteger(c.start)&&c.start<=c.end)&&!ids.has(c.cardId);
   for(const {id} of teams){
-    const t=l.teams[id],persons=new Set();
+    const t=l.teams[id],persons=new Set(),seats=new Set();
     if(!t||t.id!==id||!Number.isInteger(t.limit10)||t.limit10<0||!Array.isArray(t.rows))return false;
     for(const c of t.rows){
-      if(!c||c.teamId!==id||!c.cardId||c.cardId!==c.player?.id||c.personId!==personIdOf(c.player)||
-        !Number.isInteger(c.salary10)||c.salary10<0||!Number.isInteger(c.end)||ids.has(c.cardId)||persons.has(c.personId))return false;
-      ids.add(c.cardId);persons.add(c.personId);
+      if(!rowOK(c)||c.teamId!==id||persons.has(c.personId)||!Number.isInteger(c.seat)||c.seat<0||seats.has(c.seat))return false;
+      ids.add(c.cardId);persons.add(c.personId);seats.add(c.seat);
     }
   }
-  return Object.entries(l.pending).every(([id,q])=>q?.cardId===id&&q.player?.id===id&&has(l.teams,q.teamId)&&
-    validYear(q.draftYear)&&q.expiresBeforeSeason===q.draftYear&&!ids.has(id));
+  for(const row of l.ending){
+    if(!rowOK(row)||!has(l.teams,row.teamId))return false;
+    ids.add(row.cardId);
+  }
+  for(const [id,q] of Object.entries(l.pending)){
+    if(!q||!playerOK(q.player)||q.cardId!==id||q.player.id!==id||q.personId!==personIdOf(q.player)||!has(l.teams,q.teamId)||
+      !validYear(q.draftYear)||q.expiresBeforeSeason!==q.draftYear||ids.has(id))return false;
+    ids.add(id);
+  }
+  return Object.entries(l.released).every(([id,p])=>playerOK(p)&&p.id===id&&!ids.has(id))&&
+    l.needsResolution.every(id=>has(l.teams,id))&&exclusiveOwnership(run,l);
+}
+function readableLedger(run){
+  const l=run?.league?.contractLedger;
+  return eligible(run)&&recognized(run,l)?l:null;
 }
 const guarded=(r,b)=>{
   if (!eligible(r)||!r.league?.debut||!validYear(r.seasonNo))return false;
@@ -76,15 +114,15 @@ function historicalPool(run,ledger,year) {
   return out;
 }
 export function publicHistoricalMarket(run){
-  const ledger=run.league?.contractLedger;
-  if(!eligible(run)||ledger?.schema!==1)return [];
+  const ledger=readableLedger(run);
+  if(!ledger)return [];
   return historicalPool(run,ledger,ledger.year).map(clone);
 }
 export function officialRoster(run,teamId){
-  return eligible(run)?clone(run.league?.contractLedger?.teams?.[teamId]?.rows||[]):[];
+  return clone(readableLedger(run)?.teams[teamId]?.rows||[]);
 }
 export function officialPayroll(run,teamId){
-  const t=run.league?.contractLedger?.teams?.[teamId];if(!eligible(run)||!t)return null;
+  const t=readableLedger(run)?.teams[teamId];if(!t)return null;
   const salary10=t.rows.reduce((n,e)=>n+e.salary10,0);
   return {salary10,limit10:t.limit10,room10:t.limit10-salary10,count:t.rows.length};
 }
@@ -153,6 +191,41 @@ function anchorContracts(run,ledger,clubs){
     if(!p) return fail('成交记录缺少当前合同实例',{teamId,cardId:id});
     const err=put(teamId,p,'trade',null,run.seasonNo+p.contract-1);if(err)return err;
   }
+  // 旧制换季会清 trades.history。生成球员从未由历史库存分配；
+  // 只要他仍在 AI 资产库就不能忽略。先用实际成交小票，缺时间证据宁可拒绝迁移。
+  const receipts=new Map();
+  for(const tx of Array.isArray(run.tradeJournal)?run.tradeJournal:[]){
+    if(tx.schema!==1||!ledger.teams[tx.teamId]||!validYear(tx.seasonNo)||!['season','offseason'].includes(tx.phase))continue;
+    for(const a of tx.out||[])if(a.kind==='player')receipts.set(a.id,{teamId:tx.teamId,asOf:tx.seasonNo+(tx.phase==='offseason'?1:0)});
+    for(const a of tx.in||[])if(a.kind==='player')receipts.delete(a.id);
+  }
+  for(const [teamId,rows] of Object.entries(stored)){
+    if(!Array.isArray(rows))return fail('旧队伍持有记录损坏',{teamId});
+    for(const p of rows){
+      if(!p?.id)return fail('旧阵容有无法辨认的实例',{teamId});
+      // 旧 AI 资产库也缓存官方真人权益的副本；镜像本身不是又一份合同。
+      if(owners.get(p.id)===teamId)continue;
+      const receipt=receipts.get(p.id);
+      // 唯有普通目录卡且不带真实签约痕迹，才可视作纯库存。
+      const paid=!ALL_BY_ID[p.id]||receipt||p.traded||p.summerTeam||p.pickRound||p.ownDraftSeason||p.discount!=null||
+        p.realRookie||p.teamSeasons>0;
+      if(!paid)continue;
+      if(!ledger.teams[teamId]||owners.has(p.id))return fail('旧签约实例有冲突归属',{teamId,cardId:p.id});
+      let start=null,end=null;
+      if(receipt?.teamId===teamId&&receipt.asOf<=run.seasonNo){
+        end=receipt.asOf+p.contract-1;
+      }else if(!receipt&&run.teamCareerArchive?.[p.id]&&!p.traded&&p.teamSeasons===0){
+        // 仅在首个可出场赛季：该 FA 当届才第一次生成，旧档仍持两年初签；
+        // 自选虚拟新秀则有明确 ownDraftSeason。不能把更早届别的到期/续约按编号猜出来。
+        const birth=/^fa([1-9][0-9]*)-[0-9]+$/.exec(p.id);
+        if(p.fa&&birth&&Number(birth[1])+1===run.seasonNo&&p.contract===2)start=run.seasonNo;
+        else if(p.rookie&&p.ownDraftSeason===run.seasonNo&&p.contract===3)start=run.seasonNo;
+        if(start!=null)end=start+p.contract-1;
+      }
+      if(end==null)return fail('旧签约实例缺少可核实期限，暂沿用原存档',{teamId,cardId:p.id});
+      const err=put(teamId,p,'trade',start,end);if(err)return err;
+    }
+  }
   return null;
 }
 function allocate(run,ledger,clubs,cheap){
@@ -208,6 +281,7 @@ export function installRosterLedger(run,{boundary,backup}={}){
   let result=allocate(run,clone(seed),clubs,false);
   if(!result.ok)result=allocate(run,clone(seed),clubs,true);
   if(!result.ok)return result;
+  if(!recognized(run,result.ledger))return fail('合同或真人独占权冲突，保留原档');
   if(boundary==='offseason'){
     try{if(typeof backup!=='function'||backup(JSON.stringify(run))!==true)return fail('旧档备份未成功');}
     catch{return fail('旧档备份未成功');}
@@ -217,20 +291,25 @@ export function installRosterLedger(run,{boundary,backup}={}){
 }
 /** 单独保存当届完整实例，不占出场位或工资；不从旧日志造虚拟新秀。调用方须与扣签及正式选秀同事务。 */
 export function reserveUnsignedRookie(run,teamId,player,draftYear){
-  const l=run.league?.contractLedger;
-  if(!eligible(run)||l?.schema!==1||!l.teams[teamId]||run.phase!=='offseason'||!run.offseason||draftYear!==run.seasonNo+1||
+  const l=readableLedger(run);
+  if(!l||!l.teams[teamId]||run.phase!=='offseason'||!run.offseason||draftYear!==run.seasonNo+1||
     !player?.id||!player.r||!player.rookie||!validYear(draftYear))return fail('无效待签权利');
   if(has(l.pending,player.id)||has(l.released,player.id)||listed(l,player.id)||run.roster.some(p=>p.id===player.id)||
      l.ending.some(p=>p.cardId===player.id)||(run.retiredIds||[]).includes(player.id))return fail('已有合同或权利');
   const who=personIdOf(player);
+  if(run.league.rookieRights?.[who]||Object.values(l.pending).some(p=>p.personId===who&&p.player.realRookie)||
+    Object.values(l.released).some(p=>personIdOf(p)===who&&p.realRookie)||l.ending.some(p=>p.personId===who&&p.player.realRookie)||
+    Object.values(l.teams).some(t=>t.rows.some(p=>p.personId===who&&p.player.realRookie))||
+    run.roster.some(p=>personIdOf(p)===who&&p.realRookie))return fail('真人身份已有权属');
   if(player.realRookie&&(run.league.rookieRights?.[who]||Object.values(l.pending).some(p=>p.personId===who)||
+    Object.values(l.released).some(p=>personIdOf(p)===who)||l.ending.some(p=>p.personId===who)||
     Object.values(l.teams).some(t=>t.rows.some(p=>p.personId===who))||run.roster.some(p=>personIdOf(p)===who)))return fail('真人身份已有权属');
   l.pending[player.id]={teamId,cardId:player.id,personId:who,player:clone(player),draftYear,expiresBeforeSeason:draftYear};
   return {ok:true};
 }
 // 公共自由人清单在正式接入时供所有人读取；进行中的竞价报价不是产权。
 export function publicFreeAgents(run){
-  const l=run.league?.contractLedger;if(!eligible(run)||l?.schema!==1)return [];
+  const l=readableLedger(run);if(!l)return [];
   const historical=historicalPool(run,l,l.year);
   const catalog=new Set(ALL_PLAYERS.map(p=>p.id));
   const extras=new Map();
@@ -242,13 +321,14 @@ export function publicFreeAgents(run){
   return [...historical,...extras.values()].map(clone);
 }
 export function openingRosterIssues(run,year){
-  const l=run.league?.contractLedger;
-  if(!eligible(run)||l?.schema!==1||!validYear(year))return [{code:'no-ledger'}];
+  const l=readableLedger(run);
+  if(!l)return [{code:run?.league?.contractLedger?'invalid-ledger':'no-ledger'}];
+  if(!validYear(year))return [{code:'invalid-year'}];
   const issues=[];
   for(const [id,t] of Object.entries(l.teams)){
     if(t.rows.length!==8)issues.push({code:'count',teamId:id,count:t.rows.length});
     if(t.rows.some(q=>q.start!=null&&q.start>year||q.end<year))issues.push({code:'term',teamId:id});
-    if(officialPayroll(run,id).room10<0)issues.push({code:'cap',teamId:id});
+    if(t.rows.reduce((sum,row)=>sum+row.salary10,0)>t.limit10)issues.push({code:'cap',teamId:id});
     if(SLOTS.some((pos,i)=>!t.rows.some(q=>q.seat===i&&positionsOf(q.player).includes(pos))))issues.push({code:'positions',teamId:id});
   }
   for(const q of Object.values(l.pending))if(q.expiresBeforeSeason<=year)issues.push({code:'pending',teamId:q.teamId,cardId:q.cardId});
@@ -256,8 +336,8 @@ export function openingRosterIssues(run,year){
 }
 /** 不自动腾位置/腾薪资，不从旧名单扣人。有合法余量才签，一次移动产权。 */
 export function decideUnsignedRookie(run,teamId,cardId,action){
-  const l=run.league?.contractLedger, q=l?.pending?.[cardId], t=l?.teams?.[teamId];
-  if(!eligible(run)||l?.schema!==1||!t||!q||q.teamId!==teamId||run.phase!=='offseason'||!run.offseason)return fail('无本队待签权利');
+  const l=readableLedger(run), q=l?.pending[cardId], t=l?.teams[teamId];
+  if(!l||!t||!q||q.teamId!==teamId||run.phase!=='offseason'||!run.offseason)return fail('无本队待签权利');
   if(action==='release'){
     l.released[cardId]={...clone(q.player),fa:true,contract:0};delete l.pending[cardId];return {ok:true};
   }

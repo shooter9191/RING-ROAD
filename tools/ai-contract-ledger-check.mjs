@@ -1,19 +1,22 @@
 import assert from 'node:assert/strict';
 import { newRun, simulateStandings } from '../js/state.js';
 import { initLeague, seedContracts, release, signPlayer, startNextSeason, canStartSeason } from '../js/dynasty.js';
+import { POOL } from '../js/data/players.js';
 import { ALL_PLAYERS, personIdOf } from '../js/data/player-editions.js';
 import { seasonTeams } from '../js/data/teams.js';
 import { positionsOf } from '../js/sim/ratings.js';
+import { wishlistFixture } from './draft-wishlist-check.mjs';
+import { evaluateTrade, executeTrade, ownedPicks } from '../js/sim/trade-market.js';
 import { summerFixture } from './summer-bids-check.mjs';
 import { startBids, settleBids } from '../js/sim/summer-bids.js';
-import { advanceDraft } from '../js/sim/draft-assets.js';
+import { advanceDraft, advanceLotteryNight, continueLotteryNight } from '../js/sim/draft-assets.js';
 import { runOffseason } from '../js/dynasty.js';
 import { makeWalkOn } from '../js/data/rookies.js';
 import { enrollNewRosterSave, installRosterLedger, officialRoster, officialPayroll, publicHistoricalMarket, reserveUnsignedRookie } from '../js/sim/ai-contract-ledger.js';
 
 const fresh = seed => {
   const r = newRun({seed}); assert.ok(enrollNewRosterSave(r)); r.phase='lineup';
-  r.roster=structuredClone(ALL_PLAYERS.filter(p=>!p.edition?.kind).slice(-8)).map(p=>({...p,price:p.salary}));
+  r.roster=structuredClone(POOL.slice(-8)).map(p=>({...p,price:p.salary}));
   initLeague(r); seedContracts(r); return r;
 };
 const backup=()=>true, install=r=>installRosterLedger(r,{boundary:'new'});
@@ -84,8 +87,9 @@ broken.league.aiRosters={[clubs[0].id]:[{...sample,summerTeam:clubs[0].id,summer
 let raw=JSON.stringify(broken);assert.ok(!install(broken).ok);assert.equal(JSON.stringify(broken),raw);
 const empty=fresh(7);for(const p of ALL_PLAYERS)empty.league.debut[p.id]=12;
 raw=JSON.stringify(empty);assert.ok(!install(empty).ok);assert.equal(JSON.stringify(empty),raw);
-const ordinary=fresh(7);ordinary.league.aiRosters={[clubs[0].id]:[{id:'fake-inventory',price:30,contract:2,r:{}}]};
-assert.ok(install(ordinary).ok);assert.ok(!officialRoster(ordinary,clubs[0].id).some(q=>q.cardId==='fake-inventory'));
+const ordinary=fresh(7),stock=structuredClone(ALL_PLAYERS[30]);ordinary.retiredIds=[stock.id];
+ordinary.league.aiRosters={[clubs[0].id]:[{...stock,price:30,contract:2,market:true}]};
+assert.ok(install(ordinary).ok);assert.ok(!officialRoster(ordinary,clubs[0].id).some(q=>q.cardId===stock.id));
 console.log('✓ Actual AI draft-right price and term; one person all league; contradictory proofs or impossible roster do not mutate save.');
 // 权利只有当期休赛期有效；检查本身不自动裁人/吞掉候选。拒绝一次无空间的签约必须零改动。
 const {openingRosterIssues,decideUnsignedRookie,publicFreeAgents}=await import('../js/sim/ai-contract-ledger.js');
@@ -112,3 +116,49 @@ const x=install(overflow);assert.ok(x.ok);assert.ok(x.needsResolution.includes(c
 assert.equal(officialPayroll(overflow,club).room10,-400);
 const migratedCopy=JSON.parse(JSON.stringify(r));assert.deepEqual(officialRoster(migratedCopy,t),JSON.parse(JSON.stringify(officialRoster(r,t))));
 console.log('✓ Creation enrollment prevents legacy-lineup takeover; partial schema refused; nine actual contracts and over-cap balance preserved.');
+// 读取、签约或释放遇到损坏账本都原地拒绝，不能让页面崩溃，也不把缺账当成可开赛。
+for(const damage of [l=>({schema:1}),l=>({...l,ending:[null]}),l=>({...l,pending:{bad:{cardId:'bad'}}}),l=>({...l,released:{bad:null}}),l=>({...l,teams:{...l.teams,[t]:null}})]){
+  const bad=JSON.parse(JSON.stringify(r));bad.league.contractLedger=damage(bad.league.contractLedger);
+  const frozen=JSON.stringify(bad);
+  assert.deepEqual(officialRoster(bad,t),[]);assert.equal(officialPayroll(bad,t),null);
+  assert.deepEqual(publicHistoricalMarket(bad),[]);assert.deepEqual(publicFreeAgents(bad),[]);
+  assert.deepEqual(openingRosterIssues(bad,bad.seasonNo+1),[{code:'invalid-ledger'}]);
+  assert.ok(!reserveUnsignedRookie(bad,t,pending,bad.seasonNo+1).ok);assert.ok(!decideUnsignedRookie(bad,t,pending.id,'release').ok);
+  assert.ok(!installRosterLedger(bad,{boundary:'offseason',backup}).ok);assert.equal(JSON.stringify(bad),frozen);
+}
+
+// 真实旧制：签约/选秀→换走→换季清本季交易记录→迁移。工资与合同不得消失或重签。
+for(const kind of ['fa','rookie']){
+  const g=kind==='fa'?summerFixture(10,true):wishlistFixture(10);
+  if(kind==='rookie'){advanceLotteryNight(g.offseason,{skip:true});continueLotteryNight(g.offseason);}
+  const card=kind==='fa'?g.offseason.fa.find(p=>p.id==='fa1-0'):g.offseason.rookies.find(p=>!p.realRookie);
+  const s=signPlayer(g,card,kind==='fa'?{market:true}:{rookie:true,cutId:g.roster.find(p=>!p.locked).id,overCap:true});assert.ok(s.ok,JSON.stringify(s));
+  const signed=g.roster.find(p=>p.id===card.id),salary10=signed.price*10,term=signed.contract;
+  let executed=null;
+  for(const club of seasonTeams(g)){
+    const pick=ownedPicks(g,club.id).find(p=>p.year===3&&p.round===2);if(!pick)continue;
+    const tx={teamId:club.id,outIds:[card.id],inPickIds:[pick.id]};
+    if(evaluateTrade(g,tx).ok){assert.ok(executeTrade(g,tx).done);executed=club.id;break;}
+  }
+  assert.ok(executed);
+  for(const p of [...g.roster])if(g.offseason.expiring.includes(p.id))release(g,p.id);
+  while(g.roster.length<8)assert.ok(signPlayer(g,makeWalkOn(g,'SF')).ok);
+  startNextSeason(g);assert.equal(g.seasonNo,2);assert.deepEqual(g.trades.history,[]);
+  assert.ok(g.league.aiRosters[executed].some(p=>p.id===card.id));
+  g.phase='result';const ambiguous=structuredClone(g);ambiguous.seasonNo=7;
+  let text=JSON.stringify(ambiguous),denied=installRosterLedger(ambiguous,{boundary:'offseason',backup});
+  assert.ok(!denied.ok);assert.equal(denied.cardId,card.id);assert.equal(JSON.stringify(ambiguous),text);
+  const migrated=installRosterLedger(g,{boundary:'offseason',backup});assert.ok(migrated.ok,JSON.stringify(migrated));
+  const kept=officialRoster(g,executed).find(q=>q.cardId===card.id);
+  assert.ok(kept,kind+' signed instance lost');assert.equal(kept.salary10,salary10);assert.equal(kept.term,term);
+  assert.equal(kept.start,2);assert.equal(kept.end,2+term-1);
+  assert.ok(!publicFreeAgents(g).some(p=>p.id===card.id));
+}
+const repeated=fresh(42);assert.ok(install(repeated).ok);
+const groups=new Map();
+for(const team of Object.values(repeated.league.contractLedger.teams))for(const row of team.rows){const list=groups.get(row.personId)||[];list.push(row);groups.set(row.personId,list);}
+const pair=[...groups.values()].find(a=>a.length>1);assert.ok(pair);assert.equal(install(repeated).status,'existing');
+pair[0].player.realRookie=true;
+(repeated.league.rookieRights||={})[pair[0].personId]={owner:pair[0].teamId,player:structuredClone(pair[0].player)};
+const snap=JSON.stringify(repeated);assert.ok(!install(repeated).ok);assert.equal(JSON.stringify(repeated),snap);
+console.log('✓ Generated FA + player-drafted virtual rookie survive actual traded cross-season loss of tx log; unknown dates fail atomically; drafted person never coexists with historical edition.');

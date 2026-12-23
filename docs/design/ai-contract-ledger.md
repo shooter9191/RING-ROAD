@@ -14,3 +14,5 @@
 - `draft-assets.advanceDraft` 须在**同一份草稿**里原子化扣签/新秀权属/选秀日志，成功才替换：满员或帽满用 `reserveUnsignedRookie` 保留完整实例，休赛期只凭该实例签/放弃，开赛先看 `openingRosterIssues`；AI 写入与真实人排他权同步。当前阶段不接管任何一笔正式选秀。
 - `trade-market.executeTrade` 双边账、`summer-bids.settleBids`、`regular-free-agency`、`dynasty.signPlayer/release/runOffseason/startNextSeason` 都须切到同一写口；伤停/发展/年龄不重复扣算。不以旧行的 salary 给已实际降薪成交者重新计价。阶段一不自动签约/裁员、不开三四方交易。
 - `screens/game,season,bracket` 走共用八人装配，`state.simulateStandings` 先锁已完成轮次；不允许当前实力重写已赛胜负、签序或战报。若缺人超帽/位置不齐，明确提示，不从自由市场临时补人打比赛。
+
+旧档证据复核：本季成交历史在开下一季会清空。已有真实成交小票时可按成交赛季/阶段和仍持有的实例核对剩余期限；无小票时，仅在符合首次实际可出战赛季、仍持原签期限且有队史转出证据时迁入生成新秀/夏季自由人。若留下了签约痕迹但期限无法证明，报明球队和卡号，旧档零写入继续原制；不能把这个人降为无主库存或凭空续两年。所有账本读/待签写入口共享完整性检查；真人合同、旧独占权、玩家/AI 正式名册、待签和已释放的同一身份不得冲突。
