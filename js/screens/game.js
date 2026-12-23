@@ -1,3 +1,4 @@
+import {usesOfficialCourt,lockOfficialOpponent} from '../sim/official-court.js';
 // 比赛界面：分节推进 + 节间决策 + 最后三分钟的临场选择。
 import { pastSeasonEntry, separateOpponentIds } from '../sim/dynasty-duel.js';
 import { hashStr } from '../ui/hash.js';
@@ -111,6 +112,11 @@ function startAmbience() {
   Sfx.setAmbience(0.3);
 }
 
+export function opponentAtLiveTipoff(run,team,payload,gIdx,poInfo){
+  return usesOfficialCourt(run) ? lockOfficialOpponent(run,team,payload.playoff?poInfo:{regularIndex:gIdx}) : payload.playoff
+    ? playoffOpponent(run, team)
+    : makeOpponent(team, activePool(run, team.id), oppSeed(run, gIdx));
+}
 export function render(host, app, payload = {}) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
@@ -145,9 +151,7 @@ export function render(host, app, payload = {}) {
   if (!payload.playoff && run.regularBreak && !restored) { app.go('season'); return; }
   const injuryInfo = payload.playoff || restored ? null : prepareGameLineup(run);
   const profile = teamProfile(run);
-  const opp = restored ? null : payload.playoff
-    ? playoffOpponent(run, team)
-    : makeOpponent(team, activePool(run, team.id), oppSeed(run, gIdx));
+  const opp = restored ? null : opponentAtLiveTipoff(run,team,payload,gIdx,poInfo);
   const plan = payload.playoff
     ? (Object.hasOwn(PLAN_BY_ID, payload.seriesPlanId) ? PLAN_BY_ID[payload.seriesPlanId] : null)
     : (PLAN_BY_ID[run.season.games[gIdx]?.plan] || null);

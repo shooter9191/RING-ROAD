@@ -1,0 +1,101 @@
+// Isolated court bridge: no production entry point enrolls a save while financial writers are legacy.
+import { seasonTeams } from '../data/teams.js';
+import { playerName } from '../data/player-editions.js';
+import { isRankedRun } from '../data/challenges.js';
+import { officialRoster, openingRosterIssues } from './ai-contract-ledger.js';
+import { isExpandedSeason } from './season-format.js';
+import { teamProfile } from './ratings.js';
+import { simulateLeague } from './league-life.js';
+
+const lab = new WeakSet();
+const check=(yes,msg)=>{if(!yes)throw Error('正式阵容：'+msg);};
+const year=r=>r.seasonNo||1;
+const copy=v=>structuredClone(v);
+const eligible=r=>r?.mode==='blind' && isRankedRun(r) && !isExpandedSeason(r) && !r.dynastyEnded;
+export function usesOfficialCourt(r){return lab.has(r)&&eligible(r);}
+export function enableOfficialCourtLab(r){
+  if(!eligible(r)||openingRosterIssues(r,year(r)).length) return false;
+  lab.add(r);return true;
+}
+function playerRows(r,id){
+  check(usesOfficialCourt(r),'未启用');const rows=officialRoster(r,id).sort((a,b)=>a.seat-b.seat);
+  check(rows.length===8&&rows.every((q,i)=>q.seat===i&&q.end>=year(r)&&(q.start==null||q.start<=year(r))),'名单或合同无效 '+id);
+  return rows;
+}
+function assemble(team,rows){
+  const mapped=rows.map(({seat,cardId,personId,player:p})=>({id:'o'+seat,sourceId:cardId,personId,
+    en:p.en,era:p.era,faceId:p.faceId,num:p.num,pos:p.pos,altPos:p.altPos,stats:p.stats,traits:p.traits,overall:p.overall,
+    ...(p.realRookie&&{realRookie:true}),
+    cn:playerName(p),rosterOrigin:'official',usage:seat===0?1.55:seat<5?1:0.7,
+    injured:!!p.injury,resting:!!p.injury,r:{...p.r}}));
+  // First preserve intact starters, then replace a medically unavailable starter with an actual healthy bench player.
+  const players=mapped.slice(),healthy=p=>!p.resting;
+  for(let i=0;i<5;i++) if(!healthy(players[i])){
+    const bench=players.slice(5).filter(healthy);const replacement=bench.find(p=>p.pos===players[i].pos||p.altPos===players[i].pos)||bench[0];
+    check(replacement,'可出场球员不足五人 '+team.id);
+    const j=players.indexOf(replacement);[players[i],players[j]]=[players[j],players[i]];
+  }
+  const starters=players.slice(0,5),bench=players.slice(5).filter(healthy);
+  const avg=k=>Math.round((starters.reduce((v,p)=>v+p.r[k],0)+bench.reduce((v,p)=>v+p.r[k]*0.4,0))/(5+0.4*bench.length)*10)/10;
+  const star=starters.reduce((x,y)=>x.overall>=y.overall?x:y);
+  return {name:team.name,abbr:team.abbr,color:team.color,style:team.style,pace:team.pace,off:avg('off'),def:avg('def'),
+    players,star:star.cn,tactics:{off:({快:'fast',投:'three',单:'iso'})[team.style]||'balanced',def:'man'}};
+}
+function seasonBook(r){
+  const b=r.league?.officialCourtSeasons?.[year(r)];
+  if(!b) {check(r.season?.idx===0,'已结算的轮次没有凭据，不追造');return null;}
+  check(b.schema===1&&b.season===year(r)&&Array.isArray(b.rounds)&&b.rounds.length===r.season.idx&&b.fixtures&&b.opening?.teams?.length===15,'赛季凭据不完整');
+  check(b.rounds.every((v,i)=>v?.season===year(r)&&v.round===i&&Array.isArray(v.matches)&&v.strength&&Number.isFinite(v.playerRating)&&r.season.games[i]?.result),'历史轮次不完整');
+  return b;
+}
+export function previewOfficialOpponent(r,t){ return assemble(t,playerRows(r,t.id)); }
+const strengthOf=o=>(o.off+o.def)/2;
+const levels=r=>Object.fromEntries(seasonTeams(r).map(t=>[t.id,strengthOf(previewOfficialOpponent(r,t))]));
+function freshBook(r){
+  const teams=seasonTeams(r).map(t=>{const rows=playerRows(r,t.id),opp=assemble(t,rows);return {id:t.id,name:t.name,strength:strengthOf(opp),
+    players:rows.map(q=>({cardId:q.cardId,personId:q.personId,cn:q.player.cn,overall:q.player.overall,seat:q.seat,salary10:q.salary10,start:q.start,end:q.end}))};});
+  return {schema:1,season:year(r),opening:{season:year(r),teams},fixtures:{},rounds:[]};
+}
+export function openingRosterSnapshot(r,season=year(r)){
+  const b=r.league?.officialCourtSeasons?.[season];return b?.season===season&&b.schema===1?copy(b.opening):null;
+}
+// Foundation migration may start later than S1: never backfill another season's opening.
+export function openOfficialSeason(r){
+  check(usesOfficialCourt(r),'未启用');const existing=seasonBook(r);
+  if(existing)return copy(existing.opening);
+  check(r.season?.idx===0&&!r.season.games.some(g=>g.result),'无法补造开季名单');
+  const b=freshBook(r); (r.league.officialCourtSeasons||={})[year(r)]=b;return copy(b.opening);
+}
+function fixtureKey(r,t,where){
+  if(Number.isInteger(where?.regularIndex)){
+    const i=where.regularIndex;check(i>=0&&i<10&&r.season.games[i]?.oppId===t.id,'比赛与赛程不符');return 'r'+i;
+  }
+  check(where?.oppId===t.id&&Number.isInteger(where.roundIndex)&&where.roundIndex>=0&&where.roundIndex<=2&&
+    Number.isInteger(where.gameNo)&&where.gameNo>=1&&where.gameNo<=(where.roundIndex===2?7:5),'系列赛场次无效');
+  return 'p'+where.roundIndex+'g'+where.gameNo;
+}
+export function lockOfficialOpponent(r,t,where){
+  check(usesOfficialCourt(r),'未启用');const key=fixtureKey(r,t,where),book=seasonBook(r),old=book?.fixtures[key];
+  if(old){check(old.teamId===t.id&&old.opponent?.players?.length===8,'开球名单不完整');return copy(old.opponent);}
+  if(Number.isInteger(where.regularIndex))check(where.regularIndex===r.season.idx&&!r.season.games[where.regularIndex].result,'不能补造赛前名单');
+  const opponent=previewOfficialOpponent(r,t), b=book||freshBook(r);
+  const strength=Number.isInteger(where.regularIndex)?levels(r):null;
+  b.fixtures[key]={teamId:t.id,opponent:copy(opponent),...(strength&&{strength,playerRating:teamProfile(r).overall})};
+  if(!book)(r.league.officialCourtSeasons||={})[year(r)]=b;
+  return opponent;
+}
+export function officialStandingsInputs(r){
+  const b=seasonBook(r),teams=seasonTeams(r),count=b?.rounds.length||0;
+  const strength=count?copy(b.rounds[count-1].strength):b?Object.fromEntries(b.opening.teams.map(t=>[t.id,t.strength])):levels(r);
+  const sim=simulateLeague(teams,strength,r.seed,count,year(r),null,b?.rounds||[]);
+  return {strength,playerRating:count?b.rounds[count-1].playerRating:null,...sim};
+}
+// Prepare before any player stats or settlement writes. Existing receipts only replay recorded win/loss, never today's roster.
+export function prepareOfficialRound(r,fixture,game){
+  const b=seasonBook(r),i=r.season.idx, snap=b?.fixtures['r'+i];
+  check(snap&&snap.teamId===fixture.oppId,'缺少开球凭据');
+  check(game?.stage==='final'&&Number.isSafeInteger(game.score.us)&&Number.isSafeInteger(game.score.them)&&game.score.us!==game.score.them,'缺少有效终场');
+  check(game.rosters.them.every((p,j)=>p.sourceId===snap.opponent.players[j]?.sourceId)&&game.rosters.them.length===8,'出场身份与开球名单不符');
+  const inputs=[...b.rounds,{strength:snap.strength}],computed=simulateLeague(seasonTeams(r),snap.strength,r.seed,i+1,year(r),null,inputs);
+  return {season:year(r),round:i,playerRating:snap.playerRating,strength:copy(snap.strength),matches:computed.lastMatches};
+}

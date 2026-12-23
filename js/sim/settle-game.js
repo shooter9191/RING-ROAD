@@ -1,3 +1,4 @@
+import {usesOfficialCourt,prepareOfficialRound} from './official-court.js';
 import { captureMidpoint } from './season15-midpoint.js';
 import { accumulateBox, accumulateTeam, finalizeRegular, simulateStandings } from '../state.js';
 import { recordMatchup, rollInjury, tickInjuries, freezeRegularAwards } from '../dynasty.js';
@@ -75,6 +76,7 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   // 同一赛季同一轮同一场已入账，不能再次消耗增益、记分或掷伤病。
   const playoffId = playoff ? playoffRecapId(run, playoffInfo) : null;
   if (playoffId && gameRecapOf(run, playoffId)) return null;
+  const frozenRound=!playoff&&usesOfficialCourt(run)?prepareOfficialRound(run,fixture,game):null;
   // 老档已打完常规赛时也先尝试补齐奖项，防止战报被后续长系列赛淘汰。
   if (playoff) freezeRegularAwards(run);
   // 打完一场：消耗掉「下一场」类社媒效果（赛前喊话的进攻加成、力挺/批评的手感）
@@ -125,6 +127,7 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   const entry = recordAlmanacGame(run, game, fixture, { won, oppName: fixture.oppName });
   summary.recapId = recordGameRecap(run, `s${run.seasonNo || 1}-r${season.idx + 1}`, { ...entry, streak: run.almanac?.streak }, game, evidence)?.id || null;
   season.record[won ? 'w' : 'l']++;
+  if(frozenRound) run.league.officialCourtSeasons[frozenRound.season].rounds.push(frozenRound);
   season.idx++;
   captureMidpoint(run, simulateStandings);
   if (season.idx >= season.games.length) {
