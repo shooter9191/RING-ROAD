@@ -1,5 +1,6 @@
 // 用真实的头像渲染入口核对球员映射，不需要在 Node 里安装画布库。
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { POOL } from '../js/data/players.js';
 import { ALL_PLAYERS } from '../js/data/player-editions.js';
@@ -19,6 +20,7 @@ globalThis.Image = class {
   }
 };
 const { playerSprite } = await import('../js/ui/court-pixel.js');
+const { portraitSource } = await import('../js/ui/photo.js');
 globalThis.document = {createElement() {
   const draws = [], pixels = [], clears = [], stack = [], details = [];
   let sx = 1, sy = 1;
@@ -66,6 +68,8 @@ assert.equal(regionsOf('palm'),2,'护臂末端仍有手掌');
 assert.equal(regionsOf('forearm'),1,'护臂保留原色');
 assert.equal(regionsOf('thigh')+regionsOf('knee')+regionsOf('calf'),0,'紧身裤保留原色');
 const sprites = new Map();
+const paytonPhoto = 'assets/players/p079.webp?v=6196c21bfdf7';
+assert.equal(createHash('sha256').update(readFileSync(new URL('../assets/players/p079.webp',import.meta.url))).digest('hex').slice(0,12),paytonPhoto.split('?v=')[1]);
 const repaired = {p027:43, p086:40, p107:39};
 for (const p of POOL) {
   const calls = render(p);
@@ -102,7 +106,16 @@ for (const p of ALL_PLAYERS) {
   assert.deepEqual(render({...p,id:'o1',sourceId:p.id})[0].slice(0,5), expected, p.id);
 }
 assert.equal(Object.keys(FACE_ATLAS).length,198);
-assert.equal(images.filter(i=>i.url.endsWith('.png')).length,6);
+// 老佩顿的单人球场素材与照片共用同一身份；旧档时期编号、对手席位也走这一路。
+for (const p of [POOL.find(p=>p.id==='p079'), ...ALL_PLAYERS.filter(p=>p.personId==='p079')]) {
+  for (const ref of [p, {id:p.id}, {id:'o1',sourceId:p.id}]) {
+    assert.equal(portraitSource(ref),paytonPhoto);
+    const [[img,x,y,w,h]]=render(ref,'head');
+    assert.ok(img.url.endsWith('/payton-56.png'));
+    assert.deepEqual([x,y,w,h],[0,0,31,36]);
+  }
+}
+assert.equal(images.filter(i=>i.url.endsWith('.png')).length,7);
 for (let faceId = 0; faceId < 64; faceId++) {
   const p = { id:'rk2-' + faceId, cn:'新秀', pos:'PG', faceId };
   const calls = render(p);
