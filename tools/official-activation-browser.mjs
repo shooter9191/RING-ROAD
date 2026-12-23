@@ -33,7 +33,7 @@ async function scene(p,y,legacy){
 }
 try{
  for(const width of [390,1440]){const {p,ctx,errors,writes}=await start(width);
-  await p.locator('[data-act=mode-official]').click();await p.waitForFunction(()=>APP.state?.phase==='team'&&APP.state.rosterLedgerEnrollment===1);
+  await p.locator('[data-act=mode-standard]').click();await p.waitForFunction(()=>APP.state?.phase==='team'&&APP.state.rosterLedgerEnrollment===1);
   await p.evaluate(async()=>{
     const s=await import('/js/state.js'),{POOL}=await import('/js/data/players.js'),r=APP.state;
     r.system='twin-towers';r.roster=structuredClone(POOL.slice(-8)).map(p=>({...p,price:p.salary}));s.autoLineup(r);r.phase='lineup';r.revealDone=true;r.trainingPoints=6;r.training.off=6;

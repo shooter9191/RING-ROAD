@@ -90,7 +90,7 @@ export function simulateLeague(teams, strength, seed, rounds, seasonNo = 1, play
     for (const [a, b] of roundGames) {
       // 玩家不掷骰、不生成虚构比分；同轮另外 7 场才由原有实力/近况模型产生赢家。
       const receipt=locked?.matches?.[lastMatches?.length];
-      if(locked?.matches&&(!receipt||receipt.a!==a||receipt.b!==b||![a,b].includes(receipt.winner)))throw Error('正式阵容：联盟胜负凭据损坏');
+      if(locked?.matches&&(!receipt||receipt.a!==a||receipt.b!==b||![a,b].includes(receipt.winner) || (a==='me'||b==='me') && (receipt.winner==='me')!==playerWin))throw Error('正式阵容：联盟胜负凭据损坏');
       const aWin = receipt ? receipt.winner===a : a === 'me' ? playerWin : b === 'me' ? !playerWin
         : rr() < 1 / (1 + Math.exp(-(skill[a] - skill[b]) / 5.5));
       const win = aWin ? a : b;

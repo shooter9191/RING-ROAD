@@ -9,4 +9,4 @@ const adopting=new WeakSet();
 export function installingMigratedSummer(r,fn){adopting.add(r);try{return fn();}finally{adopting.delete(r);}}
 export const inVerifiedMigration=r=>adopting.has(r);
 export const durableOfficial=r=>eligibleOfficial(r)&&markedOfficial(r);
-export const durableCourt=r=>durableOfficial(r)&&!(r.officialDynasty?.fromSeason>r.seasonNo && r.phase==='offseason');
+export const durableCourt=r=>durableOfficial(r)&&!(r.officialDynasty?.fromSeason>r.seasonNo);

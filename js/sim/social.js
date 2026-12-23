@@ -7,7 +7,7 @@ import { hashStr } from '../ui/hash.js';
 import { overallOf, salaryOf } from './ratings.js';
 import { personalityOf } from '../data/personalities.js';
 import { tradeLimitReached, regularTradeWindow, entryAgeOf } from './market.js';
-import { isExpandedSeason } from './season-format.js';
+import { isLongSeason } from './season-format.js';
 
 export const SOCIAL_BASE_FOLLOWERS = 40000;
 export const SHORT_MODE_FOLLOWERS = 90000; // 单赛季 / 每日 / 每周：起步就接近地区劲旅，短局也吃得到球市效果
@@ -668,7 +668,7 @@ export function getRumors(run, offers = null) {
   const season = seasonOf(run);
   const regular = regularTradeWindow(run);
   const marketOpen = regular.open || (run.phase === 'offseason' && !tradeLimitReached(run));
-  if (Array.isArray(offers) && offers.length && (!isExpandedSeason(run) || marketOpen)) {
+  if (Array.isArray(offers) && offers.length && (!isLongSeason(run) || marketOpen)) {
     return offers.map((o, i) => makeOfferRumor(run, o, i)).filter(Boolean).map((r) => ({
       ...r,
       replied: s.rumorReplies[r.id] || null,
@@ -676,7 +676,7 @@ export function getRumors(run, offers = null) {
   }
   const taken = new Set((run.roster || []).map(personIdOf));
   const retired = new Set(run.retiredIds || []);
-  const expanded = isExpandedSeason(run);
+  const expanded = isLongSeason(run);
   const open = expanded ? marketOpen : !!run.trades?.offers?.length
     || (run.season?.idx >= regular.opensAfter && !tradeLimitReached(run));
   let windowText = open ? '交易窗口已经打开' : `第 ${regular.opensAfter} 场之后交易窗口会打开`;

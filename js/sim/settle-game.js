@@ -10,7 +10,7 @@ import { consumeGameBuffs } from './social.js';
 import { deficitEvidence } from './score-evidence.js';
 import { recoverOpponentRookies } from './real-rookie-draft.js';
 import { seasonTeams } from '../data/teams.js';
-import { isExpandedSeason } from './season-format.js';
+import { isLongSeason } from './season-format.js';
 import { settledLeagueRounds } from './league-life.js';
 import { tacticLedgerOf } from './tactic-ledger.js';
 import { gameMilestones } from './game-milestones.js';
@@ -118,7 +118,7 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   fixture.result = { us, them, win: won, quarters: game.quarters };
   if (Object.values(run.league?.rookieRights || {}).some(right => right.player?.injury > 0)) {
     const played = new Set([fixture.oppId]);
-    const fixtures = isExpandedSeason(run) ? season.games : null;
+    const fixtures = isLongSeason(run) ? season.games : null;
     for (const { round, roundGames } of settledLeagueRounds(seasonTeams(run), season.idx + 1, fixtures)) {
       if (round === season.idx) for (const [a, b] of roundGames) { played.add(a); played.add(b); }
     }

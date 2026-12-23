@@ -1,3 +1,4 @@
+import {upgradeSeasonFormat,regularSeasonLength} from './sim/season-format.js';
 import {officialHealth} from './sim/official-integrity.js';
 import {durableOfficial,markedOfficial,inVerifiedMigration} from './sim/official-mode.js';
 import {settlePeerTrades} from './sim/official-peer-trade.js';
@@ -663,6 +664,7 @@ export function runOffseason(run) {
       l: run.season?.record?.l || 0,
       seed: run.season?.seed || 0,
       champion: !!run.champion,
+      regularLength:regularSeasonLength(run),
       round: run.bracket?.round ?? 0,
       eliminated: !!run.eliminated,
       ppg: Math.round(((run.stats?.team?.pts || 0) / games) * 10) / 10,
@@ -994,7 +996,7 @@ export function signPlayer(run, player, options = {}) {
 }
 
 /** 进入下一季：赛季状态全部重置，名单和年龄带过去 */
-export function startNextSeason(run) {
+export function startNextSeason(run,{unifyFormat=false}={}) {
   if(durableOfficial(run)&&run.phase!=='offseason')return run;
   if(usesOfficialMarket(run)&&!canStartSeason(run).ok)return run;
   if (openBidding(run)) return run;
@@ -1008,6 +1010,8 @@ export function startNextSeason(run) {
   rememberRookieClass(run);
   settleDraftFollowups(run, run.offseason, { leaving: true });
   const rotation = isRankedRun(run) ? scheduleRotationContext(run) : undefined;
+  // Never touch the previous schedule or receipts; only the next opening adopts fifteen.
+  if(unifyFormat)upgradeSeasonFormat(run);
   run.seasonNo = (run.seasonNo || 1) + 1;
   // 工资帽每年涨一点，给王朝留出补强空间（有上限，别通胀到没人记得约束）
   // 上季超帽（不管是硬签出来的还是名单本来就超了）：奢侈税从本季工资帽里扣

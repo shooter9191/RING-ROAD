@@ -22,7 +22,8 @@ import { freeMarketFilters } from '../ui/offseason-market.js';
 import { unusedSummerPicks } from '../ui/offseason-picks.js';
 import { retiredUniform } from '../data/uniforms.js';
 import { overallOf, teamProfile, posLabel } from '../sim/ratings.js';
-import { saveState, ROSTER_SIZE } from '../state.js';
+import { needsFormatUpgrade } from '../sim/season-format.js';
+import { saveState, loadState, preserveRosterOriginal, ROSTER_SIZE } from '../state.js';
 import { buildOffers, applyRumorDiscount, tradeCard, tradeWorkspace, offerProposal, reviewTrade, leagueOffersDisclosure } from './trade.js';
 import { makeWalkOn } from '../data/rookies.js';
 import { bumpDex,stageDex } from '../ui/dex.js';
@@ -945,6 +946,7 @@ function footer(run, off, host, app, quoteDock) {
     if (gate.ok && picks) info.textContent = `本届还有 ${picks} 枚选秀签未用`;
     const season = run.seasonNo || 1;
     let started = false;
+    if(needsFormatUpgrade(run))bar.append(el('span.off-warn',{text:'新季改用15场赛程；这一季历史和所有已有合同、签位不重算，先备份原档。'}));
     const go = el('button.btn.btn-primary.btn-xl', { text: `开始第 ${season + 1} 季` });
     go.disabled = !gate.ok;
     const start = confirmedCount => {
@@ -955,11 +957,17 @@ function footer(run, off, host, app, quoteDock) {
       }
       started = true;
       go.disabled = true;
-      if(durableOfficial(run)){
-        const d=structuredClone(run);
-        try{startNextSeason(d);if(d.phase!=='season'||!saveState(d,{activate:false,notify:false}))throw Error('新赛季未写入');}
+      const upgrading=needsFormatUpgrade(run);
+      if(durableOfficial(run)||upgrading){
+        const d=structuredClone(run),flush=stageDex(d);
+        try{
+          if(upgrading){
+            const original=loadState();
+            if(original?.saveRevision!==run.saveRevision || original?.saveInstanceId!==run.saveInstanceId || !preserveRosterOriginal(JSON.stringify(original),{formatUpgrade:true}))throw Error('十五场迁移备份未成功，原档未覆盖');
+          }
+          startNextSeason(d,{unifyFormat:upgrading});if(d.phase!=='season'||!saveState(d,{activate:false,notify:false}))throw Error('新赛季未写入');}
         catch(e){started=false;go.disabled=false;toast(e.message+'，请回标题读档','bad');return;}
-        app.state=d;toast('第 '+d.seasonNo+' 季开始','good');app.go('season');return;
+        flush();app.state=d;toast('第 '+d.seasonNo+' 季开始','good');app.go('season');return;
       }
       if (finalSeasonBudget(run)) {
         if (!commitFinal(run, app, trial => startNextSeason(trial).seasonNo === DYNASTY_MAX_SEASONS)) {

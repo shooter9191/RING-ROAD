@@ -3,7 +3,7 @@ import {markedOfficial,eligibleOfficial} from './official-mode.js';
 import {officialPayroll} from './ai-contract-ledger.js';import {validCurrentCourt} from './official-court.js';
 import {seasonTeams} from '../data/teams.js';import {tradeReceiptIssue} from './trade-subsidy.js';
 const recovery='正式阵容存档损坏，请从存档管理恢复备份，不会切回旧制。';
-const same=(a,b)=>a?.schema===1&&b?.schema===1&&a.fromSeason===b.fromSeason&&Number.isInteger(a.fromSeason)&&a.fromSeason>=1&&a.fromSeason<=15&&['new','offseason'].includes(a.boundary)&&a.boundary===b.boundary;
+const same=(a,b)=>a?.schema===1&&b?.schema===1&&a.fromSeason===b.fromSeason&&Number.isInteger(a.fromSeason)&&a.fromSeason>=1&&a.fromSeason<=15&&['new','offseason'].includes(a.boundary)&&a.boundary===b.boundary&&a.competitionFormat===b.competitionFormat;
 // Summer inventory is evidence, not decorative news. Replay only actual post-opening financial receipts
 // against that year's frozen opening, never reconstruct a missing legacy roster from today's market.
 function rosterShape(rows,teams,y){
@@ -41,6 +41,7 @@ export function officialHealth(r){
     active=r.officialDynasty,ledger=r.league?.contractLedger,summer=r.phase==='offseason'||ended&&!!r.offseason;
   if(!eligibleOfficial(view)||!same(active,r.league?.officialActivation)||!Number.isInteger(y)||y<1||y>15||
      ledger?.year!==y+(summer?1:0)||!officialPayroll(view,seasonTeams(view)[0]?.id))return recovery;
+  if(active.competitionFormat==='unified15'&&(r.seasonFormat!=='unified15'||r.seasonFormatHistory?.length!==1||r.seasonFormatHistory[0]?.fromSeason!==1||r.seasonFormatHistory[0]?.format!=='unified15'))return recovery;
   if(ended&&(r.phase!=='legacy'||r.legacy?.seasons!==r.career?.seasons||r.history?.at(-1)?.seasonNo!==y))return recovery;
   if(y>=active.fromSeason){if(!validCurrentCourt(view))return recovery;}
   else if(!(summer&&active.boundary==='offseason'&&active.fromSeason===y+1))return recovery;

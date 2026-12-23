@@ -1,7 +1,7 @@
 // 市场估值：能力是即战力，年龄是未来。身价只决定工资，交易价还要看成长窗口。
 import { hashStr } from '../ui/hash.js';
 import { rng } from '../ui/dom.js';
-import { isExpandedSeason, tradeWindowAfter } from './season-format.js';
+import { isLongSeason, tradeWindowAfter } from './season-format.js';
 import { overallOf, POS_CN, positionsOf } from './ratings.js';
 
 export const GROWTH_END_AGE = 27;
@@ -38,7 +38,7 @@ export function regularTradeWindow(run) {
   const inWindow = run?.phase === 'season' && idx >= opensAfter && idx < total;
   const available = run?.phase === 'season' && tradesUsed(run.trades) < TRADE_LIMIT;
   // 旧赛历可以保存自定义的快进停点；它从来不是提前交易的凭证。十五场以统一的 G7 为准。
-  const marked = !isExpandedSeason(run) ? run?.season?.games?.findIndex(g => g.tradeAfter) : -1;
+  const marked = !isLongSeason(run) ? run?.season?.games?.findIndex(g => g.tradeAfter) : -1;
   const stop = marked >= 0 ? marked + 1 : opensAfter;
   return {
     opensAfter,

@@ -1,15 +1,16 @@
 // 只读已结算的本队上场数据。与代表作共用同一份逐场索引，不另存累计总数。
 import { ALL_BY_ID, personIdOf } from '../data/player-editions.js';
 import { archiveJerseyGames } from './jersey-keepsake.js';
+import {recordSeasonLength} from './season-record-length.js';
 import { standardBooks } from './franchise-race.js';
 
 export const recordFields = ['得分','篮板','助攻','抢断','盖帽'];
 const keyRE = /^s([1-9]\d*)-(?:r([1-9]\d*)|p([1-3])-g([1-7]))$/;
 const array = x => Array.isArray(x) ? x : [];
 const valid = x => Number.isSafeInteger(x) && x >= 0;
-const meta = id => {
+const meta = (run,id) => {
   const m = typeof id === 'string' && keyRE.exec(id);
-  if (!m || Number(m[1]) > 15 || Number(m[2] || 0) > 10) return null;
+  if (!m || Number(m[1]) > 15 || Number(m[2] || 0) > (recordSeasonLength(run,+m[1])||0)) return null;
   return {id, season:+m[1], playoff:!!m[3], order:+m[1]*100 + (m[2] ? +m[2] : +m[3]*10 + +m[4] + 10)};
 };
 const allCard = id => Object.hasOwn(ALL_BY_ID,id) ? ALL_BY_ID[id] : null;
@@ -30,8 +31,8 @@ function evidence(run) {
   function add(a) {
     if (!Array.isArray(a?.ids)) return;
     for (const [id,line] of Object.entries(a.games || {})) {
-      const g = meta(id);
-      if (!g || games.has(id) || !Array.isArray(line) || !line[0] || typeof line[0]!=='string' || !valid(line[1]) || !valid(line[2])) continue;
+      const g = meta(run,id);
+      if (!g || games.has(id) || !Array.isArray(line) || !line[0] || typeof line[0]!=='string' || !valid(line[1]) || !valid(line[2]) || line[1]===line[2]) continue;
       const rows=[], seen=new Set();
       for (const r of line.slice(3)) {
         if (!Array.isArray(r) || !valid(r[0]) || !valid(r[1])) continue;
@@ -65,7 +66,7 @@ function evidence(run) {
 // through 指定战报时停在当场，不会把后来破掉的纪录写进旧战报。
 export function franchiseRecords(run, playoff=false, through=null) {
   if (!standardBooks(run)) return null;
-  const cutoff=through==null?null:meta(through);
+  const cutoff=through==null?null:meta(run,through);
   if(through!=null && (!cutoff || cutoff.playoff!==playoff)) return null;
   const {games,names,active}=evidence(run);
   const list=games.filter(g=>g.playoff===playoff && (!cutoff || g.order<=cutoff.order));

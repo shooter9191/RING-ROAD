@@ -269,7 +269,7 @@ function allocate(run,ledger,clubs,cheap){
 }
 /** boundary 只能在真正入口传入。旧档必须在当前休赛期开始前备份成功才写；无部分成功。 */
 export function installRosterLedger(run,{boundary,backup}={}){
-  if(!eligible(run))return fail('不是标准十场王朝');
+  if(!eligible(run))return fail('不是可启用正式阵容的标准王朝');
   if(run.league?.contractLedger){
     return recognized(run,run.league.contractLedger)?{ok:true,status:'existing'}:fail('未知或损坏的名册，保留原档');
   }

@@ -15,11 +15,11 @@ import {openingRosterIssues} from '../js/sim/ai-contract-ledger.js';
 import {requestOfficialRoster,enterOfficialSeason,enterOfficialSummer,officialHealth} from '../js/sim/official-activation.js';
 import {allowsOnlineForFormat} from '../js/sim/season-format.js';import {uploadRow,reupload} from '../js/ui/recover.js';
 globalThis.document??={querySelector:()=>null}; // Headless test only: no injury-healed toast host.
-const seed=Number(process.env.CAREER_SEED||73),distribution=[],wins=[],hashes=[];let r=newRun({seed});assert.ok(requestOfficialRoster(r));r.phase='lineup';r.system='twin-towers';
+const seed=Number(process.env.CAREER_SEED||73),distribution=[],wins=[],hashes=[];const long=process.env.UNIFIED15==='1';let r=newRun({seed,...(long&&{seasonFormat:'unified15'})});assert.ok(requestOfficialRoster(r));r.phase='lineup';r.system='twin-towers';
 r.roster=structuredClone(POOL.slice(-8)).map(p=>({...p,price:p.salary}));initLeague(r);seedContracts(r);autoLineup(r);r=enterOfficialSeason(r).run;
 let regular=0,playoff=0,round=0,maxChars=0,finalPlayoff=0;const contend=process.argv.includes('--contender');
 for(let y=1;y<=15;y++){
- r=JSON.parse(JSON.stringify(r));assert.equal(officialHealth(r),null);assert.equal(allowsOnlineForFormat(r),false);
+ r=JSON.parse(JSON.stringify(r));assert.equal(officialHealth(r),null);assert.equal(allowsOnlineForFormat(r),long);
  while(r.phase==='season'){const f=r.season.games[r.season.idx];assert.ok(quickSim(r,findTeam(f.oppId),f).g);regular++;}
  while(r.phase==='playoffs'){const i=B.currentSeries(r),g=B.quickPlayoffGame(r,findTeam(i.oppId),i,teamProfile(r));assert.ok(B.settleQuickPlayoffGame(r,g,i));playoff++;if(y===15)finalPlayoff++;if(r.rewardPending){B.simOthers(r);if(B.advanceRound(r)){r.champion=r.bracket.champion==='me';r.phase='result';break;}B.applyReward(r,'off');}}
  wins.push(r.season.record.w);hashes.push(createHash('sha256').update(JSON.stringify(r.season.games.map(g=>g.result))).digest('hex').slice(0,12));
@@ -61,6 +61,6 @@ for(let y=1;y<=15;y++){
 assert.equal(r.phase,'legacy');assert.equal(r.legacy.seasons,15);assert.equal(r.history.length,15);
 assert.equal(Object.keys(r.league.officialSummers).length,14);assert.equal(r.league.officialTransactions[16],undefined);
 if(contend)assert.ok(finalPlayoff>0,'actual contender must qualify for S15 playoffs');
-assert.equal(regular,150);assert.equal(allowsOnlineForFormat(uploadRow(r)),false);assert.equal((await reupload(uploadRow(r))).ok,false);
+assert.equal(regular,long?225:150);assert.equal(allowsOnlineForFormat(uploadRow(r)),long);if(!long)assert.equal((await reupload(uploadRow(r))).ok,false);
 const repeat=JSON.stringify(r);runOffseason(r);assert.equal(JSON.stringify(r),repeat);
 console.log(JSON.stringify({seed,distribution,wins,hashes,seasons:15,regular,playoff,publicRounds:round,offseasons:14,maxChars,finalPlayoff,rankingWrites:0}));

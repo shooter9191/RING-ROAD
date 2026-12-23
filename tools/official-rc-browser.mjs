@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 const {chromium}=createRequire(import.meta.url)('playwright');
+const long=process.env.UNIFIED15==='1';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE||'/usr/bin/chromium'});
 const origin='http://localhost:5128',base=new URL('../',import.meta.url);
 async function journey(seed){
@@ -22,18 +23,18 @@ async function journey(seed){
   if(!await a.isVisible())throw Error('unexpected modal: '+await p.locator('#modalRoot').innerText());await a.click();}}
  async function resume(){await p.reload();await p.locator('[data-act=resume]').click();await p.waitForFunction(()=>!!APP.state);await dismiss();}
  try{
-  await p.goto(origin);await p.locator('[data-act=mode-official]').click();await p.waitForFunction(()=>APP.state?.rosterLedgerEnrollment===1);
-  await p.evaluate(async seed=>{
+  await p.goto(origin);await p.locator('[data-act=mode-standard]').click();await p.waitForFunction(()=>APP.state?.rosterLedgerEnrollment===1);
+  await p.evaluate(async ({seed,long})=>{
    const s=await import('/js/state.js'),d=await import('/js/dynasty.js'),{POOL}=await import('/js/data/players.js'),a=await import('/js/sim/official-activation.js');
-   const r=s.newRun({seed});if(!a.requestOfficialRoster(r))throw Error('opt-in failed');
+   const r=s.newRun({seed,...(long&&{seasonFormat:'unified15'})});if(!a.requestOfficialRoster(r))throw Error('opt-in failed');
    r.phase='lineup';r.system='twin-towers';r.roster=structuredClone(POOL.slice(-8)).map(x=>({...x,price:x.salary}));d.initLeague(r);d.seedContracts(r);s.autoLineup(r);
    const z=a.enterOfficialSeason(r);if(!z.ok)throw Error(z.reason);z.run.revealDone=true;if(!s.saveState(z.run))throw Error('fixture save');
    APP.state=z.run;APP.go('season');
-  },seed);
-  await btn('看联盟实力前瞻').click();assert.equal(await p.locator('.ln-team').count(),15);await p.locator('.ln-team summary').first().click();await p.getByText('首发五人',{exact:true}).first().waitFor();
+  },{seed,long});
+  await btn('看联盟实力前瞻').click();await p.getByRole('heading',{name:'联盟实力前瞻'}).waitFor();assert.equal(await p.locator('.ln-team').count(),15);await p.locator('.ln-team summary').first().click();await p.getByText('首发五人',{exact:true}).first().waitFor();
   const z=await p.evaluate(async()=>{
    const r=APP.state,s=await import('/js/state.js'),{findTeam,seasonTeams}=await import('/js/data/teams.js'),{quickSim}=await import('/js/screens/season.js'),l=await import('/js/sim/ai-contract-ledger.js'),m=await import('/js/sim/trade-market.js');
-   for(let k=0;k<5;k++){const g=r.season.games[r.season.idx];if(!quickSim(r,findTeam(g.oppId),g).g)throw Error('regular sim');}
+   for(let k=0;k<(r.seasonFormat==='unified15'?7:5);k++){const g=r.season.games[r.season.idx];if(!quickSim(r,findTeam(g.oppId),g).g)throw Error('regular sim');}
    if(!s.saveState(r))throw Error('G5 save');APP.go('season');
    const picks=m.ownedPicks(r,'me').filter(q=>q.year===2).map(q=>q.id);
    for(const t of seasonTeams(r)){const rows=l.officialRoster(r,t.id);for(const a of r.roster.filter(x=>!x.locked))for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){
