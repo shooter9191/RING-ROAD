@@ -1,4 +1,5 @@
 // Visible only in the unactivated contract-ledger experiment; do not construct a matchup until both real teams can play.
+import {tradeReceiptIssue} from '../sim/trade-subsidy.js';
 import {el,modal,toast} from './dom.js';
 import {stageDex} from './dex.js';
 import {appBar,sectionTitle,money} from './chrome.js';
@@ -22,7 +23,9 @@ export function renderTradeCorrection(host,app,redraw){
   if(!saveState(d,{activate:false,notify:false})){toast('名单调整未保存，请回标题重新载入最新存档','bad');return;}
   Object.assign(r,d);flush();redraw();
  }
- if(r.roster.length>8){
+ if(tradeReceiptIssue(r)){
+  pane.replaceChildren(sectionTitle('交易回执需要恢复',reason),el('button.btn.btn-primary',{text:'回到标题',onclick:()=>app.go('title')}));
+ }else if(r.roster.length>8){
   pane.append(el('p',{text:'由你决定裁谁；锁定球员不能裁。'}));
   for(const p of r.roster){const name=playerName(p);pane.append(el('button.btn.btn-outline.btn-sm',{type:'button',text:'选择裁掉 '+name+' · '+p.pos+' · $'+money(p.price)+'M',disabled:!!p.locked,onclick:()=>modal({
    title:'确认裁掉 '+name+'？',body:'球员将离开本队并进入公共自由市场。',trapFocus:true,actions:[{label:'保留'},{label:'确认裁掉',onClick:()=>change(d=>{

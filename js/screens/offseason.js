@@ -1,3 +1,4 @@
+import {trialOfficialTrade} from '../sim/official-trade.js';
 // 休赛期向导：成长 → 续约 → 选秀 → 补位 → 交易 → 开始下一季
 import { focusReceiptText } from '../sim/rookie-development.js';
 import { settleDraftFollowups } from '../sim/draft-followups.js';
@@ -593,6 +594,27 @@ function fillStep(run, off, host, app) {
   });
   if (bids) sec.append(bids);
   if (openBidding(run)) return sec;
+  if (canStartSeason(run).code === 'official-cap') {
+    const high = el('section.walkon-box', {role:'region','aria-label':'调整新季工资'});
+    high.append(el('b',{text:'调整新季工资'}), el('p',{text:'从这里选择离队球员，再用公共市场或 $0 落选秀补满八人。不会自动改合同或裁人。'}));
+    const choices=el('div.wo-row');
+    for(const player of run.roster.filter(p=>p.price>0)) {
+      const locked=!!player.locked;
+      const act=locked?'先解锁':'选择裁掉';
+      choices.append(el('button.btn.btn-outline.btn-sm',{text:act+' '+player.cn+' · $'+money(player.price)+'M',onclick:()=>modal({
+        title:locked?'解锁 '+player.cn+'？':'确认裁掉 '+player.cn+'？',
+        body:locked?'这一步只解除锁定，不会让他离队。':'他将进入公共自由市场。剩余合同不会自动降薪，开赛前仍须补满八人。',
+        trapFocus:true,actions:[{label:'取消'},{label:locked?'仅解锁':'确认裁掉',onClick:()=>{
+          if(app.state!==run||run.offseason!==off||canStartSeason(run).code!=='official-cap')return;
+          const trial=trialOfficialTrade(run),q=trial?.roster.find(x=>x.id===player.id);
+          if(!q||!!q.locked!==locked)return;
+          if(locked)q.locked=false;else {release(trial,q.id);refreshLineup(trial);}
+          if(!saveState(trial,{activate:false,notify:false})){toast('调整未保存，请回标题载入最新存档','bad');return;}
+          Object.assign(run,trial);paint(host,app);
+        }}]})}));
+    }
+    high.append(choices);sec.append(high);
+  }
   const full = need <= 0;
   if (full) sec.append(el('p.draft-terms', { text: '八人名单已满。仍可看自由市场；签人前由你决定谁离队。' }));
   const market = marketSummary(run);
@@ -783,8 +805,8 @@ function footer(run, off, host, app, quoteDock) {
       return bar;
     }
     if (!gate.ok) {
-      const fix = el('button.btn.btn-primary.btn-xl', { text: pending ? '去续约' : '去补位' });
-      info.textContent = pending ? pending + ' 份合同到期' : '还差 ' + need + ' 人';
+      const fix = el('button.btn.btn-primary.btn-xl', { text: gate.code==='official-cap'?'去调整新季工资':pending ? '去续约' : '去补位' });
+      info.textContent = gate.code==='official-cap' ? gate.msg : pending ? pending + ' 份合同到期' : '还差 ' + need + ' 人';
       fix.onclick = () => {
         off.step = pending ? 'resign' : 'fill';
         saveState(run);

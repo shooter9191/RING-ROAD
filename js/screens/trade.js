@@ -1,3 +1,4 @@
+import {activeTradeSubsidy10,subsidyBuffText,subsidyRate} from '../sim/trade-subsidy.js';
 import {usesOfficialTrade} from '../sim/official-trade.js';
 import {publicFreeAgents} from '../sim/ai-contract-ledger.js';
 import {noteUserSigning,noteUserDeparture,availableToSign} from '../sim/official-market.js';
@@ -97,6 +98,10 @@ function paint(host, app) {
   const count = el('div.tr-count' + (tradeLimitReached(run) ? '.is-used' : ''));
   count.append(el('span', { text: '本季交易额度' }), el('b', { text: `${t.count} / ${TRADE_LIMIT}` }), el('em', { text: tradeLimitReached(run) ? '已用完' : `还剩 ${tradesLeft(run)} 笔` }));
   head.append(count);
+  if (usesOfficialTrade(run)) {
+    const gross10=run.roster.reduce((n,p)=>n+Math.round((p.price||0)*10),0), relief10=activeTradeSubsidy10(run);
+    head.append(el('p.sub',{text:`本队合同工资 $${money(gross10/10)}M · 当季补贴 $${money(relief10/10)}M · 实际占帽 $${money((gross10-relief10)/10)}M`}));
+  }
   wrap.append(head);
 
   if (tradeLimitReached(run)) {
@@ -123,7 +128,7 @@ function paint(host, app) {
   }
 
   const rumors = el('section.tr-rumors');
-  rumors.append(sectionTitle('流言与回应', '回应涨粉，本季交易对方承担 8% 薪资；回应不占交易次数。'));
+  rumors.append(sectionTitle('流言与回应', subsidyBuffText(run,'回应涨粉，本季交易对方承担 8% 薪资；回应不占交易次数。')));
   const rumorBox = el('div.soc-rumors');
   renderRumorList(rumorBox, run, t.offers, () => paint(host, app));
   rumors.append(rumorBox);
@@ -578,7 +583,9 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
       bar.append(info, meter, status);
       evBox.append(bar);
       const salary = el('p.tr-eval-money');
-      salary.innerHTML = `换入薪资 <b>$${money(ev.incomingSalary)}M</b> · 送出腾出 <b>$${money(ev.outgoingSalary)}M</b> · 交易后${ev.left < 0 ? '超帽' : '剩余'} <b class="${ev.left < 0 ? 'neg' : ''}">$${money(Math.abs(ev.left))}M</b>`;
+      if (usesOfficialTrade(run)) {
+        salary.textContent = `交易后合同工资 $${money(ev.grossSalary10/10)}M · 当季补贴 $${money(ev.subsidy10/10)}M · 实际占帽 $${money((ev.grossSalary10-ev.subsidy10)/10)}M · 剩余 $${money(ev.left)}M`;
+      } else salary.innerHTML = `换入薪资 <b>$${money(ev.incomingSalary)}M</b> · 送出腾出 <b>$${money(ev.outgoingSalary)}M</b> · 交易后${ev.left < 0 ? '超帽' : '剩余'} <b class="${ev.left < 0 ? 'neg' : ''}">$${money(Math.abs(ev.left))}M</b>`;
       evBox.append(salary);
       if (ev.inValue > 0) {
         const note = ev.accepted
@@ -631,7 +638,7 @@ function sideBox(title, sub, kind, players, picks) {
 
 function tradeContractLabel(run, p, kind) {
   const salary = kind === 'in' ? incomingTradePrice(run, p) : p.price ?? p.salary ?? 0;
-  const term = p.realRookie && Number.isInteger(p.contract) ? ` · 剩 ${p.contract} 年` : '';
+  const term = (p.realRookie || usesOfficialTrade(run)) && Number.isInteger(p.contract) ? ` · 剩 ${p.contract} 年` : '';
   return `$${money(salary)}M${term}`;
 }
 
@@ -694,13 +701,14 @@ export function tradeCard(run, o) {
   for (const p of ins) right.append(playerMini(p, '换入', 'in', run));
   for (const p of inPicks) right.append(pickMini(run, p, '换入', 'in'));
   card.append(el('div.of-swap', {}, [left, el('div.of-arrow', { text: '⇄' }), right]));
-  const d = tradeDiscount(run) || o.discount || 0;
-  if (d) card.append(el('p.of-note', { text: `对方承担 ${Math.round(d * 100)}% 薪资，已计入报价` }));
-  const capLeft = Math.round((run.cap - delta) * 10) / 10;
+  const officialQuote=usesOfficialTrade(run)?evaluateTrade(run,{teamId:o.fromId,outIds:o.giveIds,inIds:o.getIds,outPickIds:o.givePickIds,inPickIds:o.getPickIds}):null;
+  const d = officialQuote ? subsidyRate(run) : tradeDiscount(run) || o.discount || 0;
+  if (d) card.append(el('p.of-note', { text: officialQuote ? `当季补贴 $${money(officialQuote.subsidy10/10)}M，原合同工资不变` : `对方承担 ${Math.round(d * 100)}% 薪资，已计入报价` }));
+  const capLeft = officialQuote?.left ?? Math.round((run.cap - delta) * 10) / 10;
   const newCount = run.roster.length + ins.length - outs.length;
   const needsCut = isRankedRun(run) && newCount > 8;
-  if (needsCut || newCount < 8) card.append(el('p.of-note', { text: needsCut ? `名额多 ${newCount - 8} 人，确认时由你决定裁谁。` : `成交后 ${newCount} / 8 人，需去自由市场补位。` }));
-  const btn = el('button.btn.btn-primary', { text: tradeLimitReached(run) ? '交易已用完' : needsCut ? '选裁员再接受' : capLeft < 0 ? '空间不足' : '接受交易' });
+  if (needsCut || newCount < 8) card.append(el('p.of-note', { text: needsCut ? (officialQuote ? `成交后多 ${newCount-8} 人，开赛前由你决定裁谁。` : `名额多 ${newCount - 8} 人，确认时由你决定裁谁。`) : `成交后 ${newCount} / 8 人，需去自由市场补位。` }));
+  const btn = el('button.btn.btn-primary', { text: tradeLimitReached(run) ? '交易已用完' : needsCut ? (officialQuote?'接受，赛前裁员':'选裁员再接受') : capLeft < 0 ? '空间不足' : '接受交易' });
   btn.disabled = tradeLimitReached(run) || (capLeft < 0 && !needsCut);
   card.append(el('div.of-decision', {}, [
     el('span', { text: (capLeft < 0 ? '还差 $' : '交易后剩 $') + money(Math.abs(capLeft)) + 'M' + (needsCut ? '（未计裁员）' : '') }), btn,
@@ -753,7 +761,7 @@ function buyoutSection(run, onChange) {
   }
   for (const p of picks) {
     const scale=usesOfficialTrade(run)?10:2;
-    const delta = Math.round((p.salary - (weakest.price || 0)) * scale) / scale;
+    const delta = Math.round((p.salary - (weakest.price || 0)) * scale) / scale + activeTradeSubsidy10(run,[weakest])/10;
     const bad = run.cap - delta < 0;
     const age = marketAgeOf(p);
     const card = el('div.buyout-card');

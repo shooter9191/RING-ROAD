@@ -1,3 +1,4 @@
+import {subsidyBuffText} from './trade-subsidy.js';
 // 球队自媒体：粉丝、发帖、交易流言、球市等级与球星吸引力。
 // 只读 run 的种子和赛季数据，所有结果都可重放；不碰比赛结果随机数。
 import { rookieRightsOf, lockedRealRookiePersons } from './real-rookie-draft.js';
@@ -720,7 +721,7 @@ export function respondRumor(run, rumor) {
   s.rumorReplies[rumor.id] = { seasonNo: seasonOf(run), gain };
   // 回应流言：本季交易谈判时对方承担 8% 薪资（换进来的人按 92% 计）
   s.buffs.trade = { season: seasonOf(run), discount: 0.08, label: '流言回应' };
-  return { ok: true, gain, entry, msg: `回应已发出，涨了 ${fmtFans(gain)}；本季交易谈判 -8% 薪资` };
+  return { ok: true, gain, entry, msg: `回应已发出，涨了 ${fmtFans(gain)}；${subsidyBuffText(run,'本季交易谈判 -8% 薪资')}` };
 }
 
 export function advanceSocialSeason(run) {

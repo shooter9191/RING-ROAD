@@ -1,3 +1,4 @@
+import {activeTradeSubsidy10,subsidyMode,tradeReceiptIssue} from './sim/trade-subsidy.js';
 import {usesOfficialMarket,beginOfficialMarketYear,refreshOfficialFreeAgency,availableToSign,noteUserSigning,noteUserDeparture,officialOpeningBlock,deferMarketDex,signingCard,officialUserTurn,atomicHumanDraft,noteOfficialRenewal} from './sim/official-market.js';
 import { hasFourthReserve } from './sim/fourth-reserve.js';
 import { playerFocus, redistributeGrowth, focusReceipt } from './sim/rookie-development.js';
@@ -546,6 +547,12 @@ export function runOffseason(run) {
   if (expandedSettlementBlocked(run)) return null;
   // 防重复进休赛期：连点「进入休赛期」不该让人多老一岁、历史多一条
   if (run.offseason) return run.offseason;
+  if(subsidyMode(run) && tradeReceiptIssue(run))return null;
+  // Close the ending season on the taxed team's actual cap charge, before summer expires relief.
+  // No snapshot for legacy/zero-credit games: their existing luxury-tax rules remain unchanged.
+  const closingCredit10=subsidyMode(run)?activeTradeSubsidy10(run):0;
+  const subsidyClosing=closingCredit10 ? {year:run.seasonNo,relief10:closingCredit10,
+    netRoom10:Math.round(recomputeCap({...run})*10)} : null;
   if(usesOfficialMarket(run)&&!beginOfficialMarketYear(run).ok)return null;
   settlePledgeSeason(run);
   // 交易次数全季共享（常规赛 + 休赛期）：进休赛期不清零，下一季开打才重置
@@ -696,6 +703,7 @@ export function runOffseason(run) {
 
   run.offseason = {
     step: 'summary',
+    ...(subsidyClosing && {subsidyClosing}),
     seasonNo: run.seasonNo || 1,
     aged,
     retired,
@@ -721,7 +729,7 @@ export function recomputeCap(run) {
   const spent = (run.roster || []).reduce((s, p) => s + (p.price || 0), 0);
   // 球探报告也是要花钱的：从本季工资帽里扣
   const scout = run.scoutSpend || 0;
-  run.cap = Math.round((base - spent - scout - reservedBidMoney(run)) * 10) / 10;
+  run.cap = (Math.round((base - spent - scout - reservedBidMoney(run)) * 10) + activeTradeSubsidy10(run)) / 10;
   return run.cap;
 }
 
@@ -770,8 +778,11 @@ export function renewalQuote(run, p) {
   return { price, delta, left };
 }
 
-export function nextCap(run) {
-  const tax = Math.max(0, -run.cap, run.taxOwed || 0);
+export function nextCap(run, {withoutTax=false}={}) {
+  const close=run.offseason?.subsidyClosing;
+  const settled=close && close.year===run.offseason.seasonNo && Number.isSafeInteger(close.netRoom10)
+    && Number.isSafeInteger(close.relief10) && close.relief10>0;
+  const tax = withoutTax ? 0 : Math.max(0, settled ? -close.netRoom10/10 : -run.cap, run.taxOwed || 0);
   const grown = (run.baseCap || BASE_CAP) + 1.8 - Math.round(tax * 5) / 10;
   const base = Math.round(clamp(grown, 128, 158) * 10) / 10;
   // 球市加成随队，支线的一季预算不属于下季工资帽。
@@ -808,7 +819,7 @@ export function renewalPlan(run, keepIds) {
   recomputeCap(trial);
   for (const p of renewed) resign(trial, p.id, 3, { overCap: true });
   const forecast = nextCap(trial);
-  const untaxed = nextCap({ ...trial, taxOwed: 0, cap: Math.max(0, trial.cap) });
+  const untaxed = nextCap(trial,{withoutTax:true});
   const year = run.seasonNo || 1;
   const sum = (players, term) => Math.round(players.reduce((n, p) => n + (p.contract >= term ? p.price || 0 : 0), 0) * 10) / 10;
   const commitments = [];
@@ -875,7 +886,7 @@ export function signingQuote(run, player, { rookie = false, market = false, cutI
     return { ok: false, msg: '名单已腾出位置，不必裁员，请重新选择' };
   }
   const price = signingPrice(run, player, rookie) + summerPremium;
-  const available = Math.round((run.cap + (cut?.price || 0)) * 10) / 10;
+  const available = (Math.round((run.cap + (cut?.price || 0)) * 10) - (cut ? activeTradeSubsidy10(run,[cut]) : 0)) / 10;
   const left = Math.round((available - price) * 10) / 10;
   // 免费兜底即使已超帽也能签。
   if (price > 0 && left < 0 && !overCap) {
@@ -994,6 +1005,11 @@ export function canStartSeason(run) {
     return { ok: false, msg: `还有 ${still.length} 份到期合同没处理（去「续约」那一步：留下或放走）` };
   }
   const { tax, limit } = nextCap(run);
+  if (subsidyMode(run)) {
+    const gross10=run.roster.reduce((n,p)=>n+Math.round((p.price||0)*10),0);
+    const excess10=gross10-Math.round(limit*10);
+    if(excess10>0)return {ok:false,code:'official-cap',msg:`新季合同工资超帽 $${(excess10/10).toFixed(1)}M，旧季补贴不结转。请先交易或裁员补位。`};
+  }
   if (tax) return { ok: true, tax, msg: `计入超帽后，下季工资帽预计 $${limit}M` };
   return { ok: true };
 }

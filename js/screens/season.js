@@ -1,3 +1,4 @@
+import {subsidyBuffText} from '../sim/trade-subsidy.js';
 import {renderTradeCorrection} from '../ui/official-roster-correction.js';
 import {officialTradeRosterIssue} from '../sim/official-trade.js';
 import {usesOfficialCourt,previewOfficialOpponent,lockOfficialOpponent} from '../sim/official-court.js';
@@ -794,7 +795,7 @@ function marketCard(run, app) {
   const b = social.buffs;
   if (b.team) buffTxt.push(`${b.team.text}（赛前喊话）`);
   if (b.chem) buffTxt.push(`全队默契 ${b.chem.chem}（${b.chem.games} 场）`);
-  if (b.trade) buffTxt.push(`本季交易 -${Math.round(b.trade.discount * 100)}% 薪资（流言回应）`);
+  if (b.trade) buffTxt.push(subsidyBuffText(run,`本季交易 -${Math.round(b.trade.discount * 100)}% 薪资（流言回应）`));
   for (const [id, v] of Object.entries(b.players)) {
     const p = (run.roster || []).find((x) => x.id === id);
     if (p) buffTxt.push(`${playerName(p)} ${v.form > 0 ? '手感 +' : '手感 '}${v.form}（${v.games} 场）`);

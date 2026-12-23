@@ -1,3 +1,4 @@
+import {quoteTradeSubsidy} from './trade-subsidy.js';
 import {usesOfficialTrade,officialTradeLists,officialAssets,checkOfficialTrade,trialOfficialTrade,transferOfficials} from './official-trade.js';
 import {officialPayroll} from './ai-contract-ledger.js';
 // 交易市场：对手有持续存在的名单、可交易的未来签；估值同时看即战力、年龄与签位。
@@ -310,13 +311,15 @@ export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds
   const delta = Math.round((incomingEff - outgoingRelief) * 10) / 10;
   const cutRelief = cutsValid ? cutPlayers.reduce((sum, p) => sum + p.price, 0) : 0;
   const actualCap=official?recomputeCap({...run}):run.cap||0;
-  const left = Math.round((actualCap - delta + cutRelief) * 10) / 10;
+  const benefit = official ? quoteTradeSubsidy(run,inPlayers,outPlayers,cutsValid?cutPlayers:[]) : null;
+  const left = (Math.round((actualCap - delta + cutRelief) * 10) + (benefit?.grant10 || 0) - (benefit?.lost10 || 0)) / 10;
   if (left < 0) reasons.push('换完后会超过工资帽');
   const result={
     ok: reasons.length === 0, accepted, team, teamId,
     outPlayers, inPlayers, outPicks, inPicks,
     outValue: Math.round(outValue * 100) / 100, inValue: Math.round(inValue * 100) / 100,
     ask: Math.round(ask * 100) / 100, gap: Math.round(gap * 100) / 100,
+    ...(benefit && {...benefit, grossSalary10:grossRoster.filter(p=>!cutsValid||!chosenCuts.has(p.id)).reduce((n,p)=>n+Math.round((p.price??0)*10),0)}),
     incomingSalary: incomingEff, outgoingSalary: outgoingRelief, delta, left,
     newCount, cutNeeded, cutOptions, cutPlayers, cutRelief,
     reasons: reasons.filter((x, i) => reasons.indexOf(x) === i),
@@ -350,7 +353,7 @@ export function tradeLineupPreview(run, evaluation) {
   const after = { ...current, roster: tradeRoster(run, evaluation).roster };
   // 两者只改顶层字段；当前阵容与其余深层状态仍保持原样。
   refreshLineup(after);
-  recomputeCap(after);
+  if(usesOfficialTrade(run))after.cap=evaluation.left;else recomputeCap(after);
   return { before: summarize(current), after: summarize(after) };
 }
 
