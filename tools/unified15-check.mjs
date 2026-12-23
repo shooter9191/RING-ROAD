@@ -53,6 +53,7 @@ finalize(v);assert.equal(v.season.games.length,10);const book=JSON.stringify(v.l
 finishDraftOnDeparture(v);for(const p of [...v.roster])if(v.offseason.expiring.includes(p.id))release(v,p.id);
 while(v.roster.length<8)assert.ok(signPlayer(v,makeWalkOn(v,['PG','SG','SF','PF','C'][v.roster.length%5])).ok);
 for(let n=(v.offseason.publicRound||0)+1;openingRosterIssues(v,2).length&&n<=20;n++)assert.ok(playOfficialMarketRound(v,{round:n,pass:true}).ok);
+if(process.env.SUMMER_FIXTURE)(await import('node:fs')).writeFileSync(process.env.SUMMER_FIXTURE,JSON.stringify(v));
 const picks=JSON.stringify(v.league.picks.filter(p=>p.year>2)),prior=JSON.stringify(v.history);
 assert.equal(v.seasonFormat,undefined);assert.ok(canStartSeason(v).ok,canStartSeason(v).msg);
 startNextSeason(v,{unifyFormat:true});assert.equal(v.seasonNo,2);assert.equal(v.season.games.length,15);

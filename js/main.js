@@ -261,7 +261,7 @@ function modeModal(kind, changedPeriod = false) {
   } else if (kind === 'period') {
     title = '每日 / 每周挑战';
     const today = dailyChallenge();
-    const daily = dailyStatus(today.dailyKey);
+    const daily = dailyStatus(today.dailyKey,'unified15');
     const resumable=listSaveSlots().filter(e=>e.run.period?.type==='daily' && e.run.period.key===today.dailyKey && !['result','legacy'].includes(e.run.phase));
     const week = weeklyChallenge();
     body.append(el('p.mode-lead', { text: changedPeriod

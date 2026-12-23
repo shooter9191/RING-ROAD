@@ -86,7 +86,7 @@ function paint(host, app) {
   // 自动上传：不用手动点，名字直接用首页取的那个（「老郑的西雅图猛犸」）
   const form = el('div.lg-upload');
   const name = run.legacyUploadName || teamLabel(run) || `${run.team.city}${run.team.name}`;
-  const label = el('label', { text: run.officialDynasty ? '正式阵容试用 · 本机成绩' : isRescueScenario(run) ? '救火经理挑战 · 本机成绩' : isExpandedSeason(run) ? '15 场实验王朝 · 本机成绩' : `正在用「${name}」这个名字自动上传成绩` });
+  const label = el('label', { text: run.officialDynasty && !allowsOnlineForFormat(run) ? '正式阵容旧档 · 本机成绩' : isRescueScenario(run) ? '救火经理挑战 · 本机成绩' : isExpandedSeason(run) ? '15 场实验王朝 · 本机成绩' : `正在用「${name}」这个名字自动上传成绩` });
   const hint = el('span.lg-hint', { text: '' });
   form.append(label, hint);
   wrap.append(form);
@@ -129,7 +129,7 @@ function paint(host, app) {
 
   // 结尾
   const bar = el('div.lg-bar');
-  const again = el('button.btn.btn-outline', { text: run.officialDynasty ? '再开正式阵容试用王朝' : isRescueScenario(run) ? '回救火挑战首页' : isExpandedSeason(run) ? '再开 15 场实验王朝' : '再开一段王朝' });
+  const again = el('button.btn.btn-outline', { text: run.officialDynasty && !allowsOnlineForFormat(run) ? '再开正式十五场王朝' : isRescueScenario(run) ? '回救火挑战首页' : isExpandedSeason(run) ? '再开 15 场实验王朝' : '再开一段王朝' });
   again.onclick = () => confirmNewRun((o = {}) => {
     if (!archive(run)) return false;
     const next = newRun({ mode: run.mode || 'blind', seasonFormat: isExpandedSeason(run) ? run.seasonFormat : 'unified15' });
