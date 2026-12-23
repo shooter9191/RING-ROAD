@@ -1,6 +1,6 @@
 import { inExperimentSpace } from '../save-space.js';
 // 标题页只从真实存档和当日规则生成摘要。切回标题页时重新读取。
-import { isExpandedSeason } from '../sim/season-format.js';
+import { isRescueScenario, isExpandedSeason } from '../sim/season-format.js';
 import { $, el, modal, toast } from './dom.js';
 import { loadNick, saveNick, teamLabel, nickValid, NICK_MIN, NICK_MAX } from './player.js';
 import { loadState, listSaveSlots, SAVE_SLOT_LIMIT } from '../state.js';
@@ -14,7 +14,7 @@ const PHASES = {
 };
 
 function summary(run) {
-  return `${isExpandedSeason(run) ? '15 场实验 · ' : ''}${teamLabel(run)} · 第 ${run.seasonNo || 1} 季 · ${PHASES[run.phase] || '建队'}`;
+  return `${isExpandedSeason(run) ? (isRescueScenario(run) ? '救火经理 · ' : '15 场实验 · ') : ''}${teamLabel(run)} · 第 ${run.seasonNo || 1} 季 · ${PHASES[run.phase] || '建队'}`;
 }
 
 export function refreshCover() {

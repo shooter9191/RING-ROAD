@@ -1,5 +1,7 @@
 // 只认新建实验档上的明确标记；不能按赛程长度猜测、迁移或改写老档。
 export const isExpandedSeason = run => run?.seasonFormat === 'expanded15';
+export const RESCUE_SCENARIO = 'midseason-rescue-v1';
+export const isRescueScenario = run => isExpandedSeason(run) && run?.scenario?.id === RESCUE_SCENARIO;
 export const regularSeasonLength = run => isExpandedSeason(run) ? 15 : 10;
 export const tradeWindowAfter = run => isExpandedSeason(run) ? 7 : 5;
 export const backToBackGame = (run, gameNo) =>

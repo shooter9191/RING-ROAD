@@ -41,6 +41,7 @@ export function applyCoreWindow(game, swap) {
   const all = game.rosters.us, ids = game.onCourt.us;
   const by = id => all.find(p => p.id === id);
   const plan = schedule.plan;
+  if (plan.ids.some(id => game.box?.[id]?.pf >= 6)) return; // 六犯的大核不能再按双核计划回场。
   // 伤员、交易失效 ID 不拿其他球员偷偷顶替，也不硬派上场。
   if (!plan.ids.every(id => usable(by(id)))) { game.coreRotation = null; return; }
   const want = desiredCore(game, plan);
@@ -63,7 +64,7 @@ export function applyCoreWindow(game, swap) {
   for (const id of plan.ids) {
     if (want.includes(id) || !ids.includes(id)) continue;
     const out = by(id);
-    const choices = all.filter(p => usable(p) && !core.has(p.id) && !ids.includes(p.id));
+    const choices = all.filter(p => usable(p) && !core.has(p.id) && !ids.includes(p.id) && !(game.box?.[p.id]?.pf >= 6));
     choices.sort((a, b) => rankFit(a, b, out) || game.state[b.id].stamina - game.state[a.id].stamina || attack(b) - attack(a));
     if (choices.length) swap(game, 'us', id, choices[0].id);
   }

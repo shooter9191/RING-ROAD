@@ -6,6 +6,7 @@ import { findTeam } from '../data/teams.js';
 import { finalAttemptSnapshot, replayAttemptOf } from './final-attempt.js';
 import { fiveLedgerRows } from './five-ledger.js';
 import { archiveJerseyGames } from './jersey-keepsake.js';
+import { glassSummary } from './glass-plan.js';
 
 const LIMIT = 20;
 const BOX_FIELDS = ['pts', 'ast', 'stl', 'blk', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'to', 'pf', 'sec'];
@@ -104,6 +105,7 @@ export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger
     ? entry.quarters.map(({ us, them }) => ({ us, them })) : [];
   const shot = lastShot(game, entry);
   const finalAttempt = finalAttemptSnapshot(game, run, findTeam(entry.oppId));
+  const glass = glassSummary(game);
   const best = bestPlayer(players);
   const scoring = [...players.us, ...players.them].filter((p) => p.name && p.pts >= 50).sort((a, b) => b.pts - a.pts)[0];
   const top = best ? { cn: best.name, pts: best.pts, reb: best.reb, ast: best.ast } : entry.top;
@@ -119,6 +121,7 @@ export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger
     quarters, players, moments: notableMoments(game, shot),
     ...(fiveLedgerRows(game?.fiveLedger, entry) ? {fiveLedger:structuredClone(game.fiveLedger)} : {}),
     ...(finalAttempt ? { finalAttempt } : {}),
+    ...(glass ? { glass } : {}),
     ...(entry.playoff && series ? { series: { ...series } } : {}),
     planImpact: planImpact ? structuredClone(planImpact) : null,
     tacticLedger: tacticLedger ? structuredClone(tacticLedger) : null,

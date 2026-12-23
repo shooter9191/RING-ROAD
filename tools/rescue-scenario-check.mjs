@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import opening from '../js/data/rescue-opening.js';
+import {playRegular, finishPlayoffs, sourceOpening, stripInstance, possibleRoutes} from './rescue-opening-source.mjs';
+import {rescueBrief, takeOver} from '../js/sim/rescue-scenario.js';
+import {regularTradeWindow} from '../js/sim/market.js';
+import {fiveLedgerRows} from '../js/sim/five-ledger.js';
+import {saveState, loadState, reserveSaveSlot, listSaveSlots, exportSaveData} from '../js/state.js';
+import {runOffseason, resign, release, startNextSeason, canStartSeason} from '../js/dynasty.js';
+import {fillRoster} from './fill-roster.mjs';
+import {allowsOnlineForFormat, isRescueScenario} from '../js/sim/season-format.js';
+import {recordChainResult} from '../js/data/chain-rewards.js';
+import {pendingDynasties} from '../js/ui/recover.js';
+const m=new Map();globalThis.localStorage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),key:i=>[...m.keys()][i]??null,get length(){return m.size;}};
+globalThis.document={querySelector:()=>null};let net=0;globalThis.fetch=()=>{net++;throw Error('online');};
+globalThis.location=new URL('http://localhost/');assert.equal(takeOver(opening),null);
+globalThis.location=new URL('http://localhost/?experiment=15');
+if(process.argv.includes('--verify-origin'))assert.deepEqual(stripInstance(sourceOpening(opening.seed)),opening,'从指定基线引擎还原同一真实开局');
+const facts=rescueBrief(opening);assert.equal(opening.lineup.starters[0],facts.guard.id,'伤员确实是实际首发一号位，而不只是别的首发席位上可以打PG的球员');assert.ok(facts.guard.injury>0);assert.ok(facts.expiring.length>0);
+const first=takeOver(opening), second=takeOver(opening);
+assert.notEqual(first.onlineKeyId,second.onlineKeyId);assert(regularTradeWindow(first).open);assert(!allowsOnlineForFormat(first));
+assert.equal(facts.games.reduce((a,g)=>a+g.result.us,0),first.stats.team.pts);assert.equal(first.stats.team.games,7);
+for(let i=0;i<7;i++){const g=first.season.games[i],rec=first.gameRecaps.find(r=>r.id==='s2-r'+(i+1));assert.deepEqual([rec.us,rec.them],[g.result.us,g.result.them]);
+ const ledger=fiveLedgerRows(rec.fiveLedger,rec); assert(ledger&&ledger.total.off>0&&ledger.total.def>0,'七场历史必须包含最终引擎记录的完整五人组账本');
+ for(const side of ['us','them']) assert.equal(rec.players[side].reduce((sum,p)=>sum+p.pts,0),rec[side]);
+ assert(rec.quarters.length>=4);assert.equal(rec.quarters.reduce((sum,q)=>sum+q.us,0),rec.us);assert.equal(rec.quarters.reduce((sum,q)=>sum+q.them,0),rec.them);
+}
+assert.equal(first.history[0].w+first.history[0].l,15);assert.equal(first.career.seasons,1);
+const scores=JSON.stringify(first.season.games.slice(0,7));
+const routes=possibleRoutes(first);assert(routes.made&&routes.missed,'同一残局用合法部署要能分别打进、错过前八');
+for(const [path,r] of [['留下',first],['重建',second]]){
+ assert(reserveSaveSlot(r));assert(saveState(r));const live=loadState();
+ const patterns=path==='留下'?routes.made.plans:routes.missed.plans;live.season.games.slice(7).forEach((g,i)=>g.plan=patterns[i%patterns.length]);
+ const hurt=live.roster.find(p=>p.id===facts.guard.id);playRegular(live,1);assert.equal(hurt.injury,facts.guard.injury-1);
+ const returnGame=live.gameRecaps.find(x=>x.id==='s2-r8');assert.equal(returnGame.players.us.find(p=>p.id===hurt.id)?.sec||0,0);
+ assert(saveState(live));const resumed=loadState();playRegular(resumed,7);
+ assert.equal(JSON.stringify(resumed.season.games.slice(0,7)),scores);
+ assert.equal(resumed.stats.team.games,15);assert.equal(resumed.season.record.w+resumed.season.record.l,15);
+ const result={...resumed.season.record,rank:resumed.season.seed};
+ finishPlayoffs(resumed);assert.equal(resumed.phase,'result');
+ const off=runOffseason(resumed);assert(off);const ids=[...off.expiring];assert(ids.length>0);
+ for(const id of ids){const res=path==='留下'?resign(resumed,id,3,{overCap:true}):release(resumed,id);assert.ok(res.ok);}
+ if(path==='重建')assert(ids.every(id=>!resumed.roster.some(p=>p.id===id)));
+ else assert(ids.every(id=>resumed.roster.some(p=>p.id===id&&p.contract===3)));
+ fillRoster(resumed);assert(canStartSeason(resumed).ok);startNextSeason(resumed);assert.equal(resumed.seasonNo,3);assert.equal(resumed.season.idx,0);assert.equal(resumed.career.w+resumed.career.l,30);assert(isRescueScenario(resumed));
+ playRegular(resumed,1);assert(saveState(resumed));assert.equal(loadState().season.idx,1);assert.equal(loadState().stats.team.games,1);assert.equal(recordChainResult(resumed,true),null);assert.deepEqual(pendingDynasties(),[]);
+ console.log(path,result,'接手当季总计15场，休赛期处理',ids.length,'份合同 → 第3季第1场');
+ assert.equal(result.rank<=8,path==='留下');
+}
+assert.equal(listSaveSlots().length,2);assert.equal(exportSaveData().seasonFormat,'expanded15');
+globalThis.location=new URL('http://localhost/');assert.equal(listSaveSlots().length,0);assert.equal(net,0);

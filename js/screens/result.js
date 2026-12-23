@@ -1,7 +1,8 @@
+import { sealSeasonControl } from '../ui/dynasty-duel.js';
 import { inExperimentSpace } from '../save-space.js';
 import { seasonDigest } from '../ui/season15-desk.js';
 // 结算：夺冠或者出局，都收尾一次。
-import { isExpandedSeason, allowsOnlineForFormat } from '../sim/season-format.js';
+import { isRescueScenario, isExpandedSeason, allowsOnlineForFormat } from '../sim/season-format.js';
 import { el, toast, modal } from '../ui/dom.js';
 import { playerFace } from '../ui/photo.js';
 import { homeUniform } from '../data/uniforms.js';
@@ -228,7 +229,8 @@ export function render(host, app) {
     }));
     wrap.append(wrapHint);
   }
-  const fixedChallenge = !!(run.period || (run.challenge?.id && run.challenge.id !== 'standard'));
+  const rescue = isRescueScenario(run);
+  const fixedChallenge = !!(rescue || run.period || (run.challenge?.id && run.challenge.id !== 'standard'));
   const modeWord = run.mode === 'free' ? '自选' : run.period?.type === 'daily' ? '每日' : run.period?.type === 'weekly' ? '每周' : '盲选';
   const details = el('details.report-info');
   details.append(el('summary', { text: '本局信息' }), el('p.res-seed', {
@@ -284,6 +286,8 @@ export function render(host, app) {
   }
   rosterSec.append(row);
   wrap.append(rosterSec);
+  const seal = sealSeasonControl(run, () => render(host, app));
+  if (seal) wrap.append(seal);
 
   // 成就
   const fresh = checkAchievements(run);
@@ -339,7 +343,7 @@ export function render(host, app) {
     }));
   }
 
-  const again = el('button.btn.btn-outline', { text: isExpandedSeason(run) ? '重开 15 场实验王朝' : '重开一局' });
+  const again = el('button.btn.btn-outline', { text: rescue ? '回首页重开救火挑战' : isExpandedSeason(run) ? '重开 15 场实验王朝' : '重开一局' });
   again.onclick = () => {
     // 每日 / 每周 / 挑战赛的种子是固定的，回标题重新入口，别用随机种子顶掉
     if (fixedChallenge) {

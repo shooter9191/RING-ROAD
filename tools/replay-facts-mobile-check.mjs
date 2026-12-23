@@ -64,8 +64,10 @@ for(const side of ['us','them'])test(side+'：真封盖/干扰优先；普通画
 });
 
 test('新规则下每个球权生成回放与整场快模：比分、轨迹、逐人统计（含分钟）、里程碑都相同',()=>{
-  // v0.33.1 的金样本含投篮犯规多计 FGA 与双前板误换球权。本版先独立对照两种推进方式，
-  // 再冻结纠正规则下的指纹。不能要求新比赛继续产生旧错误，也不会重算存档内的赛果。
+  // v0.33.3 全事件旧指纹 b1a23659e67df2734cceee57e528d2608c3ebe0d31d384f82538ba992ebb326a。
+  // 逐项与旧引擎对照：6个无人罚下样本除PF及其文字/归属外，节分、所有其他箱分和动作不变。
+  // seed 23、9383 第155/162条(零起算)发生真实六犯换人，从下一条开始十人/出手才不同。
+  // 硬性保留整场快模/逐回合播放/每球取回放的一致断言；已存终场不重算。
   const sig=[];
   for(const seed of [2,18,23,104,8801,870001,9383,81290]){
     const g=simulateFull(game(seed));
@@ -79,7 +81,7 @@ test('新规则下每个球权生成回放与整场快模：比分、轨迹、�
       [g.score,g.quarters,g.box,g.highlightEvents,gameMilestones(g)]);
     sig.push(createHash('sha256').update(JSON.stringify([g.score,g.quarters,g.box,g.highlightEvents,gameMilestones(g)])).digest('hex'));
   }
-  assert.equal(createHash('sha256').update(sig.join(':')).digest('hex'),'b1a23659e67df2734cceee57e528d2608c3ebe0d31d384f82538ba992ebb326a');
+  assert.equal(createHash('sha256').update(sig.join(':')).digest('hex'),'bf207b3aff97c7b54ee0688711cb08f9c630cf39ab961ab6b259e91f45674520');
 });
 
 test('真实存档导出/导入：旧档不造人，新档保留当时的姓名、号码和对位证据',()=>{

@@ -3,6 +3,7 @@ import { PLAN_BY_ID } from '../data/scouting.js';
 import { OFF_TACTICS, DEF_TACTICS } from '../sim/engine.js';
 import { fiveLedgerButton } from './five-ledger.js';
 import { hasFinalAttempt } from '../sim/final-attempt.js';
+import { glassSummaryText } from '../sim/glass-plan.js';
 import { playoffHighlights, playoffSeriesSummaries } from '../sim/game-recaps.js';
 
 const show = n => Number.isFinite(n) ? String(n) : '—';
@@ -130,6 +131,7 @@ function fillBody(body, run, recap) {
     body.append(el('section', {}, [el('h3', { text: '关键回合' }), moments]));
   }
   const lines = planRows(recap);
+  if (recap.glass) lines.push(glassSummaryText(recap.glass));
   if (lines.length) {
     body.append(el('section', {}, [
       el('h3', { text: '赛前部署与战术实录' }),

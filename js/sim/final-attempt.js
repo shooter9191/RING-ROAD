@@ -49,7 +49,7 @@ export function finalAttemptSnapshot(game, run, team) {
     points, score: { us: shot.score.us, them: shot.score.them },
     blocked: shot.kind === 'miss' && !!(shot.blocked || /盖掉/.test(shot.text || '')) };
   if (!hasFinalAttempt(fact)) return null;
-  const id = fact.blocked ? shot.blocker : shot.sigDefender;
+  const id = fact.blocked ? shot.blocker : shot.foulerId || shot.sigDefender;
   const defender = id && playerAtGame((Array.isArray(floor) ? five : roster).find(p => p.id === id));
   if (defender) fact.defender = defender;
   else if (!fact.blocked) {

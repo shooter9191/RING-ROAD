@@ -25,6 +25,8 @@ import { ftRateOf } from '../data/ft-rates.js';
 import { readPair, pairStyleLabel } from './pair-play.js';
 import { setCorePlan, applyCoreWindow, countCorePossession } from './core-rotation.js';
 import { readTrap, trapPrefix } from './trap-read.js';
+import { glassPlan, glassReboundChance, afterDefensiveBoard, takeGlassOutlet, recordGlass } from './glass-plan.js';
+import { shotContact, chargeShotFoul, canEnterFloor } from './foul-trouble.js';
 
 export const OFF_TACTICS = [
   { id: 'balanced', name: '内外结合', short: '平衡', desc: '该打哪打哪，不吃亏也不赚。' },
@@ -521,17 +523,7 @@ function simPossession(game, side, r, replay, tickClock) {
   const before = tacticSnapshot(game, side);
   const ev = simPossessionCore(game, side, r, replay, tickClock);
   if (ev) {
-    // 结算后、换人前记一次犯规。只作展示，不再抽签，不参与轮换。
-    if (ev.kind === 'ft' || ev.andOne) {
-      const offense = onCourtOf(game, side);
-      const defense = onCourtOf(game, side === 'us' ? 'them' : 'us');
-      const slot = offense.findIndex(p => p.id === ev.by);
-      const fouler = defense.find(p => p.pos === offense[slot]?.pos) || defense[slot] || defense[0];
-      ev.foulerId = fouler.id;
-      ev.text += `（${fouler.cn} 犯规）`;
-      const row = game.box[fouler.id];
-      row.pf = (row.pf || 0) + 1;
-    }
+    chargeShotFoul(game, side, ev);
     recordTacticPossession(game, side, before);
     ev.seq = possessionSequence(game, side, ev);
   }
@@ -544,8 +536,13 @@ function simPossessionCore(game, side, r, replay, tickClock) {
   const def = onCourtOf(game, other);
   if (!off.length || !def.length) return null;
 
-  const tacOff = game.tactics[side].off;
+  const settled = replay.outlet?.mode === 'set';
+  const tacOff = settled ? 'balanced' : game.tactics[side].off;
   const tacDef = game.tactics[other].def;
+  const glass = glassPlan(game, side, off);
+  const early = replay.outlet?.mode === 'run';
+  const opening = ev => early ? { ...ev, runout: replay.outlet.from, text: '抢下后板推反击，' + ev.text }
+    : settled ? { ...ev, setDefense:true, text:'退防已落位，转入阵地；'+ev.text } : ev;
   const tacticMod = (MATRIX[tacOff] && MATRIX[tacOff][tacDef]) || 1;
   const pair = readPair(game, side, off);
   const pairEvent = pair ? {
@@ -594,7 +591,7 @@ function simPossessionCore(game, side, r, replay, tickClock) {
     return { kind: 'to', side, by: culprit.id, stealerId: stealer.id, ...(call ? { pair: call } : {}), sig: gloveSig ? stealSig.name : null,
       text: gloveSig ? stealSig.line : `${culprit.cn} 失误，${stealer.cn} 抢断` };
   };
-  if (r() < toProb) return turnover(pair?.handler || weightedPick(r, off, usageWeights(game, side)), pairEvent);
+  if (r() < toProb) return opening(turnover(pair?.handler || weightedPick(r, off, usageWeights(game, side)), pairEvent));
 
   // 同一球权可连续摘板。每次投失摘板都推进比赛时钟；只有钟响才能以进攻板收尾。
   let putbackBy = null; // 摩西·马龙摘下前场板，下一投就是他的补篮
@@ -613,9 +610,11 @@ function simPossessionCore(game, side, r, replay, tickClock) {
     const clutch = isClutchTime(game);
     const pairShot = attemptNo === 1 ? pairEvent : null;
     const first = pairShot ? pair.partner
-      : putbackBy && off.includes(putbackBy) ? putbackBy : weightedPick(r, off, usageWeights(game, side));
+      : putbackBy && off.includes(putbackBy) ? putbackBy : weightedPick(r, off,
+        early && attemptNo === 1 ? usageWeights(game, side).map((w, i) =>
+          w * clamp((off[i].r.phys + off[i].r.off - 85) / 75, .45, 1.65)) : usageWeights(game, side));
     // 点名挡拆有明确的持球手与终结人；前板续投也不是新的首攻，不再触发包夹。
-    const trap = attemptNo === 1 && !pairShot ? readTrap(game, side, off, def, first, r) : null;
+    const trap = attemptNo === 1 && !pairShot && !early ? readTrap(game, side, off, def, first, r) : null;
     const outletPass = trap?.decision === 'pass';
     const shooter = outletPass ? off.find(p => p.id === trap.outletId) : first;
     const isPutback = shooter === putbackBy;
@@ -635,7 +634,10 @@ function simPossessionCore(game, side, r, replay, tickClock) {
 
     // 不改接球人的真实出手倾向。被放掉的内线若选择外弹投三分，落位、战报要一起跟出手走。
     if (outletPass && isThree && trap.lane === 'cut') trap.lane = 'space';
-    const noteTrap = ev => trap ? { ...ev, trap, text: trapPrefix(trap, off) + ev.text } : ev;
+    const noteTrap = ev => {
+      const shot = trap ? { ...ev, trap, text: trapPrefix(trap, off) + ev.text } : ev;
+      return attemptNo === 1 ? opening(shot) : shot;
+    };
     const base = isThree ? 0.356 : 0.512;
     // 三分大队真的更会投三分：这让「收缩护框」对付射手队时变成赌博
     const sharp = side === 'them' && game.oppStyle === '投' && isThree ? 0.012 : 0;
@@ -664,6 +666,8 @@ function simPossessionCore(game, side, r, replay, tickClock) {
     const inside = !isThree && (isPutback || pairShot?.style === 'roll' || tacOff === 'paint' || ['C', 'PF'].includes(shooter.pos));
     const contest = !defenseSpent && pickShotContest(game, side, def, shooter, isThree, inside);
     const defSig = contest && sigFire(game, contest.player, contest.cap) ? contest.sig : null;
+    const contact = () => shotContact(game,side,off,def,shooter,
+      {contestId:defSig ? contest.player.id : null, trap, pair:pairShot, inside, attempt:attemptNo});
     if (defSig) { makeProb -= contest.cut; defenseSpent = true; }
     // 第三批·非出手型：三双引擎的团队加成、长传/飞猪的快攻加成、组织者喂球。
     // 助攻型同队叠加封顶：团队加成 + 单次喂球加成合计不超过 6 个百分点，
@@ -818,7 +822,7 @@ function simPossessionCore(game, side, r, replay, tickClock) {
       if (isThree) st.hot = clamp(st.hot + 0.2, -1, 1);
       const attackSig = pendingSig?.name || passSigName || (sigFired || (powerSig ? signatureOf(shooter) : null))?.name;
       if (!attackSig && defSig) text += `（迎着${contest.player.cn}的干扰投进）`;
-      return noteTrap({ kind: 'make', side, pts, andOne, by: shooter.id, passerId, ...(pairShot ? { pair: pairShot } : {}),
+      return noteTrap({ kind: 'make', side, pts, andOne, ...(andOne ? { contact: contact() } : {}), by: shooter.id, passerId, ...(pairShot ? { pair: pairShot } : {}),
         sig: attackSig || defSig?.name || null, ...(!attackSig && defSig ? { sigDefender: contest.player.id } : {}), text });
     }
 
@@ -835,7 +839,7 @@ function simPossessionCore(game, side, r, replay, tickClock) {
       game.score[side] += made;
       game.cur[side] += made;
       const ftSig = sigFired || pendingSig;
-      return noteTrap({ kind: 'ft', side, pts: made, by: shooter.id, ...(pairShot ? { pair: pairShot } : {}), sig: ftSig?.name || defSig?.name || null,
+      return noteTrap({ kind: 'ft', side, pts: made, by: shooter.id, contact:contact(), ...(pairShot ? { pair: pairShot } : {}), sig: ftSig?.name || defSig?.name || null,
         ...(!ftSig && defSig ? { sigDefender: contest.player.id } : {}),
         text: `${ftSig ? ftSig.line + '，' : ''}${shooter.cn} 投篮被犯规，两罚 ${made === 2 ? '全中' : made === 1 ? '一中' : '不中'}` });
     }
@@ -845,11 +849,13 @@ function simPossessionCore(game, side, r, replay, tickClock) {
     if (isThree) game.box[shooter.id].tpa++;
 
     // 篮板：体系篮板加成影响前场篮板概率（我方 +，对面 -）
+    if (glass) (game.glassUsed ||= {})[side] = true; // 只有带着这项布置真实拼过板才进战报。
     const bReb = (game.bonus?.[side]?.reb || 0) - (game.bonus?.[other]?.reb || 0);
     const orbProb = clamp(0.26 + (rebStrength(game, side) - rebStrength(game, other)) * 0.004 + bReb * 0.005, 0.12, 0.42);
     let board = null;
-    if (r() < orbProb) {
-      const rebounder = weightedPick(r, off, off.map((p) => p.r.reb * profileOf(p).reb));
+    if (r() < glassReboundChance(orbProb, glass)) {
+      const active = glass ? off.filter(p => glass.weights[p.id] !== 0) : off;
+      const rebounder = weightedPick(r, active, active.map((p) => p.r.reb * profileOf(p).reb * (glass?.weights[p.id] ?? 1)));
       // 连续前板后，内线在篮下抢回的球可就地补篮，不凭空交给未接球的外线射手。
       if ((attemptNo >= 2 && inside && ['PF','C'].includes(rebounder.pos))
         || (['moses_putback','ad_lob'].includes(signatureOf(rebounder)?.key) && sigUsed(game, rebounder) < 2)) putbackBy = rebounder;
@@ -857,7 +863,7 @@ function simPossessionCore(game, side, r, replay, tickClock) {
         ...(defSig ? { sig: defSig.name, sigDefender: contest.player.id } : {}),
         text: `${shooter.cn} 投失，${rebounder.cn} 摘下前场篮板` };
     } else {
-      const saver = off.find((p) => signatureOf(p)?.key === 'save');
+      const saver = off.find((p) => signatureOf(p)?.key === 'save' && glass?.weights[p.id] !== 0);
       if (saver && attemptNo === 1 && r() < 0.12 && sigFire(game, saver)) {
         board = { kind: 'orb', side, by: saver.id, shotBy: shooter.id, attempt: isThree ? 3 : 2, sig: '平行救球',
           text: signatureOf(saver).line };
@@ -873,6 +879,7 @@ function simPossessionCore(game, side, r, replay, tickClock) {
     }
     const rebounder = weightedPick(r, def, def.map((p) => p.r.reb * profileOf(p).reb));
     game.box[rebounder.id].drb++;
+    afterDefensiveBoard(game, side, glass, rebounder, attemptNo);
     const rebKey = signatureOf(rebounder)?.key;
     if ((rebKey === 'barkley_coast' || rebKey === 'kidd_outlet') && sigUsed(game, rebounder) < 2) {
       (game.sigFast ||= {})[other] = { key: rebKey, playerId: rebounder.id, until: sigTick(game) + 3 };
@@ -911,7 +918,7 @@ function possessionSequence(game, side, ev) {
   const n = hashStr(`${game.seed}|${game.q}|${Math.round(game.clock * 10)}|${side}|${ev.kind}|${ev.by}|${game.possession.us}-${game.possession.them}`);
   const rr = rng(n);
   const byPlay = off.slice().sort((a, b) => b.r.play - a.r.play);
-  const offTactic = game.tactics[side]?.off || 'balanced';
+  const offTactic = ev.runout ? 'fast' : ev.setDefense ? 'balanced' : game.tactics[side]?.off || 'balanced';
   const defTactic = game.tactics[other]?.def || 'man';
   let handler = (offTactic === 'iso' ? shooter : byPlay[0]) || shooter;
   if (!handler) handler = shooter;
@@ -1013,10 +1020,11 @@ function possessionSequence(game, side, ev) {
 
 /* ---------------------------------------------------------------- 推进 */
 
-export function simulate(game, { stopAtClutch = true, untilClock = null, maxPossessions = Infinity } = {}) {
+export function simulate(game, { stopAtClutch = true, stopAtFoul = false, untilClock = null, maxPossessions = Infinity } = {}) {
   const events = [];
   const courtEvents = [];
   game.courtEvents = courtEvents;
+  if (game.stage === 'foul') return events; // 决策期间反复按键不多走一球或重播旧球。
   const onCourtNow = () => ({ us: [...game.onCourt.us], them: [...game.onCourt.them] });
   const emit = (ev) => {
     if (ev) { ev.clock ??= game.clock; ev.q = game.q; ev.onCourt ||= onCourtNow(); events.push(ev); }
@@ -1040,11 +1048,11 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
     const playingFive = onCourtNow(); // 核心轮换之后、正式球权之前锁定十人。
     const beforeShot = game.score[side];
     observeDeficit(game);
-    const replay = { boards: [] };
+    const replay = { boards: [], outlet: takeGlassOutlet(game, side) };
     const beforeClock = game.clock;
     const other = side === 'us' ? 'them' : 'us';
     // 卡片写的是节奏倍率，而非耗时倍率；主动抢三分不能把对手的出手时间一并缩短。
-    const tempoMod = (OFF_TEMPO[game.tactics[side]?.off] || 1)
+    const tempoMod = (replay.outlet?.mode === 'run' ? .63 : replay.outlet?.mode === 'set' ? 1 : OFF_TEMPO[game.tactics[side]?.off] || 1)
       * (DEF_TEMPO[game.tactics[other]?.def] || 1) / (side === 'us' ? game.clutch?.tempo || 1 : 1);
     let remaining = beforeClock;
     const tickClock = (board = false) => {
@@ -1091,8 +1099,10 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
       ext.seconds += Math.max(0, replay.budgetEnd - game.clock);
     }
     observeDeficit(game);
-    ev.onCourt = playingFive; // 真实参赛十人，不用结束后的换人名单。
-    recordFivePossession(game, playingFive.us, side, game.score[side] - beforeShot);
+    ev.onCourt = playingFive; // 真实参赛十人，结算完两本账才允许替换。
+    const pointsThisPossession = game.score[side] - beforeShot;
+    recordFivePossession(game, playingFive.us, side, pointsThisPossession);
+    recordGlass(game, side, replay.boards.length, pointsThisPossession, replay.outlet);
     const playedSec = beforeClock - game.clock;
     for (const side2 of ['us', 'them']) {
       for (const pid of game.onCourt[side2]) game.box[pid].sec += playedSec - 14;
@@ -1122,7 +1132,7 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
     // 救球先于二次出手；连续前板也要保留最后一次投失。
     for (const board of replay.boards) {
       // 单个普通前板不挤进精选；连续前板须能看到完整顺序。节末最后一板只播一次。
-      if (board !== ev && replay.boards.length < 2 && !board.sig && !board.trap && !board.pair) continue;
+      if (board !== ev && replay.boards.length < 2 && !board.sig && !board.trap && !board.pair && !board.runout) continue;
       const attempt = { ...board, kind: 'miss', by: board.shotBy, offensiveBoard: board.by };
       courtEvents.push({ ...attempt, seq: possessionSequence(game, side, attempt), onCourt: onCourtNow(), q: game.q });
       if (board !== ev) emit(board);
@@ -1132,9 +1142,10 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
     }
     // 每 18 个回合让电脑自己调整一次轮换；按本节累计，保证逐回合临场与整节快进一致
     game.posCount = (game.posCount || 0) + 1;
+    if (ev.foulSub) substitute(game, ev.foulSub.side, ev.foulSub.out, ev.foulSub.in);
     if (game.posCount % 18 === 0) {
-      autoSubs(game, 'them');
-      if (game.autoManageUs || game.coreRotation) autoSubs(game, 'us');
+      if (ev.foulSub?.side !== 'them') autoSubs(game, 'them');
+      if ((game.autoManageUs || game.coreRotation) && ev.foulSub?.side !== 'us') autoSubs(game, 'us');
     }
 
     // 连续得分 / 势头：8 分以上的连续得分形成势头，对方得分时断掉
@@ -1152,10 +1163,17 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
       if (ev.kind === 'to' || ev.kind === 'ft' || ev.sig || ev.pair || ev.trap) emit(ev);
     }
 
+    const foulDecision = stopAtFoul && ev.side === 'them' && ev.foulCount === 4 &&
+      game.clock > 0 && game.onCourt.us.includes(ev.foulerId);
     if (stopAtClutch && game.q === 4 && !game.clutchStarted && game.clock <= 180 && Math.abs(game.score.us - game.score.them) <= 9) {
       game.clutchStarted = true;
       game.stage = 'clutch';
       emit({ kind: 'clutch', text: '最后三分钟，双方分差在 9 分以内。' });
+      if (!foulDecision) return events;
+    }
+    if (foulDecision) {
+      game.foulDecision = { id:ev.foulerId, resume:game.stage };
+      game.stage = 'foul';
       return events;
     }
     if (guard >= maxPossessions) break;
@@ -1199,6 +1217,7 @@ export function setClutchPlay(game, id, shooterId) {
 }
 
 function clearPeriodCalls(game) {
+  delete game.glassOutlet;
   if (game.clutch?.priorOff && game.tactics.us.off === game.clutch.play) game.tactics.us.off = game.clutch.priorOff;
   game.clutch = null;
   game.clutchStarted = false;
@@ -1241,7 +1260,8 @@ export function substitute(game, side, outId, inId) {
   if (i < 0) return false;
   if (arr.includes(inId)) return false;
   const incoming = game.rosters[side].find(p => p.id === inId);
-  if (!incoming || incoming.resting) return false;
+  if (!canEnterFloor(game,side,incoming)) return false;
+  delete game.glassOutlet; // 换人发生在死球，不沿用换人前的奔袭机会。
   arr[i] = inId;
   return true;
 }
@@ -1249,8 +1269,9 @@ export function substitute(game, side, outId, inId) {
 /** 自动轮换：把场上体力最低的一个换下去 */
 export function autoSubs(game, side) {
   const arr = game.onCourt[side];
-  const protectedIds = side === 'us' ? game.coreRotation?.plan?.ids || [] : [];
-  const bench = game.rosters[side].filter(p => !arr.includes(p.id) && !p.resting && !protectedIds.includes(p.id) && (!protectedIds.length || !p.injured));
+  const coreIds = side === 'us' ? game.coreRotation?.plan?.ids || [] : [];
+  const protectedIds = coreIds.some(id => game.box[id]?.pf >= 6) ? [] : coreIds;
+  const bench = game.rosters[side].filter(p => canEnterFloor(game,side,p) && !protectedIds.includes(p.id) && (!protectedIds.length || !p.injured));
   if (!bench.length) return [];
   // 已挤进对方板凳的新秀，前半场有合适对位和体力时给第一次轮换。
   if (side === 'them' && game.q >= 2 && game.q <= 3) {
@@ -1288,6 +1309,7 @@ export function autoSubs(game, side) {
 
 export function timeout(game, side) {
   if (game.timeouts[side] <= 0) return false;
+  delete game.glassOutlet; // 死球后两边已落位，不再借上一球的转换窗口。
   game.timeouts[side]--;
   const other = side === 'us' ? 'them' : 'us';
   game.run[other] = 0;
