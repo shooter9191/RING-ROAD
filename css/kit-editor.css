@@ -2,12 +2,22 @@
 #screen-team .kit-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
 #screen-team .kit-heading h3{margin:0}
 .kit-open,.kit-room button,.kit-room select{font:inherit;cursor:pointer}
-.kit-open{margin-left:auto;min-height:36px;padding:6px 13px;color:var(--rb-gold-hi);border:1px solid var(--rb-line);background:var(--rb-panel);border-radius:4px;font-size:13px;font-weight:700}
-.kit-open:hover{border-color:var(--rb-gold)}
-/* 夜场金旗 · 历届球衣与本场对照 */
-.ng-head .kg-open,.kr-head .kg-open{font:700 13px var(--rb-sans);color:var(--rb-gold-hi);padding:6px 11px;min-height:34px;border:1px solid var(--rb-line);border-radius:4px;background:var(--rb-panel);cursor:pointer}
-.kr-head .kg-open{margin-left:auto}
-.ng-head .kg-open:hover,.kr-head .kg-open:hover{border-color:var(--rb-gold)}
+.kr-icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+.kit-open,.ng-head .kg-open,.kr-head .kg-open{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:none;
+  min-height:44px;padding:6px 13px;border:1px solid var(--rb-gold);border-radius:5px;
+  white-space:nowrap;font:800 14px/1.2 var(--rb-sans);cursor:pointer
+}
+/* 复用 normalize 后的队色和配套字色，不从球衣本身取色（客场球衣可能是白色）。 */
+.kit-open{margin-left:auto;color:var(--accent-ink,var(--rb-night));background:var(--rb-gold)}
+.kit-open:hover{background:var(--rb-gold-hi)}
+.ng-head .kg-open,.kr-head .kg-open{
+  color:var(--rb-gold-hi);background:var(--rb-panel);
+  background:color-mix(in srgb,var(--rb-gold) 13%,var(--rb-panel))
+}
+.kr-head .kg-open,.kr-head .kr-sides{margin-left:auto}
+.kr-head .kr-close{flex:none}
+.ng-head .kg-open:hover,.kr-head .kg-open:hover{border-color:var(--rb-gold-hi)}
 dialog.kit-room.kg-guide{width:min(740px,96vw)}
 .kg-content{overflow:auto;overscroll-behavior:contain;padding:18px 24px 20px}
 .kg-nav,.kg-quick{display:flex;align-items:center;gap:6px;justify-content:center}
@@ -49,24 +59,35 @@ dialog.kit-room[open]{display:flex;flex-direction:column}
 .kr-head,.kr-foot,.kr-tools,.kr-colors,.kr-tabs{display:flex;align-items:center;gap:10px}
 .kr-head,.kr-foot{flex:none;padding:14px 22px;justify-content:space-between;border-bottom:1px solid var(--rb-line)}
 .kr-head h2{font-size:21px;font-weight:900;margin:0;letter-spacing:.08em}
-.kit-room .kr-close{font-size:25px;color:var(--rb-muted);width:34px;height:34px;line-height:1}
+.kit-room .kr-close{font-size:25px;color:var(--rb-muted);width:44px;height:44px;line-height:1}
 .kr-body{display:grid;grid-template-columns:40% 1fr;min-height:0;overflow:auto;overscroll-behavior:contain}
 .kr-stage{background:radial-gradient(ellipse at 50% 48%,#276068 0%,var(--rb-panel) 60%,var(--rb-night) 100%);display:grid;align-content:center;justify-items:center;gap:15px;border-right:1px solid var(--rb-line2)}
 .kr-model{width:100%;max-width:310px}
 .kr-model canvas{display:block;width:100%;height:auto}
 .kr-caption{font-size:14px;letter-spacing:.09em;color:var(--rb-gold-hi)}
-.kr-fit{display:flex;max-width:100%;padding:3px;background:var(--rb-night);border:1px solid var(--rb-line2);border-radius:5px;gap:2px}
-.kr-fit button,.kit-room .kr-fit button{font:700 13px/1 var(--rb-sans);color:var(--rb-muted);border:0;border-radius:3px;background:none;padding:0 11px;min-height:34px;cursor:pointer;white-space:nowrap}
-.kr-fit button:hover,.kr-fit button.kr-zoom{color:var(--rb-gold-hi)}
-.kr-fit button.kr-zoom{border-left:1px solid var(--rb-line2);border-radius:0}
-.kr-fit button[aria-pressed=true]{background:var(--rb-panel3);color:var(--rb-ivory);box-shadow:inset 0 -2px var(--rb-gold)}
-.kr-fit button:focus-visible{outline:2px solid var(--rb-gold-hi)}
-#screen-team .ts-stage::after{display:none}
-#screen-team .ts-stage .ts-jersey{inset:0 0 45px;height:calc(100% - 56px)}
-#screen-team .ts-stage .kr-fit{position:absolute;bottom:7px;z-index:3}
-@media(max-width:770px){
-  .kr-fit button,.kit-room .kr-fit button{padding:0 9px}
+.kr-fit,.kr-views,.kr-bodies,.kr-sides{display:flex;justify-content:center;align-items:center}
+.kr-fit{max-width:100%;flex-wrap:wrap;gap:5px 10px}
+.kr-views{gap:7px}
+.kr-bodies,.kr-sides{border:1px solid var(--rb-line2);border-radius:5px;background:var(--rb-night)}
+.kr-fit button,.kit-room .kr-fit button,.kit-room .kr-sides button{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  font:700 13px/1 var(--rb-sans);color:var(--rb-ivory);background:transparent;
+  border:0;border-radius:3px;padding:0 7px;min-width:44px;min-height:44px;cursor:pointer;white-space:nowrap
 }
+.kr-sides{border-color:var(--rb-gold)}
+.kr-sides button + button,.kit-room .kr-sides button + button{border-left:1px solid var(--rb-gold)}
+.kr-bodies button[aria-pressed=true]{box-shadow:inset 0 -3px var(--rb-gold);color:var(--rb-gold-hi)}
+.kr-sides button[aria-pressed=true],.kit-room .kr-sides button[aria-pressed=true]{
+  color:var(--accent-ink,var(--rb-night));background:var(--rb-gold);font-weight:900
+}
+.kr-fit button.kr-zoom,.kit-room .kr-fit button.kr-zoom{
+  border:1px solid var(--rb-gold);border-radius:5px;background:var(--rb-panel);color:var(--rb-gold-hi)
+}
+.kr-fit button:focus-visible,.kr-sides button:focus-visible,.kg-open:focus-visible{
+  outline:2px solid var(--rb-ivory);outline-offset:2px;position:relative;z-index:1
+}
+#screen-team .ts-stage::after{display:none}
+#screen-team .ts-preview > .kr-fit{margin-top:6px}
 .kr-panel{padding:22px;min-width:0}
 .kr-tabs{border:1px solid var(--rb-line2);padding:3px;border-radius:5px;background:var(--rb-night);gap:4px}
 .kr-tabs button{display:flex;justify-content:center;align-items:center;flex:1;min-height:48px;letter-spacing:.12em;border-radius:3px;font-weight:800}
@@ -112,7 +133,6 @@ dialog.kit-room[open]{display:flex;flex-direction:column}
 .kr-design .kr-remove{color:var(--rb-muted);min-height:42px;padding:0 9px}
 .kr-colors .is-auto i{border:2px dashed var(--rb-muted);background-color:transparent!important}
 .kr-gear{display:grid;grid-template-columns:1fr 1fr}
-.kr-stage .kr-fit button,#screen-team .kr-fit button{padding:0 clamp(5px,1.6vw,9px)}
 .kr-stage,.kr-body{min-width:0}
 .kr-modes button{min-height:42px;border-bottom:2px solid transparent;color:var(--rb-muted);font-size:14px;font-weight:700}
 .kr-modes button[aria-pressed=true]{border-color:var(--rb-gold);color:var(--rb-gold-hi)}
