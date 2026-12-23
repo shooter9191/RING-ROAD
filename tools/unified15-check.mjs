@@ -6,6 +6,7 @@ import {requestOfficialRoster,enterOfficialSeason,officialHealth} from '../js/si
 import {regularSeasonLength,tradeWindowAfter,isExpandedSeason} from '../js/sim/season-format.js';
 import {quickSim} from '../js/screens/season.js';
 import {findTeam} from '../js/data/teams.js';
+import {regularTradeWindow} from '../js/sim/market.js';
 import {goalProgress,selectGoal} from '../js/sim/season-goals.js';
 globalThis.document??={querySelector:()=>null};
 const r=newRun({seed:73,seasonFormat:'unified15'});
@@ -20,7 +21,9 @@ assert.equal(s.season.games.length,15);
 assert.equal(new Set(s.season.games.map(g=>g.oppId)).size,15);
 assert.ok(selectGoal(s,'wins'));assert.equal(goalProgress(s.season).goal.target,6);
 for(let i=0;i<15;i++){
+ assert.equal(regularTradeWindow(s).inWindow,i>=7);
  const f=s.season.games[i];assert.ok(quickSim(s,findTeam(f.oppId),f).g);
+ if(i<14)assert.equal(s.phase,'season');
  const rows=simulateStandings(s);assert.ok(rows.every(r=>r.w+r.l===i+1));
  const round=s.league.officialCourtSeasons[1].rounds.at(-1);
  assert.equal(round.matches.length,8);
