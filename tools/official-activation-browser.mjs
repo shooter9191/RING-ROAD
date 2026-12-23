@@ -18,7 +18,7 @@ async function start(width){
   if(route.request().method()!=='GET')writes.push(u.pathname);return route.fulfill({json:{top:[],records:[]}});}
  return route.continue();});
  await ctx.addInitScript(()=>{if(!['localhost','127.0.0.1'].includes(location.hostname))return;localStorage.setItem('r2r.nick','测试经理');localStorage.setItem('r2r.onboarded','1');});
- const p=await ctx.newPage();p.setDefaultTimeout(6000);await p.goto(origin);await p.waitForFunction(()=>!!window.APP);
+ const p=await ctx.newPage();p.setDefaultTimeout(18000);await p.goto(origin);await p.waitForFunction(()=>!!window.APP);
  return {ctx,p,errors,writes};
 }
 const btn=(p,s)=>p.getByRole('button',{name:s,exact:true});
@@ -29,7 +29,7 @@ async function scene(p,y,legacy){
   delete body.officialDynasty;delete body.rosterLedgerEnrollment;for(const k of ['contractLedger','officialActivation','officialSummers','officialTransactions','officialCourtSeasons'])delete body.league[k];
   for(const q of body.roster)delete q.officialContract;
  }
- await p.evaluate(async r=>{const s=await import('/js/state.js');if(!s.saveState(r))throw Error('cannot save fixture: '+JSON.stringify(s.pendingSaveFailure(r)));APP.state=r;APP.go('result');},body);
+ await p.evaluate(async r=>{const s=await import('/js/state.js');if(r.officialDynasty){localStorage.setItem('r2r.records',JSON.stringify(Array.from({length:80},(_,i)=>({title:'standard'+i,date:'2026-12-20',wins:1,losses:0}))));sessionStorage.setItem('expectedStandardRecords',localStorage.getItem('r2r.records'));}if(!s.saveState(r))throw Error('cannot save fixture: '+JSON.stringify(s.pendingSaveFailure(r)));APP.state=r;APP.go('result');},body);
 }
 try{
  for(const width of [390,1440]){const {p,ctx,errors,writes}=await start(width);
@@ -77,18 +77,34 @@ try{
   await btn(p,'还原到空槽（保留当前进度）').click();const rows=await p.evaluate(async()=>(await import('/js/state.js')).listSaveSlots().map(x=>[x.run.phase,!!x.run.officialDynasty]));assert.deepEqual(rows,[['offseason',true],['result',false]]);
   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);await ctx.close();console.log('✓ migration + preserved original, public pass, restart, restore into empty slot');
  }
+ if(process.env.TRADE_FIXTURE_DIR)for(const dir of [1,-1]){
+  const {p,ctx,errors,writes}=await start(390),data=JSON.parse(readFileSync(process.env.TRADE_FIXTURE_DIR+'/summer'+dir+'.json'));
+  await p.evaluate(async r=>{const s=await import('/js/state.js');if(!s.saveState(r))throw Error('save');APP.state=r;APP.go('offseason');},data);
+  if(dir===1){
+    const chose=p.getByRole('region',{name:'调整新季人数'}).getByRole('button',{name:/选择裁掉/}).first();await chose.click();await btn(p,'确认裁掉').click();
+    await btn(p,'本季不再报价，推进到各队补齐').click();
+  }else{
+    await btn(p,'PG · 落选秀').click();await p.getByRole('button',{name:/处理超员球队/}).click();
+  }
+  await resume(p);assert.ok(await p.evaluate(async()=>{const s=await import('/js/sim/ai-contract-ledger.js');return APP.state.roster.length===8&&s.openingRosterIssues(APP.state,2).length===0;}));
+  assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);await ctx.close();console.log('✓ summer actual unequal trade → user-selected correction → eight on both sides after reload',dir);
+ }
  {const {p,ctx,errors,writes}=await start(390);await scene(p,15,false);await btn(p,'结算第 15 季，结束王朝').click();
   const skip=p.getByRole('button',{name:'放弃并进入休赛期',exact:true});if(await skip.isVisible())await skip.click();
   await p.waitForFunction(()=>APP.state?.phase==='legacy');await resume(p);
+  const expected=JSON.parse(readFileSync(root+'/result15.json'));
+  const ended=await p.evaluate(()=>({bracket:APP.state.bracket,standings:APP.state.season.standings,h:APP.state.history.at(-1),champion:APP.state.champion,awards:APP.state.awards}));
+  assert.deepEqual(ended.bracket,expected.bracket);assert.deepEqual(ended.standings,expected.season.standings);assert.equal(ended.h.champion,!!expected.champion);assert.equal(ended.h.w,expected.season.record.w);assert.ok(Array.isArray(ended.h.awards));
   const result=await p.evaluate(async()=>{const {pendingDynasties}=await import('/js/ui/recover.js');
    return [APP.state.legacy.seasons,APP.state.career.seasons,APP.state.history.length,APP.state.league.officialTransactions[16],pendingDynasties().length];});
   assert.deepEqual(result,[15,15,15,undefined,0]);
   const info=await p.evaluate(async()=>{
     const s=await import('/js/state.js'),u=await import('/js/ui/recover.js'),r=s.loadState(),data=s.exportSaveData(),pr=s.parseSaveExport(JSON.stringify(data));if(!pr.ok||!s.importSaveData(pr.payload).ok)throw Error('backup roundtrip');
+    if(localStorage.getItem('r2r.records')!==sessionStorage.getItem('expectedStandardRecords'))throw Error('evicted regular records');
     if(u.pendingDynasties().length||(await u.reupload(u.uploadRow(s.loadState()))).ok)throw Error('trial queued');
     const bytes=new TextEncoder().encode(JSON.stringify(r)).length;
     let spare=0;try{while(spare<32e6){localStorage.setItem('test-capacity','0'.repeat(spare+128*1024));spare+=128*1024;}}catch(e){if(e.name!=='QuotaExceededError')throw e;}finally{localStorage.removeItem('test-capacity');}
-    return {actualS15Bytes:bytes,extraWritableChars:spare,playoffGames:r.bracket?.player?.length||0};
+    return {actualS15Bytes:bytes,extraWritableChars:spare,playoffGames:r.bracket?.rounds.flatMap(x=>x.series).filter(x=>x.a==='me'||x.b==='me').reduce((v,x)=>v+x.w.a+x.w.b,0)||0,champion:r.champion};
   });console.log('actual post-S15 save/backup verified',info);assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);await ctx.close();console.log('✓ S15 real result route → legacy → reload, no S16, ranking posts or pending retries');
  }
 }finally{await b.close();if(staticServer)await new Promise(ok=>staticServer.close(ok));}

@@ -63,6 +63,25 @@ function freshBook(r){
 export function openingRosterSnapshot(r,season=year(r)){
   const b=r.league?.officialCourtSeasons?.[season];return b?.season===season&&b.schema===1?copy(b.opening):null;
 }
+// Read-only integrity gate. An activated save must have an actual opening even at G0.
+export function validCurrentCourt(r){
+ try {
+  const b=seasonBook(r),games=r.season?.games,i=r.season?.idx;
+  if(!b || !Number.isInteger(i)||i<0||i>10||games?.length!==10||b.opening.season!==r.seasonNo)return false;
+  const teams=seasonTeams(r),ids=new Set(teams.map(t=>t.id));
+  if(b.opening.teams.some(t=>!ids.delete(t.id)||!Number.isFinite(t.strength)||t.players?.length!==8)||ids.size)return false;
+  let w=0,l=0;
+  for(let n=0;n<10;n++){const g=games[n],z=g?.result;
+   if(n>=i){if(z)return false;continue;}
+   if(!Number.isSafeInteger(z?.us)||!Number.isSafeInteger(z?.them)||z.us===z.them||!b.fixtures['r'+n])return false;
+   validateFixture(r,{id:g.oppId},'r'+n,b.fixtures['r'+n]);if(z.us>z.them)w++;else l++;
+  }
+  if(r.season.record?.w!==w||r.season.record?.l!==l)return false;
+  if(['playoffs','bracket','result','offseason','legacy'].includes(r.phase)&&i!==10)return false;
+  if(i>0)officialStandingsInputs(r);
+  return true;
+ }catch{return false;}
+}
 // Foundation migration may start later than S1: never backfill another season's opening.
 export function openOfficialSeason(r){
   check(usesOfficialCourt(r),'未启用');const existing=seasonBook(r);

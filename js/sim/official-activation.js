@@ -1,23 +1,13 @@
-import {eligibleOfficial,markedOfficial} from './official-mode.js';
-import {enrollNewRosterSave,installRosterLedger,officialPayroll,openingRosterIssues} from './ai-contract-ledger.js';
+import {eligibleOfficial,markedOfficial,installingMigratedSummer} from './official-mode.js';
+import {enrollNewRosterSave,installRosterLedger,openingRosterIssues} from './ai-contract-ledger.js';
 import {openOfficialSeason} from './official-court.js';
-import {tradeReceiptIssue} from './trade-subsidy.js';
-import {seasonTeams} from '../data/teams.js';
+import {officialHealth} from './official-integrity.js';
+export {officialHealth};
 import {buildSchedule} from '../state.js';
 import {seedContracts,runOffseason} from '../dynasty.js';
-const fail=reason=>({ok:false,reason}), recovery='正式阵容存档损坏，请从存档管理恢复备份，不会切回旧制。';
+const fail=reason=>({ok:false,reason});
 export const requestOfficialRoster=r=>eligibleOfficial(r)&&!markedOfficial(r)&&enrollNewRosterSave(r);
-const same=(a,b)=>a?.schema===1&&b?.schema===1&&a.fromSeason===b.fromSeason&&Number.isInteger(a.fromSeason)&&a.fromSeason>=1&&a.fromSeason<=15&&['new','offseason'].includes(a.boundary)&&a.boundary===b.boundary;
-export function officialHealth(r){
- if(!markedOfficial(r))return null;
- try{
- if(r.dynastyEnded&&r.phase==='legacy')return null;
- if(!eligibleOfficial(r)||!same(r.officialDynasty,r.league?.officialActivation)||!officialPayroll(r,seasonTeams(r)[0]?.id))return recovery;
- if(r.phase==='offseason'&&r.seasonNo<15&&!r.league.officialSummers?.[r.seasonNo+1])return recovery;
- return tradeReceiptIssue(r)||null;
- }catch{return recovery;}
-}
-function mark(d,boundary){const x={schema:1,boundary,fromSeason:d.seasonNo+(boundary==='offseason'?1:0)};d.officialDynasty=x;d.league.officialActivation={...x};}
+function mark(d,boundary){const x={schema:1,boundary,fromSeason:d.seasonNo+(boundary==='offseason'?1:0)};d.officialDynasty=x;d.league.officialActivation={...x};d.league.contractLedger.activationSchema=1;d.league.officialSummers={};}
 export function enterOfficialSeason(r){
  if(r?.rosterLedgerEnrollment!==1||markedOfficial(r)||!eligibleOfficial(r)||r.phase!=='lineup'||r.seasonNo!==1||r.season?.games?.length)return fail('不是正式新档首次出征');
  const d=structuredClone(r);seedContracts(d);const ok=installRosterLedger(d,{boundary:'new'});if(!ok.ok||ok.status!=='installed')return fail(ok.reason||'已有不明名册');
@@ -39,7 +29,7 @@ export function enterOfficialSummer(r,{migrate=false,backup}={}){
    // Existing guaranteed obligations must be carried intact, not automatically cut to make adoption possible.
    if(ok.needsResolution?.length)return fail('现有已签合同不能合法装进八席工资账，保留旧档继续');
    mark(d,'offseason');
-   try {if(!runOffseason(d))return fail('正式市场建账失败');}catch(e){return fail('不能安全迁移：'+e.message);}
+   try {if(!installingMigratedSummer(d,()=>runOffseason(d)))return fail('正式市场建账失败');}catch(e){return fail('不能安全迁移：'+e.message);}
    try{if(!backup||backup(original)!==true)return fail('独立备份未写入，原档未覆盖');}catch{return fail('独立备份未写入，原档未覆盖');}
  } else {
    const err=officialHealth(r);if(err||!markedOfficial(r))return fail(err||'未选择正式阵容');

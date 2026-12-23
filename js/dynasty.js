@@ -1,4 +1,5 @@
-import {durableOfficial,markedOfficial} from './sim/official-mode.js';
+import {officialHealth} from './sim/official-integrity.js';
+import {durableOfficial,markedOfficial,inVerifiedMigration} from './sim/official-mode.js';
 import {beginSummerFacts,closeSummerFacts} from './sim/official-summer.js';
 import {openOfficialSeason} from './sim/official-court.js';
 import {activeTradeSubsidy10,subsidyMode,tradeReceiptIssue} from './sim/trade-subsidy.js';
@@ -547,6 +548,7 @@ export function resignPriceOf(run, p) {
 
 /** 赛季结束：记账 → 老化 → 退役 → 合同到期 */
 export function runOffseason(run) {
+  if(markedOfficial(run)&&!inVerifiedMigration(run)&&officialHealth(run))return null;
   if(run.dynastyEnded && markedOfficial(run))return run.legacy;
   if (expandedSettlementBlocked(run)) return null;
   // 防重复进休赛期：连点「进入休赛期」不该让人多老一岁、历史多一条

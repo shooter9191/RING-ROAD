@@ -183,7 +183,7 @@ function paint(host, app) {
 
 function archive(run) {
   if (run.__archived2) return !pendingSaveFailure(run);
-  if (isExpandedSeason(run)) {
+  if (!allowsOnlineForFormat(run)) {
     run.__archived2 = true;
     return saveState(run, { activate: false });
   }

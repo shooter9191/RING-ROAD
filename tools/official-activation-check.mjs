@@ -34,10 +34,8 @@ assert.equal(migrated.run.league.officialSummers[2].before,null);
 {const b=clone(old);b.season.idx=9;let called=0;assert.equal(enterOfficialSummer(b,{migrate:true,backup:()=>++called}).ok,false);assert.equal(called,0);}
 {const x=clone(r);x.phase='result';x.seasonNo=15;x.career={seasons:14,w:70,l:70,titles:2};x.season.record={w:4,l:6};x.season.idx=10;
  for(const g of x.season.games)g.result={us:10,them:20};
- const out=runOffseason(x);assert.ok(out);assert.equal(x.phase,'legacy');assert.equal(x.career.seasons,15);assert.equal(x.history.at(-1).seasonNo,15);
- assert.equal(x.legacy.seasons,15);assert.equal(x.league.officialTransactions?.[16],undefined);assert.equal(x.league.officialSummers?.[16],undefined);
- const stable=JSON.stringify(x);runOffseason(x);assert.equal(JSON.stringify(x),stable);}
-console.log('✓ dormant legacy, 7 excluded modes, durable standard opt-in, no downgrade, detached migration/backup + no invented old opening, terminal S15 idempotent without S16');
+ const stable=JSON.stringify(x);assert.equal(runOffseason(x),null);assert.equal(JSON.stringify(x),stable,'a fake S15 assembled from a new S1 must not settle');}
+console.log('✓ dormant legacy, 7 excluded modes, durable standard opt-in, no downgrade, detached migration/backup + no invented old opening, false S15 rejected (real terminal exercised by career test)');
 
 {const d=migrated.run,p=d.roster[0];p.contract=0;d.offseason.expiring=[p.id];const old=JSON.stringify(d);
  const {renewalPlan}=await import('../js/dynasty.js');renewalPlan(d,[p.id]);assert.equal(JSON.stringify(d),old,'renewal preview emitted a real summer receipt');}

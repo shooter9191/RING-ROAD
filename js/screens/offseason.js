@@ -2,7 +2,7 @@ import {durableOfficial} from '../sim/official-mode.js';
 import {playOfficialMarketRound} from '../sim/official-market.js';
 import {openingRosterIssues} from '../sim/ai-contract-ledger.js';
 import {finishDraftOnDeparture} from '../sim/draft-assets.js';
-import {trialOfficialTrade} from '../sim/official-trade.js';
+import {trialOfficialTrade,reconcileTradeTeam} from '../sim/official-trade.js';
 // 休赛期向导：成长 → 续约 → 选秀 → 补位 → 交易 → 开始下一季
 import { focusReceiptText } from '../sim/rookie-development.js';
 import { settleDraftFollowups } from '../sim/draft-followups.js';
@@ -629,21 +629,30 @@ function fillStep(run, off, host, app) {
     const issues=openingRosterIssues(run,run.seasonNo+1),n=(off.publicRound||0)+1;
     turns.append(el('p',{text:'第 '+n+' 轮。你可以选一名自由球员，也可以跳过；之后每支 AI 队按真实空位、合同和工资最多行动一次。和上方两轮加价竞标分开。'}));
     turns.append(el('button.btn.btn-outline.btn-sm',{text:'跳过我的本轮报价',onclick:()=>passActions(false)}));
-    if(issues.length)turns.append(el('button.btn.btn-outline.btn-sm',{text:'本季不再报价，推进到各队补齐',onclick:()=>passActions(true)}));
+    const overs=issues.filter(x=>x.code==='count'&&x.count>8);
+    if(overs.length){
+      turns.append(el('p',{text:run.roster.length!==8?'请先把本队补裁至八人，再处理对手的超员名单。':'这笔交易已成交。对手要按自己的轮换和合同裁员，不能再签一人来跳过。'}));
+      for(const e of overs)turns.append(el('button.btn.btn-outline.btn-sm',{text:'处理超员球队 · '+teamNameOf(run,e.teamId),disabled:run.roster.length!==8,onclick:()=>{
+        const x=commitSummer(d=>reconcileTradeTeam(d,e.teamId));if(!x.ok)toast(x.msg,'bad');else paint(host,app);
+      }}));
+    }
+    if(issues.length&&!overs.length)turns.append(el('button.btn.btn-outline.btn-sm',{text:'本季不再报价，推进到各队补齐',onclick:()=>passActions(true)}));
     sec.append(turns);
   }
-  if (canStartSeason(run).code === 'official-cap') {
-    const high = el('section.walkon-box', {role:'region','aria-label':'调整新季工资'});
-    high.append(el('b',{text:'调整新季工资'}), el('p',{text:'从这里选择离队球员，再用公共市场或 $0 落选秀补满八人。不会自动改合同或裁人。'}));
+  const excess=official&&run.roster.length>ROSTER_SIZE;
+  if (excess || canStartSeason(run).code === 'official-cap') {
+    const label=excess?'调整新季人数':'调整新季工资';
+    const high = el('section.walkon-box', {role:'region','aria-label':label});
+    high.append(el('b',{text:label}), el('p',{text:'从这里选择离队球员，再用公共市场或 $0 落选秀补满八人。不会自动改合同或裁人。'}));
     const choices=el('div.wo-row');
-    for(const player of run.roster.filter(p=>p.price>0)) {
+    for(const player of run.roster.filter(p=>excess||p.price>0)) {
       const locked=!!player.locked;
       const act=locked?'先解锁':'选择裁掉';
       choices.append(el('button.btn.btn-outline.btn-sm',{text:act+' '+player.cn+' · $'+money(player.price)+'M',onclick:()=>modal({
         title:locked?'解锁 '+player.cn+'？':'确认裁掉 '+player.cn+'？',
         body:locked?'这一步只解除锁定，不会让他离队。':'他将进入公共自由市场。剩余合同不会自动降薪，开赛前仍须补满八人。',
         trapFocus:true,actions:[{label:'取消'},{label:locked?'仅解锁':'确认裁掉',onClick:()=>{
-          if(app.state!==run||run.offseason!==off||canStartSeason(run).code!=='official-cap')return;
+          if(app.state!==run||run.offseason!==off||(!(official&&run.roster.length>8)&&canStartSeason(run).code!=='official-cap'))return;
           const trial=trialOfficialTrade(run),q=trial?.roster.find(x=>x.id===player.id);
           if(!q||!!q.locked!==locked)return;
           if(locked)q.locked=false;else {release(trial,q.id);refreshLineup(trial);}

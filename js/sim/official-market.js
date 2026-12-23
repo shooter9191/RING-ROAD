@@ -139,11 +139,23 @@ export function officialTeamNeeds(r,team){
   return {open:Array.from({length:8},(_,i)=>i).filter(i=>!used.has(i)),room:pay.room10/10,fixed:fixed.map(q=>q.player)};
 }
 // UI rows are previews. Resolve the current instance before quoting and signing (may have grown or been released).
+// One read-only filter pass shares one authoritative catalog and ownership index. Otherwise showing 300
+// affordable candidates rebuilds/clones the entire public catalog 300 times on the user's phone.
+const quoteFrame=new WeakMap();
+export function withPublicQuotePreview(r,fn){
+ if(!usesOfficialMarket(r)||!r.offseason||quoteFrame.has(r))return fn();
+ const l=foundLedger(r),catalog=l?publicFreeAgents(r):[],ids=new Set(r.retiredIds||[]),people=new Set(),real=new Set();
+ if(l)for(const a of [...Object.values(l.teams).flatMap(t=>t.rows),...Object.values(l.pending),...l.ending,...r.roster.map(player=>({cardId:player.id,personId:personIdOf(player),player}))]){
+   ids.add(a.cardId);people.add(a.personId);if(a.player.realRookie)real.add(a.personId);
+ }
+ quoteFrame.set(r,{cards:new Map(catalog.map(p=>[p.id,p])),available:p=>!!l&&!!p?.id&&!ids.has(p.id)&&!real.has(personIdOf(p))&&(!p.realRookie||!people.has(personIdOf(p)))});
+ try{return fn();}finally{quoteFrame.delete(r);}
+}
 export function signingCard(r,p,options={}){
   if(!usesOfficialMarket(r))return p;
   if(options.rookie)return r.offseason?.rookies?.find(q=>q.id===p?.id)||null;
   if(p?.walkOn)return p;
-  const card=publicFreeAgents(r).find(q=>q.id===p?.id);
+  const frame=quoteFrame.get(r),card=frame?frame.cards.get(p?.id):publicFreeAgents(r).find(q=>q.id===p?.id);
   // Ordinary midseason generated candidates are sourced by regularFreeAgents and validated again in its-signing entry.
   if(card||r.offseason)return card||null;
   const m=/^regfa-([0-9]+)-([0-5])$/.exec(p?.id);if(!m||Number(m[1])!==r.seasonNo)return null;
@@ -151,6 +163,7 @@ export function signingCard(r,p,options={}){
   return candidate&&!r.virtualNameMap?.[candidate.cn]?{...candidate,id:p.id,en:'Season '+r.seasonNo+' Free Agent '+(Number(m[2])+1)}:null;
 }
 export function availableToSign(r,p){
+  const frame=quoteFrame.get(r);if(frame)return frame.available(p);
   if(!foundLedger(r)||!p?.id)return false;
   const l=r.league.contractLedger,persons=Object.values(l.teams).flatMap(t=>t.rows).concat(Object.values(l.pending),l.ending);
   return !(r.retiredIds||[]).includes(p.id)&&!persons.some(q=>q.cardId===p.id||((p.realRookie||q.player.realRookie)&&q.personId===personIdOf(p)))&&

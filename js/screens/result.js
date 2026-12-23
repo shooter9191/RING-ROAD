@@ -493,7 +493,7 @@ export function maybeSubmitPeriod(run, champion, app = null) {
 }
 
 function archive(run, champion) {
-  if (isExpandedSeason(run)) {
+  if (!allowsOnlineForFormat(run)) {
     if (run.experimentArchivedSeason === run.seasonNo) return !pendingSaveFailure(run);
     run.experimentArchivedSeason = run.seasonNo;
     return saveState(run, { activate: false });

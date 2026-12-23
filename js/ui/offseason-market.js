@@ -1,3 +1,4 @@
+import {withPublicQuotePreview} from '../sim/official-market.js';
 import { el } from './dom.js';
 import { money } from './chrome.js';
 import { ROSTER_SIZE } from '../state.js';
@@ -12,12 +13,12 @@ export function freeAgentResults(run, { position = '', affordable = false, cutId
   const full = run.roster.length >= ROSTER_SIZE;
   const cut = full && run.roster.find(p => p.id === cutId && !p.locked) || null;
   const needsCut = full && affordable && !cut;
-  const matching = needsCut ? [] : pool.filter(p => {
+  const matching = needsCut ? [] : withPublicQuotePreview(run,()=>pool.filter(p => {
     if (position && !positionsOf(p).includes(position)) return false;
     if (!affordable) return true;
     const q = signingQuote(run, p, { market: true, cutId: cut?.id ?? null, overCap: false });
     return q.ok && q.left >= 0;
-  });
+  }));
   const ordered = [...matching.filter(p => p.marketStar), ...matching.filter(p => !p.marketStar)];
   const expanded = !!(position || affordable || all);
   return { players: expanded ? ordered : ordered.slice(0, 6), total: pool.length, cut, needsCut, expanded };
@@ -59,7 +60,7 @@ export function freeMarketFilters(run, renderList) {
       ? run.roster.every(p => p.locked) ? '名单已满且全员锁定，换人前需先解锁。' : '先选拟换出的队员，再按腾出的工资空间筛选。'
       : (r.expanded ? '全池筛选' : '默认推荐') + ` · 显示 ${r.players.length} / ${r.total} 人`
         + (r.cut ? ` · 按${r.cut.cn}离队试算（不裁人）` : '');
-    renderList(r);
+    withPublicQuotePreview(run,()=>renderList(r));
   }
   refresh();
   return node;
