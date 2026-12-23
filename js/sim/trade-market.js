@@ -18,7 +18,7 @@ import { recordDraftPickTrade, settleDraftFollowups } from './draft-followups.js
 import { repairTradeRosterOwnership, removeFromTradeRosters } from './player-ownership.js';
 import { tradeDiscount } from './social.js';
 import { isExpandedSeason } from './season-format.js';
-import { isActive, maybeRetireJersey, recomputeCap, refreshLineup, updateOffseasonExpiring } from '../dynasty.js';
+import { terminalSummer, reducingFinalSummerDeficit, isActive, maybeRetireJersey, recomputeCap, refreshLineup, updateOffseasonExpiring } from '../dynasty.js';
 import { bumpDex, stageDex } from '../ui/dex.js';
 import { rememberTeamDeparture, restoreTeamCareer } from './team-career.js';
 import { rookieRightsOf, realRookiesOwnedBy, setRookieRights } from './real-rookie-draft.js';
@@ -240,7 +240,7 @@ const closedQuote = run => ({
 
 /** 交易估值：用户的出价足额大于对方要价、薪资不超帽、名单人数合法才可成交。 */
 export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds = [], inPickIds = [], cutIds = [] }) {
-  if (expandedWindowClosed(run)) return closedQuote(run);
+  if (terminalSummer(run)||expandedWindowClosed(run)) return closedQuote(run);
   const official=usesOfficialTrade(run);if(!official)ensureTrades(run);
   // 过期签（届别已过，如跳过选秀留下的签）双方都不得作筹码，AI 报价走同一校验。
   const expiredPick = [...outPickIds, ...inPickIds]
@@ -313,7 +313,7 @@ export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds
   const actualCap=official?recomputeCap({...run}):run.cap||0;
   const benefit = official ? quoteTradeSubsidy(run,inPlayers,outPlayers,cutsValid?cutPlayers:[]) : null;
   const left = (Math.round((actualCap - delta + cutRelief) * 10) + (benefit?.grant10 || 0) - (benefit?.lost10 || 0)) / 10;
-  if (left < 0) reasons.push('换完后会超过工资帽');
+  if (left < 0 && !reducingFinalSummerDeficit(run,left)) reasons.push('换完后会超过工资帽');
   const result={
     ok: reasons.length === 0, accepted, team, teamId,
     outPlayers, inPlayers, outPicks, inPicks,
@@ -358,7 +358,7 @@ export function tradeLineupPreview(run, evaluation) {
   return { before: summarize(current), after: summarize(after) };
 }
 
-export function executeTrade(run, proposal, {persist}={}) {
+export function executeTrade(run, proposal, {persist,onDex=bumpDex}={}) {
   if(usesOfficialTrade(run)){
     const current=evaluateTrade(run,proposal);
     if(!current.ok||!current.accepted)return {...current,done:false};
@@ -372,10 +372,10 @@ export function executeTrade(run, proposal, {persist}={}) {
       Object.assign(run,trial);flush();return result;
     } catch {return {...current,done:false,reasons:['相关合同、签位或选秀变动无法原子结算']};}
   }
-  return commitTrade(run,proposal,false);
+  return commitTrade(run,proposal,false,onDex);
 }
-function commitTrade(run, proposal,official) {
-  if (expandedWindowClosed(run)) return { ...closedQuote(run), done: false };
+function commitTrade(run, proposal,official,onDex=bumpDex) {
+  if (terminalSummer(run)||expandedWindowClosed(run)) return { ...closedQuote(run), done: false };
   if (tradeLimitReached(run)) return { done: false, reasons: ['本季交易额度已用完'] };
   const check = evaluateTrade(run, proposal);
   if (!check.ok || !check.accepted) return { ...check, done: false };
@@ -424,7 +424,7 @@ function commitTrade(run, proposal,official) {
     advanceDraft(run, run.offseason);
     settleDraftFollowups(run, run.offseason);
   }
-  if(!official)for (const p of kept) bumpDex(run, p.id);
+  if(!official)for (const p of kept) onDex(run, p.id);
   const t = ensureTrades(run);
   spendTrade(run, kept.map((p) => p.id), {
     seasonNo: run.seasonNo || 1, teamId, outIds, inIds, outPickIds, inPickIds,
