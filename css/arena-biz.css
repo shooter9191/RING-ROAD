@@ -1435,3 +1435,13 @@
   .off-cut-review fieldset label{padding:4px 8px}
   .off-payroll{padding:10px}
 }
+
+/* 选秀愿望单 · 夜场金旗：收藏是独立按钮，不能误触成签约。 */
+#screen-offseason .dra-wishes { min-width:0; }
+#screen-offseason .dra-watched { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:10px 0; color:var(--rb-ivory); }
+#screen-offseason .dra-watched b { color:var(--rb-gold-hi); }
+#screen-offseason .dra-watched small { color:var(--rb-muted); }
+#screen-offseason .dra-wish-row { display:grid; min-width:0; gap:4px; grid-template-rows:1fr auto; }
+#screen-offseason .dra-wish-row > button:last-child { justify-self:start; }
+#screen-offseason .dra-wishes .btn { min-height:44px; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+#screen-offseason .dra-draft-prep > summary { min-height:44px; padding-block:10px; cursor:pointer; }

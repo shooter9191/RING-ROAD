@@ -7,6 +7,7 @@ import { playerFace } from '../ui/photo.js';
 import { kitThumbnail } from '../ui/kit-preview.js';
 import { payrollPanel, reviewSigning } from '../ui/offseason-finance.js';
 import { pledgePanel } from '../ui/dynasty-pledges.js';
+import { draftWishlistBoard, publicRookiePool, wishReport } from '../ui/draft-wishlist.js';
 import { freeMarketFilters } from '../ui/offseason-market.js';
 import { unusedSummerPicks } from '../ui/offseason-picks.js';
 import { retiredUniform } from '../data/uniforms.js';
@@ -390,6 +391,14 @@ function lotteryStep(run, off, night, host, app) {
     sec.append(actions);
   }
 
+  if (publicRookiePool(run).length) {
+    const prep = el('details.off-tips.dra-draft-prep');
+    prep.append(el('summary', { text:'选前准备 · 查看本届名单、收藏目标' }));
+    prep.ontoggle = () => {
+      if (prep.open && prep.children.length === 1) prep.append(draftWishlistBoard(run));
+    };
+    sec.append(prep);
+  }
   const boards = el('div.lotto-boards');
   const orderBadge = (p) => `#${p.number}`;
   if (night.top.length) boards.append(lotteryRows(run, '已揭晓 · 前四签', night.top, orderBadge));
@@ -462,6 +471,8 @@ function draftStep(run, off, host, app) {
     sec.append(note);
   }
   if (d.complete) {
+    const report = wishReport(run);
+    if (report) sec.append(report);
     sec.append(el('p.off-empty', { text: '本届选秀已结束。没被选中的年轻人会回到自由市场。' }));
     return sec;
   }
@@ -478,74 +489,72 @@ function draftStep(run, off, host, app) {
   const full = run.roster.length >= ROSTER_SIZE;
   sec.append(el('p.draft-terms', { text: '新秀合同 6.5 折，25 岁前持续成长；越晚选越要接受别人挑剩的，也可能捡到隐藏成长的宝。' + (full ? '名单已满，点选新秀后由你决定谁离队。' : '') }));
   if (!full) sec.append(overCapBar(run, off, host, app));
-  const list = el('div.draft-list');
-  const rookies = (off.rookies || []).slice(0, 6);
-  for (const ph of (off.rookies || [])) {
-    if ((ph.scout === 'phenom' || ph.realRookie) && !rookies.includes(ph)) rookies.push(ph);
-  }
-  for (const p of rookies) {
-    const flagged = p.scout === 'phenom';
-    const card = flagged ? el('div.draft-card.is-phenom') : el('button.draft-card');
-    const top = el('div.dc-top');
-    top.append(playerFace(p, { cls: 'rookie-face', num: false }));
-    top.append(el('span.of-pos', { text: posLabel(p) }));
-    top.append(el('b', { text: p.cn }));
-    top.append(el('span.dc-ovr', { text: String(Math.round(p.overall)) }));
-    card.append(top);
-    const money2 = money(signingPrice(run, p, true));
-    const reports = run.scoutReports || {};
-    const rep = reports[p.id];
-    if (!flagged) {
-      card.append(el('span.dc-meta', {
-        text: `${p.realRookie ? '真人新秀 · ' : ''}${p.age} 岁 · $${money2}M（市价 $${money(p.salary)}M） · ${p.traits.join(' / ') || '没有标签'}`,
-      }));
-    } else {
-      card.append(el('span.dc-meta', {
-        text: `${p.age} 岁 · $${money2}M · 球探只给了个标签：天选之子（报告只测现在，测不出上限）`,
-      }));
-      if (rep) {
-        const pg = el('div.dc-report-detail');
-        pg.append(el('b', { text: `球探报告 · ${(SCOUT_TIERS.find((t) => t.id === rep.tier) || {}).name || '体测'}` }));
-        pg.append(el('span', {
-          text: `身体 ${rep.phys} ±${rep.spread} · 关键球 ${rep.clutch} ±${rep.spread} · 技术 ${rep.skill} ±${rep.spread}`,
-        }));
-        pg.append(el('span', { text: `发育：${rep.dev}${rep.persona ? ` · 性格：${rep.persona}` : ''}${rep.confident ? ` · 球探：${rep.confident}` : ''}` }));
-        pg.append(el('em' + (rep.verdict === 'real' ? '.good' : ''), {
-          text: rep.verdict === 'real' ? '球探倾向：身体条件很特别' : '球探倾向：没什么特别的',
-        }));
-        if (rep.cost < 20) pg.append(el('i', { text: '报告只能提高命中率，永远不是答案。' }));
-        card.append(pg);
-      }
-      const report = el('span.dc-report');
-      for (const tier of SCOUT_TIERS) {
-        if (rep && rep.cost >= tier.cost) continue;
-        const buy = el('button.btn.btn-ghost.btn-sm', {
-          text: rep ? `升级到${tier.name} $${tier.cost}M` : `${tier.name} $${tier.cost}M`,
-        });
-        const extra = Math.max(0, tier.cost - (rep ? rep.cost : 0));
-        buy.disabled = run.cap - extra < 0;
-        buy.title = tier.desc;
-        buy.onclick = (ev) => {
-          ev.stopPropagation();
-          if (run.cap - extra < 0) { toast(`工资帽只剩 $${money(run.cap)}M，买不起`, 'bad'); return; }
-          run.scoutSpend = Math.round(((run.scoutSpend || 0) + extra) * 10) / 10;
-          enterDraftAction(off);
-          (run.scoutReports ||= {})[p.id] = makeReport(run, p, tier);
-          recomputeCap(run);
-          saveState(run);
-          toast(`球探报告到手（${tier.name}），花了 $${extra}M 工资帽`, 'good');
-          paint(host, app);
-        };
-        report.append(buy);
-      }
-      card.append(report);
-      if (rep) card.append(el('span.dc-fee-note', { text: '侦察费已扣工资帽，签不签都不退。' }));
-    }
-    card.onclick = () => pickRookie(run, off, p, host, app);
-    list.append(card);
-  }
-  sec.append(list);
+  sec.append(draftWishlistBoard(run, p => rookieCard(run, off, p, host, app)));
   return sec;
+}
+
+function rookieCard(run, off, p, host, app) {
+  const flagged = p.scout === 'phenom';
+  const card = flagged ? el('div.draft-card.is-phenom') : el('button.draft-card');
+  const top = el('div.dc-top');
+  top.append(playerFace(p, { cls: 'rookie-face', num: false }));
+  top.append(el('span.of-pos', { text: posLabel(p) }));
+  top.append(el('b', { text: p.cn }));
+  top.append(el('span.dc-ovr', { text: String(Math.round(p.overall)) }));
+  card.append(top);
+  const money2 = money(signingPrice(run, p, true));
+  const reports = run.scoutReports || {};
+  const rep = reports[p.id];
+  if (!flagged) {
+    card.append(el('span.dc-meta', {
+      text: `${p.realRookie ? '真人新秀 · ' : ''}${p.age} 岁 · $${money2}M（市价 $${money(p.salary)}M） · ${p.traits.join(' / ') || '没有标签'}`,
+    }));
+  } else {
+    card.append(el('span.dc-meta', {
+      text: `${p.age} 岁 · $${money2}M · 球探只给了个标签：天选之子（报告只测现在，测不出上限）`,
+    }));
+    if (rep) {
+      const pg = el('div.dc-report-detail');
+      pg.append(el('b', { text: `球探报告 · ${(SCOUT_TIERS.find((t) => t.id === rep.tier) || {}).name || '体测'}` }));
+      pg.append(el('span', {
+        text: `身体 ${rep.phys} ±${rep.spread} · 关键球 ${rep.clutch} ±${rep.spread} · 技术 ${rep.skill} ±${rep.spread}`,
+      }));
+      pg.append(el('span', { text: `发育：${rep.dev}${rep.persona ? ` · 性格：${rep.persona}` : ''}${rep.confident ? ` · 球探：${rep.confident}` : ''}` }));
+      pg.append(el('em' + (rep.verdict === 'real' ? '.good' : ''), {
+        text: rep.verdict === 'real' ? '球探倾向：身体条件很特别' : '球探倾向：没什么特别的',
+      }));
+      if (rep.cost < 20) pg.append(el('i', { text: '报告只能提高命中率，永远不是答案。' }));
+      card.append(pg);
+    }
+    const report = el('span.dc-report');
+    for (const tier of SCOUT_TIERS) {
+      if (rep && rep.cost >= tier.cost) continue;
+      const buy = el('button.btn.btn-ghost.btn-sm', {
+        text: rep ? `升级到${tier.name} $${tier.cost}M` : `${tier.name} $${tier.cost}M`,
+      });
+      const extra = Math.max(0, tier.cost - (rep ? rep.cost : 0));
+      buy.disabled = run.cap - extra < 0;
+      buy.title = tier.desc;
+      buy.onclick = (ev) => {
+        ev.stopPropagation();
+        if (run.cap - extra < 0) { toast(`工资帽只剩 $${money(run.cap)}M，买不起`, 'bad'); return; }
+        run.scoutSpend = Math.round(((run.scoutSpend || 0) + extra) * 10) / 10;
+        enterDraftAction(off);
+        (run.scoutReports ||= {})[p.id] = makeReport(run, p, tier);
+        recomputeCap(run);
+        saveState(run);
+        toast(`球探报告到手（${tier.name}），花了 $${extra}M 工资帽`, 'good');
+        paint(host, app);
+      };
+      report.append(buy);
+    }
+    card.append(report);
+    if (rep) card.append(el('span.dc-fee-note', { text: '侦察费已扣工资帽，签不签都不退。' }));
+  }
+  const choose = () => pickRookie(run, off, p, host, app);
+  if (flagged) card.append(el('button.btn.btn-outline.btn-sm', { type:'button', text:'选择这名新秀', onclick:choose }));
+  else card.onclick = choose;
+  return card;
 }
 
 function legacyDraftStep(run, off, host, app) {
@@ -560,77 +569,7 @@ function legacyDraftStep(run, off, host, app) {
   }
   sec.append(el('p.draft-terms', { text: '新秀合同 6.5 折，25 岁前持续成长。' + (full ? '名单已满，点选新秀后由你决定谁离队。' : '') }));
   if (!full) sec.append(overCapBar(run, off, host, app));
-  const list = el('div.draft-list');
-  const rookies = (off.rookies || []).slice(0, 6);
-  // 球探标记的人初始评分往往很低，排不进前六——单独摆出来，给不赌的机会
-  for (const ph of (off.rookies || [])) {
-    if ((ph.scout === 'phenom' || ph.realRookie) && !rookies.includes(ph)) rookies.push(ph);
-  }
-  for (const p of rookies) {
-    const flagged = p.scout === 'phenom';
-    // 被标记的卡片里要放「买报告」按钮，所以用 div 而不是 button（按钮不能嵌套）
-    const card = flagged ? el('div.draft-card.is-phenom') : el('button.draft-card');
-    const top = el('div.dc-top');
-    top.append(playerFace(p, { cls: 'rookie-face', num: false }));
-    top.append(el('span.of-pos', { text: posLabel(p) }));
-    top.append(el('b', { text: p.cn }));
-    top.append(el('span.dc-ovr', { text: String(Math.round(p.overall)) }));
-    card.append(top);
-    const money2 = money(signingPrice(run, p, true));
-    const reports = run.scoutReports || {};
-    const rep = reports[p.id];
-    if (!flagged) {
-      card.append(el('span.dc-meta', {
-        text: `${p.realRookie ? '真人新秀 · ' : ''}${p.age} 岁 · $${money2}M（市价 $${money(p.salary)}M） · ${p.traits.join(' / ') || '没有标签'}`,
-      }));
-    } else {
-      card.append(el('span.dc-meta', {
-        text: `${p.age} 岁 · $${money2}M · 球探只给了个标签：天选之子（报告只测现在，测不出上限）`,
-      }));
-      if (rep) {
-        // 报告：只有当前能力和发育档位，永远没有「上限」
-        const pg = el('div.dc-report-detail');
-        pg.append(el('b', { text: `球探报告 · ${(SCOUT_TIERS.find((t) => t.id === rep.tier) || {}).name || '体测'}` }));
-        pg.append(el('span', {
-          text: `身体 ${rep.phys} ±${rep.spread} · 关键球 ${rep.clutch} ±${rep.spread} · 技术 ${rep.skill} ±${rep.spread}`,
-        }));
-        pg.append(el('span', { text: `发育：${rep.dev}${rep.persona ? ` · 性格：${rep.persona}` : ''}${rep.confident ? ` · 球探：${rep.confident}` : ''}` }));
-        pg.append(el('em' + (rep.verdict === 'real' ? '.good' : ''), {
-          text: rep.verdict === 'real' ? '球探倾向：身体条件很特别' : '球探倾向：没什么特别的',
-        }));
-        if (rep.cost < 20) pg.append(el('i', { text: '报告只能提高命中率，永远不是答案。' }));
-        card.append(pg);
-      }
-      const report = el('span.dc-report');
-      for (const tier of SCOUT_TIERS) {
-        if (rep && rep.cost >= tier.cost) continue; // 已买过的档不重复买
-        const buy = el('button.btn.btn-ghost.btn-sm', {
-          text: rep ? `升级到${tier.name} $${tier.cost}M` : `${tier.name} $${tier.cost}M`,
-        });
-        const extra = Math.max(0, tier.cost - (rep ? rep.cost : 0));
-        buy.disabled = run.cap - extra < 0;
-        buy.title = tier.desc;
-        buy.onclick = (ev) => {
-          ev.stopPropagation();
-          if (run.cap - extra < 0) { toast(`工资帽只剩 $${money(run.cap)}M，买不起`, 'bad'); return; }
-          run.scoutSpend = Math.round(((run.scoutSpend || 0) + extra) * 10) / 10;
-          enterDraftAction(off);
-          (run.scoutReports ||= {})[p.id] = makeReport(run, p, tier);
-          recomputeCap(run);
-          saveState(run);
-          toast(`球探报告到手（${tier.name}），花了 $${extra}M 工资帽`, 'good');
-          paint(host, app);
-        };
-        report.append(buy);
-      }
-      card.append(report);
-      // 侦察费是花掉的工资帽，不会因为你最后没签他而退
-      if (rep) card.append(el('span.dc-fee-note', { text: '侦察费已扣工资帽，签不签都不退。' }));
-    }
-    card.onclick = () => pickRookie(run, off, p, host, app);
-    list.append(card);
-  }
-  sec.append(list);
+  sec.append(draftWishlistBoard(run, p => rookieCard(run, off, p, host, app)));
   return sec;
 }
 
@@ -638,6 +577,10 @@ function fillStep(run, off, host, app) {
   const sec = el('section.off-sec');
   const need = ROSTER_SIZE - run.roster.length;
   sec.append(el('h2.market-title', { text: '自由球员' }));
+  if (off.draft?.complete && (!off.draft.lotteryNight || off.draft.lotteryNight.viewed)) {
+    const report = wishReport(run);
+    if (report) sec.append(report);
+  }
   const full = need <= 0;
   if (full) sec.append(el('p.draft-terms', { text: '八人名单已满。仍可看自由市场；签人前由你决定谁离队。' }));
   const market = marketSummary(run);
