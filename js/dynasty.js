@@ -1,5 +1,6 @@
 import {officialHealth} from './sim/official-integrity.js';
 import {durableOfficial,markedOfficial,inVerifiedMigration} from './sim/official-mode.js';
+import {settlePeerTrades} from './sim/official-peer-trade.js';
 import {beginSummerFacts,closeSummerFacts} from './sim/official-summer.js';
 import {openOfficialSeason} from './sim/official-court.js';
 import {activeTradeSubsidy10,subsidyMode,tradeReceiptIssue} from './sim/trade-subsidy.js';
@@ -971,10 +972,12 @@ export function signPlayer(run, player, options = {}) {
 
 /** 进入下一季：赛季状态全部重置，名单和年龄带过去 */
 export function startNextSeason(run) {
+  if(durableOfficial(run)&&(run.phase!=='offseason'||officialHealth(run)))return run;
   if(usesOfficialMarket(run)&&!canStartSeason(run).ok)return run;
   if (openBidding(run)) return run;
   if ((run.seasonNo || 1) >= DYNASTY_MAX_SEASONS) return run;
   finishDraftOnDeparture(run);
+  if(durableOfficial(run)&&!settlePeerTrades(run))return run;
   rememberRookieClass(run);
   settleDraftFollowups(run, run.offseason, { leaving: true });
   const rotation = isRankedRun(run) ? scheduleRotationContext(run) : undefined;

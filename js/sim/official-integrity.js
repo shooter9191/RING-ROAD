@@ -1,3 +1,4 @@
+import {currentPeerRows,validPeerFacts} from './official-peer-trade.js';
 import {markedOfficial,eligibleOfficial} from './official-mode.js';
 import {officialPayroll} from './ai-contract-ledger.js';import {validCurrentCourt} from './official-court.js';
 import {seasonTeams} from '../data/teams.js';import {tradeReceiptIssue} from './trade-subsidy.js';
@@ -53,6 +54,7 @@ export function officialHealth(r){
       return recovery;
     const firstMigration=active.boundary==='offseason'&&sy===active.fromSeason;
     if(firstMigration?f.before!==null:!sourceBefore(r,f,teams,sy-1))return recovery;
+    if(!validPeerFacts(f,log,open&&f.peerTrades?currentPeerRows(ledger):f.after))return recovery;
     if(!open&&(!rosterShape(f.after,teams,sy)||JSON.stringify(f.after)!==JSON.stringify(r.league.officialCourtSeasons?.[sy]?.opening?.teams)))return recovery;
   }
   return tradeReceiptIssue(view)||null;
