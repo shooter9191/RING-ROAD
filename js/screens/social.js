@@ -1,3 +1,5 @@
+import {hasLeagueDesk} from '../ui/league-news-data.js';
+import {renderLeagueNews} from '../ui/league-news.js';
 import {subsidyBuffText} from '../sim/trade-subsidy.js';
 // 球队社媒：涨粉、发帖、回应流言，把球队经营成大球市。
 import { el, toast } from '../ui/dom.js';
@@ -200,6 +202,7 @@ export function render(host, app, { hype, tab, year, recapId, seriesId, onBack, 
   const run = app.state;
   if (!run) { app.go('title'); return; }
   const route = { year, recapId, seriesId, onBack, backLabel, recapOpen };
+  if(tab==='league-news'&&hasLeagueDesk(run)){ activePickerCleanup?.();activePickerCleanup=null;renderLeagueNews(host,app,route);return; }
   const restoring = Number.isFinite(restoreScroll);
   const direct = restoring || ['draft-intel', 'game-recaps', 'draft-followups'].includes(tab);
   paint(host, app, direct ? tab : '动态', selected, route);
@@ -318,10 +321,10 @@ function paint(host, app, tab = '动态', selected, route = {}) {
   }));
   wrap.append(negoStrip);
   const tabs = el('nav.media-tabs', { 'aria-label': '社媒栏目' });
-  for (const [key, label] of [['动态', '动态'], ['交易流言', '交易流言'], ['球市', '球市'], ['谈判', '降薪谈判'], ['draft-intel', '选秀风向'], ['draft-followups', '选秀后续'], ['game-recaps', '比赛战报']]) {
+  for (const [key, label] of [['动态', '动态'], ...(hasLeagueDesk(run)?[['league-news','联盟画报']]:[]), ['交易流言', '交易流言'], ['球市', '球市'], ['谈判', '降薪谈判'], ['draft-intel', '选秀风向'], ['draft-followups', '选秀后续'], ['game-recaps', '比赛战报']]) {
     const btn = el('button', {
       type: 'button', 'aria-pressed': String(tab === key),
-      onclick: () => paint(host, app, key, selectedId, route),
+      onclick: () => key==='league-news' ? renderLeagueNews(host,app,{backLabel:'‹ 球队社媒',onBack:()=>paint(host,app,tab,selectedId,route)}) : paint(host, app, key, selectedId, route),
     });
     btn.append(el('span.media-tab-label', { text: label }));
     if (key === '谈判') {

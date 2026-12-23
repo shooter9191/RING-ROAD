@@ -1,3 +1,4 @@
+import {hasLeagueDesk} from '../ui/league-news-data.js';
 import {durableOfficial} from '../sim/official-mode.js';
 import {playOfficialMarketRound} from '../sim/official-market.js';
 import {openingRosterIssues} from '../sim/ai-contract-ledger.js';
@@ -107,6 +108,7 @@ function paint(host, app) {
   host.append(appBar(run, {
     step: `休赛期 · 第 ${off.seasonNo} / ${DYNASTY_MAX_SEASONS} 季结束`,
     right: [
+      ...(hasLeagueDesk(run)?[{label:'联盟画报',onClick:()=>app.go('social',{tab:'league-news',backLabel:'‹ 回休赛期',onBack:()=>app.go('offseason')})}]:[]),
       { label: '球队社媒', onClick: () => { saveState(run); app.go('social'); } },
     ],
     onExit: () => { saveState(run); app.go('title'); },

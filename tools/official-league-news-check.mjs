@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const news=await import('../js/ui/league-news-data.js').catch(e=>{if(e.code!=='ERR_MODULE_NOT_FOUND')throw e;return {};});
+assert.equal(typeof news.leagueDesk,'function','official league evidence reader required');
+const stamp={schema:1,boundary:'new',fromSeason:1};
+const teams=Array.from({length:15},(_,i)=>({id:'t'+i,name:'球队'+i,strength:60+i,players:Array.from({length:8},(_,seat)=>({seat,cardId:i+'-'+seat,personId:'x'+i+'-'+seat,cn:'球员'+i+'-'+seat,overall:71+seat,salary10:20,start:1,end:3}))}));
+const r={mode:'blind',phase:'season',runId:'test',seasonNo:2,officialDynasty:stamp,league:{officialActivation:{...stamp},officialCourtSeasons:{1:{schema:1,season:1,opening:{season:1,teams}},2:{schema:1,season:2,opening:{season:2,teams}}},officialSummers:{2:{id:'summer:test:2',schema:1,season:2,fromSeason:1,startSequence:2,endSequence:7,before:teams,after:teams}},officialTransactions:{2:[]}}};
+const leg=(from,to,p)=>({kind:'player',from,to,id:p.cardId,personId:p.personId,cn:p.cn,salary10:20,term:3,start:1,end:3,remaining:2});
+const peer={kind:'ai-trade',phase:'offseason',source:'ai-offseason',from:'t0',to:'t1',out:[leg('t0','t1',teams[1].players[0])],in:[leg('t1','t0',teams[0].players[0])]};
+const single={kind:'fa-sign',from:'fa',to:'t4',teamId:'t4',cardId:'4-0',personId:'x4-0',cn:'球员4-0',salary10:120,term:2};
+const draft={kind:'draft',from:'draft',to:'t3',teamId:'t3',round:1,cardId:'p137-rookie',personId:'p137',cn:'真实新秀'};
+r.league.officialTransactions[2]=[peer,single,peer,draft,{...draft,cardId:'rk2-2',personId:'rk2-2'}, {...single,kind:'expire',from:'t4',to:'fa'}, {...single,kind:'renew',from:'t4',to:'t4'},peer].map((e,i)=>({...e,season:2,sequence:i+1}));
+const f=r.league.officialSummers[2];f.before=structuredClone(teams);
+[f.before[0].players[0],f.before[1].players[0]]=[f.before[1].players[0],f.before[0].players[0]];
+const events=r.league.officialTransactions[2];[events[2],events[6]]=[events[6],events[2]];events[2].sequence=3;events[6].sequence=7;
+f.peerTrades={schema:1,firstSequence:7,count:1};
+const counterfeit=structuredClone(r);counterfeit.league.officialSummers[2].before=teams;
+assert.equal(news.leagueDesk(counterfeit,2).report,null,'trade must be visible in the corresponding before-and-after owners');
+const raw=JSON.stringify(r),d=news.leagueDesk(r,2);
+assert.deepEqual(d.preview.top.map(t=>t.id),['t14','t13','t12','t11','t10']);assert.equal(d.preview.rest.length,10);
+assert.deepEqual(d.preview.top[0].players.map(p=>p.seat),[0,1,2,3,4,5,6,7]);assert.equal(d.preview.top[0].star.cn,'球员14-7');
+assert.deepEqual(d.report.events.map(e=>e.sequence),[2,3,4,5,6,7]);assert.equal(d.report.peerCount,1);assert.equal(d.report.top.length,3);
+assert.match(d.report.events[2].title,/真人新秀/);assert.match(d.report.events[3].title,/虚拟新秀/);assert.equal(d.report.teams.length,15);assert.equal(JSON.stringify(r),raw);
+const draftOnly=structuredClone(r);draftOnly.league.officialTransactions[2][6].source='rumor';assert.equal(news.leagueDesk(draftOnly,2).report,null);
+const incomplete=structuredClone(r);incomplete.league.officialSummers[2].endSequence=null;incomplete.league.officialSummers[2].after=null;assert.equal(news.leagueDesk(incomplete,2).report,null);
+const departure=structuredClone(r);departure.league.officialTransactions[2][3]={kind:'retire',cn:'退役球员',from:'t0',to:'retired',teamId:'t0',cardId:'0-0',season:2,sequence:4};
+assert.match(news.leagueDesk(departure,2).report.events.find(e=>e.sequence===4)?.title||'',/退役球员.*退役/);
+const wrong=structuredClone(r);wrong.league.officialTransactions[2][3].from='fa';assert.ok(!news.leagueDesk(wrong,2).report.events.some(e=>e.sequence===4));
+const gap=structuredClone(r);gap.league.officialTransactions[2][2].sequence=9;assert.equal(news.leagueDesk(gap,2).report,null);
+const noOpening=structuredClone(r);delete noOpening.league.officialCourtSeasons[1];noOpening.officialDynasty=noOpening.league.officialActivation={schema:1,boundary:'offseason',fromSeason:2};noOpening.league.officialSummers[2].before=null;noOpening.league.officialSummers[2].peerTrades.count=0;noOpening.league.officialSummers[2].peerTrades.firstSequence=7;noOpening.league.officialSummers[2].endSequence=6;const m=news.leagueDesk(noOpening,2);assert.equal(m.preview,null);assert.ok(m.report.teams.every(t=>t.before===null));assert.equal(news.leagueDesk({}),null);
+if(process.env.FIXTURE_DIR){
+ const real=JSON.parse(readFileSync(process.env.FIXTURE_DIR+'/result15.json'));const before=JSON.stringify(real);
+ for(let y=2;y<=15;y++){const z=news.leagueDesk(real,y);assert.equal(z.years.length,14);assert.equal(z.preview.top.length,5);assert.equal(z.report.peerCount,0);assert.ok(z.report.events.length>0);assert.equal(z.report.teams.length,15);}
+ const z=news.leagueDesk(real,2);assert.ok(z.report.events.some(e=>e.title.includes('真人新秀')));assert.ok(z.report.events.some(e=>e.title.includes('虚拟新秀')));
+ assert.equal(JSON.stringify(real),before);
+}console.log('✓ opening snapshot, settled summer receipt ranges, AI-trade provenance, draft identity, migration, no writes');
