@@ -24,6 +24,21 @@ async function run(b,w,h){
           leftPad:getComputedStyle(x).paddingLeft,rightPad:getComputedStyle(x).paddingRight,clip:getComputedStyle(x).clipPath,
           hit:x.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))};});});
     const overflow=()=>p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+    const inspectFive=async(scope,live)=>{
+      const opener=scope.locator('.five-ledger-open').first();
+      await hit(opener);await mod.locator('.five-units').waitFor();
+      const expected=await p.evaluate(isLive=>{
+        const g=isLive?window.__GAME__:APP.state.gameRecaps[0], l=g.fiveLedger;
+        const names=new Map((isLive?g.rosters.us:g.players.us).map(p=>[p.id,p.cn||p.name]));
+        return {names:l.units.map(ids=>ids.map(id=>names.get(id)).join(' / ')), score:isLive?g.score:{us:g.us,them:g.them}, count:l.stints.length};
+      },live);
+      assert.deepEqual(await mod.locator('.five-units li b').allTextContents(),expected.names);
+      assert((await mod.locator('.five-ledger > p').innerText()).includes(expected.score.us+':'+expected.score.them+'（我方在前）'));
+      await hit(mod.locator('.five-ledger summary'));assert.equal(await mod.locator('.five-ledger details li').count(),expected.count);
+      assert.equal(await mod.evaluate(el=>Math.max(0,el.scrollWidth-el.clientWidth)),0);
+      await hit(btn('关闭',mod));assert(await opener.evaluate(e=>e===document.activeElement));
+      return {score:expected.score,units:expected.names.length,stints:expected.count};
+    };
     if(process.env.QA_INSETS==='1'){
       const session=await ctx.newCDPSession(p);
       await session.send('Emulation.setSafeAreaInsetsOverride',{insets:{top:0,bottom:24,left:h<w?32:0,right:h<w?24:0}});
@@ -47,10 +62,14 @@ async function run(b,w,h){
     await hit(btn('开始第 2 节',panel));await hit(btn('跳过本节',ctl));await btn('开始第 3 节',panel).waitFor();await p.waitForTimeout(380);
     report.interval=await inspect(panel.locator('.pc-actions'));await shot('halftime');
     const extra=panel.locator('.break-extra');if(!await extra.evaluate(e=>e.open))await hit(extra.locator(':scope>summary'));
+    if(!before)report.halftimeLedger=await inspectFive(panel,true);
     await panel.locator('.break-scroll').evaluate(e=>e.scrollTop=e.scrollHeight);report.intervalScrolled=await inspect(panel.locator('.pc-actions'));
     await hit(btn('调整轮换',panel));await hit(btn('完成',mod));await hit(btn('开始第 3 节',panel));
     for(let step=0;step<18;step++){if(await p.locator('#gamePanel .panel-card.final').isVisible())break;const cont=panel.locator('.pc-actions .btn-primary,.clutch-actions .btn-primary').last();
-      if(await cont.isVisible())await hit(cont);else if(await btn('跳过本节',ctl).isVisible())await hit(btn('跳过本节',ctl));await p.waitForTimeout(120);}
+      if(await cont.isVisible())await hit(cont);else if(await btn('跳过本节',ctl).isVisible()){
+        const skip=btn('跳过本节',ctl);try{await (touch?skip.tap({timeout:1000}):skip.click({timeout:1000}));}
+        catch(e){if(!await panel.isVisible())throw e;} // 季末可能已从实时推进切进终场/节间抽屉。
+      }await p.waitForTimeout(120);}
     const final=p.locator('#gamePanel .panel-card.final');await final.waitFor();await p.waitForTimeout(380);
     report.finalActionsInitial=await inspect(final.locator('.pc-actions'));await final.evaluate(e=>{const b=e.querySelector('.final-scroll')||e;b.scrollTop=b.scrollHeight;});
     report.finalActions=await inspect(final.locator('.pc-actions'));
@@ -77,6 +96,7 @@ async function run(b,w,h){
     }
     if(out)fs.writeFileSync(path.join(out,w+'.json'),JSON.stringify(report,null,2));
     await hit(btn('看完整战报',final));await p.locator('details.soc-recap-card[open]').first().waitFor();report.recapOverflow=await overflow();assert.equal(report.recapOverflow,0);await shot('recap');
+    if(!before)report.finalLedger=await inspectFive(p.locator('.soc-recap-card[open]').first(),false);
     const saved=await p.evaluate(()=>({idx:APP.state.season.idx,recaps:APP.state.gameRecaps.length}));assert.deepEqual(saved,{idx:1,recaps:1});
     await hit(btn('回到赛季'));const flash=mod.filter({has:p.locator('.news-flash')}).getByRole('button',{name:'知道了',exact:true});if(await flash.isVisible())await hit(flash);const decline=btn('先不发了',mod);if(await decline.isVisible())await hit(decline);await hit(btn('快速模拟'));await p.getByRole('dialog',{name:'精彩集锦'}).waitFor();await hit(btn('直接结算'));
     await p.waitForFunction(()=>APP.state.season.idx===2&&APP.state.gameRecaps.length===2);

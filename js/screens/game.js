@@ -35,6 +35,7 @@ import {
   teamFromSnapshot, CLUTCH_PLAYS, setClutchPlay, setGamePlan, setMatchup, MATRIX,
 } from '../sim/engine.js';
 import { attackRoleOf } from '../sim/roles.js';
+import { fiveLedgerButton } from '../ui/five-ledger.js';
 import { tacticLedgerLines } from '../sim/tactic-ledger.js';
 
 import { waitForPlayback, wakePlayback } from '../ui/playback-wake.js';
@@ -274,14 +275,36 @@ function paintShell(c) {
   const status = el('div.cp-status');
   c.fatigueBtn = el('button.cp-note', { id: 'cpNote', type: 'button', hidden: true });
   c.fatigueBtn.onclick = () => {
+    if (game.stage === 'final' || document.querySelector('#modalRoot.is-open')) return;
     const tired = onCourtOf(game, 'us').filter(p => game.state[p.id].stamina < .55);
+    if (!tired.length) return;
+    const wasPaused = !!c.paused;
+    pausePlayback(c, true); // 与普通换人一样只按住播放，不叫球队暂停。
+    const restore = () => {
+      if (!alive(c)) return;
+      pausePlayback(c, wasPaused);
+      const target = c.fatigueBtn.hidden ? c.subBtn : c.fatigueBtn;
+      target.focus({ preventScroll: true });
+    };
     const body = el('div.cp-fatigue-detail');
-    body.append(el('p', { text: '打开时的场上体力。需要调整时，点场边的「换人」。' }));
+    const canSwap = game.stage !== 'clutch';
+    body.append(el('p', { text: canSwap ? '点一名场上球员，直接为他选替补。' : '关键球选择期间不能换人。' }));
     const list = el('ul');
-    for (const p of tired) list.append(el('li', { text: p.cn + ' · ' + Math.round(game.state[p.id].stamina * 100) + '%' }));
+    let handoff = false;
+    for (const p of tired) {
+      const choose = el('button.sub-row', { type: 'button', disabled: !canSwap,
+        text: p.cn + ' · ' + Math.round(game.state[p.id].stamina * 100) + '%' });
+      choose.onclick = () => {
+        if (!game.onCourt.us.includes(p.id) || game.stage === 'clutch' || game.stage === 'final') return;
+        handoff = true;
+        dlg.close();
+        openSubs(c, restore, p.id);
+      };
+      list.append(el('li', {}, choose));
+    }
     body.append(list, el('p', { text: [c.planEl.textContent, c.runEl.textContent].filter(Boolean).join(' · ') }));
-    modal({ title: '体力告急 · ' + tired.length + ' 人', body, actions: [{ label: '关闭' }],
-      onClose: () => { if (c.fatigueBtn.isConnected && !c.fatigueBtn.hidden) c.fatigueBtn.focus({ preventScroll: true }); } });
+    const dlg = modal({ title: '体力告急 · ' + tired.length + ' 人', body, trapFocus: true,
+      actions: [{ label: '关闭' }], onClose: () => { if (!handoff) restore(); } });
   };
   status.append(c.fatigueBtn);
   c.planEl = el('span.cp-plan', { id: 'cpPlan', text: '未部署' });
@@ -1119,6 +1142,8 @@ function showBreak(c, { timeout = false } = {}) {
   extra.open = !window.matchMedia('(max-width: 760px)').matches;
   extra.append(el('summary', { text: '更多安排 · 部署、对位与配合' }));
   scroll.append(extra);
+  const five = fiveLedgerButton(g.fiveLedger, g.score, g.rosters.us);
+  if (five) extra.append(five);
 
   // 节间/暂停可改本场部署，后续回合立刻生效
   const planPick = el('div.focus-row.break-plan-row');
@@ -1542,20 +1567,31 @@ function runClutch(c, plan, shooterId) {
 
 /* ---------------------------------------------------------------- 换人 */
 
-function openSubs(c, onClose = null) {
+function subUnavailable(game, player, quick) {
+  return player.resting ? '休养' : quick && player.injured ? '带伤' : '';
+}
+
+function openSubs(c, onClose = null, tiredId = null) {
   const g = c.game;
   const rotationBefore = g.onCourt.us.join('|');
   const box = el('div.subs');
-  const hint = el('p.pc-foot', { text: '先点场上一个人，再点板凳上的替补。换完不用关窗口，可以接着换。' });
+  const quick = tiredId !== null;
+  const outgoing = quick && g.rosters.us.find(p => p.id === tiredId);
+  if (quick && (!outgoing || !g.onCourt.us.includes(tiredId))) { onClose?.(); return; }
+  const hint = el('p.pc-foot', { text: quick
+    ? `为 ${outgoing.cn} 选择一名健康替补；取消不会改变阵容。`
+    : '先点场上一个人，再点板凳上的替补。换完不用关窗口，可以接着换。' });
   box.append(hint);
-  const starters = g.rosters.us.filter(p => g.rotationStarters.includes(p.id));
-  box.append(coreRotationPanel({ starters, bench: g.rosters.us.filter(p => !g.rotationStarters.includes(p.id)),
-    plan: g.coreRotation?.plan, live: () => g.coreRotation, change: plan => setCorePlan(g, plan) }));
-  const grid = el('div.subs-grid');
+  if (!quick) {
+    const starters = g.rosters.us.filter(p => g.rotationStarters.includes(p.id));
+    box.append(coreRotationPanel({ starters, bench: g.rosters.us.filter(p => !g.rotationStarters.includes(p.id)),
+      plan: g.coreRotation?.plan, live: () => g.coreRotation, change: plan => setCorePlan(g, plan) }));
+  }
+  const grid = el(quick ? 'div.subs-quick' : 'div.subs-grid');
   box.append(grid);
 
-  let outId = null;
-
+  let outId = tiredId;
+  let dlg;
   function renderLists() {
     grid.innerHTML = '';
     const onCourt = onCourtOf(g, 'us');
@@ -1563,7 +1599,7 @@ function openSubs(c, onClose = null) {
 
     const left = el('div.subs-col');
     left.append(el('h4', { text: '场上' }));
-    for (const p of onCourt) {
+    for (const p of quick ? [] : onCourt) {
       const st = g.state[p.id];
       const row = el('button.sub-row' + (outId === p.id ? '.is-pick' : ''));
       row.append(el('span.sr-pos', { text: posLabel(p) }));
@@ -1580,22 +1616,27 @@ function openSubs(c, onClose = null) {
     right.append(el('h4', { text: '板凳' }));
     for (const p of bench) {
       const st = g.state[p.id];
-      const row = el('button.sub-row', { disabled: p.resting });
+      const unavailable = subUnavailable(g, p, quick);
+      const row = el('button.sub-row', { disabled: !!unavailable });
       row.append(el('span.sr-pos', { text: posLabel(p) }));
       row.append(el('b', { text: p.cn }));
-      row.append(el('span.sr-st', { text: p.resting ? '休养' : `${Math.round(st.stamina * 100)}%` }));
+      row.append(el('span.sr-st', { text: unavailable || `${Math.round(st.stamina * 100)}%` }));
       row.onclick = () => {
         if (!outId) { toast('先点一个场上球员', 'bad'); return; }
         if (!substitute(g, 'us', outId, p.id)) { toast('这位球员不能上场', 'bad'); return; }
         updateLineups(c);
         toast(`${p.cn} 上场`, 'good');
+        if (quick) { dlg.close(); return; }
         outId = null;
         renderLists();
       };
       right.append(row);
     }
 
-    grid.append(left, right);
+    if (!quick) grid.append(left);
+    if (quick && !Array.from(right.querySelectorAll('button')).some(b => !b.disabled))
+      right.append(el('p', { text: '暂无可上场的健康替补。' }));
+    grid.append(right);
   }
 
   // 一键把体力最低的几个换下去
@@ -1613,13 +1654,14 @@ function openSubs(c, onClose = null) {
   };
 
   renderLists();
-  modal({ title: '调整轮换', body: box, actions: [{ label: '完成', kind: 'btn-primary' }], onClose: () => {
+  dlg = modal({ title: quick ? '选择替补' : '调整轮换', body: box, trapFocus: quick,
+    actions: [{ label: quick ? '取消' : '完成', kind: quick ? 'btn-outline' : 'btn-primary' }], onClose: () => {
     onClose?.();
     if (rotationBefore !== g.onCourt.us.join('|'))
       document.querySelector('#gamePanel .break-card')?.dispatchEvent(new Event('break-rotation-change'));
   } });
   // 把自动轮换按钮放到标题旁边
-  document.querySelector('.modal .modal-actions')?.prepend(auto);
+  if (!quick) document.querySelector('.modal .modal-actions')?.prepend(auto);
 }
 
 /* ---------------------------------------------------------------- 终场 */
@@ -1736,6 +1778,8 @@ async function showFinal(c) {
   }
 
   if (c.exhibition) {
+    const five = fiveLedgerButton(g.fiveLedger, g.score, g.rosters.us);
+    if (five) body.append(five);
     const tabs = el('div.bs-tabs');
     const box = el('div.boxscore');
     const paintBox = (side) => {

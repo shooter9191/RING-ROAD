@@ -285,7 +285,14 @@
   padding: 3px 7px; border: 1px solid #b16c5a; border-radius: 2px; color: #ffb59f;
   background: var(--rb-night, #10262b); font: 650 12px/1.25 var(--rb-sans); white-space: nowrap;
 }
-.cp-fatigue-detail ul { margin: 12px 0; padding-left: 1.5em; line-height: 1.8; }
+.five-ledger-open, .five-ledger summary { min-height: 44px; }
+.five-ledger { overflow-wrap: anywhere; }
+.five-ledger ol { list-style: decimal; margin: .65em 0; padding-inline-start: 2em; }
+.five-ledger li + li { margin-top: .55em; }
+.five-ledger summary { padding: .65em 0; cursor: pointer; }
+.cp-fatigue-detail ul { margin: 12px 0; padding: 0; list-style: none; }
+.cp-fatigue-detail .sub-row, .subs-quick .sub-row { min-height: 44px; width: 100%; }
+.subs-quick .sub-row:disabled { opacity: .55; }
 #gamePanel .break-extra > summary {
   cursor: pointer; padding: 8px 0; color: var(--rb-gold-hi); border-top: 1px solid var(--rb-line);
   font: 650 13px/1.5 var(--rb-sans);

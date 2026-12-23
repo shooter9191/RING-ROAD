@@ -23,15 +23,16 @@ async function run(browser,width,height){
     const modal=p.locator('#modalRoot .modal'),card=p.locator('#gamePanel .panel-card');
     const coords=()=>p.locator('.court-pixel').evaluate(e=>{const r=e.getBoundingClientRect();return {top:Math.round(r.top+scrollY),height:Math.round(r.height),width:Math.round(r.width)};});
     const over=()=>p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
-    const start=async()=>{
+    const start=async(injuries=false)=>{
       await p.goto('http://127.0.0.1/');await p.waitForFunction(()=>!!window.APP);
-      await p.evaluate(async()=>{
+      await p.evaluate(async(injuries)=>{
         const src=f=>performance.getEntriesByType('resource').find(e=>new URL(e.name).pathname.endsWith('/js/'+f))?.name||new URL('/js/'+f,location.href).href;
         const [S,{POOL},{initLeague,recomputeCap},{selectGoal},{saveNick}]=await Promise.all(['state.js','data/players.js','dynasty.js','sim/season-goals.js','ui/player.js'].map(f=>import(src(f))));
         saveNick('手机临场');const r=S.newRun({seed:870001});r.phase='season';r.system='system';r.revealDone=true;
         const ids=['p135','p132','p084','p101','p075','p106','p142','p118'];r.roster=ids.map(id=>({...structuredClone(POOL.find(z=>z.id===id)),price:12}));
+        if(injuries){r.roster[6].injury=2;r.roster[6].playHurt=false;r.roster[7].injury=2;r.roster[7].playHurt=true;}
         r.lineup={starters:ids.slice(0,5),bench:ids.slice(5)};initLeague(r);S.buildSchedule(r);recomputeCap(r);selectGoal(r,'attack');r.social={...r.social,firstLossPrompted:true};S.saveState(r);APP.state=r;APP.go('season');
-      });
+      },injuries);
       await tap(button('临场指挥'));await p.locator('#screen-game.is-active .court-pixel').waitFor();await p.evaluate(async()=>{await document.fonts.ready;scrollTo({top:0,behavior:'instant'});});
     };
     const report={width,height};
@@ -89,8 +90,8 @@ async function run(browser,width,height){
     await p.locator('#gamePanel .panel-card.final').waitFor({timeout:30000});await shot('final');await tap(button('看完整战报',card));
     await p.locator('details.soc-recap-card[open]').first().waitFor();assert((await over())<=1);await shot('recap');
     // 第二场沿用同一未消费夹具，不改体力值：前三节真实跳节、下一节，验证自然出现的疲劳和完整名单。
-    if(phone){
-      await start();const before=await coords();
+    {
+      await start(true);const before=await coords();
       for(let q=1;q<=3;q++){
         await tap(button('跳过本节',ctl));await button('开始第 '+(q+1)+' 节',card).waitFor();await tap(button('开始第 '+(q+1)+' 节',card));
         await p.waitForFunction(()=>__GAME__.stage==='playing');
@@ -100,6 +101,18 @@ async function run(browser,width,height){
       assert(Math.abs(report.fatigue.after.top-before.top)<=2);assert(Math.abs(report.fatigue.after.height-before.height)<=1);
       await tap(note);const names=await modal.locator('.cp-fatigue-detail li').allTextContents(),expected=await p.evaluate(()=>__GAME__.onCourt.us.map(id=>__GAME__.rosters.us.find(p=>p.id===id)).filter(p=>__GAME__.state[p.id].stamina<.55).map(p=>p.cn));
       assert.deepEqual(names.map(x=>x.split(' · ')[0]).sort(),expected.sort());assert(names.length>0);report.fatigue.names=names;await shot('fatigue');await tap(button('关闭',modal));assert((await over())<=1);
+      const snap=()=>p.evaluate(()=>({ids:[...__GAME__.onCourt.us],timeouts:__GAME__.timeouts.us,clock:__GAME__.clock,poss:__GAME__.possession}));
+      const s0=await snap();
+      await tap(note);await tap(modal.locator('.cp-fatigue-detail li button').first());await modal.locator('.subs-quick').waitFor();
+      assert.equal(await modal.locator('.subs-quick .sub-row:disabled').count(),2);
+      await tap(button('取消',modal));assert.deepEqual(await snap(),s0);await button('继续',ctl).waitFor();
+      await tap(note);const outName=(await modal.locator('.cp-fatigue-detail li button').first().innerText()).split(' · ')[0];
+      await tap(modal.locator('.cp-fatigue-detail li button').first());const fresh=modal.locator('.subs-quick .sub-row:enabled').first();
+      const inName=await fresh.locator('b').innerText();await tap(fresh);
+      const s1=await snap();assert.equal(s1.clock,s0.clock);assert.equal(s1.timeouts,s0.timeouts);assert.deepEqual(s1.poss,s0.poss);
+      const changed=s1.ids.flatMap((id,i)=>id===s0.ids[i]?[]:[[s0.ids[i],id]]);
+      assert.equal(changed.length,1);const actual=await p.evaluate(ids=>ids.map(id=>__GAME__.rosters.us.find(x=>x.id===id).cn),changed[0]);assert.deepEqual(actual,[outName,inName]);
+      await button('继续',ctl).waitFor();report.fatigue.swap=actual;assert((await over())<=1);
     }
     assert.deepEqual(errors,[]);if(evidence)fs.writeFileSync(path.join(evidence,width+'.json'),JSON.stringify(report,null,2));console.log('✓ '+JSON.stringify(report));
   }finally{await ctx.close();}

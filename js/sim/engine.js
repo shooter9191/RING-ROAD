@@ -15,6 +15,7 @@ import { attackRoleOf } from './roles.js';
 import { baseThreeTendency, tacticalThreeTendency } from './shot-tendency.js';
 import { STEAL_KEYS, pressureBonus, pickShotContest } from './defensive-signatures.js';
 import { ROTATION_SEATS, namedOpponentCard, rotationFits, isUsableOpponent } from './opponent-rotation.js';
+import { recordFivePossession } from './five-ledger.js';
 import { observeDeficit } from './score-evidence.js';
 import { challengePlayer } from './challenge-lineups.js';
 import { personIdOf, playerName } from '../data/player-editions.js';
@@ -1036,6 +1037,7 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
     applyCoreWindow(game, substitute);
     const side = nextSide(game);
     countCorePossession(game, side);
+    const playingFive = onCourtNow(); // 核心轮换之后、正式球权之前锁定十人。
     const beforeShot = game.score[side];
     observeDeficit(game);
     const replay = { boards: [] };
@@ -1089,7 +1091,8 @@ export function simulate(game, { stopAtClutch = true, untilClock = null, maxPoss
       ext.seconds += Math.max(0, replay.budgetEnd - game.clock);
     }
     observeDeficit(game);
-    ev.onCourt = onCourtNow(); // 结算时的十人，不是此球结束后的换人名单
+    ev.onCourt = playingFive; // 真实参赛十人，不用结束后的换人名单。
+    recordFivePossession(game, playingFive.us, side, game.score[side] - beforeShot);
     const playedSec = beforeClock - game.clock;
     for (const side2 of ['us', 'them']) {
       for (const pid of game.onCourt[side2]) game.box[pid].sec += playedSec - 14;

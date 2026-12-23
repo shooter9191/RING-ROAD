@@ -4,6 +4,7 @@ import { buzzerEvidence } from './score-evidence.js';
 import { gameNews } from './news.js';
 import { findTeam } from '../data/teams.js';
 import { finalAttemptSnapshot, replayAttemptOf } from './final-attempt.js';
+import { fiveLedgerRows } from './five-ledger.js';
 import { archiveJerseyGames } from './jersey-keepsake.js';
 
 const LIMIT = 20;
@@ -116,6 +117,7 @@ export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger
     us: entry.us, them: entry.them, win: !!entry.win, title: news.lead,
     ...(entry.deficitSource === 'possessions' ? {maxUsDeficit:entry.deficit} : {}),
     quarters, players, moments: notableMoments(game, shot),
+    ...(fiveLedgerRows(game?.fiveLedger, entry) ? {fiveLedger:structuredClone(game.fiveLedger)} : {}),
     ...(finalAttempt ? { finalAttempt } : {}),
     ...(entry.playoff && series ? { series: { ...series } } : {}),
     planImpact: planImpact ? structuredClone(planImpact) : null,

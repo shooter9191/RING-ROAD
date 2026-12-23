@@ -1,6 +1,7 @@
 import { el, toast } from './dom.js';
 import { PLAN_BY_ID } from '../data/scouting.js';
 import { OFF_TACTICS, DEF_TACTICS } from '../sim/engine.js';
+import { fiveLedgerButton } from './five-ledger.js';
 import { hasFinalAttempt } from '../sim/final-attempt.js';
 import { playoffHighlights, playoffSeriesSummaries } from '../sim/game-recaps.js';
 
@@ -135,6 +136,8 @@ function fillBody(body, run, recap) {
       el('ul', {}, lines.map(text => el('li', { text }))),
     ]));
   }
+  const five = fiveLedgerButton(recap.fiveLedger, recap, recap.players?.us);
+  if (five) body.append(five);
   const boxes = [['us', us], ['them', them]].filter(([side]) => recap.players?.[side]?.length);
   if (boxes.length) {
     const section = el('section.soc-recap-rosters', {}, el('h3', { text: '双方球员数据' }));
