@@ -1,6 +1,8 @@
 import { el, toast } from './dom.js';
 import { PLAN_BY_ID } from '../data/scouting.js';
 import { OFF_TACTICS, DEF_TACTICS } from '../sim/engine.js';
+import { isExpandedSeason } from '../sim/season-format.js';
+import { assistFlowPanel } from './assist-flow.js';
 import { fiveLedgerButton } from './five-ledger.js';
 import { hasFinalAttempt } from '../sim/final-attempt.js';
 import { glassSummaryText } from '../sim/glass-plan.js';
@@ -140,6 +142,7 @@ function fillBody(body, run, recap) {
   }
   const five = fiveLedgerButton(recap.fiveLedger, recap, recap.players?.us);
   if (five) body.append(five);
+  if (!isExpandedSeason(run) && (recap.players?.us?.length || recap.players?.them?.length)) body.append(assistFlowPanel(recap, us, them));
   const boxes = [['us', us], ['them', them]].filter(([side]) => recap.players?.[side]?.length);
   if (boxes.length) {
     const section = el('section.soc-recap-rosters', {}, el('h3', { text: '双方球员数据' }));

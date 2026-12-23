@@ -138,3 +138,12 @@
 .cr-pickers label{display:flex;align-items:center;gap:5px;min-width:0;flex:1 1 176px;font-size:12px}
 .cr-pickers select{color-scheme:dark;min-width:0;max-width:100%;flex:1;min-height:38px;padding:3px 5px;border:1px solid var(--line2);border-radius:5px;color:inherit;background:var(--rb-teal-deep,#102a29);font:inherit}
 .core-rotation :focus-visible{outline:2px solid var(--rb-gold,#d9b568);outline-offset:2px}
+
+/* 阵容训练营内的个人培养，不占用球队训练点。 */
+.lu-training .rookie-training{min-width:0;margin-top:12px;padding-top:12px;border-top:1px solid var(--rb-line2);color:var(--rb-ivory)}
+.rookie-training h4{margin:0;font-size:15px}
+.rookie-training p{margin:4px 0 8px;color:var(--rb-muted);font-size:13px;line-height:1.55}
+.rookie-training-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;min-width:0;margin-top:8px}
+.rookie-training-row span{flex:1 1 10em;overflow-wrap:anywhere}
+.rookie-training-row select{flex:1 1 12em;max-width:100%;min-width:0;min-height:44px;padding:4px 8px;border:1px solid var(--rb-line);border-radius:2px;color:var(--rb-ivory);background:var(--rb-panel);color-scheme:dark;font:inherit}
+.rookie-training-row select:focus-visible{outline:2px solid var(--rb-gold);outline-offset:2px}

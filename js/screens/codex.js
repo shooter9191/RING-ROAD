@@ -1,5 +1,6 @@
 // 球员图鉴：202 张卡全貌，按位置 / 年代筛。看得到谁强、谁有标签、谁已经被你带过。
 import { el } from '../ui/dom.js';
+import { editionComparison } from '../ui/edition-compare.js';
 import { editionKits } from '../data/edition-kits.js';
 import { jerseyName, kitPreview } from '../ui/kit-preview.js';
 import { appBar, sectionTitle } from '../ui/chrome.js';
@@ -315,13 +316,14 @@ function openPlayer(rows, index, count, rosterIds, showKits, opener, filteredEra
   const onKey = (e) => {
     if (e.key === 'Escape') { e.preventDefault(); close(); return; }
     if (e.key === 'Tab') {
-      const controls = [...panel.querySelectorAll('button:not(:disabled), a[href]')].filter(n => n.tabIndex >= 0);
+      const controls = [...panel.querySelectorAll('button:not(:disabled),select,summary,a[href]')].filter(n => n.tabIndex >= 0 && n.getClientRects().length);
       const first = controls[0], last = controls.at(-1);
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
       return;
     }
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    if (e.target.closest?.('.pd-compare')) return; // 原生选择器方向键不能翻到别的球员。
     const eraTabs = e.target.closest?.('.pd-era-tabs');
     if (eraTabs) {
       e.preventDefault();
@@ -557,7 +559,9 @@ function openPlayer(rows, index, count, rosterIds, showKits, opener, filteredEra
     closeBtn.onclick = close;
     foot.append(prev, counter, next, closeBtn);
 
-    panel.append(hero, body, foot);
+    panel.append(hero);
+    if (versions.length > 1) panel.append(editionComparison(versions,vi));
+    panel.append(body, foot);
     stageApi = createPlayerStage(stageCanvas, p, {
       uniform:outfit.options[outfit.initial].kit, number:outfit.number,
     });

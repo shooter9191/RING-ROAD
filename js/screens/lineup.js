@@ -16,6 +16,7 @@ import { personalityOf, personalityPair } from '../data/personalities.js';
 import { salaryWillingness } from '../sim/social.js';
 import { attackRoleOf } from '../sim/roles.js';
 import { editionShort, archiveProse } from '../data/player-editions.js';
+import { rookieTrainingPanel } from '../ui/rookie-development.js';
 import { coreRotationPanel } from '../ui/core-rotation.js';
 import { signedReceipts } from '../sim/signing-receipts.js';
 import { signingBook } from '../ui/signing-receipts.js';
@@ -208,6 +209,8 @@ function mainColumn(run, profile, host, app) {
     train.append(row);
   }
   s3.append(train);
+  const personal = rookieTrainingPanel(run, saveState);
+  if (personal) s3.append(personal);
   col.append(s3);
   return col;
 }

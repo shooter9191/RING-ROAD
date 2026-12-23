@@ -1,4 +1,5 @@
 // 休赛期向导：成长 → 续约 → 选秀 → 补位 → 交易 → 开始下一季
+import { focusReceiptText } from '../sim/rookie-development.js';
 import { settleDraftFollowups } from '../sim/draft-followups.js';
 import { hashStr } from '../ui/hash.js';
 import { el, toast, rng, clamp, modal } from '../ui/dom.js';
@@ -8,6 +9,8 @@ import { kitThumbnail } from '../ui/kit-preview.js';
 import { payrollPanel, reviewSigning } from '../ui/offseason-finance.js';
 import { pledgePanel } from '../ui/dynasty-pledges.js';
 import { draftWishlistBoard, publicRookiePool, wishReport } from '../ui/draft-wishlist.js';
+import { summerBidPanel } from '../ui/summer-bids.js';
+import { openBidding } from '../sim/summer-contracts.js';
 import { freeMarketFilters } from '../ui/offseason-market.js';
 import { unusedSummerPicks } from '../ui/offseason-picks.js';
 import { retiredUniform } from '../data/uniforms.js';
@@ -151,6 +154,7 @@ function stepBar(run, off, host, app) {
       saveState(run);
       paint(host, app);
     };
+    if (openBidding(run)?.pending && s.id !== 'fill') chip.disabled = true;
     bar.append(chip);
   });
   return bar;
@@ -242,6 +246,7 @@ function summaryStep(run, off) {
     const status = a.retire ? '退役' : off.expiring.includes(a.pid) && run.roster.includes(p) ? '合同到期' : '';
     const info = row.querySelector('.market-bio');
     info.querySelector('span').textContent += ' · 效力 ' + (a.seasons || 1) + ' 季';
+    if (a.development) info.append(el('small', { text: focusReceiptText(a.development) }));
     if (status) {
       row.classList.add('is-pending');
       info.append(el('small', { text: status }));
@@ -581,6 +586,13 @@ function fillStep(run, off, host, app) {
     const report = wishReport(run);
     if (report) sec.append(report);
   }
+  const bids = summerBidPanel(run, () => {
+    const saved = saveState(run);
+    if (!saved) toast('本次操作只在当前页，尚未写入存档', 'bad');
+    paint(host, app);
+  });
+  if (bids) sec.append(bids);
+  if (openBidding(run)) return sec;
   const full = need <= 0;
   if (full) sec.append(el('p.draft-terms', { text: '八人名单已满。仍可看自由市场；签人前由你决定谁离队。' }));
   const market = marketSummary(run);
@@ -850,6 +862,7 @@ function footer(run, off, host, app, quoteDock) {
   }
 
   const next = el('button.btn.btn-primary.btn-xl', { text: '下一步' });
+  if (step === 'fill' && openBidding(run)?.pending) next.disabled = true;
   next.onclick = () => {
     reviewDraft.delete(off);
     off.step = STEPS[Math.min(STEPS.length - 1, idx + 1)].id;

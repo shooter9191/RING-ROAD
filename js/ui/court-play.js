@@ -1,3 +1,4 @@
+import { offballChoreo } from './offball-choreo.js';
 // 临场五人配合。所有点用「离底线篮筐的纵深，离中路的横移」表示，左右半场共用。
 // 只读本次回合的出手、传球与战术，不参与模拟和抽签。
 import { PLAY_BOOK } from './playbook.js';
@@ -96,7 +97,10 @@ export function createPlay(seq, shot, players, hoop, flank) {
   let custom = null;
   let setupFrame = null;
   const trap = seq.trap, core = trap && find(trap.coreId), outlet = trap && find(trap.outletId);
-  if (core && outlet && !turnover) {
+  const drawn = offballChoreo(seq,off,shot?.pts);
+  if (drawn) {
+    setupFrame=drawn.setup; custom=drawn.steps;
+  } else if (core && outlet && !turnover) {
     const other = off.filter(p => p !== core && p !== outlet);
     const frame = (r, d, l) => ({ r, d, l, burst: false });
     setupFrame = [frame(core, 157, 53), frame(outlet, trap.lane === 'space' ? 151 : 68, -70),
@@ -203,7 +207,9 @@ export function createPlay(seq, shot, players, hoop, flank) {
   const outside = shot?.pts >= 3;
   let finish = outside ? point(three ? 163 : 156, iso ? 34 : choice === 5 ? 12 : 65)
     : paint || fast ? point(52, 31) : iso ? point(110, 43) : point(97, 48);
-  if (core && outlet) {
+  if (drawn) {
+    finish=point(...drawn.finish);
+  } else if (core && outlet) {
     const lane = trap.decision === 'pass' ? -1 : 1;
     finish = outside ? point(160, 66 * lane) : point(trap.lane === 'cut' && lane < 0 ? 45 : 95, 43 * lane);
   } else if (pb?.finish) {
@@ -452,7 +458,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
     }
     spread(def, 30);
   }
-  return { steps, target, defend, finish, setupFrame, label: trap ? (trap.decision === 'pass' ? '破包夹 · 弱侧接应' : '核心迎夹强攻') : pb?.label || '', play: playName };
+  return { steps, target, defend, finish, setupFrame, label: drawn ? '点名无球 · 双掩护' : trap ? (trap.decision === 'pass' ? '破包夹 · 弱侧接应' : '核心迎夹强攻') : pb?.label || '', play: playName };
 }
 
 // 在移动方向上提前给邻近球员留半步。只调整目标速度，不直接挪动坐标。
