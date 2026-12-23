@@ -6,3 +6,11 @@
 4. 从名册投影正式名单/工资，市场是已到出道季的未签历史卡+符合条件的落选真人；排除已退/被选权属/保留。待签名额与合同分表，未签不计薪，不能绕过待签进入常规赛。
 5. 用真实标准档、竞价交易和选秀结算入口，验证可重复、读档、错误备份、冲突、不同模式。无关模式须字节级不变，已发生的排名战报不碰。
 阶段二再做签约/成交/老化/待签处置写入、冻结旧轮次、真实八人装配（含季后赛）；阶段三才做三四方原子交易。阶段二完成前不把阶段一接到线上。版本在合并时由负责人决定。
+
+## 下一批的接线表（当前没有生产调用）
+- 新标准档：`state.newRun` 只在**创建**时调用 `enrollNewRosterSave`；`screens/lineup.startSeason` 在 `seedContracts` 之后、`buildSchedule` 之前走 `installRosterLedger(run,{boundary:'new'})`。读档不得补标，旧首季阵容也不能误认成新开档。
+- 旧档：`screens/result` 进入 `runOffseason` 前，传入 `{boundary:'offseason',backup}`。备份回调收到变更前完整 JSON，必须在单独安全存储写完才同步返回 true；序列化、写入或合同证据失败则不切换，原档保留。不要在 `offseason.render`、已开始选秀/竞价或 `startNextSeason` 偷迁移。
+- 明确目标年：旧档进入 S2→S3 休赛期时按 S3 名册预备。原合同仍存价/剩余年（证据时点）、有证据的原始期限；没有签约起点则为 null。到目标年前即到期的原合同列入 ending，不能既占新年工资又被签作新合同；下一批续约/放弃处理后才能解除冻结。期初 AI 帽按已存在 #55 赛季基础帽曲线估，不用玩家城市奖励。之后有逐队历史才按实际税额滚动。
+- `draft-assets.advanceDraft` 须在**同一份草稿**里原子化扣签/新秀权属/选秀日志，成功才替换：满员或帽满用 `reserveUnsignedRookie` 保留完整实例，休赛期只凭该实例签/放弃，开赛先看 `openingRosterIssues`；AI 写入与真实人排他权同步。当前阶段不接管任何一笔正式选秀。
+- `trade-market.executeTrade` 双边账、`summer-bids.settleBids`、`regular-free-agency`、`dynasty.signPlayer/release/runOffseason/startNextSeason` 都须切到同一写口；伤停/发展/年龄不重复扣算。不以旧行的 salary 给已实际降薪成交者重新计价。阶段一不自动签约/裁员、不开三四方交易。
+- `screens/game,season,bracket` 走共用八人装配，`state.simulateStandings` 先锁已完成轮次；不允许当前实力重写已赛胜负、签序或战报。若缺人超帽/位置不齐，明确提示，不从自由市场临时补人打比赛。

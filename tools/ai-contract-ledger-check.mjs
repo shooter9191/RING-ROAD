@@ -9,10 +9,10 @@ import { startBids, settleBids } from '../js/sim/summer-bids.js';
 import { advanceDraft } from '../js/sim/draft-assets.js';
 import { runOffseason } from '../js/dynasty.js';
 import { makeWalkOn } from '../js/data/rookies.js';
-import { installRosterLedger, officialRoster, officialPayroll, publicHistoricalMarket, reserveUnsignedRookie } from '../js/sim/ai-contract-ledger.js';
+import { enrollNewRosterSave, installRosterLedger, officialRoster, officialPayroll, publicHistoricalMarket, reserveUnsignedRookie } from '../js/sim/ai-contract-ledger.js';
 
 const fresh = seed => {
-  const r = newRun({seed}); r.phase='lineup';
+  const r = newRun({seed}); assert.ok(enrollNewRosterSave(r)); r.phase='lineup';
   r.roster=structuredClone(ALL_PLAYERS.filter(p=>!p.edition?.kind).slice(-8)).map(p=>({...p,price:p.salary}));
   initLeague(r); seedContracts(r); return r;
 };
@@ -96,3 +96,19 @@ assert.ok(publicFreeAgents(r).some(p=>p.id===pending.id));
 assert.ok(!openingRosterIssues(r,r.seasonNo+1).some(e=>e.cardId===pending.id));
 assert.ok(!decideUnsignedRookie(r,t,pending.id,'release').ok);
 console.log('✓ Unsigned rights block season opening until explicitly processed; failed signing has no side effects; release returns exactly once to shared market.');
+
+// 没有“创建时”标记的旧档就算停在首季出征，也不能被当作新档接管。
+const legacyLineup=fresh(8);delete legacyLineup.rosterLedgerEnrollment;
+raw=JSON.stringify(legacyLineup);assert.equal(enrollNewRosterSave(legacyLineup),false);
+assert.ok(!install(legacyLineup).ok);assert.equal(JSON.stringify(legacyLineup),raw);
+const damaged=fresh(8);damaged.league.contractLedger={schema:1};
+raw=JSON.stringify(damaged);assert.ok(!install(damaged).ok);assert.equal(JSON.stringify(damaged),raw);
+const overflow=fresh(8),club=seasonTeams(overflow)[0].id;
+overflow.league.aiRosters={[club]:Array.from({length:9},(_,i)=>({
+  ...structuredClone(ALL_PLAYERS[i]),id:'generated-'+i,personId:'generated-'+i,price:20,salary:20,contract:2,
+  summerTeam:club,summerStart:1,summerEnd:2
+}))};
+const x=install(overflow);assert.ok(x.ok);assert.ok(x.needsResolution.includes(club));assert.equal(officialRoster(overflow,club).length,9);
+assert.equal(officialPayroll(overflow,club).room10,-400);
+const migratedCopy=JSON.parse(JSON.stringify(r));assert.deepEqual(officialRoster(migratedCopy,t),JSON.parse(JSON.stringify(officialRoster(r,t))));
+console.log('✓ Creation enrollment prevents legacy-lineup takeover; partial schema refused; nine actual contracts and over-cap balance preserved.');

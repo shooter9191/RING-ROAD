@@ -20,10 +20,35 @@ const capAt=year=>Math.min(1580,1400+18*(year-1)); // 开账前没有逐队税�
 const validYear=y=>Number.isInteger(y)&&y>=1&&y<=DYNASTY_MAX_SEASONS;
 const has=(obj,key)=>Object.hasOwn(obj,key);
 const listed=(ledger,id)=>Object.values(ledger.teams).some(t=>t.rows.some(row=>row.cardId===id));
+// 只供日后 newRun 创建标准新档时调用，不在 loadState/阵容页面补标。
+export function enrollNewRosterSave(run){
+  if(!eligible(run)||run.phase!=='system'||run.seasonNo!==1||run.roster?.length!==0||
+    run.league||run.offseason||run.season?.games?.length)return false;
+  run.rosterLedgerEnrollment=1;return true;
+}
+function recognized(run,l){
+  if(l.schema!==1||!validYear(l.year)||!Array.isArray(l.ending)||!Array.isArray(l.needsResolution))return false;
+  const record=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
+  if(!record(l.teams)||!record(l.pending)||!record(l.released))return false;
+  const teams=seasonTeams(run);
+  if(Object.keys(l.teams).length!==teams.length)return false;
+  const ids=new Set((run.roster||[]).map(p=>p.id));
+  for(const {id} of teams){
+    const t=l.teams[id],persons=new Set();
+    if(!t||t.id!==id||!Number.isInteger(t.limit10)||t.limit10<0||!Array.isArray(t.rows))return false;
+    for(const c of t.rows){
+      if(!c||c.teamId!==id||!c.cardId||c.cardId!==c.player?.id||c.personId!==personIdOf(c.player)||
+        !Number.isInteger(c.salary10)||c.salary10<0||!Number.isInteger(c.end)||ids.has(c.cardId)||persons.has(c.personId))return false;
+      ids.add(c.cardId);persons.add(c.personId);
+    }
+  }
+  return Object.entries(l.pending).every(([id,q])=>q?.cardId===id&&q.player?.id===id&&has(l.teams,q.teamId)&&
+    validYear(q.draftYear)&&q.expiresBeforeSeason===q.draftYear&&!ids.has(id));
+}
 const guarded=(r,b)=>{
   if (!eligible(r)||!r.league?.debut||!validYear(r.seasonNo))return false;
   if (r.offseason || (r.roster?.length??0)===0)return false;
-  if (b==='new')return r.phase==='lineup'&&r.roster.length===8&&r.seasonNo===1&&r.season?.idx===0&&!r.season?.games?.length;
+  if (b==='new')return r.rosterLedgerEnrollment===1&&r.phase==='lineup'&&r.roster.length===8&&r.seasonNo===1&&r.season?.idx===0&&!r.season?.games?.length;
   return b==='offseason'&&r.phase==='result'&&r.seasonNo<DYNASTY_MAX_SEASONS;
 };
 function historicalPool(run,ledger,year) {
@@ -173,7 +198,7 @@ function allocate(run,ledger,clubs,cheap){
 export function installRosterLedger(run,{boundary,backup}={}){
   if(!eligible(run))return fail('不是标准十场王朝');
   if(run.league?.contractLedger){
-    return run.league.contractLedger.schema===1?{ok:true,status:'existing'}:fail('未知名册格式，保留原档');
+    return recognized(run,run.league.contractLedger)?{ok:true,status:'existing'}:fail('未知或损坏的名册，保留原档');
   }
   if(!guarded(run,boundary))return fail('未到安全建账边界');
   const clubs=seasonTeams(run).slice().sort(idSort);
