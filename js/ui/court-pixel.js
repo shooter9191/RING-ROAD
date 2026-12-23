@@ -3448,7 +3448,7 @@ export function createPixelCourt(host, opts = {}) {
     state.loose = null;
     state.pass = null;
     const hoop = HOOPS[state.attackRight ? 'right' : 'left'];
-    const motion = seq.trap || shot?.sigDefender ? null : motionKey(shot?.sig); // 包夹的实际传球不可被招牌送球编排覆盖
+    const motion = seq.trap || seq.offball || seq.pressBreak || shot?.sigDefender ? null : motionKey(shot?.sig); // 包夹的实际传球不可被招牌送球编排覆盖
     const route = motion && signaturePass(motion, state[seq.side], shot);
     if (route && motion !== 'mailman_roll') shot.teamFinish = true;
     const assist = motion === 'magic_pass' || motion === 'jokic_hub';
@@ -3477,7 +3477,7 @@ export function createPixelCourt(host, opts = {}) {
     if (lead && lead.id !== seq.handler) {
       play.steps.unshift({ type: 'pass', from: lead.id, to: seq.handler, entry: true });
     }
-    if (seqOpts.quick && !route && play.steps.length > 2) play.steps = play.steps.slice(-2);
+    if (seqOpts.quick && !seq.offball && !seq.pressBreak && !route && play.steps.length > 2) play.steps = play.steps.slice(-2);
     if (play.label && !seqOpts.quick) state.playBanner = { text: play.label, t0: courtTime };
     state.director = {
       seq: { ...seq, handler: seq.handler },

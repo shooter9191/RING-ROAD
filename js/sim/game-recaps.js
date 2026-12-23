@@ -4,6 +4,7 @@ import { buzzerEvidence } from './score-evidence.js';
 import { gameNews } from './news.js';
 import { findTeam } from '../data/teams.js';
 import { finalAttemptSnapshot, replayAttemptOf } from './final-attempt.js';
+import { checkedAssistFlow } from './assist-flow.js';
 import { fiveLedgerRows } from './five-ledger.js';
 import { archiveJerseyGames } from './jersey-keepsake.js';
 import { glassSummary } from './glass-plan.js';
@@ -70,6 +71,8 @@ function notableMoments(game, shot) {
   const result = [];
   // 临场只有可靠的最终一投；快进另外保留精选的可复核招牌命中。
   if (shot?.text) result.push(moment(shot.text, shot.q, shot.clock));
+  const drawn=game?.lastOffball;
+  if (drawn?.text) result.push(moment('点名无球：'+drawn.text,drawn.q,drawn.clock));
   const events = Array.isArray(game?.highlightEvents) ? game.highlightEvents : [];
   for (let i = events.length - 1; i >= 0 && result.length < 4; i--) {
     const event = events[i];
@@ -119,6 +122,7 @@ export function recordGameRecap(run, id, entry, game, { planImpact, tacticLedger
     us: entry.us, them: entry.them, win: !!entry.win, title: news.lead,
     ...(entry.deficitSource === 'possessions' ? {maxUsDeficit:entry.deficit} : {}),
     quarters, players, moments: notableMoments(game, shot),
+    ...(checkedAssistFlow(game.assistFlow, players) ? { assistFlow: structuredClone(game.assistFlow) } : {}),
     ...(fiveLedgerRows(game?.fiveLedger, entry) ? {fiveLedger:structuredClone(game.fiveLedger)} : {}),
     ...(finalAttempt ? { finalAttempt } : {}),
     ...(glass ? { glass } : {}),

@@ -1,3 +1,5 @@
+import { playerFocus, redistributeGrowth, focusReceipt } from './sim/rookie-development.js';
+import { openBidding, reservedBidMoney, summerSeats, ageSummerContracts } from './sim/summer-contracts.js';
 import { namedOpponentCard } from './sim/opponent-rotation.js';
 import { captureChallengeLineup } from './sim/challenge-lineups.js';
 // 王朝引擎：老化、退役、合同、选秀、休赛期、下一季。
@@ -483,7 +485,7 @@ export function isActive(run, p) {
 
 /** 当前赛季在联盟里的真实球员 */
 export function activePool(run, opponentId) {
-  return [...ALL_PLAYERS.filter((p) => isActive(run, p) && !rookieRightsOf(run, p)), ...realRookiesOwnedBy(run, opponentId)];
+  return [...ALL_PLAYERS.filter((p) => isActive(run, p) && !rookieRightsOf(run, p)), ...realRookiesOwnedBy(run, opponentId), ...summerSeats(run, opponentId)];
 }
 
 /** 这一季新登场的人 */
@@ -566,6 +568,7 @@ export function runOffseason(run) {
   saved.push(snapshot);
   run.savedLineups = saved.sort((a,b) => b.paper-a.paper).slice(0,3);
 
+  ageSummerContracts(run);
   developTrackedRookies(run, shouldRetire);
   const aged = [];
   const retired = [];
@@ -591,16 +594,20 @@ export function runOffseason(run) {
     }
     // 上限：天选之子能突破 99（最高 106），普通人封顶 99
     const cap = p.phenom ? Math.min(110, p.ceiling || 102) : 99;
+    const focus = run.rookieDevelopment ? playerFocus(run, p) : 'balanced';
+    const beforeRatings = focus !== 'balanced' ? { ...p.r } : null;
     if (p.realRookie) p.r = developRealRookie(p, p.age, r);
     else for (const k of DIMS) {
       const grown = p.r[k] + step + (r() - 0.5) * 2.4;
       p.r[k] = clamp(grown, 35, step > 0 ? cap : 99);
     }
+    const moved = beforeRatings ? redistributeGrowth(focus, beforeRatings, p.r, step > 0 ? cap : 99) : 0;
     p.overall = Math.round(overallOf(p.r) * 10) / 10;
     p.peakOvr = Math.max(p.peakOvr, p.overall);
     p.contract = (p.contract || 1) - 1;
     const retire = shouldRetire(p, r);
-    aged.push({ pid: p.id, faceId: p.faceId, cn: p.cn, pos: posLabel(p), age: p.age, before, after: p.overall, retire, contract: p.contract, seasons: p.teamSeasons });
+    aged.push({ pid: p.id, faceId: p.faceId, cn: p.cn, pos: posLabel(p), age: p.age, before, after: p.overall, retire, contract: p.contract, seasons: p.teamSeasons,
+      ...(beforeRatings ? { development: focusReceipt(focus, beforeRatings, p.r, moved) } : {}) });
     if (retire) {
       pledgeDeparture(run, p.id, true);
       const jersey = maybeRetireJersey(run, p);
@@ -618,6 +625,7 @@ export function runOffseason(run) {
     }
   }
 
+  if (run.rookieDevelopment) delete run.rookieDevelopment; // 离队者、已兑现及过期的选择都不带到下一季。
   run.roster = (run.roster || []).filter((p) => !retired.includes(p.id));
 
   // 自由球员池：虚拟老将 + 下季刚登场的真实新人（各取一点，让「新人」真的被遇到）
@@ -706,7 +714,7 @@ export function recomputeCap(run) {
   const spent = (run.roster || []).reduce((s, p) => s + (p.price || 0), 0);
   // 球探报告也是要花钱的：从本季工资帽里扣
   const scout = run.scoutSpend || 0;
-  run.cap = Math.round((base - spent - scout) * 10) / 10;
+  run.cap = Math.round((base - spent - scout - reservedBidMoney(run)) * 10) / 10;
   return run.cap;
 }
 
@@ -823,7 +831,10 @@ export function signingPrice(run, player, rookie = false) {
 }
 
 /** 只读报价：先检查选秀权、球员归属、指定裁员和净薪资，再允许一次性签约。 */
-export function signingQuote(run, player, { rookie = false, market = false, cutId = null, replace = false, overCap = false } = {}) {
+export function signingQuote(run, player, { rookie = false, market = false, cutId = null, replace = false, overCap = false, summerPremium = 0, roundSettlement = false } = {}) {
+  const bids = openBidding(run);
+  if (market && bids && !roundSettlement) return {ok:false,msg:'已参加分轮自由市场，请先揭晓本轮报价。'};
+  if (summerPremium !== 0 && !(market && bids && roundSettlement && [1.5,3].includes(summerPremium))) return {ok:false,msg:'无效竞价'};
   if (!withinSigningRating(run, player)) return { ok: false, msg: '本局赛制不允许签下该评分的球员' };
   const slot = userDraftSlot(run.offseason);
   const validPick = rookie && slot?.owner === 'me' && (run.league?.picks || []).some((p) => p.id === slot.assetId && p.owner === 'me')
@@ -851,7 +862,7 @@ export function signingQuote(run, player, { rookie = false, market = false, cutI
   } else if (cutId !== null) {
     return { ok: false, msg: '名单已腾出位置，不必裁员，请重新选择' };
   }
-  const price = signingPrice(run, player, rookie);
+  const price = signingPrice(run, player, rookie) + summerPremium;
   const available = Math.round((run.cap + (cut?.price || 0)) * 10) / 10;
   const left = Math.round((available - price) * 10) / 10;
   // 免费兜底即使已超帽也能签。
@@ -916,6 +927,7 @@ export function signPlayer(run, player, options = {}) {
 
 /** 进入下一季：赛季状态全部重置，名单和年龄带过去 */
 export function startNextSeason(run) {
+  if (openBidding(run)) return run;
   if ((run.seasonNo || 1) >= DYNASTY_MAX_SEASONS) return run;
   finishDraftOnDeparture(run);
   rememberRookieClass(run);
@@ -952,6 +964,7 @@ export function startNextSeason(run) {
 
 /** 王朝能不能开下一季：人要够 8 个；工资帽超了也能开，但本季超出的部分下季扣回来 */
 export function canStartSeason(run) {
+  if (openBidding(run)) return {ok:false,msg:'请先到补位页揭晓或跳过剩余自由市场轮次。'};
   if ((run.roster || []).length < 8) return { ok: false, msg: `名单只有 ${run.roster.length} 人，还差 ${8 - run.roster.length} 个` };
   // 到期合同必须先处理：不然 contract 会一路减成负数，球员白占名额和工资
   const pending = (run.offseason && run.offseason.expiring) || [];

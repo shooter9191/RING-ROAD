@@ -200,3 +200,13 @@
 .soc-cut-controls{display:flex;align-items:center;gap:8px;width:100%;margin-top:4px}
 .soc-cut-range{flex:1;min-width:60px;accent-color:var(--amber2)}
 .soc-cut-val{min-width:42px;text-align:right;font-family:var(--f-mono);font-size:12px;color:var(--amber2)}
+
+.soc-assist-flow { margin-block: 12px; border-block: 1px solid var(--rb-paper-line,currentColor); }
+.soc-assist-flow summary { cursor: pointer; padding: 10px 3px; overflow-wrap: anywhere; font-weight: 700; min-height: 44px; box-sizing: border-box; }
+.soc-assist-flow section { padding-inline: 7px; }
+.soc-assist-flow h4 { margin: 8px 0 2px; }
+.soc-assist-flow .soc-assist-passer { border-top: 1px dotted var(--rb-paper-line,currentColor); }
+.soc-assist-flow li { overflow-wrap: anywhere; }
+#screen-social .soc-recap-card .soc-assist-flow summary { grid-template-columns:minmax(0,1fr) auto; }
+#screen-social .soc-recap-card .soc-assist-flow:not([open]) > summary::after,
+#screen-social .soc-recap-card .soc-assist-passer:not([open]) > summary::after { content:"+"; }

@@ -194,7 +194,10 @@ export function showHighlights(g, run, team, { onFinish, onClose } = {}) {
       court.update({ us: fiveAtEvent('us', e), them: fiveAtEvent('them', e), stamina: {} });
     }
     let running = false;
-    if (e.seq && e.stealerId && e.sig) running = court.directSeq({ ...e.seq, sig: e.sig, stealerId: e.stealerId }, shot, { quick: true });
+    if (e.deadBall) { // 死球失误只交给对方发球，不演活球抢断。
+      court.cutTo(e.side === 'us' ? 'them' : 'us');
+      running = true;
+    } else if (e.seq && e.stealerId && e.sig) running = court.directSeq({ ...e.seq, sig: e.sig, stealerId: e.stealerId }, shot, { quick: true });
     else if (e.seq) running = court.directSeq(e.seq, shot, { quick: true });
     if (!running) {
       if (e.kind === 'to') {

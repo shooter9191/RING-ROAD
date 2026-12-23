@@ -31,9 +31,13 @@ import { configurePair, pairStyle, pairStyleLabel } from '../sim/pair-play.js';
 import { coreRotationPanel } from '../ui/core-rotation.js';
 import { setCorePlan } from '../sim/core-rotation.js';
 import { trapCore } from '../sim/trap-read.js';
+import { offballPicker } from '../ui/offball-call.js';
 import { glassPanel } from '../ui/glass-plan.js';
 import { glassSummary, glassSummaryText } from '../sim/glass-plan.js';
 import { canEnterFloor } from '../sim/foul-trouble.js';
+import { isExpandedSeason } from '../sim/season-format.js';
+import { pressPanel, sidelineChoice } from '../ui/clock-press.js';
+import { resolveSideline } from '../sim/clock-press.js';
 import { foulChoice } from '../ui/foul-trouble.js';
 import {
   createGame, simulate as simulateEngine, nextQuarter, substitute, autoSubs, timeout as callTimeout,
@@ -629,6 +633,13 @@ function playCourtEvents(c, evs, quick = false) {
   if (!c.court) return false;
   const cue = [...evs].reverse().find((e) => e && e.by && ['make', 'miss', 'ft', 'to'].includes(e.kind));
   if (!cue) return false;
+  // 传出边线是死球，没有抢断者或反击镜头。
+  if (cue.deadBall) {
+    c.court.cutTo(cue.side === 'us' ? 'them' : 'us');
+    c.cut = true;
+    const poss=document.getElementById('cpPoss');if(poss)poss.textContent='传球出界 · 交换发球';
+    return false;
+  }
   if (cue.foulerId && cue.onCourt) {
     const five = side => cue.onCourt[side].map(id => c.game.rosters[side].find(p=>p.id===id)).filter(Boolean);
     c.court.update({us:five('us'),them:five('them')});
@@ -639,7 +650,7 @@ function playCourtEvents(c, evs, quick = false) {
     c.court.cutTo(cue.side);
     c.cut = false;
   }
-  if (cue.kind === 'ft' && !cue.sig) {
+  if (cue.kind === 'ft' && !cue.sig && !cue.offball) {
     c.court.shoot({
       side: cue.side, by: cue.by, ft: true, foulerId: cue.foulerId, endPeriod, linked,
       made: (cue.pts || 0) > 0, pts: Math.max(1, cue.pts || 1),
@@ -771,6 +782,7 @@ async function stepPossession(c, { stopAtClutch = true } = {}) {
   };
   c.ptsBefore = pointsOf(g);
   const evs = simulate(g, { maxPossessions: 1, stopAtClutch });
+  if (g.stage==='sideline' && !g.courtEvents?.length) return false;
   const shown = g.courtEvents && g.courtEvents.length ? g.courtEvents : evs;
   // 救球和二次进攻共用一次球权，先播救球，再揭晓下一投。
   const save = shown.length > 1 && shown[0].offensiveBoard && shown[0].sig ? shown[0] : null;
@@ -834,7 +846,8 @@ async function fastForwardTo(c, target, stopAtClutch) {
   for (const cue of shown) {
     if (c.skip || c.skipped || c.wantTimeout) break;
     const showPair = cue.pair && ['make', 'miss'].includes(cue.kind) && !c.auto && c.pairHighlightQ !== g.q;
-    if ((!cue.sig && !followSave && !showPair) || !cue.onCourt) continue;
+    const showOffball = cue.offball && !c.auto;
+    if ((!cue.sig && !followSave && !showPair && !showOffball) || !cue.onCourt) continue;
     if (showPair) c.pairHighlightQ = g.q;
     followSave = !!(cue.sig && cue.offensiveBoard);
     const five = side => g.rosters[side].filter(p => cue.onCourt[side].includes(p.id));
@@ -842,7 +855,7 @@ async function fastForwardTo(c, target, stopAtClutch) {
     c.cut = true;
     playCourtEvents(c, [cue], true);
     if (!(await waitCourt(c, () => {
-      if (cue.sig || showPair) {
+      if (cue.sig || showPair || showOffball) {
         pushFeed(c, [cue]);
         replayed.add(cue.clock);
       }
@@ -851,7 +864,7 @@ async function fastForwardTo(c, target, stopAtClutch) {
   c.cut = true;
   updateBoard(c);
   updateLineups(c);
-  pushFeed(c, evs.filter(e => (!e.sig && !e.pair) || !replayed.has(Math.max(0, e.clock))));
+  pushFeed(c, evs.filter(e => (!e.sig && !e.pair && !e.offball) || !replayed.has(Math.max(0, e.clock))));
   const banner = bigPlay(c, shown, before, scoreMilestone(c));
   if (banner) showBanner(c, banner);
   if (!c.skipped && !c.wantTimeout) playSounds(c, evs, before);
@@ -1053,6 +1066,8 @@ async function playBlock(c, { first = false } = {}) {
   const stopAtClutch = !g.clutchStarted;
   await advanceQuarter(c, { stopAtClutch });
   if (!alive(c)) return;
+  // 边线决策已停表、面板还在等上一个镜头时点跳节：先用默认选择交还球权，不能把这次点击吞掉。
+  if (c.skip && g.stage === 'sideline') resolveSideline(g);
   if (c.skip && g.stage === 'playing' && g.clock > 0) {
     await fastForwardTo(c, null, stopAtClutch);
     if (!alive(c)) return;
@@ -1066,6 +1081,11 @@ async function playBlock(c, { first = false } = {}) {
   updateBoard(c);
   updateLineups(c);
 
+  if (g.stage === 'sideline') return sidelineChoice(g, () => {
+    if (!alive(c)) return;
+    if (c.wantTimeout) return showTimeout(c);
+    playBlock(c);
+  }, c.auto || c.skipped || c.wantTimeout);
   if (g.stage === 'foul') return foulChoice(g, substitute, () => {
     if (!alive(c)) return;
     updateLineups(c);
@@ -1177,6 +1197,7 @@ function showBreak(c, { timeout = false } = {}) {
   extra.open = !window.matchMedia('(max-width: 760px)').matches;
   extra.append(el('summary', { text: '更多安排 · 部署、对位与配合' }));
   scroll.append(extra);
+  if (sidelineEligible(c)) extra.append(pressPanel(g));
   const five = fiveLedgerButton(g.fiveLedger, g.score, g.rosters.us);
   if (five) extra.append(five);
 
@@ -1298,8 +1319,10 @@ function showBreak(c, { timeout = false } = {}) {
   paintFocus();
   extra.append(focus);
   extra.append(focusNote);
+  const offball = !c.exhibition && !isExpandedSeason(c.run) ? offballPicker(g,timeout ? g.offballCall : previous.offball) : null;
   const pair = pairPicker(g, timeout, previous.pair);
   extra.append(pair.box);
+  if (offball) extra.append(offball.box);
   const glass = glassPanel(g);
   extra.append(glass.box);
 
@@ -1333,6 +1356,7 @@ function showBreak(c, { timeout = false } = {}) {
     // nextQuarter 会把 focus 清掉，所以在这之后再设定
     g.focus = picked && onCourtOf(g, 'us').some(p => p.id === picked) ? picked : null;
     pair.apply();
+    offball?.apply();
     playBlock(c);
   };
   if (!timeout) actions.append(to);
@@ -1349,13 +1373,13 @@ function showBreak(c, { timeout = false } = {}) {
   };
   // 抽屉「调整轮换」和主控栏「换人」走同一个入口；确实换过人才重建名单。
   card.addEventListener('break-rotation-change', () => {
-    paintMatchup(); paintFocus(); pair.refresh(); glass.refresh(); changed();
+    paintMatchup(); paintFocus(); pair.refresh(); offball?.refresh(); glass.refresh(); changed();
   });
   card.addEventListener('click',changed);card.addEventListener('change',changed);
   if (!timeout && !c.poInfo && !c.exhibition) {
     const saveChoices = () => {
       if (!card.isConnected || !alive(c) || g.stage !== 'break') return;
-      c.breakChoices = { focus:picked, pair:pair.read(), usedTimeout };
+      c.breakChoices = { focus:picked, pair:pair.read(), usedTimeout, ...(offball?.read() ? {offball:offball.read()} : {}) };
       saveBreak(c);
     };
     const exit = el('button.btn.btn-outline.btn-sm', { text:'存下节间并离开', onclick:() => {
@@ -1750,8 +1774,14 @@ function saveBreak(c) {
   return saveState(c.run, { activate:false });
 }
 
+function sidelineEligible(c) {
+  return !!c && !c.exhibition && !isExpandedSeason(c.run);
+}
+
 function simulate(game, options) {
-  const events = simulateEngine(game, { ...options, stopAtFoul: ctx?.game === game && !ctx.auto && !ctx.skip && !ctx.skipped });
+  const manual = ctx?.game === game && !ctx.auto && !ctx.skip && !ctx.skipped;
+  const events = simulateEngine(game, { ...options, stopAtFoul:manual,
+    stopAtSideline:manual && sidelineEligible(ctx) && !ctx.wantTimeout && !document.querySelector('#modalRoot.is-open') });
   if (game.stage === 'break' && ctx?.game === game) {
     ctx.breakChoices = { focus:null, pair:{ handlerId:'', partnerId:'' }, usedTimeout:false };
     saveBreak(ctx); // 引擎结束整个球权后同一任务保存，不等动画、滚动或下一次点击。
@@ -2017,6 +2047,7 @@ function tacticalBoard() {
     picks.append(row);
   }
   body.append(picks);
+  if (sidelineEligible(ctx)) body.append(pressPanel(g));
 
   body.append(el('p.pc-foot', {
     text: '对手具体布置不会明牌，会随比分调整；教练组解读和“克/怕”只是判断，赛后才会揭晓。休赛期把社媒做上去，解读会更准。',
