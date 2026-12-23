@@ -1,3 +1,4 @@
+import {usesOfficialMarket} from './sim/official-market.js';
 import { hasFourthReserve } from './sim/fourth-reserve.js';
 import { playerFocus, redistributeGrowth, focusReceipt } from './sim/rookie-development.js';
 import { openBidding, reservedBidMoney, summerSeats, ageSummerContracts } from './sim/summer-contracts.js';
@@ -706,6 +707,7 @@ export function runOffseason(run) {
     picksLeft: 0,
     signed: [],
   };
+  if(usesOfficialMarket(run))run.phase='offseason';
   initDraftState(run, run.offseason, { showLottery: nextSeason <= DYNASTY_MAX_SEASONS });
   run.phase = 'offseason';
   recomputeCap(run);
