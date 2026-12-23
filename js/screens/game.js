@@ -1,3 +1,4 @@
+import {officialTradeRosterIssue} from '../sim/official-trade.js';
 import {usesOfficialCourt,lockOfficialOpponent} from '../sim/official-court.js';
 // 比赛界面：分节推进 + 节间决策 + 最后三分钟的临场选择。
 import { pastSeasonEntry, separateOpponentIds } from '../sim/dynasty-duel.js';
@@ -127,6 +128,7 @@ export function render(host, app, payload = {}) {
     return past ? startExhibition(host, app, run, past, true) : app.go('season');
   }
   if (payload.exhibition) return startExhibition(host, app, run, payload.exhibition);
+  if (officialTradeRosterIssue(run)) { app.go(payload.playoff?'bracket':'season'); return; }
   if (!payload.playoff && regularRosterMissing(run)) { app.go('season'); return; }
 
   const gIdx = payload.gameIndex ?? run.season.idx;

@@ -2,7 +2,7 @@
 import { seasonTeams } from '../data/teams.js';
 import { playerName } from '../data/player-editions.js';
 import { isRankedRun } from '../data/challenges.js';
-import { officialRoster, openingRosterIssues } from './ai-contract-ledger.js';
+import { officialPayroll, officialRoster, openingRosterIssues } from './ai-contract-ledger.js';
 import { isExpandedSeason } from './season-format.js';
 import { hashStr } from '../ui/hash.js';
 import { teamProfile } from './ratings.js';
@@ -15,7 +15,7 @@ const copy=v=>structuredClone(v);
 const eligible=r=>r?.mode==='blind' && isRankedRun(r) && !isExpandedSeason(r) && !r.dynastyEnded;
 export function usesOfficialCourt(r){return lab.has(r)&&eligible(r);}
 export function enableOfficialCourtLab(r){
-  if(!eligible(r)||openingRosterIssues(r,year(r)).length) return false;
+  if(!eligible(r)||!officialPayroll(r,seasonTeams(r)[0]?.id))return false;
   lab.add(r);return true;
 }
 function playerRows(r,id){

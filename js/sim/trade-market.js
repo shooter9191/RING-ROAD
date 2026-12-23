@@ -309,7 +309,8 @@ export function evaluateTrade(run, { teamId, outIds = [], inIds = [], outPickIds
   const outgoingRelief = Math.round(outPlayers.reduce((s, p) => s + (p.price ?? p.salary ?? 0), 0) * 10) / 10;
   const delta = Math.round((incomingEff - outgoingRelief) * 10) / 10;
   const cutRelief = cutsValid ? cutPlayers.reduce((sum, p) => sum + p.price, 0) : 0;
-  const left = Math.round(((run.cap || 0) - delta + cutRelief) * 10) / 10;
+  const actualCap=official?recomputeCap({...run}):run.cap||0;
+  const left = Math.round((actualCap - delta + cutRelief) * 10) / 10;
   if (left < 0) reasons.push('换完后会超过工资帽');
   const result={
     ok: reasons.length === 0, accepted, team, teamId,

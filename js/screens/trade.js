@@ -1,3 +1,6 @@
+import {usesOfficialTrade} from '../sim/official-trade.js';
+import {publicFreeAgents} from '../sim/ai-contract-ledger.js';
+import {noteUserSigning,noteUserDeparture,availableToSign} from '../sim/official-market.js';
 // 交易市场：全季三笔额度，AI 问价 + 玩家自建多球员/选秀签打包报价。
 import { rookieRightsOf, lockedRealRookiePersons, setRookieRights } from '../sim/real-rookie-draft.js';
 import { el, toast, modal } from '../ui/dom.js';
@@ -724,14 +727,14 @@ function pickMini(run, pick, label, kind) {
 function buyoutEligible(run, p, locked) {
   const person = personIdOf(p);
   // 登场/退场是每张时期卡的窗口；退休、真人签约权与队内重名仍按本人判断。
-  return isActive(run, p) && withinSigningRating(run, p) && !rookieRightsOf(run, p) && !locked.has(person)
+  return (!usesOfficialTrade(run)||availableToSign(run,p)) && isActive(run, p) && withinSigningRating(run, p) && !rookieRightsOf(run, p) && !locked.has(person)
     && !(run.retiredIds || []).includes(person) && !run.roster.some(x => personIdOf(x) === person)
     && (p.salary ?? 0) <= run.cap + 8;
 }
 
 export function buyoutCandidates(run) {
   const locked = lockedRealRookiePersons(run);
-  return shuffleBy(rngBuyout(run), ALL_PLAYERS.filter(p => buyoutEligible(run, p, locked))).slice(0, 2);
+  return shuffleBy(rngBuyout(run), (usesOfficialTrade(run)?publicFreeAgents(run):ALL_PLAYERS).filter(p => buyoutEligible(run, p, locked))).slice(0, 2);
 }
 
 function buyoutSection(run, onChange) {
@@ -747,7 +750,8 @@ function buyoutSection(run, onChange) {
     return sec;
   }
   for (const p of picks) {
-    const delta = Math.round((p.salary - (weakest.price || 0)) * 2) / 2;
+    const scale=usesOfficialTrade(run)?10:2;
+    const delta = Math.round((p.salary - (weakest.price || 0)) * scale) / scale;
     const bad = run.cap - delta < 0;
     const age = marketAgeOf(p);
     const card = el('div.buyout-card');
@@ -768,9 +772,10 @@ function buyoutSection(run, onChange) {
       rememberTeamDeparture(run, weakest);
       maybeRetireJersey(run, weakest);
       setRookieRights(run, weakest, 'fa');
+      if(usesOfficialTrade(run)){noteUserDeparture(run,weakest);noteUserSigning(run,incoming,false);}
       run.roster = run.roster.map((x) => (x.id === weakest.id ? incoming : x));
       updateOffseasonExpiring(run, [weakest.id], [incoming]);
-      removeFromTradeRosters(run, [incoming.id]);
+      if(!usesOfficialTrade(run))removeFromTradeRosters(run, [incoming.id]);
       run.lineup.starters = run.lineup.starters.map((id) => (id === weakest.id ? p.id : id));
       run.lineup.bench = run.lineup.bench.map((id) => (id === weakest.id ? p.id : id));
       run.cap = Math.round((run.cap - delta) * 10) / 10;
