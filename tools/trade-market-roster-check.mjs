@@ -65,3 +65,18 @@ for(const route of ['season','offseason']){
   }
   console.log(route+': 实际交易桌默认 5+'+reserve+'、储备默认收起，跨筛选/收折/排序保留三筹码、吸底按钮直接移除、换队留我方并重置通过。');
 }
+
+// 同样显示 2.47 ：原估值器一个判低价，另一个其实价格足够、仅仅超帽。
+const {balanceText}=await import('../js/ui/trade-desk-books.js');
+const {evaluateTrade}=await import('../js/sim/trade-market.js');
+const {run:rounding}=marketFixture();
+const below=evaluateTrade(rounding,{teamId:'ch1985',outIds:['p202'],inIds:['p131-veteran']});
+assert.deepEqual([below.outValue,below.ask,below.gap,below.accepted],[2.47,2.47,0,false]);
+assert.equal(balanceText(below).ask,'显示精度下持平，实际略低于要价');
+rounding.cap=-1000;
+const capped=evaluateTrade(rounding,{teamId:'ch2009',outIds:['p202'],inIds:['p076-veteran']});
+assert.deepEqual([capped.outValue,capped.ask,capped.gap,capped.ok,capped.accepted],[2.47,2.47,0,false,true]);
+assert.deepEqual(capped.reasons,['换完后会超过工资帽']);
+assert.equal(balanceText(capped).precisionGap,false);
+assert.equal(balanceText(capped).ask,'与要价持平');
+console.log('相同两位小数下：低于要价与单纯超帽准确区分。');

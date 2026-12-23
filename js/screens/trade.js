@@ -593,7 +593,7 @@ export function tradeWorkspace(run, onChange, app, { showOffers, quoteDock } = {
       const fill = el('i');
       fill.style.width = Math.max(0, Math.min(100, ev.ask ? (ev.outValue / ev.ask) * 100 : 0)).toFixed(1) + '%';
       meter.append(fill);
-      const status = el('strong', { text: ev.ok && ev.accepted ? '筹码与名单条件均满足' : ev.accepted ? '估值达标，仍需处理薪资或名单' : ev.inValue > 0 ? `还差 ${ev.gap.toFixed(2)} 交易值` : '等待选择' });
+      const status = el('strong', { text: ev.ok && ev.accepted ? '筹码与名单条件均满足' : ev.accepted ? '估值达标，仍需处理薪资或名单' : balance.precisionGap ? '实际报价略低于要价' : ev.inValue > 0 ? `还差 ${ev.gap.toFixed(2)} 交易值` : '等待选择' });
       bar.append(info, meter, status);
       evBox.append(bar);
       const salary = el('p.tr-eval-money');

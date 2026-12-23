@@ -10,9 +10,12 @@ export const signedValue = v => v == null ? '—' : (v>0?'+':'') + v.toFixed(2);
 export function balanceText(q) {
   const b=tradeBalance(q);
   const net = b.netDifference == null ? '—' : b.netDifference>0 ? '我方多付 '+b.netDifference.toFixed(2) : b.netDifference<0 ? '我方少付 '+(-b.netDifference).toFixed(2) : '双方等值';
-  const ask = b.askDifference==null ? '未报价' : b.askDifference<0 ? '距要价还差 '+(-b.askDifference).toFixed(2)
+  // 正式接受判定使用未四舍五入的估值；不能用显示值判定成交，更不能把超帽说成价低。
+  const precisionGap = b.outValue>0 && b.inValue>0 && b.askDifference===0 && q?.accepted===false
+    && q.reasons?.includes('对方认为筹码还不够')===true;
+  const ask = precisionGap ? '显示精度下持平，实际略低于要价' : b.askDifference==null ? '未报价' : b.askDifference<0 ? '距要价还差 '+(-b.askDifference).toFixed(2)
     : b.askDifference>0 ? '高于要价 '+b.askDifference.toFixed(2) : '与要价持平';
-  return {net,ask};
+  return {net,ask,precisionGap};
 }
 
 const button=(label,key,fn)=>{const b=el('button.btn.btn-outline.btn-sm',{type:'button',text:label});
