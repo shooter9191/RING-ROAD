@@ -79,8 +79,32 @@ export function validCurrentCourt(r){
   if(r.season.record?.w!==w||r.season.record?.l!==l)return false;
   if(['playoffs','bracket','result','offseason','legacy'].includes(r.phase)&&i!==10)return false;
   if(i>0)officialStandingsInputs(r);
+  if(['result','offseason','legacy'].includes(r.phase)&&!settledPostseason(r,b.fixtures,teams))return false;
   return true;
  }catch{return false;}
+}
+// A regular-season nonqualifier has no postseason. A qualified, settled result needs every actual kickoff,
+ // not just a champion flag or a syntactically valid bracket. Do not invent a missing game on load.
+function settledPostseason(r,fixtures,teams){
+ const seed=r.season.seed,stand=r.season.standings,keys=new Set(Object.keys(fixtures).filter(k=>k.startsWith('p')));
+ if(!Number.isInteger(seed)||seed<1||seed>16||stand?.find(x=>x.id==='me')?.seed!==seed)return false;
+ if(seed>8)return !r.bracket&&!r.champion&&!keys.size;
+ const b=r.bracket,ids=new Set(teams.map(t=>t.id));
+ if(!b||!Number.isInteger(b.round)||b.round<0||b.round>2||b.rounds?.length!==3)return false;
+ let won=false;
+ for(let i=0;i<=b.round;i++){
+   const round=b.rounds[i],length=i===2?7:5,need=(length+1)/2;
+   if(round?.bestOf!==length||!Array.isArray(round.series))return false;
+   const own=round.series.filter(s=>s.a==='me'||s.b==='me');if(own.length!==1)return false;
+   const s=own[0],opp=s.a==='me'?s.b:s.a,a=s.w?.a,c=s.w?.b;
+   if(!ids.has(opp)||s.done!==true||!Number.isInteger(a)||!Number.isInteger(c)||Math.min(a,c)<0||
+      Math.max(a,c)!==need||Math.min(a,c)>=need||s.winner!==(a>c?s.a:s.b))return false;
+   for(let n=1;n<=a+c;n++){const k='p'+i+'g'+n;if(!keys.delete(k))return false;validateFixture(r,{id:opp},k,fixtures[k]);}
+   won=s.winner==='me';if(i<b.round&&!won)return false;
+ }
+ if(keys.size)return false;
+ return won?b.round===2&&r.champion===true&&b.champion==='me'&&!r.eliminated:
+   !r.champion&&b.champion!=='me'&&r.eliminated===true;
 }
 // Foundation migration may start later than S1: never backfill another season's opening.
 export function openOfficialSeason(r){

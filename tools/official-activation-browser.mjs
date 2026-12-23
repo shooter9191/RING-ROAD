@@ -89,6 +89,14 @@ try{
   await resume(p);assert.ok(await p.evaluate(async()=>{const s=await import('/js/sim/ai-contract-ledger.js');return APP.state.roster.length===8&&s.openingRosterIssues(APP.state,2).length===0;}));
   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);await ctx.close();console.log('✓ summer actual unequal trade → user-selected correction → eight on both sides after reload',dir);
  }
+ {const r=JSON.parse(readFileSync(root+'/result15.json'));if(r.champion){
+   const {p,ctx,errors,writes}=await start(390);delete r.bracket;
+   const before=await p.evaluate(async x=>{const s=await import('/js/state.js');if(!s.saveState(x))throw Error('fixture not saved');return JSON.stringify(s.loadState());},r);
+   await p.reload();await p.locator('[data-act=resume]').click();await p.getByText(/正式阵容存档损坏/).waitFor();
+   assert.equal(await p.evaluate(()=>APP.screen),'title');
+   assert.equal(await p.evaluate(async()=>JSON.stringify((await import('/js/state.js')).loadState())),before);
+   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);await ctx.close();console.log('✓ actual champion missing playoff evidence blocked on mobile resume, original untouched');
+ }}
  {const {p,ctx,errors,writes}=await start(390);await scene(p,15,false);await btn(p,'结算第 15 季，结束王朝').click();
   const skip=p.getByRole('button',{name:'放弃并进入休赛期',exact:true});if(await skip.isVisible())await skip.click();
   await p.waitForFunction(()=>APP.state?.phase==='legacy');await resume(p);
