@@ -1,4 +1,5 @@
 import { offballChoreo } from './offball-choreo.js';
+import { zoneChoreo } from './zone-choreo.js';
 // 临场五人配合。所有点用「离底线篮筐的纵深，离中路的横移」表示，左右半场共用。
 // 只读本次回合的出手、传球与战术，不参与模拟和抽签。
 import { PLAY_BOOK } from './playbook.js';
@@ -97,7 +98,8 @@ export function createPlay(seq, shot, players, hoop, flank) {
   let custom = null;
   let setupFrame = null;
   const trap = seq.trap, core = trap && find(trap.coreId), outlet = trap && find(trap.outletId);
-  const drawn = offballChoreo(seq,off,shot?.pts);
+  const zonePlay = zoneChoreo(seq,off);
+  const drawn = zonePlay || offballChoreo(seq,off,shot?.pts);
   if (drawn) {
     setupFrame=drawn.setup; custom=drawn.steps;
   } else if (core && outlet && !turnover) {
@@ -417,7 +419,10 @@ export function createPlay(seq, shot, players, hoop, flank) {
       const o = pairs.get(r);
       if (!o) continue;
       r.burst = pressure && o === ball;
-      if (seq.def === 'zone') {
+      const zoneSpot=zonePlay?.defense(r.id,activeBeat?.zonePhase);
+      if (zoneSpot) {
+        [r.tx,r.ty]=point(...zoneSpot);
+      } else if (seq.def === 'zone') {
         const [depth, lane] = zone[i];
         const offset = Math.max(-24, Math.min(24, (ball.y - 200) * 0.34));
         r.tx = hoop.x - att * depth + (ball.x - (hoop.x - att * 155)) * 0.13;
@@ -458,7 +463,7 @@ export function createPlay(seq, shot, players, hoop, flank) {
     }
     spread(def, 30);
   }
-  return { steps, target, defend, finish, setupFrame, label: drawn ? '点名无球 · 双掩护' : trap ? (trap.decision === 'pass' ? '破包夹 · 弱侧接应' : '核心迎夹强攻') : pb?.label || '', play: playName };
+  return { steps, target, defend, finish, setupFrame, label: zonePlay ? '破联防 · 高位策应' : drawn ? '点名无球 · 双掩护' : trap ? (trap.decision === 'pass' ? '破包夹 · 弱侧接应' : '核心迎夹强攻') : pb?.label || '', play: playName };
 }
 
 // 在移动方向上提前给邻近球员留半步。只调整目标速度，不直接挪动坐标。

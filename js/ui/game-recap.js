@@ -1,3 +1,4 @@
+import { recordBook } from './franchise-books.js';
 import { el, toast } from './dom.js';
 import { PLAN_BY_ID } from '../data/scouting.js';
 import { OFF_TACTICS, DEF_TACTICS } from '../sim/engine.js';
@@ -5,6 +6,7 @@ import { isExpandedSeason } from '../sim/season-format.js';
 import { assistFlowPanel } from './assist-flow.js';
 import { fiveLedgerButton } from './five-ledger.js';
 import { hasFinalAttempt } from '../sim/final-attempt.js';
+import { practicePanel } from './practice-session.js';
 import { glassSummaryText } from '../sim/glass-plan.js';
 import { playoffHighlights, playoffSeriesSummaries } from '../sim/game-recaps.js';
 
@@ -101,6 +103,8 @@ function fillBody(body, run, recap) {
   } else {
     body.append(el('p.off-empty', { text: '这场没有保留可重播的末次出手。' }));
   }
+  const practice = !isExpandedSeason(run) && practicePanel(recap.lastPractice);
+  if (practice) body.append(practice);
   if (recap.playoff) {
     const { best, slump } = playoffHighlights(recap);
     const sideName = p => p.side === 'us' ? us : them;
@@ -134,12 +138,15 @@ function fillBody(body, run, recap) {
   }
   const lines = planRows(recap);
   if (recap.glass) lines.push(glassSummaryText(recap.glass));
+  for (const e of recap.lastDefense || []) lines.push((e.q>4?'加时 '+(e.q-4):'第 4 节')+' · '+e.text);
   if (lines.length) {
     body.append(el('section', {}, [
       el('h3', { text: '赛前部署与战术实录' }),
       el('ul', {}, lines.map(text => el('li', { text }))),
     ]));
   }
+  const history = recordBook(run, !!recap.playoff, null, recap.id);
+  if (history) body.append(history);
   const five = fiveLedgerButton(recap.fiveLedger, recap, recap.players?.us);
   if (five) body.append(five);
   if (!isExpandedSeason(run) && (recap.players?.us?.length || recap.players?.them?.length)) body.append(assistFlowPanel(recap, us, them));

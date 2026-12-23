@@ -9,6 +9,7 @@
 import { hashStr } from './hash.js';
 import { createReplayClock } from './replay-clock.js';
 import { courtNameParts } from './court-names.js';
+import { zoneFinish } from './zone-choreo.js';
 import { realSurface, surface, freezeSurface, partTile, frameBody, replayBody, bodyBounds } from './court-render-cache.js';
 import { uniformPainter } from './uniform-paint.js';
 import { containDialogFocus, el } from './dom.js';
@@ -3306,13 +3307,14 @@ export function createPixelCourt(host, opts = {}) {
       }
       if (d.shot) {
         d.shot.finish = d.play.finish;
+        if (d.seq.zoneRead) d.shot.zoneRead=d.seq.zoneRead;
         state.ballHolder = d.shot.lobFrom || d.shot.by || state.ballHolder;
         shoot(d.shot);
       } else if (d.curBeat?.type === 'to' && state.ball && (!d.seq.endPeriod || d.stealBreak)) {
         const b = state.ball;
         const dir = state.attackRight ? 1 : -1;
         state.loose = { x: b.x, y: b.y, vx: dir * 40, vy: -18, floorY: b.groundY - 4, t0: now };
-        changeEnds('to', d.seq.sig ? d.seq.stealerId : null, d.seq.linked);
+        changeEnds('to', d.seq.sig || d.seq.zoneRead ? d.seq.stealerId : null, d.seq.linked);
         if (d.stealBreak && state.transition) {
           const flow = state.transition;
           flow.stealBreak = true;
@@ -3448,7 +3450,7 @@ export function createPixelCourt(host, opts = {}) {
     state.loose = null;
     state.pass = null;
     const hoop = HOOPS[state.attackRight ? 'right' : 'left'];
-    const motion = seq.trap || seq.offball || seq.pressBreak || shot?.sigDefender ? null : motionKey(shot?.sig); // 包夹的实际传球不可被招牌送球编排覆盖
+    const motion = seq.trap || seq.offball || seq.zoneRead || seq.pressBreak || shot?.sigDefender ? null : motionKey(shot?.sig); // 点名的实际传球不可被招牌送球编排覆盖
     const route = motion && signaturePass(motion, state[seq.side], shot);
     if (route && motion !== 'mailman_roll') shot.teamFinish = true;
     const assist = motion === 'magic_pass' || motion === 'jokic_hub';
@@ -3477,7 +3479,7 @@ export function createPixelCourt(host, opts = {}) {
     if (lead && lead.id !== seq.handler) {
       play.steps.unshift({ type: 'pass', from: lead.id, to: seq.handler, entry: true });
     }
-    if (seqOpts.quick && !seq.offball && !seq.pressBreak && !route && play.steps.length > 2) play.steps = play.steps.slice(-2);
+    if (seqOpts.quick && !seq.offball && !seq.zoneRead && !seq.pressBreak && !route && play.steps.length > 2) play.steps = play.steps.slice(-2);
     if (play.label && !seqOpts.quick) state.playBanner = { text: play.label, t0: courtTime };
     state.director = {
       seq: { ...seq, handler: seq.handler },
@@ -3610,6 +3612,7 @@ export function createPixelCourt(host, opts = {}) {
     // 防守招牌只交给防守人，进攻方沿用普通出手和原来的节奏。
     if (o.sigDefender) o.motion = motionKey(o.sig);
     else if (o.sig) stageFinish(o, hoop, shooter);
+    zoneFinish(o);
     o.postUp = !o.finishMotion && pts === 2 && d < 119 && o.kind !== 'dunk'
       && (shooter.pos === 'C' || shooter.pos === 'PF') && (o.seq?.off === 'paint' || o.seq?.play === 'highlow');
     if (o.postUp) { o.kind = 'jump'; o.quick = false; }
@@ -3626,7 +3629,8 @@ export function createPixelCourt(host, opts = {}) {
       const dd = Math.hypot(rec.x - o.spot[0], rec.y - o.spot[1]);
       if (dd < bd) { bd = dd; best = rec; }
     }
-    if (o.blocker || o.foulerId) best = state.players.get(`${defSide}:${o.blocker || o.foulerId}`) || best;
+    const assigned=o.blocker || o.foulerId || o.zoneRead?.coverId;
+    if (assigned) best = state.players.get(`${defSide}:${assigned}`) || best;
     else if (o.motion === 'cp3_mismatch') {
       const big = state[defSide].find(p => p.pos === 'C' || p.pos === 'PF');
       if (big) best = state.players.get(`${defSide}:${big.id}`);

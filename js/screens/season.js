@@ -1,3 +1,5 @@
+import { medicalRotationPanel } from '../ui/medical-rotation.js';
+import { recordBook, raceBook } from '../ui/franchise-books.js';
 import { duelControl } from '../ui/dynasty-duel.js';
 import { hasSeasonDesk, stageRail, scheduleGroups, arrangeNext, midseasonPaper, seasonDigest } from '../ui/season15-desk.js';
 import { tradeWindowAfter } from '../sim/season-format.js';
@@ -7,7 +9,7 @@ import { opponentProvenance } from '../ui/opponent-provenance.js';
 import { el, toast, modal, closeModal } from '../ui/dom.js';
 import { appBar, sectionTitle, money } from '../ui/chrome.js';
 import { findTeam } from '../data/teams.js';
-import { teamProfile, overallOf, posLabel, isResting } from '../sim/ratings.js';
+import { teamProfile, overallOf, posLabel } from '../sim/ratings.js';
 import { expandedSettlementBlocked, simulateStandings, saveState, buildSchedule, oppSeed, pendingSaveFailure, afterDurableSave } from '../state.js';
 import { leagueHeadlines } from '../sim/league-life.js';
 import { makeOpponent, winner, createGame, simulateFull } from '../sim/engine.js';
@@ -88,7 +90,7 @@ function paint(host, app) {
     return;
   }
   const expanded = hasSeasonDesk(run);
-  const rows = expanded ? simulateStandings(run) : null;
+  const rows = simulateStandings(run);
   const desk = expanded ? season15Story(run, { standings: rows }) : null;
   const tradeOpen = canTrade(run);
   const story = prepareStory(run);
@@ -162,6 +164,11 @@ function paint(host, app) {
     left.append(finishedCard(run, host, app));
     if (expanded) { const digest = seasonDigest(run); if (digest) left.append(digest); }
   }
+
+  const race = raceBook(run, rows);
+  if (race) left.append(race);
+  const records = recordBook(run, false, app);
+  if (records) left.append(records);
 
   const notes = (run.storyLog || []).filter((r) => r.seasonNo === (run.seasonNo || 1) && r.change?.text);
   if (notes.length) left.append(storyNotes(notes));
@@ -338,30 +345,9 @@ function nextCard(run, profile, game, host, app, idx) {
     scoutPanel(run, team, game, report, profile, host, app, opp.players.slice(5)));
   card.append(scout);
 
-  // 伤兵名单：带伤上（82%，赛后伤停 +1 场）还是休养（这场不打，-1 场）——这是要你决定的
-  const hurt = (run.roster || []).filter((p) => p.injury > 0);
-  if (hurt.length) {
-    const box = el('div.se-hurt');
-    const head = el('div.sh-head');
-    head.append(el('i', { text: '伤兵' }));
-    head.append(el('b', { text: `${hurt.length} 人` }));
-    head.append(el('span', { text: '带伤上＝出场按 82% 能力打、伤停 +1；休养＝不出场、伤停 -1。' }));
-    const shortage = Math.max(0, 5 - (run.roster || []).filter(p => !isResting(p)).length);
-    if (shortage) head.append(el('b', { text: `可出场不足五人，至少 ${shortage} 名伤员只能应急上场（伤停 +1）。` }));
-    box.append(head);
-    for (const p of hurt) {
-      const row = el('div.sh-row');
-      row.append(el('span.sh-name', { text: `${posLabel(p)} ${playerName(p)}` }));
-      row.append(el('span.sh-meta', { text: `伤停 ${p.injury} 场` }));
-      const playBtn = el('button.btn.btn-sm' + (p.playHurt ? '.btn-primary' : '.btn-ghost'), { text: '带伤上' });
-      const restBtn = el('button.btn.btn-sm' + (p.playHurt ? '.btn-ghost' : '.btn-primary'), { text: '休养' });
-      playBtn.onclick = () => { p.playHurt = true; saveState(run); paint(host, app); };
-      restBtn.onclick = () => { p.playHurt = false; saveState(run); paint(host, app); };
-      row.append(playBtn, restBtn);
-      box.append(row);
-    }
-    card.append(box);
-  }
+  const hurt = (run.roster || []).filter(p => p.injury > 0);
+  const medical = medicalRotationPanel(run, () => paint(host, app));
+  if (medical) card.append(medical);
 
   const actions = el('div.ng-actions');
   const play = el('button.btn.btn-primary.btn-xl', { html: '临场指挥 <svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5l9 7-9 7z" fill="currentColor"/></svg>' });
@@ -517,7 +503,7 @@ function nextCard(run, profile, game, host, app, idx) {
     };
     batchActions.append(advance);
     card.append(batchActions, el('p.ng-note', {
-      text: hurt.length ? '有伤兵时暂停快进。请决定带伤上或休养，再单场开赛。'
+      text: hurt.length ? (expandedBatch(run) ? '有伤兵时暂停快进。请决定带伤上或休养，再单场开赛。' : '有伤兵时暂停快进。请先选择本场伤员安排，再单场开赛。')
         : '逐场记账并保存，不播集锦。新伤、支线抉择和交易窗口都会提前暂停。',
     }));
   }

@@ -1,4 +1,5 @@
 import { POS_ORDER, positionsOf } from './ratings.js';
+import { medicalRestriction, preserveReserve } from './fourth-reserve.js';
 import { hashStr } from '../ui/hash.js';
 
 const opposite = s => s === 'us' ? 'them' : 'us';
@@ -52,7 +53,7 @@ export function shotContact(game, side, off, def, shooter, {contestId, trap, pai
 }
 
 export function canEnterFloor(game, side, player) {
-  return !!player && !player.resting && game.rosters[side].some(p=>p.id===player.id) &&
+  return !!player && !medicalRestriction(game, player) && game.rosters[side].some(p=>p.id===player.id) &&
     !game.onCourt[side].includes(player.id) && (game.box?.[player.id]?.pf || 0) < 6;
 }
 
@@ -61,13 +62,13 @@ export function foulReplacements(game, side, out) {
   const ready = p => (game.state[p.id]?.stamina || .5) * .3 + (.36*p.r.def + .35*p.r.off + .29*
     (['PG','SG'].includes(out.pos) ? p.r.play : p.r.reb))/100;
   return game.rosters[side].filter(p=>canEnterFloor(game,side,p)).sort((a,b)=>
-    Number(!!a.injured)-Number(!!b.injured) || match(b)-match(a) || ready(b)-ready(a));
+    Number(!!a.injured)-Number(!!b.injured) || Number(!!preserveReserve(game,a))-Number(!!preserveReserve(game,b)) || match(b)-match(a) || ready(b)-ready(a));
 }
 
 // 后续阵容变动交给引擎在原十人的事件和时间都记完之后做。
 export function chargeShotFoul(game, side, ev) {
   const mark = ev.contact;
-  if (!mark || (!ev.andOne && ev.kind!=='ft')) return;
+  if (!mark || (!ev.andOne && ev.kind!=='ft' && !ev.beforeShotFoul)) return;
   const team = opposite(side);
   const p = game.rosters[team].find(p=>p.id===mark.id);
   const b = p && game.box[p.id];

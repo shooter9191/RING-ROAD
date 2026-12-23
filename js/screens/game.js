@@ -32,12 +32,15 @@ import { coreRotationPanel } from '../ui/core-rotation.js';
 import { setCorePlan } from '../sim/core-rotation.js';
 import { trapCore } from '../sim/trap-read.js';
 import { offballPicker } from '../ui/offball-call.js';
+import { zonePicker } from '../ui/zone-read.js';
 import { glassPanel } from '../ui/glass-plan.js';
 import { glassSummary, glassSummaryText } from '../sim/glass-plan.js';
+import { medicalRestriction } from '../sim/fourth-reserve.js';
 import { canEnterFloor } from '../sim/foul-trouble.js';
 import { isExpandedSeason } from '../sim/season-format.js';
 import { pressPanel, sidelineChoice } from '../ui/clock-press.js';
 import { resolveSideline } from '../sim/clock-press.js';
+import { lastDefensePanel } from '../ui/last-defense.js';
 import { foulChoice } from '../ui/foul-trouble.js';
 import {
   createGame, simulate as simulateEngine, nextQuarter, substitute, autoSubs, timeout as callTimeout,
@@ -153,6 +156,8 @@ export function render(host, app, payload = {}) {
   // 季后赛由轮次、场次和对手派生；常规赛沿用同一场的侦察与快模序列。
   const gameSeed = payload.playoff ? playoffGameSeed(run, poInfo) : regularGameSeed(run, gIdx);
   const game = restored?.game || createGame({ run, profile, opponent: opp, home, seed: gameSeed, plan, fatigue });
+  // Older standard break saves only exist before Q4: no relevant team foul history to invent.
+  if (restored && !isExpandedSeason(run)) game.endDefenseFouls ||= {q:0,all:0,late:0};
   if (ctx) leaveGame(); // 包括暂停在等待信号的旧比赛
   ctx = { host, app, run, profile, sched, gIdx, team, game, busy: false, done: false, logs: [], poInfo, speed: 1, breakChoices: restored?.choices };
   window.__GAME__ = game;
@@ -193,6 +198,7 @@ function startExhibition(host, app, run, entry, dynastyDuel = false) {
   const lineup = entry.myLineup || null;
   // 展示、读战术会整理旧社媒字段；这些临时改动也不要落进真实王朝。无需复制整份战报。
   const isolated = dynastyDuel ? structuredClone(run) : { ...run, social: structuredClone(run.social || {}), lineup: structuredClone(run.lineup) };
+  delete isolated.fourthReserveIds; // 王朝下一场的医疗计划不作用于表演赛。
   const base = lineup?.players?.length >= 5 ? tempRunFromLineup(isolated, lineup) : isolated;
   if (!(base.roster || []).length) { app.go('challenge'); return; }
   const profile = teamProfile(base);
@@ -640,7 +646,7 @@ function playCourtEvents(c, evs, quick = false) {
     const poss=document.getElementById('cpPoss');if(poss)poss.textContent='传球出界 · 交换发球';
     return false;
   }
-  if (cue.foulerId && cue.onCourt) {
+  if ((cue.foulerId || cue.zoneRead) && cue.onCourt) {
     const five = side => cue.onCourt[side].map(id => c.game.rosters[side].find(p=>p.id===id)).filter(Boolean);
     c.court.update({us:five('us'),them:five('them')});
   }
@@ -650,7 +656,15 @@ function playCourtEvents(c, evs, quick = false) {
     c.court.cutTo(cue.side);
     c.cut = false;
   }
-  if (cue.kind === 'ft' && !cue.sig && !cue.offball) {
+  if (cue.beforeShotFoul && cue.ftShots) {
+    // The contact was before the gather, not a missed field goal. Show the deciding FT.
+    if(cue.shotFive) {
+      const five=s=>cue.shotFive[s].map(id=>c.game.rosters[s].find(p=>p.id===id)).filter(Boolean);
+      c.court.update({us:five('us'),them:five('them')});
+    }
+    c.court.shoot({side:cue.side,by:cue.by,ft:true,made:cue.ftShots[1],pts:1,endPeriod,linked,
+      offensiveBoard:cue.offensiveBoard,rebounder:cue.rebounder});
+  } else if (cue.kind === 'ft' && !cue.sig && !cue.offball && !cue.zoneRead) {
     c.court.shoot({
       side: cue.side, by: cue.by, ft: true, foulerId: cue.foulerId, endPeriod, linked,
       made: (cue.pts || 0) > 0, pts: Math.max(1, cue.pts || 1),
@@ -847,7 +861,9 @@ async function fastForwardTo(c, target, stopAtClutch) {
     if (c.skip || c.skipped || c.wantTimeout) break;
     const showPair = cue.pair && ['make', 'miss'].includes(cue.kind) && !c.auto && c.pairHighlightQ !== g.q;
     const showOffball = cue.offball && !c.auto;
-    if ((!cue.sig && !followSave && !showPair && !showOffball) || !cue.onCourt) continue;
+    const showZone = cue.zoneRead && !c.auto && c.zoneHighlightQ !== g.q;
+    if ((!cue.sig && !followSave && !showPair && !showOffball && !showZone) || !cue.onCourt) continue;
+    if (showZone) c.zoneHighlightQ=g.q;
     if (showPair) c.pairHighlightQ = g.q;
     followSave = !!(cue.sig && cue.offensiveBoard);
     const five = side => g.rosters[side].filter(p => cue.onCourt[side].includes(p.id));
@@ -855,7 +871,7 @@ async function fastForwardTo(c, target, stopAtClutch) {
     c.cut = true;
     playCourtEvents(c, [cue], true);
     if (!(await waitCourt(c, () => {
-      if (cue.sig || showPair || showOffball) {
+      if (cue.sig || showPair || showOffball || showZone) {
         pushFeed(c, [cue]);
         replayed.add(cue.clock);
       }
@@ -864,7 +880,7 @@ async function fastForwardTo(c, target, stopAtClutch) {
   c.cut = true;
   updateBoard(c);
   updateLineups(c);
-  pushFeed(c, evs.filter(e => (!e.sig && !e.pair && !e.offball) || !replayed.has(Math.max(0, e.clock))));
+  pushFeed(c, evs.filter(e => (!e.sig && !e.pair && !e.offball && !e.zoneRead) || !replayed.has(Math.max(0, e.clock))));
   const banner = bigPlay(c, shown, before, scoreMilestone(c));
   if (banner) showBanner(c, banner);
   if (!c.skipped && !c.wantTimeout) playSounds(c, evs, before);
@@ -1197,7 +1213,7 @@ function showBreak(c, { timeout = false } = {}) {
   extra.open = !window.matchMedia('(max-width: 760px)').matches;
   extra.append(el('summary', { text: '更多安排 · 部署、对位与配合' }));
   scroll.append(extra);
-  if (sidelineEligible(c)) extra.append(pressPanel(g));
+  if (sidelineEligible(c)) extra.append(pressPanel(g),lastDefensePanel(g));
   const five = fiveLedgerButton(g.fiveLedger, g.score, g.rosters.us);
   if (five) extra.append(five);
 
@@ -1321,8 +1337,10 @@ function showBreak(c, { timeout = false } = {}) {
   extra.append(focusNote);
   const offball = !c.exhibition && !isExpandedSeason(c.run) ? offballPicker(g,timeout ? g.offballCall : previous.offball) : null;
   const pair = pairPicker(g, timeout, previous.pair);
+  const zone = !c.exhibition && !isExpandedSeason(c.run) ? zonePicker(g,c.run,timeout ? g.zoneCall?.hubId : previous.zoneHub) : null;
   extra.append(pair.box);
   if (offball) extra.append(offball.box);
+  if (zone) extra.append(zone.box);
   const glass = glassPanel(g);
   extra.append(glass.box);
 
@@ -1357,6 +1375,7 @@ function showBreak(c, { timeout = false } = {}) {
     g.focus = picked && onCourtOf(g, 'us').some(p => p.id === picked) ? picked : null;
     pair.apply();
     offball?.apply();
+    zone?.apply();
     playBlock(c);
   };
   if (!timeout) actions.append(to);
@@ -1373,13 +1392,13 @@ function showBreak(c, { timeout = false } = {}) {
   };
   // 抽屉「调整轮换」和主控栏「换人」走同一个入口；确实换过人才重建名单。
   card.addEventListener('break-rotation-change', () => {
-    paintMatchup(); paintFocus(); pair.refresh(); offball?.refresh(); glass.refresh(); changed();
+    paintMatchup(); paintFocus(); pair.refresh(); offball?.refresh(); zone?.refresh(); glass.refresh(); changed();
   });
   card.addEventListener('click',changed);card.addEventListener('change',changed);
   if (!timeout && !c.poInfo && !c.exhibition) {
     const saveChoices = () => {
       if (!card.isConnected || !alive(c) || g.stage !== 'break') return;
-      c.breakChoices = { focus:picked, pair:pair.read(), usedTimeout, ...(offball?.read() ? {offball:offball.read()} : {}) };
+      c.breakChoices = { focus:picked, pair:pair.read(), usedTimeout, ...(offball?.read() ? {offball:offball.read()} : {}), ...(zone?.read()?{zoneHub:zone.read()}:{}) };
       saveBreak(c);
     };
     const exit = el('button.btn.btn-outline.btn-sm', { text:'存下节间并离开', onclick:() => {
@@ -1650,7 +1669,7 @@ function runClutch(c, plan, shooterId) {
 /* ---------------------------------------------------------------- 换人 */
 
 function subUnavailable(game, player, quick) {
-  return player.resting ? '休养' : quick && player.injured ? '带伤' : !canEnterFloor(game, 'us', player) ? '六犯离场' : '';
+  return medicalRestriction(game, player) || (!canEnterFloor(game, 'us', player) ? '六犯离场' : quick && player.injured ? '带伤' : '');
 }
 
 function openSubs(c, onClose = null, tiredId = null) {
@@ -2047,7 +2066,7 @@ function tacticalBoard() {
     picks.append(row);
   }
   body.append(picks);
-  if (sidelineEligible(ctx)) body.append(pressPanel(g));
+  if (sidelineEligible(ctx)) body.append(pressPanel(g),lastDefensePanel(g,()=>{if(g.stage==='break')saveBreak(ctx);}));
 
   body.append(el('p.pc-foot', {
     text: '对手具体布置不会明牌，会随比分调整；教练组解读和“克/怕”只是判断，赛后才会揭晓。休赛期把社媒做上去，解读会更准。',

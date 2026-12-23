@@ -1,3 +1,4 @@
+import { hasFourthReserve } from './sim/fourth-reserve.js';
 import { playerFocus, redistributeGrowth, focusReceipt } from './sim/rookie-development.js';
 import { openBidding, reservedBidMoney, summerSeats, ageSummerContracts } from './sim/summer-contracts.js';
 import { namedOpponentCard } from './sim/opponent-rotation.js';
@@ -116,6 +117,8 @@ export function qualifiesForJersey(p) {
 export function prepareGameLineup(run) {
   const lineup = run.lineup;
   if (!lineup?.starters) return { subs: [] };
+  // 末节待命是本场预案，交给 createGame 做临时首发，不永久改写原先排好的首发。
+  if (run.fourthReserveIds?.length && run.roster?.some(p => hasFourthReserve(run, p))) return { subs: [] };
   const byId = new Map((run.roster || []).map(p => [p.id, p]));
   const next = injuryRotation(lineup.starters.map(id => byId.get(id)), (lineup.bench || []).map(id => byId.get(id)));
   if (next.subs.length) {
@@ -127,6 +130,7 @@ export function prepareGameLineup(run) {
 
 /** 赛后：只看实际出场时间；同意带伤上而未上场仍属休养，应急上场也会加重伤势。 */
 export function tickInjuries(run, box = null) {
+  delete run.fourthReserveIds; // 本场选择不随伤停跨场沿用。
   const healed = [];
   const worse = [];
   for (const p of run.roster || []) {
