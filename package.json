@@ -1,6 +1,6 @@
 {
   "name": "ring-road",
-  "version": "0.34.0",
+  "version": "0.34.1",
   "private": true,
   "type": "module",
   "description": "冠军之路 · Road to the Ring — Bloor Draft NBA 王朝经理",
@@ -27,6 +27,6 @@
     "deploy:preview": "node tools/release.mjs release --preview-only",
     "backup:kv": "node tools/backup-kv.mjs",
     "test:next8-first": "node tools/five-ledger-check.mjs && node tools/draft-wishlist-check.mjs",
-    "test:next8-depth": "node tools/dynasty-duel-check.mjs && node tools/glass-plan-check.mjs && node tools/regular-break-check.mjs && node tools/rescue-scenario-check.mjs && node tools/foul-trouble-check.mjs && node tools/next8-cohesion-check.mjs"
+    "test:next8-depth": "node tools/dynasty-duel-check.mjs && node tools/glass-plan-check.mjs && node tools/regular-break-check.mjs && node tools/rescue-scenario-check.mjs && node tools/foul-trouble-check.mjs && node tools/next8-cohesion-check.mjs && node tools/rescue-separation-check.mjs"
   }
 }

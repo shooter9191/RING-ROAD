@@ -1,5 +1,5 @@
 // 王朝结算：15 季（或自己收尾）之后，把穹顶上的球衣换算成分数，可以传排行榜。
-import { isExpandedSeason, allowsOnlineForFormat } from '../sim/season-format.js';
+import { isRescueScenario, isExpandedSeason, allowsOnlineForFormat } from '../sim/season-format.js';
 import { el, toast } from '../ui/dom.js';
 import { money } from '../ui/chrome.js';
 import { saveState, reserveSaveSlot, pushRecord, newRun, pendingSaveFailure } from '../state.js';
@@ -84,7 +84,7 @@ function paint(host, app) {
   // 自动上传：不用手动点，名字直接用首页取的那个（「老郑的西雅图猛犸」）
   const form = el('div.lg-upload');
   const name = run.legacyUploadName || teamLabel(run) || `${run.team.city}${run.team.name}`;
-  const label = el('label', { text: isExpandedSeason(run) ? '15 场实验王朝 · 本机成绩' : `正在用「${name}」这个名字自动上传成绩` });
+  const label = el('label', { text: isRescueScenario(run) ? '救火经理挑战 · 本机成绩' : isExpandedSeason(run) ? '15 场实验王朝 · 本机成绩' : `正在用「${name}」这个名字自动上传成绩` });
   const hint = el('span.lg-hint', { text: '' });
   form.append(label, hint);
   wrap.append(form);
@@ -127,7 +127,7 @@ function paint(host, app) {
 
   // 结尾
   const bar = el('div.lg-bar');
-  const again = el('button.btn.btn-outline', { text: isExpandedSeason(run) ? '再开 15 场实验王朝' : '再开一段王朝' });
+  const again = el('button.btn.btn-outline', { text: isRescueScenario(run) ? '回救火挑战首页' : isExpandedSeason(run) ? '再开 15 场实验王朝' : '再开一段王朝' });
   again.onclick = () => confirmNewRun((o = {}) => {
     if (!archive(run)) return false;
     const next = newRun({ mode: run.mode || 'blind', seasonFormat: run.seasonFormat });
@@ -139,11 +139,13 @@ function paint(host, app) {
     app.go('team');
     return true;
   });
+  if (isRescueScenario(run)) again.onclick=()=>{if(archive(run)){app.state=null;app.go('title');}};
   const hall = el('button.btn.btn-outline', { text: '挑战别人的王朝' });
-  hall.onclick = () => { if (archive(run)) app.go('challenge'); };
+  hall.hidden=isRescueScenario(run);
+  hall.onclick = () => { if (!isRescueScenario(run) && archive(run)) app.go('challenge'); };
   const share = el('button.btn.btn-outline', { text: '复制成绩' });
   share.onclick = async () => {
-    const text = (isExpandedSeason(run) ? '15 场实验王朝（不上榜）｜' : '') + `我在《冠军之路》带了 ${L.seasons} 季王朝：${L.wins} 胜 ${L.losses} 负，${L.titles} 座总冠军，${L.jerseys} 件球衣挂上穹顶，穹顶总分 ${L.score}。` + (isExpandedSeason(run) ? '' : '\nhttps://ring-road-13k.pages.dev/');
+    const text = (isRescueScenario(run) ? '救火经理挑战（不上榜）｜' : isExpandedSeason(run) ? '15 场实验王朝（不上榜）｜' : '') + `我在《冠军之路》带了 ${L.seasons} 季王朝：${L.wins} 胜 ${L.losses} 负，${L.titles} 座总冠军，${L.jerseys} 件球衣挂上穹顶，穹顶总分 ${L.score}。` + (isExpandedSeason(run) ? '' : '\nhttps://ring-road-13k.pages.dev/');
     try { await navigator.clipboard.writeText(text); toast('已复制', 'good'); } catch (e) { toast('复制失败', 'bad'); }
   };
   const shareImg = el('button.btn.btn-outline', { text: '生成分享图' });

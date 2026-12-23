@@ -1,4 +1,4 @@
-import { inExperimentSpace } from '../save-space.js';
+import { inOfflineSpace } from '../save-space.js';
 // 联网排行榜：/api/leaderboard（Cloudflare Pages Functions + KV）
 // 取不到就退回本地存储，界面上会明确标出「未联网」。
 // 所有提交都带设备签名（device + sig），服务端会验签、按设备限流、查数值合理性。
@@ -86,7 +86,7 @@ export async function fetchTop() {
 }
 
 export async function submitScore(row) {
-  if (inExperimentSpace()) return {ok:false,rejected:true,msg:'实验区不上传成绩或阵容。'};
+  if (inOfflineSpace()) return {ok:false,rejected:true,msg:'本机模式不上传成绩或阵容。'};
   // 签的就是发出去的这份，两边永远对得上
   const name = str(row.name, 24).trim();
   if (!name) return { online: false, ok: false, rejected: true, msg: '先填写经理名字，再上传成绩', top: localTop() };
@@ -134,7 +134,7 @@ export async function fetchChallenges() {
 }
 
 export async function submitChallenge(entry) {
-  if (inExperimentSpace()) return {ok:false,rejected:true,msg:'实验区不上传成绩或阵容。'};
+  if (inOfflineSpace()) return {ok:false,rejected:true,msg:'本机模式不上传成绩或阵容。'};
   const players = Array.isArray(entry.players) ? entry.players.slice(0, 8) : [];
   const name = str(entry.name, 24).trim();
   if (!name) return { online: false, ok: false, rejected: true, msg: '先填写经理名字，再上传阵容' };
@@ -173,7 +173,7 @@ export async function fetchRecords(teamId) {
 }
 
 export async function submitRecord(row) {
-  if (inExperimentSpace()) return {ok:false,rejected:true,msg:'实验区不上传成绩或阵容。'};
+  if (inOfflineSpace()) return {ok:false,rejected:true,msg:'本机模式不上传成绩或阵容。'};
   const by = str(row.by, 24).trim();
   if (!by) return { online: false, ok: false, rejected: true, msg: '先填写经理名字，再上传战绩', id: null };
   const payload = {
@@ -207,7 +207,7 @@ export async function fetchDaily(period, key) {
 
 /** 提交一条种子成绩；签名顺序必须和 functions/api/daily.js 一致 */
 export async function submitDaily(row) {
-  if (inExperimentSpace()) return {ok:false,rejected:true,msg:'实验区不上传成绩或阵容。'};
+  if (inOfflineSpace()) return {ok:false,rejected:true,msg:'本机模式不上传成绩或阵容。'};
   const name = str(row.name, 24).trim();
   if (!name) return { online: false, ok: false, rejected: true, msg: '先填写经理名字，再提交种子榜', rank: 0, top: [] };
   const payload = {

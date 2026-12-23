@@ -1,6 +1,6 @@
 import { newRun } from '../state.js';
-import { inExperimentSpace } from '../save-space.js';
-import { RESCUE_SCENARIO, isExpandedSeason } from './season-format.js';
+import { inRescueSpace } from '../save-space.js';
+import { RESCUE_SCENARIO, RESCUE_FORMAT, isExpandedSeason } from './season-format.js';
 
 export function rescueBrief(run) {
   if(!run)return null;
@@ -13,9 +13,9 @@ export function rescueBrief(run) {
     expiring:run.roster.filter(p=>p.contract===1)};
 }
 export function takeOver(template) {
-  if(!inExperimentSpace() || !rescueBrief(template))return null;
+  if(!inRescueSpace() || !rescueBrief(template))return null;
   const r=structuredClone(template),fresh=newRun({seed:r.seed,seasonFormat:'expanded15'});
   r.onlineKeyId=fresh.onlineKeyId;r.createdAt=fresh.createdAt;
-  r.scenario={id:RESCUE_SCENARIO};
+  r.scenario={id:RESCUE_SCENARIO};r.seasonFormat=RESCUE_FORMAT;
   return r;
 }

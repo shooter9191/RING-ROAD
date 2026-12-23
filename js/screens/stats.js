@@ -7,7 +7,7 @@ import {
   playerAverages, leagueLeaders, championBoard, recordBoard, loadRecords, saveState,
 } from '../state.js';
 import { loadUnlocked, ACHIEVEMENTS } from '../data/achievements.js';
-import { isExpandedSeason } from '../sim/season-format.js';
+import { isExpandedSeason, isRescueScenario } from '../sim/season-format.js';
 import { BADGES, loadBadges } from '../data/badges.js';
 import { DYNASTY_MAX_SEASONS, leagueStarBoard } from '../dynasty.js';
 import { raftersScene } from '../ui/rafters.js';
@@ -393,7 +393,7 @@ function hallOfFame(run) {
   const sec = el('section.st-sec');
   const title = el('div.st-title');
   title.append(el('h2', { text: '名人堂' }));
-  title.append(el('span', { text: isExpandedSeason(run) ? `正式记录 ${loadRecords().length} 局 · 不含实验档` : `本机共 ${loadRecords().length} 局记录` }));
+  title.append(el('span', { text: isRescueScenario(run) ? '救火挑战不计入本榜' : isExpandedSeason(run) ? `正式记录 ${loadRecords().length} 局 · 不含实验档` : `本机共 ${loadRecords().length} 局记录` }));
   sec.append(title);
 
   const two = el('div.st-two');
@@ -437,7 +437,7 @@ function achievements(run) {
   const got = experimental ? (run.achievements || []) : loadUnlocked();
   const sec = el('section.st-sec');
   const title = el('div.st-title');
-  title.append(el('h2', { text: experimental ? '本档实验成就' : '成就' }));
+  title.append(el('h2', { text: isRescueScenario(run) ? '本档救火成就' : experimental ? '本档实验成就' : '成就' }));
   title.append(el('span', { text: `${got.length} / ${ACHIEVEMENTS.length}` }));
   sec.append(title);
   const row = el('div.ach-row');

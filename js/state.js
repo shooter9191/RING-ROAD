@@ -1,4 +1,5 @@
-import { inExperimentSpace, EXPERIMENT_SAVE_KEY } from './save-space.js';
+import { moveLegacyRescues } from './rescue-save-migration.js';
+import { inOfflineSpace, inExperimentSpace, inRescueSpace, EXPERIMENT_SAVE_KEY, RESCUE_SAVE_KEY } from './save-space.js';
 // 存档与流程：盲选、阵容、赛程、交易、季后赛，全部塞进一个可 JSON 化的对象。
 // 随机数一律走 seeded rng，读档后重开会得到一样的牌。
 
@@ -16,7 +17,7 @@ import { personIdOf } from './data/player-editions.js';
 import { CHAIN_KEY, chainArchive, emptyChain, isChainStage, mergeChainArchive, validChainArchive, paletteOf } from './data/chain-rewards.js';
 import { KIT_KEY, earnedKits, kitArchive, validKitArchive } from './data/kit-collection.js';
 import { simulateLeague, formSummary } from './sim/league-life.js';
-import { isExpandedSeason, allowsOnlineForFormat, regularSeasonLength, tradeWindowAfter, backToBackGame } from './sim/season-format.js';
+import { isExpandedSeason, isRescueScenario, RESCUE_FORMAT, allowsOnlineForFormat, regularSeasonLength, tradeWindowAfter, backToBackGame } from './sim/season-format.js';
 import { rotateOpponents } from './sim/schedule-rotation.js';
 import { entryAgeOf, repairInitialContracts, repairVeteranAges } from './sim/market.js';
 
@@ -24,8 +25,11 @@ export const CAP = 140;
 export const ROSTER_SIZE = 8;
 export const MIN_PRICE = 4;
 export const SAVE_KEY = CURRENT_SAVE_KEY; // 历史正式公开常量，保持工具和原存档兼容。
-export const saveDirectoryKey = () => inExperimentSpace() ? EXPERIMENT_SAVE_KEY : SAVE_KEY;
-const sameSaveSpace = run => inExperimentSpace() === isExpandedSeason(run);
+export const saveDirectoryKey = () => inRescueSpace() ? RESCUE_SAVE_KEY : inExperimentSpace() ? EXPERIMENT_SAVE_KEY : SAVE_KEY;
+const sameSaveSpace = run => inRescueSpace() ? isRescueScenario(run) && run.seasonFormat === RESCUE_FORMAT
+  : inExperimentSpace() ? run?.seasonFormat === 'expanded15' && !isRescueScenario(run) : !isExpandedSeason(run);
+
+export function migrateOldRescueSlots() { return inOfflineSpace() ? moveLegacyRescues(localStorage,SAVE_SLOT_IDS,validRun) : {moved:0}; }
 export const RECORD_KEY = 'r2r.records';
 export const SAVE_SLOT_LIMIT = 6;
 export const SAVE_SLOT_IDS = Array.from({ length: SAVE_SLOT_LIMIT }, (_, i) => `s${i + 1}`);
@@ -497,7 +501,7 @@ function writeSaves(data,baseline=data,compactOnly=false) {
   writeEnvelope(localStorage,saveDirectoryKey(),data,baseline,stillCurrent,newSaveToken,compactOnly,meta);
 }
 function normalizeStoredRun(run, id, updatedAt) {
-  if (!validRun(run) || !sameSaveSpace(run)) throw new Error('Invalid slot data');
+  if (!validRun(run) || !(sameSaveSpace(run) || inExperimentSpace() && isRescueScenario(run) && run.seasonFormat === 'expanded15')) throw new Error('Invalid slot data');
   run.slotId = id;
   stampLegacy({ id, updatedAt, run });
   repairVeteranAges(run);
@@ -508,14 +512,14 @@ function readSaves({ strict = false, lazy = false, rescue = false } = {}) {
   try {
     const raw = localStorage.getItem(saveDirectoryKey());
     let source;
-    try{if(!inExperimentSpace())source=legacyArchive(localStorage,{ids:SAVE_SLOT_IDS,strict,valid:validRun,normalize:normalizeStoredRun,repairSingle:r=>{repairInitialContracts(r);repairVeteranAges(r);}});}
+    try{if(!inOfflineSpace())source=legacyArchive(localStorage,{ids:SAVE_SLOT_IDS,strict,valid:validRun,normalize:normalizeStoredRun,repairSingle:r=>{repairInitialContracts(r);repairVeteranAges(r);}});}
     catch(err){
       if(!(err instanceof DamagedSaveBody))throw err; // 浏览器拒绝访问不等于槽位损坏
       const old=localStorage.getItem(LEGACY_SAVE_KEY);
       source={broken:true,slots:new Map(),unchanged:()=>localStorage.getItem(LEGACY_SAVE_KEY)===old};
     }
     const head=raw==null?null:JSON.parse(raw);
-    if(!inExperimentSpace() && !source && (head?.slots?.some(e=>e?.inherited)||head?.legacyHeads)){
+    if(!inOfflineSpace() && !source && (head?.slots?.some(e=>e?.inherited)||head?.legacyHeads)){
       source={absent:true,slots:new Map(),unchanged:()=>localStorage.getItem(LEGACY_SAVE_KEY)==null};
     }
     if(source){
@@ -581,6 +585,7 @@ export function reserveSaveSlot(run, { replaceSlot = null } = {}) {
       : SAVE_SLOT_IDS.find((x) => !data.slots.some((e) => e.id === x));
     if (!id) return null;
     const previous = data.slots.find((e) => e.id === id)?.run;
+    if (previous && !sameSaveSpace(previous)) return null;
     reservations.set(run, { id, instance: previous?.saveInstanceId, revision: previous?.saveRevision });
     run.slotId = id;
     return id;
@@ -590,7 +595,7 @@ export function reserveSaveSlot(run, { replaceSlot = null } = {}) {
 /** 只读槽位列表（固定槽号顺序，附当前激活标记）。 */
 export function listSaveSlots({ strict = false } = {}) {
   const data = readSaves({ strict });
-  return data.slots.map((e) => ({ ...e, active: e.id === data.activeId, run: e.run }));
+  return data.slots.filter(e=>sameSaveSpace(e.run)).map((e) => ({ ...e, active: e.id === data.activeId, run: e.run }));
 }
 
 /** 存档写回该 run 所属的槽；游标切换不会串档。 */
@@ -689,6 +694,7 @@ export function loadState() {
       if (!entry) continue;
       try {
         const run = entry.run; // 大多槽只读当前正文；损坏时尝试下一个完好槽，不写回
+        if (!sameSaveSpace(run)) continue;
         run.slotId = entry.id;
         repairInitialContracts(run);
         repairVeteranAges(run);
@@ -706,7 +712,7 @@ export function activateSaveSlot(id, expectedRevision) {
   try {
     const data = readSaves({ strict: true, lazy: true });
     const entry = data.slots.find((e) => e.id === id);
-    if (!entry || expectedRevision!==undefined&&entry.run.saveRevision!==expectedRevision) return null;
+    if (!entry || !sameSaveSpace(entry.run) || expectedRevision!==undefined&&entry.run.saveRevision!==expectedRevision) return null;
     if (data.activeId !== id) {
       data.activeId = id;
       entry.updatedAt = Date.now();
@@ -725,7 +731,7 @@ export function deleteSaveSlot(id, expectedRevision) {
   try {
     const data = readSaves({ strict: true });
     const at = data.slots.findIndex((e) => e.id === id);
-    if (at < 0 || (expectedRevision !== undefined && data.slots[at].run.saveRevision !== expectedRevision)) return false;
+    if (at < 0 || !sameSaveSpace(data.slots[at].run) || (expectedRevision !== undefined && data.slots[at].run.saveRevision !== expectedRevision)) return false;
     data.slots.splice(at, 1);
     if (data.activeId === id) {
       data.activeId = [...data.slots].sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id || null;
@@ -738,7 +744,7 @@ export function deleteSaveSlot(id, expectedRevision) {
 }
 
 export function clearSave() {
-  try { clearEnvelope(localStorage, saveDirectoryKey(), SAVE_SLOT_IDS);if(!inExperimentSpace())clearEnvelope(localStorage,LEGACY_SAVE_KEY,SAVE_SLOT_IDS);for(const key of recoveryOriginalFiles())localStorage.removeItem(key); } catch (e) { /* ignore */ }
+  try { if(inExperimentSpace() && readSaves({strict:true}).slots.some(s=>!sameSaveSpace(s.run)))return; clearEnvelope(localStorage, saveDirectoryKey(), SAVE_SLOT_IDS);if(!inOfflineSpace())clearEnvelope(localStorage,LEGACY_SAVE_KEY,SAVE_SLOT_IDS);for(const key of recoveryOriginalFiles())localStorage.removeItem(key); } catch (e) { /* ignore */ }
 }
 
 /* ---------------------------------------------------------- 存档导出/导入 */
@@ -751,6 +757,7 @@ const COLLECTION_EXPORT_VERSION = 4; // 仅含正式链上收藏时使用。旧�
 
 function backupHeader(slots) {
   // 含实验档的整库和单档应急包都用专用版本；正式 0.32.2 的解析器会在写盘之前拒绝。
+  if (inRescueSpace()) return {format:SAVE_EXPORT_FORMAT,formatVersion:5,seasonFormat:RESCUE_FORMAT};
   return inExperimentSpace() || slots.some(s => isExpandedSeason(s.run))
     ? { format: SAVE_EXPORT_FORMAT, formatVersion: EXPERIMENTAL_EXPORT_VERSION, seasonFormat: 'expanded15' }
     : { format: SAVE_EXPORT_FORMAT, formatVersion: SAVE_EXPORT_FORMAT_VERSION };
@@ -769,7 +776,7 @@ function saveChecksum(activeId, slots, kits, chain) {
 function backupPackage(activeId, slots, kits, includeWholeShelf = true) {
   let chain, incompleteShelf = false;
   const header = backupHeader(slots);
-  if (!inExperimentSpace() && header.formatVersion === SAVE_EXPORT_FORMAT_VERSION) {
+  if (!inOfflineSpace() && header.formatVersion === SAVE_EXPORT_FORMAT_VERSION) {
     // 单档应急导出不依赖全局收藏可读，也不夹带无关王朝的首通阵容。
     let local;
     if (includeWholeShelf) {
@@ -797,7 +804,7 @@ export function exportSaveData() {
       : { id, updatedAt: null, run: null };
   });
   const activeId = slots.some((s) => s.id === data.activeId && s.run) ? data.activeId : null;
-  const kits = inExperimentSpace() ? [] : [...kitArchive()];
+  const kits = inOfflineSpace() ? [] : [...kitArchive()];
   return backupPackage(activeId, slots, kits);
 }
 
@@ -808,7 +815,7 @@ export function exportUnsavedRun(run) {
   const slots = SAVE_SLOT_IDS.map(slot => slot === id
     ? { id, updatedAt: Date.now(), run: JSON.parse(JSON.stringify(run)) }
     : { id: slot, updatedAt: null, run: null });
-  const kits = inExperimentSpace() ? [] : [...kitArchive()];
+  const kits = inOfflineSpace() ? [] : [...kitArchive()];
   return backupPackage(id, slots, kits, false);
 }
 const rescueTickets=new WeakMap(),rescuePrefix=()=>saveDirectoryKey()+'.recovery.';
@@ -837,7 +844,7 @@ export function damagedSaveSummary(){
 export function exportHealthySlots(){
   const r=rescueSnapshot();if(!r||!r.healthy.length)throw Error('没有可确认完好的槽位');
   const by=new Map(r.healthy.map(e=>[e.id,e])), slots=SAVE_SLOT_IDS.map(id=>by.has(id)?{id,updatedAt:by.get(id).updatedAt,run:JSON.parse(JSON.stringify(by.get(id).run))}:{id,updatedAt:null,run:null});
-  const activeId=by.has(r.current.activeId)?r.current.activeId:r.healthy[0].id,kits=inExperimentSpace()?[]:[...kitArchive()];
+  const activeId=by.has(r.current.activeId)?r.current.activeId:r.healthy[0].id,kits=inOfflineSpace()?[]:[...kitArchive()];
   return backupPackage(activeId, slots, kits, false);
 }
 function prepareRescue(occupied,meta){
@@ -902,8 +909,9 @@ export function parseSaveExport(text) {
     return { ok: false, error: '这不是《冠军之路》的存档文件，导入已取消，现有存档没有动。' };
   }
   const experimentalBackup = data.formatVersion === EXPERIMENTAL_EXPORT_VERSION && data.seasonFormat === 'expanded15';
+  const rescueBackup = data.formatVersion === 5 && data.seasonFormat === RESCUE_FORMAT;
   const hasCollection = data.formatVersion === COLLECTION_EXPORT_VERSION && !data.seasonFormat;
-  if (data.formatVersion !== 1 && data.formatVersion !== SAVE_EXPORT_FORMAT_VERSION && !experimentalBackup && !hasCollection) {
+  if (data.formatVersion !== 1 && data.formatVersion !== SAVE_EXPORT_FORMAT_VERSION && !experimentalBackup && !rescueBackup && !hasCollection) {
     return { ok: false, error: '存档文件版本对不上（可能来自更新的游戏版本），导入已取消，现有存档没有动。' };
   }
   if (hasCollection ? !validChainArchive(data.chain) : data.chain !== undefined) {
@@ -939,7 +947,9 @@ export function parseSaveExport(text) {
   }
   slots.sort((a, b) => SAVE_SLOT_IDS.indexOf(a.id) - SAVE_SLOT_IDS.indexOf(b.id));
   const all = slots.filter((s) => s.run);
-  if (experimentalBackup !== all.some(s => isExpandedSeason(s.run)) && !(experimentalBackup && !all.length)) {
+  if ((rescueBackup && all.some(s => !isRescueScenario(s.run) || s.run.seasonFormat !== RESCUE_FORMAT))
+      || (!rescueBackup && (all.some(s => s.run.seasonFormat === RESCUE_FORMAT)
+      || (experimentalBackup !== all.some(s => isExpandedSeason(s.run)) && !(experimentalBackup && !all.length))))) {
     return { ok: false, error: '实验存档和备份版本不一致，现有存档没有动。' };
   }
   if (typeof data.checksum !== 'string' || data.checksum !== saveChecksum(data.activeId ?? null, data.slots.length === SAVE_SLOT_LIMIT
@@ -948,24 +958,27 @@ export function parseSaveExport(text) {
     return { ok: false, error: '存档文件校验和对不上，文件可能损坏或被改过，导入已取消，现有存档没有动。' };
   }
   // 先校验完整原件，再按当前区域择取。旧私测混合 v3 的两部分能分别救回，绝不跨区写。
+  // Only after validating the complete legacy-export checksum, classify each old rescue run.
+  if (experimentalBackup && inRescueSpace()) for (const s of all) if (isRescueScenario(s.run)) s.run.seasonFormat=RESCUE_FORMAT;
   const occupied = all.filter(s => sameSaveSpace(s.run));
   const skippedOtherSpace = all.length - occupied.length;
-  if ((!occupied.length && all.length) || (!all.length && experimentalBackup !== inExperimentSpace())) {
-    return {ok:false,error:inExperimentSpace()?'这份备份没有实验存档，请回正式区导入。':'这份备份没有正式存档，请进 15 场实验区导入。'};
+  if ((!occupied.length && all.length) || (!all.length && (rescueBackup !== inRescueSpace() || experimentalBackup !== inExperimentSpace()))) {
+    return {ok:false,error:'这份备份不含当前区域的存档，请到原模式的存档页导入。'};
   }
   const activeId = occupied.some(s => s.id === data.activeId) ? data.activeId : (occupied[0]?.id || null);
   let current;
-  try { current = readSaves({ strict: true }); }
+  try { current = readSaves({ strict: true });
+    if(current.slots.some(s=>!sameSaveSpace(s.run)))return {ok:false,error:"旧救火进度尚未迁完，请先从主游戏挑战入口处理；原件未动。"}; }
   catch {
-    try{const r=prepareRescue(occupied,{experimental:experimentalBackup,skippedOtherSpace,exportedAt:typeof data.exportedAt==='string'?data.exportedAt:''});if(r)return r;}catch{}
+    try{const r=prepareRescue(occupied,{experimental:(experimentalBackup || rescueBackup),skippedOtherSpace,exportedAt:typeof data.exportedAt==='string'?data.exportedAt:''});if(r)return r;}catch{}
     return {ok:false,error:'无法安全确认现有槽位，导入已取消；原件未动。'};
   }
   return {
     ok: true,
     exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : '',
-    experimental: experimentalBackup, skippedOtherSpace, imported: occupied.length, incompleteShelf: data.incompleteShelf === true,
+    experimental: (experimentalBackup || rescueBackup), skippedOtherSpace, imported: occupied.length, incompleteShelf: data.incompleteShelf === true,
     overwritten: current.slots.length,
-    payload: { activeId, ...(hasCollection ? { chain:data.chain } : {}), space:saveDirectoryKey(), expectedStorage: saveFingerprint(current), kits:experimentalBackup ? [] : data.kits || [], slots: occupied.map((s) => ({ id: s.id, updatedAt: s.updatedAt || 0, run: s.run })) },
+    payload: { activeId, ...(hasCollection ? { chain:data.chain } : {}), space:saveDirectoryKey(), expectedStorage: saveFingerprint(current), kits:(experimentalBackup || rescueBackup) ? [] : data.kits || [], slots: occupied.map((s) => ({ id: s.id, updatedAt: s.updatedAt || 0, run: s.run })) },
   };
 }
 
@@ -974,7 +987,7 @@ export function importSaveData(payload) {
   if(payload?.rescue)return importRescue(payload);
   if (!payload || (payload.space && payload.space !== saveDirectoryKey()) || !Array.isArray(payload.slots)) return { ok: false, error: '没有可导入的存档数据。' };
   const { kits = [] } = payload;
-  if (payload.chain !== undefined && (inExperimentSpace() || !validChainArchive(payload.chain))) return { ok:false, error:'链上收藏数据有误，现有存档没有动。' };
+  if (payload.chain !== undefined && (inOfflineSpace() || !validChainArchive(payload.chain))) return { ok:false, error:'链上收藏数据有误，现有存档没有动。' };
   if (!validKitArchive(kits)) return { ok:false, error:'球衣收藏数据有误，现有存档没有动。' };
   const seen = new Set();
   for (const s of payload.slots) {
@@ -993,10 +1006,11 @@ export function importSaveData(payload) {
   const activeId = slots.some((s) => s.id === payload.activeId) ? payload.activeId : (slots[0]?.id || null);
   try {
     const current = readSaves({ strict: true });
+    if (current.slots.some(s=>!sameSaveSpace(s.run)))return {ok:false,error:"旧救火进度尚未迁完，未覆盖存档。"};
     if (payload.expectedStorage !== undefined && saveFingerprint(current) !== payload.expectedStorage) {
       return { ok: false, error: '其他标签页已更新存档，请重新选择导入文件并确认。' };
     }
-    if (inExperimentSpace()) {
+    if (inOfflineSpace()) {
       writeSaves({v:2,activeId,slots},current);
       return {ok:true,imported:slots.length,activeId};
     }
@@ -1122,7 +1136,7 @@ export function leagueLeaders(run, limit = 10) {
 }
 
 export function pushRecord(rec) {
-  if (inExperimentSpace() || !allowsOnlineForFormat(rec)) return true; // 实验季只保留在自己的 history / legacy，不挤占正式档案上限。
+  if (inOfflineSpace() || !allowsOnlineForFormat(rec)) return true; // 实验季只保留在自己的 history / legacy，不挤占正式档案上限。
   try {
     const raw = localStorage.getItem(RECORD_KEY);
     const list = raw ? JSON.parse(raw) : [];

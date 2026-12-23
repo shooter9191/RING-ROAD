@@ -1,5 +1,5 @@
 import { sealSeasonControl } from '../ui/dynasty-duel.js';
-import { inExperimentSpace } from '../save-space.js';
+import { inOfflineSpace } from '../save-space.js';
 import { seasonDigest } from '../ui/season15-desk.js';
 // 结算：夺冠或者出局，都收尾一次。
 import { isRescueScenario, isExpandedSeason, allowsOnlineForFormat } from '../sim/season-format.js';
@@ -414,7 +414,7 @@ const posting = new WeakSet();
 
 /** 每日（第 1 季）/ 每周（第 5 季）种子榜自动提交 */
 export function maybeSubmitPeriod(run, champion, app = null) {
-  if (inExperimentSpace() || !allowsOnlineForFormat(run)) return;
+  if (inOfflineSpace() || !allowsOnlineForFormat(run)) return;
   const p = run.period;
   if (!p || !p.key) return;
   if (run.periodPosted?.[p.type] === true || posting.has(run)) return;

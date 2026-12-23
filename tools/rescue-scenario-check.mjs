@@ -13,7 +13,8 @@ import {pendingDynasties} from '../js/ui/recover.js';
 const m=new Map();globalThis.localStorage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),key:i=>[...m.keys()][i]??null,get length(){return m.size;}};
 globalThis.document={querySelector:()=>null};let net=0;globalThis.fetch=()=>{net++;throw Error('online');};
 globalThis.location=new URL('http://localhost/');assert.equal(takeOver(opening),null);
-globalThis.location=new URL('http://localhost/?experiment=15');
+globalThis.location=new URL('http://localhost/?experiment=15');assert.equal(takeOver(opening),null);
+globalThis.location=new URL('http://localhost/?challenge=rescue');
 if(process.argv.includes('--verify-origin'))assert.deepEqual(stripInstance(sourceOpening(opening.seed)),opening,'从指定基线引擎还原同一真实开局');
 const facts=rescueBrief(opening);assert.equal(opening.lineup.starters[0],facts.guard.id,'伤员确实是实际首发一号位，而不只是别的首发席位上可以打PG的球员');assert.ok(facts.guard.injury>0);assert.ok(facts.expiring.length>0);
 const first=takeOver(opening), second=takeOver(opening);
@@ -46,5 +47,5 @@ for(const [path,r] of [['留下',first],['重建',second]]){
  console.log(path,result,'接手当季总计15场，休赛期处理',ids.length,'份合同 → 第3季第1场');
  assert.equal(result.rank<=8,path==='留下');
 }
-assert.equal(listSaveSlots().length,2);assert.equal(exportSaveData().seasonFormat,'expanded15');
+assert.equal(listSaveSlots().length,2);assert.equal(exportSaveData().seasonFormat,'rescue15');
 globalThis.location=new URL('http://localhost/');assert.equal(listSaveSlots().length,0);assert.equal(net,0);

@@ -1,4 +1,4 @@
-import { inExperimentSpace, spaceName } from '../save-space.js';
+import { inExperimentSpace, inRescueSpace, inOfflineSpace, spaceName } from '../save-space.js';
 // 多存档槽：查看、切换、删除；满槽开新局时也在这里选要覆盖的旧档。
 import { isRescueScenario, isExpandedSeason } from '../sim/season-format.js';
 import { el, modal, closeModal, toast } from './dom.js';
@@ -39,7 +39,7 @@ function updatedText(ts) {
 function slotInfo(entry, index) {
   const run = entry.run;
   const kind = runKind(run);
-  const badge = isExpandedSeason(run) ? '实验档' : KIND_LABEL[kind] || '存档';
+  const badge = isRescueScenario(run) ? '救火挑战档' : isExpandedSeason(run) ? '实验档' : KIND_LABEL[kind] || '存档';
   const variant = isExpandedSeason(run) ? (isRescueScenario(run) ? '救火经理 · 不上榜' : '15 场 · 不上榜') : kind === 'standard' ? '王朝主线'
     : kind === 'daily' || kind === 'weekly' ? String(run.period?.key || '')
       : runLabel(run);
@@ -112,14 +112,14 @@ export function openSaveSlots(opts = {}) {
     const occupied = data.slots.filter((s) => s.run).length;
     const d = new Date();
     const pad = (n) => String(n).padStart(2, '0');
-    const name = `ring-road-${data.seasonFormat === 'expanded15' ? '15-game-experiment' : 'saves'}-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`;
+    const name = `ring-road-${data.seasonFormat === 'rescue15' ? 'rescue-manager' : data.seasonFormat === 'expanded15' ? '15-game-experiment' : 'saves'}-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`;
     download(data,name);
     if (data.incompleteShelf) { toast('完好存档已导出，链上陈列柜未能完整读取。请保留原设备数据。', 'bad'); return; }
-    toast(data.seasonFormat === 'expanded15' ? '已导出实验备份，仅支持在 15 场实验版中恢复。' : `已导出 ${occupied} 个存档和 ${data.kits.length} 条球衣收藏${data.chain ? '，含链上陈列柜' : ''}`);
+    toast(data.seasonFormat === 'rescue15' ? '已导出救火挑战备份，请在救火经理挑战中恢复。' : data.seasonFormat === 'expanded15' ? '已导出实验备份，仅支持在 15 场实验版中恢复。' : `已导出 ${occupied} 个存档和 ${data.kits.length} 条球衣收藏${data.chain ? '，含链上陈列柜' : ''}`);
   };
 
   const askImport = (parsed) => {
-    const scope = parsed.experimental || inExperimentSpace() ? '只处理当前'+spaceName()+'区。'+(parsed.skippedOtherSpace ? '另一区的 '+parsed.skippedOtherSpace+' 个存档不导入，不会被覆盖；保留原文件，可切换区域后单独导入。' : '另一区的存档不会改变。') : '';
+    const scope = parsed.experimental || inOfflineSpace() ? '只处理当前'+spaceName()+'区。'+(parsed.skippedOtherSpace ? '另一区的 '+parsed.skippedOtherSpace+' 个存档不导入，不会被覆盖；保留原文件，可切换区域后单独导入。' : '另一区的存档不会改变。') : '';
     const when = scope + (parsed.incompleteShelf ? '这份备份未能完整读取链上陈列柜。' : '') + (parsed.exportedAt ? `文件导出于 ${parsed.exportedAt.slice(0, 10)}。` : '');
     modal({
       title: parsed.rescue?'只救援这些槽位？':'导入存档？',
@@ -188,7 +188,7 @@ export function openSaveSlots(opts = {}) {
     summary.append(
       el('p.saves-lead', { text: replaceMode
         ? '六个存档位都满了。选一档让给这局新游戏；没被选中的存档原样保留。'
-        : inExperimentSpace() ? '这六格专属于 15 场实验王朝。新开、删除和导入只影响实验存档，正式存档不变。' : '标准局、娱乐局、挑战链、每日/每周挑战各有自己的进度。每一档都能随时回来继续，不会互相覆盖。' }),
+        : inRescueSpace() ? '这六格专属于救火经理挑战，不占主游戏或15场实验存档。' : inExperimentSpace() ? '这六格专属于 15 场实验王朝。新开、删除和导入只影响实验存档，正式存档不变。' : '标准局、娱乐局、挑战链、每日/每周挑战各有自己的进度。每一档都能随时回来继续，不会互相覆盖。' }),
       el('span.saves-count', { text: `${entries.length} / ${SAVE_SLOT_LIMIT} 已使用` }),
     );
     body.append(summary);
@@ -261,13 +261,13 @@ export function openSaveSlots(opts = {}) {
           download(exportUnsavedRun(latest.run),'ring-road-old-'+fork.id+'.json');};
         body.append(el('div.saves-transfer',{},[recover,keep]));
       }
-      body.append(el('p.saves-footnote', { text: '每次行动都会自动保存。当前存档左上角标有金印。导出会打包全部 6 个槽、球衣设计、历史款星标和特别版解锁记录；正式备份还包含链上陈列柜。换手机或清缓存前先导出备份。' }));
+      body.append(el('p.saves-footnote', { text: inRescueSpace() ? '仅备份救火挑战的六个槽，不包含其他区域或全局收藏。换设备前先导出。' : '每次行动都会自动保存。当前存档左上角标有金印。导出会打包全部 6 个槽、球衣设计、历史款星标和特别版解锁记录；正式备份还包含链上陈列柜。换手机或清缓存前先导出备份。' }));
     }
   };
 
   paint();
   const dialog = modal({
-    title: replaceMode ? '选择要覆盖的存档' : (inExperimentSpace() ? '我的实验存档' : '我的存档'),
+    title: replaceMode ? '选择要覆盖的存档' : (inRescueSpace() ? '我的救火挑战存档' : inExperimentSpace() ? '我的实验存档' : '我的存档'),
     body, wide: true,
     actions: [{ label: replaceMode ? '取消' : '回到标题' }],
     onClose: () => opts.onClose?.(),
