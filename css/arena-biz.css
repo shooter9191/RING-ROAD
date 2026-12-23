@@ -1460,7 +1460,7 @@
 .tr-quote-chip{flex:none;max-width:min(11em,60vw);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 :is(#screen-trade,#screen-offseason) .tr-quote-bar{flex-wrap:wrap}
 :is(#screen-trade,#screen-offseason) .tr-quote-report{min-width:0;flex:1}
-#screen-offseason .off-wrap:has(.tr-desk){padding-bottom:195px}
+#screen-offseason .offseason:has(.tr-desk){padding-bottom:195px}
 .tr-desk :is(button,select){scroll-margin-block-end:190px}
 @media(min-width:761px){
   #screen-trade .tr-quote-bar,#screen-offseason .off-trade-dock .tr-quote-bar{
