@@ -1,3 +1,4 @@
+import {renderTradeCorrection} from '../ui/official-roster-correction.js';
 import {officialTradeRosterIssue} from '../sim/official-trade.js';
 import {usesOfficialCourt,previewOfficialOpponent,lockOfficialOpponent} from '../sim/official-court.js';
 import { medicalRotationPanel } from '../ui/medical-rotation.js';
@@ -48,6 +49,7 @@ export function render(host, app) {
   if (run.phase === 'lineup' || run.phase === 'draft') { app.go(run.phase); return; }
   if (!run.season.games.length && !(expandedBatch(run) && run.season.idx > 0)) buildSchedule(run);
   if (run.regularBreak) { renderBreakReturn(host, app); return; }
+  if(renderTradeCorrection(host,app,()=>render(host,app)))return;
   paint(host, app);
   if (!hasSeasonDesk(run)) maybeNewsFlash(run);
 }

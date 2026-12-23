@@ -81,3 +81,29 @@ console.log('✓ Real G5 bilateral transfer: both sides actual salary/years, dra
  assert.ok(fast.box[live.players.find(q=>q.sourceId===p.id).id].sec>0);
  console.log('✓ S2 returns to actual traded club',t.id,p.id,'played',fast.box[live.players.find(q=>q.sourceId===p.id).id].sec,'seconds; resume/fast use identical actors; old rounds preserved.');
 }
+// Missing optional social state must not materialize on merely viewing/rejecting an offer.
+{
+ const r=fresh(73);delete r.social;const before=JSON.stringify(r),p={teamId:'ch1960',outIds:['absent'],inIds:['p154-veteran']};
+ assert.equal(evaluateTrade(r,p).ok,false);assert.equal(JSON.stringify(r)===before,true,'quote wrote to missing social');assert.equal(executeTrade(r,p).done,false);assert.equal(JSON.stringify(r)===before,true);
+ const owner=r.roster.find(q=>q.id==='p195');assert.equal(owner.contract,3);assert.deepEqual([owner.officialContract?.start,owner.officialContract?.term,owner.officialContract?.end],[1,3,3]);
+}
+// Actual rollover: p195's original S1 three-year agreement is transferred in S2, not recreated as a two-year deal.
+{
+ const {runOffseason,startNextSeason,canStartSeason,release,signPlayer}=await import('../js/dynasty.js');
+ const {playOfficialMarketRound}=await import('../js/sim/official-market.js'),{finishDraftOnDeparture}=await import('../js/sim/draft-assets.js'),{openingRosterIssues}=await import('../js/sim/ai-contract-ledger.js'),{makeWalkOn}=await import('../js/data/rookies.js');
+ const x=fresh(73),p=x.roster.find(q=>q.id==='p195'),original=structuredClone(p.officialContract);
+ assert.deepEqual([original.start,original.term,original.end,original.salary10],[1,3,3,80]);
+ while(x.season.idx<10){const f=x.season.games[x.season.idx];assert.ok(quickSim(x,findTeam(f.oppId),f).g);}
+ x.phase='result';runOffseason(x);finishDraftOnDeparture(x);for(const q of [...x.roster])if(x.offseason.expiring.includes(q.id))release(x,q.id);
+ while(x.roster.length<8)assert.ok(signPlayer(x,makeWalkOn(x,'SF')).ok);
+ for(let n=1;openingRosterIssues(x,2).length&&n<=12;n++)assert.ok(playOfficialMarketRound(x,{round:n,pass:true}).ok);
+ assert.ok(canStartSeason(x).ok);startNextSeason(x);
+ while(x.season.idx<5){const f=x.season.games[x.season.idx];assert.ok(quickSim(x,findTeam(f.oppId),f).g);}
+ assert.equal(x.roster.find(q=>q.id===p.id).contract,2);let offer;
+ const ts=seasonTeams(x).sort((a,b)=>Number(b.id==='ch1987')-Number(a.id==='ch1987'));const picks=x.league.picks.filter(q=>q.owner==='me'&&q.year===3).map(q=>q.id);
+ for(const t of ts){for(const q of officialRoster(x,t.id)){const z={teamId:t.id,outIds:[p.id],inIds:[q.cardId],outPickIds:picks};if(evaluateTrade(x,z).ok){offer=z;break;}}if(offer)break;}
+ assert.ok(offer);assert.ok(executeTrade(x,offer).done);const row=officialRoster(x,offer.teamId).find(q=>q.cardId===p.id),evt=officialTransactions(x,2).filter(e=>e.kind==='trade').at(-1).out.find(a=>a.id===p.id);
+ for(const a of [row,evt])assert.deepEqual([a.start,a.term,a.end,a.salary10],[1,3,3,80]);
+ assert.deepEqual([evt.originalTerm,evt.remaining],[3,2]);
+ console.log('✓ original 3yr/8M (2yr remaining) preserved in S2 to',offer.teamId,'including signed receipt.');
+}

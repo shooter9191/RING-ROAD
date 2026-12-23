@@ -18,7 +18,7 @@ import { repairTradeRosterOwnership, removeFromTradeRosters } from './player-own
 import { tradeDiscount } from './social.js';
 import { isExpandedSeason } from './season-format.js';
 import { isActive, maybeRetireJersey, recomputeCap, refreshLineup, updateOffseasonExpiring } from '../dynasty.js';
-import { bumpDex } from '../ui/dex.js';
+import { bumpDex, stageDex } from '../ui/dex.js';
 import { rememberTeamDeparture, restoreTeamCareer } from './team-career.js';
 import { rookieRightsOf, realRookiesOwnedBy, setRookieRights } from './real-rookie-draft.js';
 
@@ -110,11 +110,11 @@ const sumValue = (players, picks, market) => players.reduce((s, p) => s + player
   + picks.reduce((s, p) => s + pickTradeValue(p, market), 0);
 
 const currentTradeSalary = (p) => p.realRookie ? p.price ?? p.salary ?? 0 : p.salary ?? p.price ?? 0;
-export const incomingTradePrice = (run, p, discount = tradeDiscount(run) || 0) =>
-  usesOfficialTrade(run)?p.price:Math.round(currentTradeSalary(p) * (1 - discount) * 10) / 10;
+export const incomingTradePrice = (run, p, discount) =>
+  usesOfficialTrade(run)?p.price:Math.round(currentTradeSalary(p) * (1 - (discount ?? tradeDiscount(run) ?? 0)) * 10) / 10;
 
 export function effectiveIncomingSalary(run, players) {
-  const d = tradeDiscount(run) || 0;
+  const d = usesOfficialTrade(run)?0:tradeDiscount(run) || 0;
   return players.reduce((s, p) => s + incomingTradePrice(run, p, d), 0);
 }
 
@@ -354,15 +354,18 @@ export function tradeLineupPreview(run, evaluation) {
   return { before: summarize(current), after: summarize(after) };
 }
 
-export function executeTrade(run, proposal) {
+export function executeTrade(run, proposal, {persist}={}) {
   if(usesOfficialTrade(run)){
     const current=evaluateTrade(run,proposal);
     if(!current.ok||!current.accepted)return {...current,done:false};
     const trial=trialOfficialTrade(run);if(!trial)return {...current,done:false,reasons:['正式名册无效']};
     try {
+      const flush=stageDex(trial);
       const result=commitTrade(trial,proposal,true);
       if(!result.done||!officialPayroll(trial,proposal.teamId))return {...current,done:false,reasons:result.reasons?.length?result.reasons:['双边产权校验未通过']};
-      Object.assign(run,trial);for(const p of result.incoming)bumpDex(run,p.id);return result;
+      bumpDex(trial,result.incoming.filter(p=>trial.roster.some(x=>x.id===p.id)).map(p=>p.id));
+      if(persist&&!persist(trial))return {...current,done:false,reasons:['交易未保存：存档可能已在另一窗口更新或空间不足。请回标题重新载入最新存档。']};
+      Object.assign(run,trial);flush();return result;
     } catch {return {...current,done:false,reasons:['相关合同、签位或选秀变动无法原子结算']};}
   }
   return commitTrade(run,proposal,false);

@@ -160,7 +160,7 @@ export function offerProposal(o) {
 }
 
 export function acceptOffer(run, o) {
-  const res = executeTrade(run, offerProposal(o));
+  const res = executeUITrade(run, offerProposal(o));
   if (res.done) clearTradeDraft(run);
   return res;
 }
@@ -180,13 +180,15 @@ export function leagueOffersDisclosure(list) {
   };
 }
 
+function executeUITrade(run,proposal){return executeTrade(run,proposal,usesOfficialTrade(run)?{persist:x=>saveState(x,{activate:false,notify:false})}:{});}
+
 export function reviewTrade(run, proposal, onChange) {
   const check = evaluateTrade(run, proposal);
   const commit = (cutIds = []) => {
-    const res = executeTrade(run, { ...proposal, cutIds });
+    const res = executeUITrade(run, { ...proposal, cutIds });
     if (!res.done) { toast(res.reasons[0] || '报价已失效，请重新选择', 'bad'); return false; }
     clearTradeDraft(run);
-    saveState(run);
+    if(!usesOfficialTrade(run))saveState(run);
     const names = res.incoming.map((p) => p.cn).join('、');
     const notice = res.cuts.length ? ` · 裁掉 ${res.cuts.map((p) => p.cn).join('、')}`
       : run.roster.length < 8 ? ` · 还差 ${8 - run.roster.length} 人，去自由市场补齐` : '';

@@ -17,7 +17,7 @@ export function trialOfficialTrade(r){
  if(usesOfficialCourt(r))enableOfficialCourtLab(d);return d;
 }
 const when=r=>r.seasonNo+(r.phase==='offseason'?1:0);
-const before=(q,season)=>({start:q.start,end:q.end,term:q.term,salary10:q.salary10,origin:q.source});
+const before=q=>({start:q.start,end:q.end,term:q.term,originalTerm:q.start==null?null:q.end-q.start+1,salary10:q.salary10,origin:q.source});
 export function tradeContract(r,p){
  if(p.officialContract){const c=p.officialContract;if(c.end>=when(r)&&c.salary10===Math.round(p.price*10))return {...c};}
  if(!Number.isInteger(p.contract)||p.contract<=0||!Number.isFinite(p.price)||p.price<0)return null;
@@ -31,7 +31,7 @@ export function checkOfficialTrade(r,e){
  if(!pay){e.reasons.push('对方正式名册或工资账损坏');e.ok=false;return e;}
  if(!(r.phase==='offseason'||regularTradeWindow(r).open)||r.regularBreak)e.reasons.push('当前不在可成交的交易窗口');
  if((r.trades?.count||0)>=3)e.reasons.push('本季交易额度已用完');
- if(tradeDiscount(r)>0)e.reasons.push('交易折扣尚未适配真实合同，本实验分支暂不成交');
+ if(tradeDiscount({...r,social:structuredClone(r.social)})>0)e.reasons.push('交易折扣尚未适配真实合同，本实验分支暂不成交');
  if(e.outPlayers.some(p=>!tradeContract(r,p))||e.inPlayers.some(p=>!p.officialContract||p.contract<=0))e.reasons.push('转出或转入合同到期或不完整');
  const income=e.outPlayers.reduce((n,p)=>n+Math.round(p.price*10),0),spared=e.inPlayers.reduce((n,p)=>n+p.officialContract.salary10,0);
  e.otherRoom10=pay.room10+spared-income;e.otherCount=pay.count-e.inPlayers.length+e.outPlayers.length;
@@ -77,7 +77,7 @@ export function transferOfficials(r,e,proposal,incoming,cuts){
  t.rows.push(...shipped);reseat(t.rows);
  for(const p of cuts)l.released[p.id]={...structuredClone(p),fa:true,contract:0};
  const asset=(q,from,to)=>({kind:'player',id:q.cardId,personId:q.personId,from,to,cn:q.player.cn,
-   salary10:q.salary10,start:q.start,end:q.end,term:q.term});
+   salary10:q.salary10,start:q.start,end:q.end,term:q.term,originalTerm:q.start==null?null:q.end-q.start+1,remaining:q.end-season+1});
  const picks=(xs,from,to)=>xs.map(x=>({kind:'pick',id:x.id,from,to,year:x.year,round:x.round,originalTeam:x.orig}));
  const log=r.league.officialTransactions||={},events=log[season]||=[];
  const out=[...shipped.map(q=>asset(q,'me',t.id)),...picks(e.outPicks,'me',t.id)];
