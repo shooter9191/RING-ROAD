@@ -1,4 +1,4 @@
-import {usesOfficialCourt,prepareOfficialRound} from './official-court.js';
+import {usesOfficialCourt,prepareOfficialRound,matchesOfficialGame} from './official-court.js';
 import { captureMidpoint } from './season15-midpoint.js';
 import { accumulateBox, accumulateTeam, finalizeRegular, simulateStandings } from '../state.js';
 import { recordMatchup, rollInjury, tickInjuries, freezeRegularAwards } from '../dynasty.js';
@@ -76,6 +76,7 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   // 同一赛季同一轮同一场已入账，不能再次消耗增益、记分或掷伤病。
   const playoffId = playoff ? playoffRecapId(run, playoffInfo) : null;
   if (playoffId && gameRecapOf(run, playoffId)) return null;
+  if(playoff&&usesOfficialCourt(run)&&!matchesOfficialGame(run,game,fixture.oppId,playoffInfo))throw Error('季后赛名单与开球凭据不符');
   const frozenRound=!playoff&&usesOfficialCourt(run)?prepareOfficialRound(run,fixture,game):null;
   // 老档已打完常规赛时也先尝试补齐奖项，防止战报被后续长系列赛淘汰。
   if (playoff) freezeRegularAwards(run);
