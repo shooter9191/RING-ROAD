@@ -1,3 +1,4 @@
+import {readFormat,queryFormat,boardName,signedFields,formatTag} from './_competition.js';
 // 每日 / 每周种子榜（Cloudflare Pages Functions + KV）
 // GET  /api/daily?period=daily&key=2026-12-13
 // POST /api/daily  { period, key, name, team, score, wins, losses, champion, seasons, device, sig }
@@ -48,14 +49,15 @@ function rankOf(top, id) {
 
 export async function onRequestGet({ request, env }) {
   if (!kvReady(env)) return bad('kv not bound', 500);
+  const format=queryFormat(request);if(!format)return bad('invalid competition format');
   const u = new URL(request.url);
   const period = u.searchParams.get('period') || '';
   const key = u.searchParams.get('key') || '';
   if (!validKey(period, key)) return json({ ok: false, msg: 'bad period/key' }, 400);
-  const rows = await readRows(env, boardKey(period, key));
+  const rows = await readRows(env, boardName(boardKey(period,key),format));
   if (!rows) return bad('榜单暂时读不到，请稍后重试', 503);
   const top = sortTop(dedupeByDevice(rows)).slice(0, MAX_ROWS);
-  return json({ ok: true, period, key, top });
+  return json({ ok: true, ...formatTag(format), period, key, top });
 }
 
 export async function onRequestPost({ request, env }) {
@@ -67,6 +69,7 @@ export async function onRequestPost({ request, env }) {
     return bad('bad json');
   }
 
+  const format=readFormat(body?.competitionFormat);if(!format)return bad('invalid competition format');
   const FIELDS = ['period', 'key', 'name', 'team', 'score', 'wins', 'losses', 'seasons'];
   for (const f of FIELDS) {
     if (body[f] === undefined || body[f] === null) return bad(`missing ${f}`);
@@ -79,7 +82,7 @@ export async function onRequestPost({ request, env }) {
   const champion = Number(body.champion) ? 1 : 0;
   const parts = [period, key, body.name, body.team, body.score, body.wins, body.losses, champion, body.seasons];
   if (period === 'daily' && body.manager) parts.push(body.manager);
-  const v = await verify(body, parts);
+  const v = await verify(body, signedFields(parts,format));
   if (!v.ok) return bad(v.msg);
 
   for (const f of ['score', 'wins', 'losses', 'seasons']) {
@@ -93,11 +96,13 @@ export async function onRequestPost({ request, env }) {
   const seasons = Math.round(body.seasons);
 
   if (score < 0 || score > MAX_SCORE) return bad('score out of range');
-  if (wins < 0 || losses < 0 || wins > 60 || losses > 60) return bad('record out of range');
-  if (period === 'daily' && (seasons !== 1 || wins + losses > 10)) return bad('daily must be one 10-game season');
-  if (period === 'weekly' && (seasons !== 5 || wins + losses > 50)) return bad('weekly must be five seasons');
+  const limit=format==='unified15'?15:10;
+  if(format==='unified15'&&(!Number.isInteger(body.wins)||!Number.isInteger(body.losses)||wins+losses!==seasons*15))return bad('incomplete unified season');
+  if (wins < 0 || losses < 0 || wins > (format==='unified15'?75:60) || losses > (format==='unified15'?75:60)) return bad('record out of range');
+  if (period === 'daily' && (seasons !== 1 || wins + losses > limit)) return bad('daily must be one 10-game season');
+  if (period === 'weekly' && (seasons !== 5 || wins + losses > 5*limit)) return bad('weekly must be five seasons');
 
-  const k = boardKey(period, key);
+  const k = boardName(boardKey(period,key),format);
   const rows = await readRows(env, k);
   if (!rows) return bad('榜单暂时读不到，请稍后重试', 503);
   const top = sortTop(dedupeByDevice(rows)).slice(0, MAX_ROWS);
@@ -117,11 +122,12 @@ export async function onRequestPost({ request, env }) {
   }
   const old = top.find((r) => r.device === body.device);
   if (old && (old.score || 0) >= score) {
-    return json({ ok: true, dup: true, id: old.id, rank: rankOf(top, old.id), top });
+    return json({ ok: true, ...formatTag(format), dup: true, id: old.id, rank: rankOf(top, old.id), top });
   }
   if (old) top.splice(top.indexOf(old), 1);
 
   const row = {
+    ...formatTag(format),
     id: crypto.randomUUID().slice(0, 8),
     name,
     ...(period === 'daily' && body.manager ? { manager: clampStr(body.manager, 12) } : {}),
@@ -141,7 +147,7 @@ export async function onRequestPost({ request, env }) {
   } catch (e) {
     return json({ ok: false, msg: 'store failed' }, 500);
   }
-  return json({ ok: true, id: row.id, rank: rankOf(clean, row.id), top: clean });
+  return json({ ok: true, ...formatTag(format), id: row.id, rank: rankOf(clean, row.id), top: clean });
 }
 
 export async function onRequestOptions() {

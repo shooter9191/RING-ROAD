@@ -1,3 +1,4 @@
+import {rankFormat,rankTag} from '../ui/rank-format.js';
 // 挑战王朝：挑一支别人上传的「最强赛季阵容」，用你的阵容打一场表演赛。
 import { allowsOnlineForFormat } from '../sim/season-format.js';
 import { loadState } from '../state.js';
@@ -89,7 +90,10 @@ export function render(host, app) {
   wrap.append(bar);
   host.append(wrap);
 
-  load(list, note, run, app, comparisons);
+  const filter=el('select',{'aria-label':'挑战殿堂赛制'},[el('option',{value:'unified15',text:'十五场正式榜'}),el('option',{value:'legacy10',text:'旧十场历史榜'})]);
+  filter.value=run ? rankFormat(run)||'unified15':'unified15';list.before(filter);
+  filter.onchange=()=>load(list,note,run,app,comparisons,filter.value);
+  load(list,note,run,app,comparisons,filter.value);
 }
 
 function lineupFor(run) {
@@ -103,8 +107,12 @@ function lineupFor(run) {
   };
 }
 
-function load(list, note, run, app, comparisons) {
-  Promise.all([fetchChallenges(), fetchRecords()]).then(([ch, rec]) => {
+const requestSeq=new WeakMap();
+function load(list,note,run,app,comparisons,format) {
+  const id=(requestSeq.get(list)||0)+1;requestSeq.set(list,id);
+  list.textContent='正在拉取榜单…';
+  Promise.all([fetchChallenges(format), fetchRecords(undefined,format)]).then(([ch, rec]) => {
+    if(requestSeq.get(list)!==id)return;
     const { top, online, msg } = ch;
     recordMap = {};
     for (const r of rec.records || []) {
@@ -217,6 +225,7 @@ async function submitMine(run, app, btn, note) {
   btn.disabled = true;
   note.textContent = '上传中…';
   const res = await submitChallenge({
+    ...rankTag(run),
     // 同一个存档、同一个名字只进榜一次（后端按 key 去重）
     key: dynastyUploadKey(run, best.seasonNo, name),
     name,

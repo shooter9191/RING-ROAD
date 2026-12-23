@@ -1,3 +1,4 @@
+import {rankFormat,rankTag} from '../ui/rank-format.js';
 import {mayMigrate,enterOfficialSummer} from '../sim/official-activation.js';
 import {markedOfficial} from '../sim/official-mode.js';
 import {preserveRosterOriginal} from '../state.js';
@@ -442,24 +443,27 @@ export function maybeSubmitPeriod(run, champion, app = null) {
 
   const rec = run.season.record || { w: 0, l: 0 };
   const weekly = p.type === 'weekly';
+  const format=rankFormat(run);if(!format)return;
+  const games=format==='unified15'?15:10;
   // run.career 是在休赛期才累加的：第 5 季结算时它只含前 4 季，得把当前这季补上
   const wins = weekly ? (run.career?.w || 0) + rec.w : rec.w;
   const losses = weekly ? (run.career?.l || 0) + rec.l : rec.l;
   const titles = weekly ? (run.career?.titles || 0) + (champion ? 1 : 0) : (champion ? 1 : 0);
   const score = weekly
-    ? Math.round(wins * 40 + titles * 300 + Math.max(0, 25 - losses) * 4)
-    : Math.round(wins * 100 + (champion ? 1000 : 0) + Math.max(0, 10 - losses) * 10);
+    ? Math.round(wins * 40 + titles * 300 + Math.max(0, Math.floor(games*5/2) - losses) * 4)
+    : Math.round(wins * 100 + (champion ? 1000 : 0) + Math.max(0, games - losses) * 10);
   // 先截断姓名和队名，再按发送值签名。
   const base = run.legacyName || `${run.team.city}${run.team.name}`;
   const nick = loadNick();
   const name = (nick ? `${nick}的${base}` : base).slice(0, 24);
   const team = String(run.team.abbr || '').slice(0, 12);
   const seasons = weekly ? 5 : 1;
-  if (!weekly) recordDaily(p.key, score);
+  if (!weekly) recordDaily(p.key, score, format);
 
   run.periodPosted = run.periodPosted || {};
   posting.add(run);
   return submitDaily({
+    ...rankTag(run),
     period: p.type,
     key: p.key,
     manager: weekly ? undefined : loadNick() || '匿名经理',
@@ -500,6 +504,7 @@ function archive(run, champion) {
   }
   if (run.__archived) return !pendingSaveFailure(run);
   const recorded = pushRecord({
+    ...rankTag(run),
     archiveKey: run.saveInstanceId ? `${run.saveInstanceId}|season|${run.seasonNo || 1}` : undefined,
     title: `${run.team.city}${run.team.name}`,
     result: champion ? '总冠军' : `常规赛 ${run.season.record.w}-${run.season.record.l}`,

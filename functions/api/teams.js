@@ -1,3 +1,4 @@
+import {readFormat,queryFormat,boardName,signedFields,formatTag} from './_competition.js';
 // 挑战王朝 API：把「最强赛季的八人阵容」传上来，别人可以挑一支来打表演赛。
 // GET  /api/teams  → 前 10 支（按纸面实力降序）
 // POST /api/teams  → 提交一支（带设备签名 + 每日配额）
@@ -77,12 +78,13 @@ function dedupe(list) {
   return [...seen.values()];
 }
 
-export async function onRequestGet({ env }) {
+export async function onRequestGet({ request, env }) {
   if (!kvReady(env)) return bad('kv not bound', 500);
-  const raw = await readRows(env, KEY);
+  const format=queryFormat(request);if(!format)return bad('invalid competition format');
+  const raw = await readRows(env, boardName(KEY,format));
   if (!raw) return bad('榜单暂时读不到，请稍后重试', 503);
   const clean = dedupe(raw).sort((a, b) => b.paper - a.paper || a.ts - b.ts);
-  return json({ ok: true, top: clean.slice(0, KEEP) });
+  return json({ ok: true, ...formatTag(format), top: clean.slice(0, KEEP) });
 }
 
 export async function onRequestPost({ request, env }) {
@@ -93,16 +95,17 @@ export async function onRequestPost({ request, env }) {
   } catch (e) {
     return bad('bad json');
   }
+  const format=readFormat(body?.competitionFormat);if(!format)return bad('invalid competition format');
   const rawPlayers = Array.isArray(body.players) ? body.players : [];
   const FIELDS = ['name', 'seasonNo', 'paper', 'w', 'l'];
   for (const f of FIELDS) {
     if (body[f] === undefined || body[f] === null) return bad(`missing ${f}`);
   }
   // 验签：字段顺序必须和 js/ui/online.js 的 submitChallenge 一致，用原样发来的值
-  const v = await verify(body, [
+  const v = await verify(body, signedFields([
     body.name, body.seasonNo, body.paper, body.w, body.l,
     body.champion ? 1 : 0, rawPlayers.length, rawPlayers[0]?.cn || '',
-  ]);
+  ],format));
   if (!v.ok) return bad(v.msg);
 
   for (const f of ['seasonNo', 'paper', 'w', 'l']) {
@@ -117,8 +120,10 @@ export async function onRequestPost({ request, env }) {
   const w = num(body.w, 0, 99);
   const l = num(body.l, 0, 99);
   const champion = !!body.champion;
+  if(format==='unified15'&&(!Number.isInteger(body.w)||!Number.isInteger(body.l)||body.w<0||body.l<0||w+l!==15))return bad('need 15 completed regular games');
 
   const row = {
+    ...formatTag(format),
     id: crypto.randomUUID().slice(0, 8),
     key: clampStr(body.key, 64), // 同一存档同一季只进榜一次
     name,
@@ -132,7 +137,7 @@ export async function onRequestPost({ request, env }) {
     ts: Date.now(),
   };
 
-  const top = await readRows(env, KEY);
+  const top = await readRows(env, boardName(KEY,format));
   if (!top) return bad('榜单暂时读不到，请稍后重试', 503);
   const sorted = () => top.slice().sort((a, b) => b.paper - a.paper || a.ts - b.ts);
   // 同一个 key 才是同一存档；无 key 老数据只接受同设备、同完整阵容与成绩。
@@ -140,7 +145,7 @@ export async function onRequestPost({ request, env }) {
     || ((!row.key || !r.key) && row.device === r.device && sameLegacyTeam(r,row)));
   if (dup) {
     const rank = sorted().findIndex((r) => r.id === dup.id) + 1;
-    return json({ ok: true, dup: true, id: dup.id, rank: rank || null, top: sorted().slice(0, KEEP) });
+    return json({ ok: true, ...formatTag(format), dup: true, id: dup.id, rank: rank || null, top: sorted().slice(0, KEEP) });
   }
   // 重复提交不消耗每日配额
   const rl = await rateLimit(env, String(body.device), 'team', DAILY_LIMIT);
@@ -149,13 +154,13 @@ export async function onRequestPost({ request, env }) {
   top.push(row);
   const next = sorted().slice(0, MAX_ROWS);
   try {
-    await env.LB.put(KEY, JSON.stringify(next));
+    await env.LB.put(boardName(KEY,format), JSON.stringify(next));
   } catch (e) {
     return bad('store failed', 500);
   }
 
   const rank = next.findIndex((r) => r.id === row.id) + 1;
-  return json({ ok: true, id: row.id, rank: rank || null, top: next.slice(0, KEEP) });
+  return json({ ok: true, ...formatTag(format), id: row.id, rank: rank || null, top: next.slice(0, KEEP) });
 }
 
 export async function onRequestOptions() {

@@ -1,3 +1,4 @@
+import {rankFormat,rankTag} from '../ui/rank-format.js';
 import {requestOfficialRoster} from '../sim/official-activation.js';
 // 王朝结算：15 季（或自己收尾）之后，把穹顶上的球衣换算成分数，可以传排行榜。
 import { isRescueScenario, isExpandedSeason, allowsOnlineForFormat } from '../sim/season-format.js';
@@ -96,16 +97,16 @@ function paint(host, app) {
   const isDev = new URLSearchParams(location.search).get('dev') === '1';
   const autoUpload = async () => {
     if (!allowsOnlineForFormat(run)) { hint.textContent = '本次成绩和阵容只留在这个存档，不进入正式榜或补传队列。'; return; }
-    if (isDev) { hint.textContent = '调试模式：不上传'; return loadBoard(board); }
+    if (isDev) { hint.textContent = '调试模式：不上传'; return loadBoard(board,rankFormat(run)||'unified15'); }
     // 只有标准局进王朝排行榜；自选/挑战等非标准局只在本地留档
     if (!isRankedRun(run)) {
       hint.textContent = '非标准局（自选 / 挑战）不计入王朝排行榜。';
-      return loadBoard(board);
+      return loadBoard(board,rankFormat(run)||'unified15');
     }
     const p = uploadRow(run);
     if (uploadProgress(p).ok) {
       hint.textContent = run.bestSeason ? '这个王朝的成绩和阵容已经上传过了（不会重复占榜）' : '这个王朝的成绩已经上传过了（不会重复占榜）';
-      return loadBoard(board);
+      return loadBoard(board,rankFormat(run)||'unified15');
     }
     hint.textContent = '上传中…';
     const res = await reupload(p);
@@ -119,10 +120,10 @@ function paint(host, app) {
     }
     const score = res.scoreResult;
     if (score?.ok) {
-      renderBoard(board, { top: score.top, online: true, highlightId: score.id });
+      renderBoard(board, { format:rankFormat(run),top: score.top, online: true, highlightId: score.id });
     } else if (score && !score.rejected) {
-      renderBoard(board, { top: score.top || [], online: false, highlightId: score.id, note: score.msg });
-    } else return loadBoard(board);
+      renderBoard(board, { format:rankFormat(run),top: score.top || [], online: false, highlightId: score.id, note: score.msg });
+    } else return loadBoard(board,rankFormat(run)||'unified15');
   };
   autoUpload();
 
@@ -189,6 +190,7 @@ function archive(run) {
   }
   const L = run.legacy || {};
   const recorded = pushRecord({
+    ...rankTag(run),
     archiveKey: run.saveInstanceId ? `${run.saveInstanceId}|legacy` : undefined,
     title: run.legacyName || `${run.team.city}${run.team.name}`,
     result: `王朝 ${L.seasons || 0} 季 · ${L.titles || 0} 冠`,
@@ -204,7 +206,6 @@ function archive(run) {
     mode: run.mode,
     challenge: run.challenge && run.challenge.id !== 'standard' ? run.challenge.name : null,
     ranked: isRankedRun(run)&&allowsOnlineForFormat(run),
-    ...(run.officialDynasty&&{officialDynasty:{...run.officialDynasty}}),
     // 存一份完整数据：万一这次没传上去，之后还能从本地补传
     seed: run.seed,
     createdAt: run.createdAt,
