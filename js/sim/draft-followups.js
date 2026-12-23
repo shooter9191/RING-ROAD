@@ -1,6 +1,7 @@
 // 根据已经显示的公开风向、已成交交易和实际选秀结算生成后续，不读取球员隐藏数据。
 import { isRankedRun } from '../data/challenges.js';
 import { draftIntelWithIds } from './draft-intel.js';
+import { isExpandedSeason } from './season-format.js';
 
 export const DRAFT_FOLLOWUP_LIMIT = 24;
 const RANKED_LEAGUE_TEAMS = 16;
@@ -88,13 +89,20 @@ export function settleDraftFollowups(run, off = run?.offseason, { leaving = fals
       const landed = firsts.find((p) => p.orig === origin.originalTeamId);
       if (!landed || !Number.isInteger(landed.number) || landed.number < 1 || landed.number > RANKED_LEAGUE_TEAMS) continue;
       const { number } = landed;
-      // 换来的乐透签或乐透外最靠前的一签有信息量；卖掉的本队签只报真正跳进前四。
+      // 单独报道抽签落点的门槛：换来的签前九，卖掉的本队签前四。
       const top = number <= (origin.direction === 'sent' ? 4 : 9);
       const result = isFinal && actual.find((p) => p.round === 1 && p.pickNo === number
         && p.orig === landed.orig && p.owner === origin.ownerId && p.playerId && p.cn);
       if (top) add({ ...origin, lotteryOwnerId: landed.owner, id: `pick-number:${origin.assetId}`, kind: 'pick-number', round: 1, number });
-      // 普通后段签不刷抽签报道；如果换来的签后来实际选中真人，结算本身值得跟进。
-      if (result && (top || (origin.direction === 'acquired' && result.realRookie))) {
+      // 15 场手记追的是这枚签选了谁，而不是它有没有抽进前四。只认本队送签和 AI 实选真人的同一条凭据。
+      const lateStoryPick = !top && isExpandedSeason(run) && origin.direction === 'sent' && origin.originalTeamId === 'me'
+        && result?.realRookie === true && result.owner && result.owner !== 'me';
+      if (result && (top || (origin.direction === 'acquired' && result.realRookie) || lateStoryPick)) {
+        // 旧档可能已经写过这名关注新秀的普通去向；升级同一结算，不重复发两篇。
+        const priorId = `prospect:${year}:${result.playerId}`;
+        const prior = lateStoryPick && all.get(priorId);
+        if (prior?.kind === 'prospect-drafted' && prior.ownerId === result.owner && prior.number === number
+          && prior.round === 1 && prior.playerId === result.playerId) all.delete(priorId);
         const old = own(watched, result.playerId) ? watched[result.playerId] : null;
         add({
           ...origin, ownerId: result.owner, lotteryOwnerId: landed.owner, id: `pick-drafted:${origin.assetId}`, kind: 'pick-drafted', round: 1, number,

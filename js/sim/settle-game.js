@@ -25,6 +25,7 @@ export function planImpactOf(game) {
     planId,
     oppTpa: sum('them', 'tpa'),
     oppTpm: sum('them', 'tpm'),
+    oppPts: game.score?.them,
     totalPts: (game.score?.us || 0) + (game.score?.them || 0),
     oppStarName: star?.cn || '',
     oppStarPts: star ? (game.box[star.id]?.pts || 0) : 0,
@@ -36,7 +37,11 @@ export function planImpactOf(game) {
 export function planImpactText(impact) {
   if (!impact) return '';
   if (impact.planId === 'pack-paint') return `对手三分 ${impact.oppTpa} 投 ${impact.oppTpm} 中`;
-  if (impact.planId === 'lock-star') return `对手核心 ${impact.oppStarName || '核心'} 得 ${impact.oppStarPts} 分，全队 ${impact.totalPts} 分`;
+  if (impact.planId === 'lock-star') {
+    // 旧战报只有双方合计，不能据此推算对手得分。
+    const team = Number.isInteger(impact.oppPts) && impact.oppPts >= 0 ? `，对手全队 ${impact.oppPts} 分` : '';
+    return `对手核心 ${impact.oppStarName || '核心'} 得 ${impact.oppStarPts} 分${team}`;
+  }
   if (impact.planId === 'run-and-gun') return `两队合计 ${impact.totalPts} 分`;
   if (impact.planId === 'slow-down') return `两队合计 ${impact.totalPts} 分`;
   return '';

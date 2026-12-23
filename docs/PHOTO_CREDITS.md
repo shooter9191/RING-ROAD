@@ -4,6 +4,8 @@
 版权归 NBA / NBAE / Getty 等原权利人所有；本项目仅按项目所有者要求用于个人非商业展示。
 2026-12-13 补充：NBA CDN 返回灰色剪影的 38 名历史球员，改用 Bing 图片搜索找到的球队/名人堂/媒体公开照片，统一裁成 600×800 竖版。这一批不是透明 cutout，详情页会按竖版照片显示。
 
+2026-12-23 核对 p079：老佩顿（Gary Payton）的 NBA ID 为 56；1627780 是小佩顿（Gary Payton II）。从下表的 1040×760 官方原图缩放得到 800×585 透明 WebP。球场小人另用原创 31×36 透明像素头像 `assets/stars/payton-56.png`：以侧转轮廓、眉弓、短须和大块明暗逐像素手绘，仅 13 种不透明颜色，不从照片裁切或缩放。NBA 照片仅用于图鉴卡面，共用图集不变。
+
 | 游戏 ID | 球员 | NBA ID | 源文件 |
 |---|---|---|---|
 | p001 | Bill Russell | 78049 | https://cdn.nba.com/headshots/nba/latest/1040x760/78049.png |
@@ -56,7 +58,7 @@
 | p075 | Shaquille O'Neal | 406 | https://cdn.nba.com/headshots/nba/latest/1040x760/406.png |
 | p076 | David Robinson | 764 | https://cdn.nba.com/headshots/nba/latest/1040x760/764.png |
 | p077 | Scottie Pippen | 937 | https://cdn.nba.com/headshots/nba/latest/1040x760/937.png |
-| p079 | Gary Payton | 1627780 | https://cdn.nba.com/headshots/nba/latest/1040x760/1627780.png |
+| p079 | Gary Payton | 56 | https://cdn.nba.com/headshots/nba/latest/1040x760/56.png |
 | p080 | Reggie Miller | 397 | https://cdn.nba.com/headshots/nba/latest/1040x760/397.png |
 | p081 | Alonzo Mourning | 297 | https://cdn.nba.com/headshots/nba/latest/1040x760/297.png |
 | p082 | Dikembe Mutombo | 87 | https://cdn.nba.com/headshots/nba/latest/1040x760/87.png |
