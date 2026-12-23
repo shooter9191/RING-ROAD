@@ -18,7 +18,7 @@ export function balanceText(q) {
 const button=(label,key,fn)=>{const b=el('button.btn.btn-outline.btn-sm',{type:'button',text:label});
   b.dataset.tradeFocus=key; b.onclick=fn;return b; };
 export function starTradeRow(run,p,row,onChange) {
-  const yes=(run.tradeWatch||[]).some(w=>w.id===p.id);
+  const yes=Array.isArray(run.tradeWatch) && run.tradeWatch.some(w=>w.id===p.id);
   const name=playerName(p);
   const b=button(yes?'★':'☆','star:'+p.id,()=>{
     if(setTradeWatch(run,p.id,!yes)){ saveState(run);onChange(); }
@@ -29,7 +29,7 @@ export function starTradeRow(run,p,row,onChange) {
 }
 const team=(r,id)=>teamNameOf(r,id)||id;
 const cardName=(x)=>playerName({...ALL_BY_ID[x.id],cn:x.cn});
-const assetName=(r,x)=>x.kind==='pick' ? '第 '+x.year+' 季'+(x.round===1?'首轮':'次轮')+'签（原属'+team(r,x.orig)+'）' : cardName(x);
+const assetName=(r,x,myName)=>x.kind==='pick' ? '第 '+x.year+' 季'+(x.round===1?'首轮':'次轮')+'签（原属'+(x.orig==='me'?myName:team(r,x.orig))+'）' : cardName(x);
 const statNames={own:'已加盟本队',retired:'已退役',freeAgent:'自由市场',unavailable:'本季不在交易名单'};
 function watchPanel(run, jump, refresh) {
   const list=el('div.tr-book-list');
@@ -51,7 +51,7 @@ function historyPanel(run) {
     const card=el('details.tr-receipt');
     const period=e.phase==='offseason'?'休赛期':e.gameIndex!=null?'常规赛第 '+e.gameIndex+' 场后':'常规赛';
     card.append(el('summary',{text:'第 '+e.seasonNo+' 季 · '+period+' · '+e.teamName+' ｜ 净差 '+signedValue(e.balance.netDifference)}));
-    const names=xs=>xs.map(x=>assetName(run,x)+' '+x.value.toFixed(2)).join('、')||'无';
+    const names=xs=>xs.map(x=>assetName(run,x,e.myTeamName)+' '+x.value.toFixed(2)).join('、')||'无';
     card.append(el('p',{text:e.myTeamName+' 送出 → '+e.teamName+' 收到：'+names(e.out)}),
       el('p',{text:e.teamName+' 送出 → '+e.myTeamName+' 收到：'+names(e.in)}),
       el('p',{text:'成交时：送出 '+e.balance.outValue.toFixed(2)+' · 换入 '+e.balance.inValue.toFixed(2)+' · 对方要价 '+e.balance.ask.toFixed(2)+' · 超出/不足要价 '+signedValue(e.balance.askDifference)}),
