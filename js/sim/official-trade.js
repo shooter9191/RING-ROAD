@@ -8,10 +8,10 @@ import {openingRosterIssues,publicFreeAgents,officialRoster,officialPayroll} fro
 import {enableOfficialMarketLab,usesOfficialMarket,aiSigningPrice} from './official-market.js';
 import {usesOfficialCourt,enableOfficialCourtLab} from './official-court.js';
 import {regularTradeWindow} from './market.js';
-import {tradeDiscount} from './social.js';
+import {markSubsidyMode} from './trade-subsidy.js';
 const lab=new WeakSet(),POS=['PG','SG','SF','PF','C'];
 export const usesOfficialTrade=r=>lab.has(r)&&usesOfficialMarket(r);
-export function enableOfficialTradeLab(r){if(!usesOfficialMarket(r))return false;lab.add(r);return true;}
+export function enableOfficialTradeLab(r){if(!usesOfficialMarket(r))return false;lab.add(r);markSubsidyMode(r);return true;}
 export function trialOfficialTrade(r){
  const d=structuredClone(r);if(!enableOfficialMarketLab(d)||!enableOfficialTradeLab(d))return null;
  if(usesOfficialCourt(r))enableOfficialCourtLab(d);return d;
@@ -31,7 +31,6 @@ export function checkOfficialTrade(r,e){
  if(!pay){e.reasons.push('对方正式名册或工资账损坏');e.ok=false;return e;}
  if(!(r.phase==='offseason'||regularTradeWindow(r).open)||r.regularBreak)e.reasons.push('当前不在可成交的交易窗口');
  if((r.trades?.count||0)>=3)e.reasons.push('本季交易额度已用完');
- if(tradeDiscount({...r,social:structuredClone(r.social)})>0)e.reasons.push('交易折扣尚未适配真实合同，本实验分支暂不成交');
  if(e.outPlayers.some(p=>!tradeContract(r,p))||e.inPlayers.some(p=>!p.officialContract||p.contract<=0))e.reasons.push('转出或转入合同到期或不完整');
  const income=e.outPlayers.reduce((n,p)=>n+Math.round(p.price*10),0),spared=e.inPlayers.reduce((n,p)=>n+p.officialContract.salary10,0);
  e.otherRoom10=pay.room10+spared-income;e.otherCount=pay.count-e.inPlayers.length+e.outPlayers.length;
@@ -81,7 +80,7 @@ export function transferOfficials(r,e,proposal,incoming,cuts){
  const picks=(xs,from,to)=>xs.map(x=>({kind:'pick',id:x.id,from,to,year:x.year,round:x.round,originalTeam:x.orig}));
  const log=r.league.officialTransactions||={},events=log[season]||=[];
  const out=[...shipped.map(q=>asset(q,'me',t.id)),...picks(e.outPicks,'me',t.id)];
- const inc=[...removed.map(q=>asset(q,t.id,'me')),...picks(e.inPicks,t.id,'me')];
+ const inc=[...removed.map(q=>{const a=asset(q,t.id,'me');const g=e.grants.find(x=>x.id===a.id);return g?{...a,subsidy10:g.amount10}:a;}),...picks(e.inPicks,t.id,'me')];
  events.push({season,sequence:events.length+1,kind:'trade',teamId:t.id,from:'me',to:t.id,out,in:inc,cuts:cuts.map(p=>p.id)});
  for(const p of cuts)events.push({season,sequence:events.length+1,kind:'release',cardId:p.id,personId:personIdOf(p),from:'me',to:'fa'});
  const journal=r.tradeJournal||=[];journal.push({schema:1,seasonNo:r.seasonNo,phase:r.phase,teamId:t.id,out:structuredClone(out),in:structuredClone(inc),cutIds:cuts.map(p=>p.id)});

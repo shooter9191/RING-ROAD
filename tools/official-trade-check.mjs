@@ -63,7 +63,31 @@ console.log('✓ Real G5 bilateral transfer: both sides actual salary/years, dra
   if(evaluateTrade(x,z).ok&&(!chosen||p.overall>chosen.p.overall)){chosen={t,p,ent,z};}
  }if(chosen)break;}
  assert.ok(chosen);const {t,p,ent,z}=chosen,disc=JSON.parse(JSON.stringify(x));assert.ok(enableOfficialMarketLab(disc));assert.ok(enableOfficialCourtLab(disc));assert.ok(enableOfficialTradeLab(disc));
- disc.social.buffs.trade={season:disc.seasonNo,discount:0.08,label:"流言回应"};const zero=JSON.stringify(disc);assert.ok(!executeTrade(disc,z).done);assert.equal(JSON.stringify(disc),zero);
+ disc.social.buffs.trade={season:disc.seasonNo,discount:0.08,label:"流言回应"};
+ const zero=JSON.stringify(disc),quote=evaluateTrade(disc,z);
+ assert.equal(quote.ok,true,quote.reasons.join('；'));assert.equal(JSON.stringify(disc),zero);
+ const full=ent.salary10,benefit=full-Math.round(full*92/100);
+ assert.ok(benefit>0);assert.equal(quote.subsidy10,benefit);
+ const baseRoom=quote.left;disc.scoutSpend=baseRoom;recomputeCap(disc);
+ const exact=evaluateTrade(disc,z);assert.equal(exact.left,0);assert.ok(exact.ok);
+ disc.scoutSpend+=0.1;const tooHigh=evaluateTrade(disc,z);assert.equal(tooHigh.left,-0.1);assert.equal(tooHigh.ok,false);
+ disc.scoutSpend=baseRoom;recomputeCap(disc);
+ const noWrite=JSON.stringify(disc);assert.ok(!executeTrade(disc,z,{persist:()=>false}).done);assert.equal(JSON.stringify(disc),noWrite);
+ assert.equal(tradeLineupPreview(disc,exact).after.cap,0);assert.ok(executeTrade(disc,z).done);assert.equal(disc.cap,0);
+ const asset=disc.roster.find(q=>q.id===ent.cardId);assert.deepEqual([asset.price,asset.contract],[full/10,ent.end-disc.seasonNo+1]);
+ assert.equal(officialPayroll(disc,t.id).salary10,officialPayroll(x,t.id).salary10-full+Math.round(p.price*10));
+ const {activeTradeSubsidy10,quoteTradeSubsidy}=await import('../js/sim/trade-subsidy.js');
+ const restored=JSON.parse(JSON.stringify(disc));assert.equal(activeTradeSubsidy10(restored),benefit);
+ release(disc,asset.id);assert.equal(disc.cap,(full-benefit)/10);assert.equal(activeTradeSubsidy10(disc),0);
+ assert.deepEqual(quoteTradeSubsidy(disc,[asset],[],[]).grants,[]);
+ // Reacquiring the released card as a free agent is a new contract, not a second cap credit.
+ assert.ok(signPlayer(disc,asset,{overCap:true}).ok);assert.equal(activeTradeSubsidy10(disc),0);
+ assert.equal(officialTransactions(disc,1).filter(e=>e.kind==='trade').flatMap(e=>e.in).filter(q=>q.id===asset.id&&q.subsidy10>0).length,1);
+ const summerTest=JSON.parse(noWrite);assert.ok(enableOfficialMarketLab(summerTest));assert.ok(enableOfficialCourtLab(summerTest));assert.ok(enableOfficialTradeLab(summerTest));
+ assert.ok(executeTrade(summerTest,z).done);for(let i=5;i<10;i++){const f=summerTest.season.games[i];quickSim(summerTest,findTeam(f.oppId),f);}
+ summerTest.phase='result';assert.ok(runOffseason(summerTest));assert.equal(activeTradeSubsidy10(summerTest),0);
+ assert.deepEqual(quoteTradeSubsidy(summerTest,[asset],[],[]).grants,[]);
+ console.log('✓ capped proposal at exact 0.0M, 0.1M-over rejected; unchanged contract and AI payroll; saved receipt, no duplicate on return, release and summer expiry');
  assert.ok(executeTrade(x,z).done);assert.equal(JSON.stringify(x.league.officialCourtSeasons[1].rounds),firstFive);
  const taken=new Set([...(x.roster||[]).map(q=>q.id),...clubs.flatMap(c=>officialRoster(x,c.id).map(q=>q.cardId))]);
  assert.ok(buyoutCandidates(x).every(q=>!taken.has(q.id)));

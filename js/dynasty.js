@@ -1,3 +1,4 @@
+import {activeTradeSubsidy10,subsidyMode} from './sim/trade-subsidy.js';
 import {usesOfficialMarket,beginOfficialMarketYear,refreshOfficialFreeAgency,availableToSign,noteUserSigning,noteUserDeparture,officialOpeningBlock,deferMarketDex,signingCard,officialUserTurn,atomicHumanDraft,noteOfficialRenewal} from './sim/official-market.js';
 import { hasFourthReserve } from './sim/fourth-reserve.js';
 import { playerFocus, redistributeGrowth, focusReceipt } from './sim/rookie-development.js';
@@ -721,7 +722,7 @@ export function recomputeCap(run) {
   const spent = (run.roster || []).reduce((s, p) => s + (p.price || 0), 0);
   // 球探报告也是要花钱的：从本季工资帽里扣
   const scout = run.scoutSpend || 0;
-  run.cap = Math.round((base - spent - scout - reservedBidMoney(run)) * 10) / 10;
+  run.cap = (Math.round((base - spent - scout - reservedBidMoney(run)) * 10) + activeTradeSubsidy10(run)) / 10;
   return run.cap;
 }
 
@@ -875,7 +876,7 @@ export function signingQuote(run, player, { rookie = false, market = false, cutI
     return { ok: false, msg: '名单已腾出位置，不必裁员，请重新选择' };
   }
   const price = signingPrice(run, player, rookie) + summerPremium;
-  const available = Math.round((run.cap + (cut?.price || 0)) * 10) / 10;
+  const available = (Math.round((run.cap + (cut?.price || 0)) * 10) - (cut ? activeTradeSubsidy10(run,[cut]) : 0)) / 10;
   const left = Math.round((available - price) * 10) / 10;
   // 免费兜底即使已超帽也能签。
   if (price > 0 && left < 0 && !overCap) {
@@ -994,6 +995,11 @@ export function canStartSeason(run) {
     return { ok: false, msg: `还有 ${still.length} 份到期合同没处理（去「续约」那一步：留下或放走）` };
   }
   const { tax, limit } = nextCap(run);
+  if (subsidyMode(run)) {
+    const gross10=run.roster.reduce((n,p)=>n+Math.round((p.price||0)*10),0);
+    const excess10=gross10-Math.round(limit*10);
+    if(excess10>0)return {ok:false,code:'official-cap',msg:`新季合同工资超帽 $${(excess10/10).toFixed(1)}M，旧季补贴不结转。请先交易或裁员补位。`};
+  }
   if (tax) return { ok: true, tax, msg: `计入超帽后，下季工资帽预计 $${limit}M` };
   return { ok: true };
 }
