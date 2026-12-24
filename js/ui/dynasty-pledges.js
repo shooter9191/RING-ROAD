@@ -1,3 +1,4 @@
+import { themeSelect } from './theme-picker.js';
 // 签约在夜场侧栏；结果、休赛期和收官只展示同一本账，不能在结果已知时补签。
 import { el } from './dom.js';
 import { isRankedRun } from '../data/challenges.js';
@@ -37,8 +38,8 @@ export function pledgePanel(run, refresh = null, { paper = false } = {}) {
       if (choices.length) {
         const form = el('details.pledge-form');
         form.append(el('summary', { text: '立一份承诺' }), el('p', { text: '一次只立一份。球员离队、退役或王朝提前结束，都记作未完成。只留队史，不加属性或积分。' }));
-        const options = el('select', { 'aria-label': '承诺类型' });
-        const person = el('select', { 'aria-label': '承诺球员' });
+        const options = themeSelect('select', { 'aria-label': '承诺类型' });
+        const person = themeSelect('select', { 'aria-label': '承诺球员' });
         const rule = el('p.pledge-terms', { 'aria-live': 'polite' });
         const submit = el('button.btn.btn-outline', { type: 'button', text: '签下这份承诺' });
         for (const [type] of choices) options.append(el('option', { value: type, text: PLEDGES[type].title }));

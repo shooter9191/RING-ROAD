@@ -1,3 +1,4 @@
+import { themeSelect } from './theme-picker.js';
 // 愿望单只存本届球员 ID，不改选秀顺序、资产、球员或合同报价。
 import { el, toast } from './dom.js';
 import { money } from './chrome.js';
@@ -46,7 +47,7 @@ export function draftWishlistBoard(run, renderCard) {
   const s = preferences.get(off) || { pos:'', budget:'', only:false };
   preferences.set(off, s);
   const select = (name, opts, key) => {
-    const input = el('select', { 'aria-label':name });
+    const input = themeSelect('select', { 'aria-label':name });
     for (const [value,label] of opts) input.append(el('option',{value,text:label}));
     input.value = s[key];
     input.onchange = () => { s[key] = input.value; refresh(); };

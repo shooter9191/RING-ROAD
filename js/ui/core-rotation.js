@@ -1,3 +1,4 @@
+import { themeSelect } from './theme-picker.js';
 // Arena 控件：阵容页保存整季方案；临场调整只是本场覆盖。
 import { el } from './dom.js';
 import { coreOptions, validCorePlan, hasCoreBench } from '../sim/core-rotation.js';
@@ -30,7 +31,7 @@ export function coreRotationPanel({ starters, bench, plan, change, live = null }
       const [a, b] = selected;
       for (const i of [0, 1]) {
         const lbl = el('label', { text: i ? '第二核心' : '第一核心' });
-        const s = el('select', { 'aria-label': i ? '第二核心' : '第一核心' });
+        const s = themeSelect('select', { 'aria-label': i ? '第二核心' : '第一核心' });
         for (const p of pool) s.append(el('option', { value: p.id, text: p.cn }));
         s.value = selected[i];
         s.onchange = () => {

@@ -1,3 +1,4 @@
+import { themeSelect } from './theme-picker.js';
 import { el } from './dom.js';
 import { setGlassRole, glassSummary, glassSummaryText } from '../sim/glass-plan.js';
 
@@ -13,7 +14,7 @@ export function glassPanel(g) {
       const p = g.rosters.us.find(p => p.id === id);
       if (!p) continue;
       const label = el('label');
-      const select = el('select', { 'aria-label': p.cn + '的篮板职责', style: { minHeight:'44px' } });
+      const select = themeSelect('select', { 'aria-label': p.cn + '的篮板职责', style: { minHeight:'44px' } });
       for (const [val, name] of [['auto', '正常落位'], ['crash', '冲抢前板'], ['back', '先退防']])
         select.append(el('option', { value: val, text: name }));
       select.value = g.glassRoles?.us?.[id] || 'auto';

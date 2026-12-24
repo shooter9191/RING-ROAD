@@ -1,3 +1,4 @@
+import { themeSelect } from '../ui/theme-picker.js';
 // 比赛界面：分节推进 + 节间决策 + 最后三分钟的临场选择。
 import { pastSeasonEntry, separateOpponentIds } from '../sim/dynasty-duel.js';
 import { hashStr } from '../ui/hash.js';
@@ -1434,7 +1435,7 @@ function pairPicker(g, duringQuarter, draft) {
     const picker = (label, value, forbidden, setter, suffix) => {
       const control = el('label');
       control.append(el('span.focus-label', { text: label }));
-      const select = el('select', { 'aria-label': label });
+      const select = themeSelect('select', { 'aria-label': label });
       select.append(el('option', { value: '', text: '请选择' }));
       for (const p of players) select.append(el('option', { value: p.id, text: p.cn + suffix(p), disabled: p.id === forbidden }));
       select.value = value;

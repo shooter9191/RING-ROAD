@@ -1,3 +1,4 @@
+import { themeSelect } from './theme-picker.js';
 import { el, modal, toast } from './dom.js';
 import { saveState } from '../state.js';
 import { goalsFor, SKILLS, selectGoal, goalProgress, claimTraining } from '../sim/season-goals.js';
@@ -76,7 +77,7 @@ export function trainingModal(run, refresh) {
   const { goal } = goalProgress(run.season);
   const body = el('div.sg-training');
   body.append(el('p', { text: `指定一人，点击一项能力提升 ${goal.bonus} 点，上限 99。全队仅一次，进入休赛期后失效。` }));
-  const select = el('select', { 'aria-label': '特训球员' });
+  const select = themeSelect('select', { 'aria-label': '特训球员' });
   for (const p of run.roster) select.append(el('option', { text: `${posLabel(p)} · ${p.cn}` }));
   const choices = el('div.sg-options');
   body.append(select, choices);

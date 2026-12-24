@@ -1,3 +1,4 @@
+import { themeSelect } from './theme-picker.js';
 // 穹顶档案里的纸面小节；不另开菜单，也不要求每件球衣都选。
 import { saveState } from '../state.js';
 import { jerseyGames, jerseyKeepsake, saveJerseyKeepsake, jerseyGameLabel, jerseyGameStats } from '../sim/jersey-keepsake.js';
@@ -27,7 +28,7 @@ export function jerseyKeepsakePanel(run, jersey) {
   describe();
   if (!games.length) { form.remove(); return panel; }
 
-  const selector = el('select', { 'aria-label': '挑选比赛' });
+  const selector = themeSelect('select', { 'aria-label': '挑选比赛' });
   selector.append(el('option', { value: '', text: '不挂代表作' }));
   for (const game of games) selector.append(el('option', {
     value: game.game, text: `${jerseyGameLabel(game)} · ${jerseyGameStats(game)}`,

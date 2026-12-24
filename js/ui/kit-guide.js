@@ -1,3 +1,4 @@
+import { themeSelect } from './theme-picker.js';
 import { kitIcon, sideSwitch } from './kit-controls.js';
 import { el, toast } from './dom.js';
 import { fittingView, kitPreview } from './kit-preview.js';
@@ -75,7 +76,7 @@ const teams = [...CHAMPION_TEAMS].sort((a,b) => b.year - a.year);
 const names = new Map(teams.map(t => [t.abbr,t.name.replace(/^\d+\s*/, '')]));
 
 function teamFilter() {
-  const filter = el('select.kg-filter', { 'aria-label':'筛选球队' });
+  const filter = themeSelect('select.kg-filter', { 'aria-label':'筛选球队' });
   filter.append(el('option', { value:'', text:'全部球队' }));
   for (const [code,name] of names) filter.append(el('option', { value:code, text:name }));
   return filter;
@@ -187,7 +188,7 @@ export function kitGallery(initialTeam = '',run) {
 }
 
 function openGuide(match, initialYear, code = '') {
-  const dialog = el('dialog.kit-room.kg-guide', { 'aria-label':'球衣对照' });
+  const dialog = el('dialog.kit-room.kg-guide', { 'aria-label':'球衣对照', 'data-theme':'paper' });
   const close = el('button.kr-close', { text:'×', 'aria-label':'关闭球衣对照' });
   close.onclick = () => dialog.close();
   let back = false;
@@ -198,11 +199,14 @@ function openGuide(match, initialYear, code = '') {
     render();
     if (zoom >= 0) kits.children[zoom].click();
   });
-  const head = el('div.kr-head', {}, [el('h2', { text:'球衣对照' }),sides.group,close]);
+  const head = el('div.kr-head', {}, [el('div.ks-mast',{},[
+    el('small',{text:'RING ROAD  /  UNIFORM ARCHIVE'}),el('h2',{text:match?'本场球衣':'历届球衣图录'})]),close]);
+  const folioTitle=el('h3'), folioYear=el('b.kg-folio-year');
+  const folio=el('div.kg-folio',{},[el('div',{},[folioYear,folioTitle]),sides.group]);
   const content = el('div.kg-content');
   const filter = teamFilter();
   filter.value = code;
-  const picker = el('select', { 'aria-label':'选择冠军赛季' });
+  const picker = themeSelect('select', { 'aria-label':'选择冠军赛季' });
 
   function listSeasons(preferred) {
     picker.replaceChildren();
@@ -234,14 +238,16 @@ function openGuide(match, initialYear, code = '') {
   const kits = el('div.kg-kits');
   const note = el('p.kg-note', { 'aria-live':'polite' });
   content.append(nav);
-  if (!initialYear) content.append(quick);
-  content.append(kits,note,el('p.kg-credit', { text:'点球衣放大，再点并排对照　·　背名和 23 号仅作示意' }));
+  content.append(folio,kits,note,el('p.kg-credit',{text:'轻点球衣放大　/　背名及号码仅作示意'}));
+  if (!initialYear) content.append(el('details.kg-directory',{},[el('summary',{text:'快速跳转球队'}),quick]));
   dialog.append(head, content);
   function render() {
     const id = picker.value;
     prev.disabled = picker.selectedIndex === 0;
     next.disabled = picker.selectedIndex === picker.length-1;
     const team = teams.find(t => t.year === Number(id));
+    folioYear.textContent=id==='match'?'MATCHDAY':String(team.year)+'  /  '+team.abbr;
+    folioTitle.textContent=id==='match'?'双方套装':names.get(team.abbr);
     for (const b of quick.children) {
       const selected = id === 'match' ? b.dataset.year === id : b.dataset.team === team.abbr;
       b.setAttribute('aria-pressed',String(selected));

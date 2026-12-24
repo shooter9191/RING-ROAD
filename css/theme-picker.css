@@ -1,0 +1,31 @@
+/* 游戏内的单选抽屉：只由显式使用 themeSelect 的入口打开。 */
+.game-picker-dialog {
+  --gp-bg:#102b31;--gp-ink:#fff6df;--gp-dim:#b7cccb;--gp-line:#466066;
+  --gp-accent:var(--rb-gold-hi,#ffd471);--gp-active:#1c3940;
+  box-sizing:border-box;position:fixed;inset:0;padding:0;margin:auto;width:min(440px,calc(100% - 32px));max-width:100%;
+  border:1px solid var(--gp-line);border-top:3px solid var(--gp-accent);border-radius:10px;color:var(--gp-ink);
+  background:var(--gp-bg);box-shadow:0 18px 48px #0006;overflow:hidden;color-scheme:dark;
+}
+.game-picker-dialog::backdrop {background:rgba(0,14,18,.64)}
+.game-picker-dialog[data-surface=paper] {--gp-bg:#f3ead5;--gp-ink:#152e30;--gp-dim:#4b6059;--gp-line:#c6baa1;--gp-active:#e5d9bf;--gp-accent:var(--rb-gold-hi,#a68d60);color-scheme:light}
+.gp-inner {max-height:min(76vh,570px);max-height:min(76dvh,570px);display:flex;flex-direction:column;padding:0 14px 12px}
+.gp-head {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 1px 10px}
+.gp-head h2 {margin:2px 0 0;font:700 19px/1.3 var(--rb-sans,sans-serif);color:var(--gp-ink)}
+.gp-head small {font:bold 9px/1.1 var(--rb-sans,sans-serif);letter-spacing:.16em;color:var(--gp-dim)}
+.gp-close {font-size:25px;line-height:1;color:var(--gp-ink);background:transparent;border:0;min-height:44px;min-width:44px;cursor:pointer}
+.gp-search {flex:none;box-sizing:border-box;width:100%;min-height:44px;margin-bottom:8px;padding:7px 12px;color:var(--gp-ink);background:var(--gp-active);border:1px solid var(--gp-line);border-radius:5px;font:inherit}
+.gp-list {overflow-y:auto;min-height:0;overscroll-behavior:contain;border-top:1px solid var(--gp-line);scroll-padding:3px;touch-action:pan-y}
+.gp-option {box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:46px;padding:10px 12px;border-bottom:1px solid var(--gp-line);color:var(--gp-ink);cursor:pointer;font:600 15px/1.4 var(--rb-sans,sans-serif)}
+.gp-option span {overflow-wrap:anywhere;flex:1;min-width:0}
+.gp-option canvas.kit-thumbnail {flex:none;width:38px;height:38px;display:block;pointer-events:none}
+.gp-option:has(.kit-thumbnail) {padding-block:5px}
+.gp-option i {flex:0 0 18px;font-style:normal;text-align:center}
+.gp-option[aria-selected=true] {background:var(--gp-active);box-shadow:inset 3px 0 var(--gp-accent)}
+.gp-list:focus-visible .gp-active {outline:1px dashed var(--gp-ink);outline-offset:-4px}
+.gp-option[aria-disabled=true] {color:var(--gp-dim);font-weight:400;opacity:.65;cursor:not-allowed}
+.gp-group,.gp-empty {padding:12px 10px 5px;color:var(--gp-dim);font-size:13px}
+.gp-search[hidden],.gp-empty[hidden] {display:none}
+@media(max-width:600px) {
+ .game-picker-dialog {inset:auto 0 0;width:100%;max-width:100%;margin:0;border-radius:15px 15px 0 0;border-bottom:0}
+ .gp-inner {padding-bottom:max(14px,env(safe-area-inset-bottom));max-height:72vh;max-height:72dvh}
+}

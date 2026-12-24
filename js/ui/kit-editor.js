@@ -1,3 +1,4 @@
+import { themeSelect } from './theme-picker.js';
 import { kitIcon } from './kit-controls.js';
 import { el, toast } from './dom.js';
 import { saveState } from '../state.js';
@@ -36,20 +37,27 @@ export function openEditor(run, onSave, showCollection = false, view = {}) {
   let slot = 0;
   const designs = Array.isArray(draft.designs) ? draft.designs.filter(d => d && typeof d.name === 'string' && d.kit && !d.kit.special).slice(0,6) : [];
   const outfit = (i = slot) => i === 2 ? reserveUniform(draft,palette) : playerUniform(draft,palette,i === 0);
-  const dialog = el('dialog.kit-room', { 'aria-label': '定制球衣' });
+  const dialog = el('dialog.kit-room.kit-studio', { 'aria-label': '定制球衣' });
   const top = el('div.kr-head');
   const cancel = el('button.kr-close', { text: '×', 'aria-label': '取消并关闭' });
-  top.append(el('h2', { text: '定制球衣' }), guideButton(), cancel);
+  top.append(el('div.ks-mast',{},[el('small',{text:'EQUIPMENT DEPT.'}),el('h2', { text: '球衣工作室' })]), guideButton(), cancel);
   const body = el('div.kr-body');
   const stage = el('div.kr-stage');
   const model = el('div.kr-model');
   const caption = el('b.kr-caption');
   const draftView = { ...view };
   const fitting = fittingView(model, draftView, run.roster);
-  stage.append(model, caption, fitting.bar);
+  const look=el('strong.ks-look'), issue=el('small.ks-issue'), bars=el('i.ks-swatch',{ 'aria-hidden':'true' });
+  const poster=el('div.ks-poster',{},[
+    el('div.ks-poster-art',{ 'aria-hidden':'true', text:draft.abbr || '' }),
+    el('div.ks-poster-copy',{},[issue,look,caption,bars]),
+    model, el('span.ks-poster-team',{text:(draft.cityEn||'').toUpperCase()+' / '+(draft.abbr||'')})
+  ]);
+  stage.append(poster, fitting.bar);
   if (run.roster?.length) stage.append(fitting.player);
   const panel = el('div.kr-panel');
   const tabs = el('div.kr-tabs', { role: 'group', 'aria-label': '选择球衣' });
+  stage.prepend(tabs);
   const venueButtons = venues.map((label, i) => {
     const btn = el('button', { text: label });
     btn.onclick = () => {
@@ -82,7 +90,12 @@ export function openEditor(run, onSave, showCollection = false, view = {}) {
   chest.onblur = () => { chest.value = chestText(chest.value); };
   lettering.append(el('label',{},[el('span',{text:'胸前文字'}),chest]));
   const selects = fields.map(([key, title, list]) => {
-    const select = el('select', { 'aria-label': title });
+    // 版型本来就靠看；在列表里预览本队这套的效果，不改草稿或存档。
+    const preview = key !== 'cut' ? null : option => {
+      const kit = { ...(draft[slots[slot]] || draft.homeKit), special:null };
+      return kitThumbnail(playerUniform({ ...draft, uniform:option.value, homeKit:kit }, palette), '23', 108);
+    };
+    const select = themeSelect('select', { 'aria-label': title }, [], preview);
     for (const [value, text] of list) select.append(el('option', { value, text }));
     select.onchange = () => change(key, select.value);
     (key === 'font' ? lettering : inputs).append(el('label', {}, [el('span', { text: title }), select]));
@@ -179,7 +192,7 @@ export function openEditor(run, onSave, showCollection = false, view = {}) {
   const discard = el('button.kr-discard', { text: '取消' });
   const save = el('button.btn.btn-primary', { text: '保存球衣' });
   foot.append(discard, save);
-  panel.append(tabs, wear, modes, controls, accessories, book, shelf, restore, info);
+  panel.append(wear, modes, controls, accessories, book, shelf, restore, info);
   body.append(stage, panel);
   dialog.append(top, body, foot);
   document.body.append(dialog);
@@ -232,7 +245,10 @@ export function openEditor(run, onSave, showCollection = false, view = {}) {
     resetShorts.disabled = !current.shorts;
     resetGear.disabled = !colors.slice(4).some(([key]) => current[key]);
     fitting.update(u);
-    caption.textContent = venues[slot] + '  /  ' + (chosen?.name || CUTS.find(([id]) => id === u.id)[1]);
+    issue.textContent='KIT NO. 0'+(slot+1)+' / 03';
+    look.textContent=venues[slot]+'战袍';
+    caption.textContent=chosen?.name || CUTS.find(([id]) => id === u.id)[1];
+    for (const [key,color] of [['--cloth-a',u.base],['--cloth-b',u.trim],['--cloth-c',u.num]]) bars.style.setProperty(key,color);
     venueButtons.forEach((btn,i) => {
       btn.setAttribute('aria-pressed', String(slot === i));
       const preview = trial && !locked && (slot === i || (!slot && !draft[slots[i]]));

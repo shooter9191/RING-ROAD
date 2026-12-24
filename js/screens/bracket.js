@@ -1,3 +1,4 @@
+import { themeSelect } from '../ui/theme-picker.js';
 import { recordBook } from '../ui/franchise-books.js';
 import { seasonDigest } from '../ui/season15-desk.js';
 // 季后赛：8 强单败淘汰，三轮。我们打的那一轮是逐场临场指挥，其余系列赛自动出结果。
@@ -494,7 +495,7 @@ function actionCard(run, info, host, app) {
   const memory = seriesMemory(run, info, oppTeam.name);
   if (memory) card.append(el('p.poa-sub.poa-memory', { text: `教练提醒：${memory.text}` }));
   // 没有上场材料只能不显示提醒，不能拿走首场的部署选择。
-  const deployment = el('select', { 'aria-label': '本场赛前部署' });
+  const deployment = themeSelect('select', { 'aria-label': '本场赛前部署' });
   deployment.append(el('option', { value: '', text: '不预设部署' }));
   for (const p of PLANS) {
     deployment.append(el('option', { value: p.id, text: p.id === memory?.planId ? `沿用：${p.name}` : p.name }));

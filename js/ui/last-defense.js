@@ -1,9 +1,10 @@
+import { themeSelect } from './theme-picker.js';
 import { el } from './dom.js';
 import { LAST_DEFENSE, setLastDefense } from '../sim/last-defense.js';
 export function lastDefensePanel(g,onChange){
  const box=el('details.break-pair.break-last-defense'), title=el('summary.focus-label');
  const label=el('label.focus-label',{text:'最后一防预案'});
- const select=el('select',{'aria-label':'最后一防预案',style:{minHeight:'44px',maxWidth:'100%',font:'inherit'}});
+ const select=themeSelect('select',{'aria-label':'最后一防预案',style:{minHeight:'44px',maxWidth:'100%',font:'inherit'}});
  for(const [id,name] of LAST_DEFENSE)select.append(el('option',{value:id,text:name}));
  select.value=g.lastDefensePlan||'off';
  const paint=()=>{title.textContent='最后一防 · '+LAST_DEFENSE.find(([id])=>id===select.value)[1];};

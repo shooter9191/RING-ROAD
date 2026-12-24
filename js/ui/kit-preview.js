@@ -1,3 +1,4 @@
+import { themeSelect } from './theme-picker.js';
 import { kitIcon, sideSwitch } from './kit-controls.js';
 // 建队试穿用的原创静态插画。球衣和短裤的纹样与赛场共用，缩略图只画服装。
 import { kitPainter } from './court-pixel.js';
@@ -31,32 +32,26 @@ export function fittingView(host, view, roster = []) {
     button.prepend(kitPreview(u, true, view.model));
   }
   const bar = el('div.kr-fit', { role:'group', 'aria-label':'试穿预览' });
-  const bodies = el('div.kr-bodies', { role:'group', 'aria-label':'试穿体型' });
-  const buttons = Object.entries(models).map(([id, model]) => {
-    const button = el('button', { type:'button', text:model.name, 'aria-label':model.name + '试穿' });
-    button.onclick = () => {
-      view.model = id;
-      view.detail = false;
-      view.back = false;
-      draw();
-      for (const [target, kit] of samples) sample(target, kit);
-    };
-    bodies.append(button);
-    return [id, button];
-  });
+  const pick = themeSelect('select.ks-model-choice', {'aria-label':'试穿体型'});
+  for (const [id,m] of Object.entries(models)) pick.append(el('option',{value:id,text:m.name}));
+  const bodies = el('label.ks-body-choice', {}, [el('span',{text:'体型'}),pick]);
+  pick.onchange = () => {
+    view.model=pick.value; view.detail=false; view.back=false; draw();
+    for (const [target,kit] of samples) sample(target,kit);
+  };
   const zoomLabel = el('span', {text:'看细节'});
   const zoom = el('button.kr-zoom', { type:'button' }, [kitIcon('zoom'), zoomLabel]);
   zoom.onclick = () => { view.detail = !(view.detail || view.back); view.back = false; draw(); };
   const sides = sideSwitch(back => { view.back = back; view.detail = true; draw(); });
   bar.append(bodies, el('div.kr-views', {}, [sides.group,zoom]));
-  const player = el('select.kr-player', { 'aria-label':'试穿球员' });
+  const player = themeSelect('select.kr-player', { 'aria-label':'试穿球员' });
   for (const p of roster) player.append(el('option',{ text:'#'+p.num+' '+p.cn, value:p.id }));
   player.onchange = draw;
   function draw() {
     const { model = 'wing', detail = false } = view;
     const p = roster[player.selectedIndex];
     host.replaceChildren(kitPreview(uniform,false,model,detail,p?.num,800,view.back && jerseyName(p)));
-    for (const [id, button] of buttons) button.setAttribute('aria-pressed', String(id === model));
+    pick.value = model;
     zoomLabel.textContent = detail || view.back ? '看全身' : '看细节';
     sides.sync(view.back);
   }
