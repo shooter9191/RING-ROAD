@@ -1,3 +1,4 @@
+import { themeSelect } from './theme-picker.js';
 import { el } from './dom.js';
 import { CLUTCH_PLAYS, OFF_TACTICS, clockText } from '../sim/engine.js';
 import { rehearsePossession } from '../sim/practice-session.js';
@@ -18,7 +19,7 @@ export function practicePanel(t) {
     panel.append(el('p',{text:`我方最后一次进攻开始前：${g.q>4?'加时 '+(g.q-4):'第 4 节'} · ${clockText(g.clock)} · ${g.score.us}–${g.score.them}，我方剩 ${g.timeouts.us} 次暂停。`}),
       el('p',{text:'只重练这个球权。保留当时阵容、体力和随机取样；不改原比分、战报或排名。'}),
       el('p',{text:'原打法：'+titlePlay+'。场上：'+five.map(p=>p.cn+' '+Math.round(100*g.state[p.id].stamina)+'%').join('、')+'。'}));
-    const pick=el('select',{'aria-label':'练习主攻人'},five.map(p=>el('option',{value:p.id,text:p.cn})));
+    const pick=themeSelect('select',{'aria-label':'练习主攻人'},five.map(p=>el('option',{value:p.id,text:p.cn})));
     const controls=el('div.practice-choices');
     const out=el('p.practice-out',{'aria-live':'polite'});
     function show(play){

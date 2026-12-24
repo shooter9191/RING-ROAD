@@ -1,10 +1,11 @@
+import { themeSelect } from './theme-picker.js';
 // 夜场操作台。可从战术板提前约定；只在真实球权边界停表，不消耗球队暂停。
 import { el, modal } from './dom.js';
 import { PRESS_OPTIONS, setPressResponse, resolveSideline } from '../sim/clock-press.js';
 
 function pressSelect(g, live) {
   const label=el('label.focus-label',{text:live?'这次怎样过紧逼？':'遇紧逼时'});
-  const select=el('select',{'aria-label':'破全场紧逼方案',style:{minHeight:'44px',width:'100%',minWidth:'0',paddingInline:'8px',background:'var(--rb-panel)',color:'var(--rb-ivory)',border:'1px solid var(--rb-line)',font:'inherit'}});
+  const select=themeSelect('select',{'aria-label':'破全场紧逼方案',style:{minHeight:'44px',width:'100%',minWidth:'0',paddingInline:'8px',background:'var(--rb-panel)',color:'var(--rb-ivory)',border:'1px solid var(--rb-line)',font:'inherit'}});
   for(const [id,name] of PRESS_OPTIONS) select.append(el('option',{value:id,text:name}));
   select.value=g.pressResponse||'normal';
   label.append(select);

@@ -1,3 +1,4 @@
+import { themeSelect } from './theme-picker.js';
 import { el } from './dom.js';
 import { archiveEditionLabel, editionStatLine } from '../data/player-editions.js';
 import { posLabel } from '../sim/ratings.js';
@@ -15,7 +16,7 @@ export function editionComparison(versions, selected) {
   panel.append(el('summary',{text:'对比两个时期'}));
   const indexes=[selected,(selected+1)%versions.length];
   const selectors=indexes.map((_,side)=>{
-    const select=el('select',{'aria-label':side?'时期 B':'时期 A'},versions.map((v,i)=>el('option',{value:String(i),text:optionText(v)})));
+    const select=themeSelect('select',{'aria-label':side?'时期 B':'时期 A'},versions.map((v,i)=>el('option',{value:String(i),text:optionText(v)})));
     select.onchange=()=>{
       const next=Number(select.value),other=1-side;
       if(indexes[other]===next) indexes[other]=indexes[side]; // 选中对侧时期就交换，不让同卡和自己比较。

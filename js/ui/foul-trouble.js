@@ -1,3 +1,4 @@
+import { themeSelect } from './theme-picker.js';
 import { el, modal } from './dom.js';
 import { foulReplacements } from '../sim/foul-trouble.js';
 
@@ -12,7 +13,7 @@ export function foulChoice(game, swap, resume) {
   let incoming;
   if(bench.length){
     const label=el('label.focus-label',{text:'换上的球员'});
-    incoming=el('select',{'aria-label':'四犯换上的球员',style:{minHeight:'44px',minWidth:'0',width:'100%',paddingInline:'8px',background:'var(--rb-panel)',color:'var(--rb-ivory)',border:'1px solid var(--rb-line)',font:'inherit'}});
+    incoming=themeSelect('select',{'aria-label':'四犯换上的球员',style:{minHeight:'44px',minWidth:'0',width:'100%',paddingInline:'8px',background:'var(--rb-panel)',color:'var(--rb-ivory)',border:'1px solid var(--rb-line)',font:'inherit'}});
     for(const p of bench) incoming.append(el('option',{value:p.id,text:p.cn+' · '+(game.box[p.id].pf||0)+' 犯 · 体力 '+Math.round(game.state[p.id].stamina*100)+'%'}));
     label.append(incoming);box.append(label);
   }else box.append(el('p',{text:'没有可上场的替补，继续由当前五人出战。'}));

@@ -105,7 +105,8 @@ export function render(host, app) {
 
   const kitSec = el('section.ts-sec');
   const cuts = el('div.ts-cuts');
-  const kitHeading = el('div.kit-heading', {}, [el('h3', { text: '主场球衣' }), kitButton(run, sync, view)]);
+  const kitHeading = el('div.kit-heading', {}, [el('div.kit-section-title',{},[
+    el('small',{text:'UNIFORM SELECTION'}),el('h3', { text: '主场球衣' })]), kitButton(run, sync, view)]);
   const kitNote = el('p.ts-note');
   kitSec.append(kitHeading, cuts, kitNote);
   for (const [id, name] of CUTS) {

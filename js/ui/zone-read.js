@@ -1,3 +1,4 @@
+import { themeSelect } from './theme-picker.js';
 import {el} from './dom.js';
 import {zoneEligible,configureZone} from '../sim/zone-read.js';
 
@@ -6,7 +7,7 @@ export function zonePicker(g,run,initial) {
   let selected = initial || '';
   const box=el('details.break-pair.break-zone');
   const field=el('div.pair-fields',{style:{gridTemplateColumns:'minmax(0, 1fr)'}});
-  const control=el('select',{'aria-label':'高位策应者',style:{minHeight:'44px'}});
+  const control=themeSelect('select',{'aria-label':'高位策应者',style:{minHeight:'44px'}});
   const label=el('label');
   label.append(el('span.focus-label',{text:'谁接罚球线这一传？'}),control);
   const note=el('p.focus-note',{'aria-live':'polite'});

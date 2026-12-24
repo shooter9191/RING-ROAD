@@ -1,3 +1,4 @@
+import { themeSelect } from './theme-picker.js';
 // 夜场布置抽屉。保存球员 ID 而非场上位置，换人绝不把旧任务交给新上场的人。
 import {el} from './dom.js';
 import {roles,validCast,queueOffball} from '../sim/offball-call.js';
@@ -15,7 +16,7 @@ export function offballPicker(g,draft) {
     if (roles.some(k=>pick[k] && !ps.some(p=>p.id===pick[k]))) pick={};
     fields.innerHTML='';
     roles.forEach((key,i)=>{
-      const select=el('select',{'aria-label':labels[i],style:{minHeight:'44px'}});
+      const select=themeSelect('select',{'aria-label':labels[i],style:{minHeight:'44px'}});
       select.append(el('option',{value:'',text:i===0?'选择射手':'请选择'}));
       for(const p of ps) select.append(el('option',{value:p.id,text:p.cn,disabled:roles.some(k=>k!==key&&pick[k]===p.id)}));
       select.value=pick[key]||''; select.disabled=ps.length<4;

@@ -1,3 +1,4 @@
+import { themeSelect } from './theme-picker.js';
 // 训练营下的个人选择；和球队的六点训练预算分开。
 import {el} from './dom.js';
 import {dimName, FOCUS, focusOptions, inDevelopmentMode, playerFocus, rookieYear, setPlayerFocus} from '../sim/rookie-development.js';
@@ -13,7 +14,7 @@ export function rookieTrainingPanel(run,save) {
   panel.append(el('p',{text:'每季选一次方向，结算前可以改。不花球队训练点，只把当季已有的成长点向两项能力倾斜。'}));
   for (const p of rookies) {
     const row=el('label.rookie-training-row');
-    const select=el('select',{'aria-label':p.cn+'的培养方向','data-rookie-focus':p.id});
+    const select=themeSelect('select',{'aria-label':p.cn+'的培养方向','data-rookie-focus':p.id});
     for (const id of focusOptions(p)) {
       const plan=FOCUS[id];
       select.append(el('option',{value:id,text:plan.name+(plan.dims?' · '+plan.dims.map(dimName).join(' / '):'')}));
