@@ -1458,17 +1458,17 @@
 .tr-quote-tray{min-width:0;display:flex;align-items:center;gap:4px;overflow-x:auto}
 .tr-quote-tray>b{flex:none;font-size:11px}
 .tr-quote-chip{flex:none;max-width:min(11em,60vw);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
-:is(#screen-trade,#screen-offseason) .tr-quote-bar.is-official{flex-wrap:wrap}
-:is(#screen-trade,#screen-offseason) .tr-quote-bar.is-official .tr-quote-report{min-width:0;flex:1}
-#screen-offseason .offseason:has(.tr-official-desk){padding-bottom:195px}
-.tr-official-desk :is(button,select){scroll-margin-block-end:190px}
+:is(#screen-trade,#screen-offseason) .tr-quote-bar{flex-wrap:wrap}
+:is(#screen-trade,#screen-offseason) .tr-quote-bar .tr-quote-report{min-width:0;flex:1}
+#screen-offseason .offseason:has(.tr-desk){padding-bottom:195px}
+.tr-desk :is(button,select){scroll-margin-block-end:190px}
 @media(min-width:761px){
-  #screen-trade .tr-quote-bar.is-official,#screen-offseason .off-trade-dock .tr-quote-bar.is-official{
+  #screen-trade .tr-quote-bar,#screen-offseason .off-trade-dock .tr-quote-bar{
     position:sticky;bottom:0;z-index:4;display:flex;align-items:center;gap:3px 10px;padding:8px 10px;
     color:var(--rb-ivory);background:var(--rb-night2);border-top:1px solid var(--rb-gold);
   }
-  #screen-offseason .off-trade-dock:has(.is-official){display:block;flex:2 1 390px;min-width:0}
-  .tr-quote-bar.is-official .tr-quote-report{display:grid;gap:3px;font:600 12px/1.4 var(--rb-sans)}
+  #screen-offseason .off-trade-dock:has(.tr-quote-bar){display:block;flex:2 1 390px;min-width:0}
+  .tr-quote-bar .tr-quote-report{display:grid;gap:3px;font:600 12px/1.4 var(--rb-sans)}
 }
 /* 交易工具共用夜场交易桌；星标是独立按钮，不会误选筹码。 */
 .tr-starred-row{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:4px}

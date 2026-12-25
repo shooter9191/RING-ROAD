@@ -1,6 +1,7 @@
 import {quoteTradeSubsidy} from './trade-subsidy.js';
 import {usesOfficialTrade,officialTradeLists,officialAssets,checkOfficialTrade,trialOfficialTrade,transferOfficials} from './official-trade.js';
 import {officialPayroll} from './ai-contract-ledger.js';
+import { captureTradeReceipt, recordTradeReceipt } from './trade-journal.js';
 // 交易市场：对手有持续存在的名单、可交易的未来签；估值同时看即战力、年龄与签位。
 import { rng, shuffle } from '../ui/dom.js';
 import { ALL_PLAYERS, personIdOf } from '../data/player-editions.js';
@@ -381,6 +382,7 @@ function commitTrade(run, proposal,official,onDex=bumpDex) {
   if (!check.ok || !check.accepted) return { ...check, done: false };
   const { teamId, outIds = [], inIds = [], outPickIds = [], inPickIds = [] } = proposal;
   const rosters = ensureLeagueRosters(run);
+  const receipt = official ? null : captureTradeReceipt(run, check);
   const { roster, incoming, cuts } = tradeRoster(run, check);
   for (const p of check.outPlayers) {
     rememberTeamDeparture(run, p);
@@ -433,6 +435,7 @@ function commitTrade(run, proposal,official,onDex=bumpDex) {
   t.offers = [];
   recomputeCap(run);
   refreshLineup(run);
+  if (receipt) recordTradeReceipt(run, receipt);
   return { ...check, done: true, incoming: kept, cuts, tradesLeft: tradesLeft(run) };
 }
 
