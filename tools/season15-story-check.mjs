@@ -194,7 +194,7 @@ test('3 fixed seeds × 15 games: reading before/after and JSON reload preserves 
 });
 
 // S8 名次/出道年代是固定输入；实际 G7 交易、乐透/AI选秀、S9赛程与上场时间不伪造。
-test('integrated two-season trade-to-box: Iverson played, Haywood did not enter the rotation',async(t)=>{
+test('integrated two-season trade-to-box: real traded firsts include non-lottery picks, without inventing minutes',async()=>{
   const {ALL_PLAYERS,personIdOf}=await import('../js/data/player-editions.js');
   const {autoLineup,buildSchedule}=await import('../js/state.js');
   const {initLeague,seedContracts,runOffseason,startNextSeason,resign,release,canStartSeason}=await import('../js/dynasty.js');
@@ -203,23 +203,27 @@ test('integrated two-season trade-to-box: Iverson played, Haywood did not enter 
   const {fillRoster}=await import('./fill-roster.mjs');
   const {quickSim}=await import('../js/screens/season.js');
   const {findTeam}=await import('../js/data/teams.js');
-  for(const [seed,id,number,expectBox] of [[5,'p105-rookie',2,true],[141,'p036-rookie',4,false]]){
+  for(const [seed,id,number,expectBox,rank] of [[5,'p105-rookie',2,true,16],[141,'p036-rookie',4,false,16],[76,'p061-rookie',10,false,7]]){
     const r=newRun({seed});Object.assign(r,{seasonFormat:'expanded15',seasonNo:8,system:'twin-towers',phase:'season'});
     const person=personIdOf(ALL_PLAYERS.find(p=>p.id===id)),team=findTeam('ch2009'),other=seasonTeams(r);
     r.roster=ALL_PLAYERS.filter(p=>p.id===personIdOf(p)&&personIdOf(p)!==person).slice(0,8).map(p=>({...p,price:6,contract:3}));
     autoLineup(r);initLeague(r);for(const p of ALL_PLAYERS)r.league.debut[p.id]=personIdOf(p)===person?9:1;
     seedContracts(r);buildSchedule(r);
     assert.equal(r.season.games.length,15,'正式组合须重现完整赛程和真实签位');
-    r.season.standings=[...other.map((p,i)=>({id:p.id,seed:i+1,w:14-i,l:i+1})),{id:'me',seed:16,w:2,l:13}];
-    const results=n=>{for(let i=0;i<n;i++)r.season.games[i].result={us:100,them:i<2?98:105,win:i<2};r.season.idx=n;r.season.record={w:2,l:n-2};};
+    const ids=other.map(t=>t.id);ids.splice(rank-1,0,'me');
+    r.season.standings=ids.map((id,i)=>({id,seed:i+1,w:15-i,l:i}));
+    const wins=rank===7?9:2;
+    const results=n=>{for(let i=0;i<n;i++)r.season.games[i].result={us:100,them:i<wins?98:105,win:i<wins};r.season.idx=n;r.season.record={w:Math.min(n,wins),l:Math.max(0,n-wins)};};
     results(7);assert.equal(executeTrade(r,{teamId:team.id,outPickIds:['9-R1-me'],inPickIds:['9-R2-'+team.id]}).done,true);
-    results(15);r.season.seed=16;r.eliminated=true;
+    results(15);r.season.seed=rank;r.eliminated=true;
     const off=runOffseason(r);finishDraftOnDeparture(r);
     const q=off.draft.log.find(x=>x.round===1&&x.orig==='me');assert.deepEqual([q.owner,q.pickNo,q.playerId,q.realRookie],[team.id,number,id,true]);
     for(const pid of [...off.expiring])if(!resign(r,pid).ok)release(r,pid);
     fillRoster(r);assert.ok(canStartSeason(r).ok);startNextSeason(r);
     const next=JSON.parse(JSON.stringify(r)),f=next.season.games.find(x=>x.oppId===team.id);
-    assert.equal(season15Story(next).main.id,'pick-thread');
+    const opening=season15Story(next).main;
+    assert.equal(opening.id,'pick-thread',q.cn+' at #'+number+' from our own traded first');
+    assert.ok(opening.detail.includes('第 '+number+' 顺位选了'+q.cn));
     let game;for(const g of next.season.games){game=quickSim(next,findTeam(g.oppId),g).g;if(g===f)break;}
     const card=game.rosters.them.find(p=>p.sourceId===id),main=season15Story(next).main;
     if(expectBox){const b=game.box[card.id];assert.ok(b.sec>0);assert.ok(main.detail.includes(b.pts+' 分'));assert.equal(main.recapId,'s9-r'+next.season.idx);}
