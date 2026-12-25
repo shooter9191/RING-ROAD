@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';import {readFileSync,writeFileSync} from 'node:fs';
-import {newRun,autoLineup} from '../js/state.js';import {POOL} from '../js/data/players.js';import {seasonTeams,findTeam} from '../js/data/teams.js';
+import {newRun,autoLineup,buildSchedule} from '../js/state.js';import {POOL} from '../js/data/players.js';import {seasonTeams,findTeam} from '../js/data/teams.js';
 import {initLeague,seedContracts} from '../js/dynasty.js';import {quickSim} from '../js/screens/season.js';import {ensurePickAssets} from '../js/sim/draft-assets.js';
 import {requestOfficialRoster,enterOfficialSeason} from '../js/sim/official-activation.js';
 import {officialAssets} from '../js/sim/official-trade.js';import {officialRoster,officialPayroll,publicFreeAgents} from '../js/sim/ai-contract-ledger.js';
-import {evaluateTrade,executeTrade,ownedPicks} from '../js/sim/trade-market.js';import {newMarketView,officialGroups} from '../js/ui/trade-market-view.js';
+import {evaluateTrade,executeTrade,ownedPicks,ensureLeagueRosters} from '../js/sim/trade-market.js';import {newMarketView,officialGroups} from '../js/ui/trade-market-view.js';
 import {setTradeWatch,tradeWatchlist,suggestTradeSweetener,applyTradeSweetener} from '../js/sim/trade-desk-tools.js';
-import {officialDeskHistory} from '../js/sim/trade-journal.js';
+import {officialDeskHistory,tradeJournal} from '../js/sim/trade-journal.js';
 globalThis.document??={querySelector:()=>null};let r=newRun({seed:424242});assert.ok(requestOfficialRoster(r));r.phase='lineup';r.system='twin-towers';r.roster=structuredClone(POOL.slice(-8)).map(p=>({...p,price:p.salary}));initLeague(r);seedContracts(r);autoLineup(r);r=enterOfficialSeason(r).run;ensurePickAssets(r,3);for(let i=0;i<5;i++){let f=r.season.games[i];assert.ok(quickSim(r,findTeam(f.oppId),f).g);}
 const clubs=seasonTeams(r),view=newMarketView(),bench=[];
 for(const t of clubs){const actual=officialRoster(r,t.id),groups=officialGroups(officialAssets(r,t.id),view,p=>p.price,actual);
@@ -21,7 +21,21 @@ if(process.env.DESK_FIXTURES)writeFileSync(process.env.DESK_FIXTURES+'/regular.j
 const q=evaluateTrade(r,plus);assert.ok(q.ok&&q.accepted);
 const theirBefore=officialPayroll(r,z.teamId);const unchanged=JSON.stringify(r);assert.ok(!executeTrade(r,plus,{persist:()=>false}).done);assert.equal(JSON.stringify(r),unchanged);
 assert.ok(executeTrade(r,plus).done);assert.equal(officialPayroll(r,z.teamId).salary10,theirBefore.limit10-q.otherRoom10);assert.equal(officialPayroll(r,z.teamId).room10,q.otherRoom10);const e=r.league.officialTransactions[1].find(e=>e.kind==='trade');
-assert.equal(tradeWatchlist(r)[0].status,'own');r.tradeJournal=[{invented:true}];const hist=officialDeskHistory(r);assert.equal(hist.length,1);assert.deepEqual(hist[0].in.map(a=>a.id),e.in.map(a=>a.id));assert.equal(hist[0].balance.ask,q.ask);assert.equal(e.balance.rawValue.ask,q.rawValue.ask);assert.ok(e.in.every(a=>Number.isFinite(a.value)));
+assert.equal(tradeWatchlist(r)[0].status,'own');
+// Compact journal entry from the real official transaction is not a UI legacy receipt.
+const rawJournal=structuredClone(r.tradeJournal);assert.equal(rawJournal.length,1);
+assert.equal(tradeJournal(r).length,0);assert.equal(officialDeskHistory(r).length,1);
+assert.deepEqual(r.tradeJournal,rawJournal);
+// Genuine previous-format receipt and genuine official receipt can coexist exactly once.
+const legacy=newRun({seed:424242});legacy.phase='season';legacy.cap=140;
+legacy.roster=POOL.slice(0,8).map(p=>({...p,age:25,contract:3,price:5}));
+autoLineup(legacy);buildSchedule(legacy);legacy.season.idx=5;seedContracts(legacy);ensureLeagueRosters(legacy);ownedPicks(legacy,'me');
+const prior={teamId:'ch2007',outIds:['p008'],inIds:['p128'],outPickIds:['2-R2-me']};
+assert.ok(executeTrade(legacy,prior).done);assert.equal(tradeJournal(legacy).length,1);
+r.tradeJournal.push(...legacy.tradeJournal,{schema:1,invented:true,balance:{accepted:true}});
+assert.equal(tradeJournal(r).length,1);assert.equal(officialDeskHistory(r).length,1);
+assert.deepEqual(tradeJournal(r)[0],tradeJournal(legacy)[0]);assert.deepEqual(r.tradeJournal[0],rawJournal[0]);
+r.tradeJournal=[{invented:true}];const hist=officialDeskHistory(r);assert.equal(hist.length,1);assert.deepEqual(hist[0].in.map(a=>a.id),e.in.map(a=>a.id));assert.equal(hist[0].balance.ask,q.ask);assert.equal(e.balance.rawValue.ask,q.rawValue.ask);assert.ok(e.in.every(a=>Number.isFinite(a.value)));
 r.league.officialTransactions[1].push({...e,kind:'ai-trade',from:'other'});assert.equal(officialDeskHistory(r).length,1);assert.equal(officialDeskHistory({...r,league:{...r.league,officialTransactions:{}}}).length,0);
 console.log('✓ 15 real teams 5+3, no inventory ghost, exact watch, verified one-asset sweetener only, stale rejection and single genuine receipt',z,s.id);
 

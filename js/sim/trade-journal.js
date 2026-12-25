@@ -45,4 +45,20 @@ export function recordTradeReceipt(run, receipt) {
   if (!Array.isArray(run.tradeJournal)) run.tradeJournal=[];
   run.tradeJournal.push(receipt);
 }
-export function tradeJournal(run) { return Array.isArray(run?.tradeJournal) ? structuredClone(run.tradeJournal).reverse() : []; }
+// Official roster transfers also keep a compact internal journal (schema:1) for
+// migration/integrity, but their display source is league.officialTransactions.
+// Only full legacy receipts may be rendered here; never alter the saved array.
+function validLegacyTradeReceipt(e) {
+  if(e?.schema!==1 || !Number.isInteger(e.seasonNo) || e.seasonNo<1
+    || !['season','offseason'].includes(e.phase) || typeof e.teamId!=='string' || e.teamId==='me'
+    || typeof e.teamName!=='string' || typeof e.myTeamName!=='string')return false;
+  const assets=(xs,owner)=>Array.isArray(xs)&&xs.length>0&&xs.every(a=>a&&typeof a.id==='string'
+    && a.owner===owner && Number.isFinite(a.value) && (a.kind==='player'?typeof a.cn==='string'
+      :a.kind==='pick'&&typeof a.orig==='string'&&Number.isInteger(a.year)&&[1,2].includes(a.round)));
+  return assets(e.out,'me')&&assets(e.in,e.teamId)
+    && Array.isArray(e.cuts)&&e.cuts.every(c=>c&&typeof c.id==='string'&&typeof c.cn==='string')
+    && e.balance?.accepted===true&&['outValue','inValue','ask','netDifference','askDifference'].every(k=>Number.isFinite(e.balance[k]));
+}
+export function tradeJournal(run) {
+  return Array.isArray(run?.tradeJournal) ? structuredClone(run.tradeJournal.filter(validLegacyTradeReceipt)).reverse() : [];
+}
