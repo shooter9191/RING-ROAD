@@ -1,9 +1,9 @@
 // 交易桌的关注簿和成交凭证。交易对象由确切时期卡 ID 定位，历史金额不重新估价。
 import { el,toast } from './dom.js';
-import {trialOfficialTrade} from '../sim/official-trade.js';
+import {trialOfficialTrade,usesOfficialTrade} from '../sim/official-trade.js';
 import { saveState } from '../state.js';
 import { tradeWatchlist, setTradeWatch, tradeBalance } from '../sim/trade-desk-tools.js';
-import { officialDeskHistory } from '../sim/trade-journal.js';
+import { officialDeskHistory, tradeJournal } from '../sim/trade-journal.js';
 import { ALL_BY_ID, playerName } from '../data/player-editions.js';
 import { teamNameOf } from '../sim/draft-assets.js';
 
@@ -34,7 +34,7 @@ export function opponentFinance(pay,quote){
 const button=(label,key,fn)=>{const b=el('button.btn.btn-outline.btn-sm',{type:'button',text:label});
   b.dataset.tradeFocus=key; b.onclick=fn;return b; };
 function persistWatch(run,id,on){
- const copy=trialOfficialTrade(run);if(!copy||!setTradeWatch(copy,id,on))return false;
+ const copy=usesOfficialTrade(run)?trialOfficialTrade(run):structuredClone(run);if(!copy||!setTradeWatch(copy,id,on))return false;
  if(!saveState(copy,{activate:false,notify:false})){toast('关注未保存，请重新打开最新存档','bad');return false;}
  Object.assign(run,{tradeWatch:copy.tradeWatch,slotId:copy.slotId,saveInstanceId:copy.saveInstanceId,saveRevision:copy.saveRevision});return true;
 }
@@ -64,7 +64,7 @@ function watchPanel(run, jump, refresh) {
   }
   return list;
 }
-function historyPanel(run) {
+function officialHistoryPanel(run) {
   const list=el('div.tr-book-list');const entries=officialDeskHistory(run);
   if(!entries.length)list.append(el('p.tr-market-note',{text:'暂无正式成交回执。不从新闻或交易额度推算。'}));
   for(const e of entries){
@@ -78,13 +78,38 @@ function historyPanel(run) {
   }
   return list;
 }
+const assetName=(r,x,myName)=>x.kind==='pick' ? '第 '+x.year+' 季'+(x.round===1?'首轮':'次轮')+'签（原属'+(x.orig==='me'?myName:team(r,x.orig))+'）' : cardName(x);
+function legacyHistoryPanel(run) {
+  const list=el('div.tr-book-list');const entries=tradeJournal(run);
+  if (!entries.length) list.append(el('p.tr-market-note',{text:'暂无成交凭证。从下一笔实际成交开始记录，不补记旧交易。'}));
+  for(const e of entries){
+    const card=el('details.tr-receipt');
+    const period=e.phase==='offseason'?'休赛期':e.gameIndex!=null?'常规赛第 '+e.gameIndex+' 场后':'常规赛';
+    card.append(el('summary',{text:'第 '+e.seasonNo+' 季 · '+period+' · '+e.teamName+' ｜ 净差 '+signedValue(e.balance.netDifference)}));
+    const names=xs=>xs.map(x=>assetName(run,x,e.myTeamName)+' '+x.value.toFixed(2)).join('、')||'无';
+    card.append(el('p',{text:e.myTeamName+' 送出 → '+e.teamName+' 收到：'+names(e.out)}),
+      el('p',{text:e.teamName+' 送出 → '+e.myTeamName+' 收到：'+names(e.in)}),
+      el('p',{text:'成交时：送出 '+e.balance.outValue.toFixed(2)+' · 换入 '+e.balance.inValue.toFixed(2)+' · 对方要价 '+e.balance.ask.toFixed(2)+' · 超出/不足要价 '+signedValue(e.balance.askDifference)}),
+      el('p',{text:'本次裁员：'+(e.cuts.map(cardName).join('、')||'无')}));
+    list.append(card);
+  }
+  return list;
+}
+
+function historyPanel(run) {
+ const official=officialDeskHistory(run), legacy=tradeJournal(run);
+ if(!official.length&&!usesOfficialTrade(run))return legacyHistoryPanel(run);
+ if(!legacy.length)return officialHistoryPanel(run);
+ const both=el('div.tr-book-list');
+ both.append(el('b',{text:'正式合同交易'}),officialHistoryPanel(run),el('b',{text:'原赛制交易'}),legacyHistoryPanel(run));return both;
+}
 export function tradeBooks(run,jump,model={},onWatchChange) {
   const box=el('section.tr-desk-books');
   // 两个非交易动作不参与报价评估，也不需要重绘整张球员名单。
   const choices=el('div.tr-secondary-links'), body=el('div.tr-book-panel');let open=model.open||'';
   const draw=()=>{
     choices.replaceChildren();body.replaceChildren();body.hidden=!open;
-    for(const [id,title,count] of [['watch','关注列表',run.tradeWatch?.length||0],['history','交易历史',officialDeskHistory(run).length]]){
+    for(const [id,title,count] of [['watch','关注列表',run.tradeWatch?.length||0],['history','交易历史',officialDeskHistory(run).length+tradeJournal(run).length]]){
       const b=button(title+' · '+count,'book:'+id,()=>{open=model.open=open===id?'':id;draw(); choices.querySelector('[data-trade-focus="book:'+id+'"]')?.focus({preventScroll:true});});
       b.setAttribute('aria-expanded',String(open===id));choices.append(b);
     }

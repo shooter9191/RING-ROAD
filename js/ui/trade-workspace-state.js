@@ -7,7 +7,7 @@ export function tradeDraft(run, teamId) {
   let saved = drafts.get(run);
   if (!saved || saved.season !== season) {
     saved = {
-      season, teamId, outIds: [], inIds: [], outPickIds: [], inPickIds: [],
+      season, teamId, marketView: newMarketView(), outIds: [], inIds: [], outPickIds: [], inPickIds: [],
       compactSide: 'out', wideSides: { out: true, in: true }, assistantOpen: false,
     };
     drafts.set(run, saved);
@@ -21,7 +21,7 @@ export function selectTradeTeam(draft, id) {
   if (draft.teamId === id) return false;
   const cleared = Boolean(draft.inIds.length || draft.inPickIds.length);
   draft.teamId = id;
-  if(draft.marketView)draft.marketView=newMarketView();
+  draft.marketView = newMarketView();
   draft.inIds = [];
   draft.inPickIds = [];
   draft.compactSide = 'in';

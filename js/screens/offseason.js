@@ -812,7 +812,7 @@ function tradeStep(run, off, host, app, quoteDock) {
     const done = el('div.tr-done');
     done.append(el('h3', { text: '本季三笔交易额度已用完' }));
     done.append(el('p', { text: '下一季常规赛开始时会恢复 3 笔额度。' }));
-    sec.append(done);if(usesOfficialTrade(run))sec.append(tradeBooks(run));
+    sec.append(done,tradeBooks(run));
     return sec;
   }
   if (!t.offers.length) t.offers = buildOffers(run);

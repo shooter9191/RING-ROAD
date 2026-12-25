@@ -5,6 +5,7 @@ import { regularTradeWindow } from './market.js';
 import {officialAssets,usesOfficialTrade,trialOfficialTrade} from './official-trade.js';
 import {officialPayroll,officialRoster,publicFreeAgents} from './ai-contract-ledger.js';
 import {seasonTeams} from '../data/teams.js';
+import { ALL_PLAYERS, personIdOf } from '../data/player-editions.js';
 import { overallOf } from './ratings.js';
 export { tradeBalance };
 const keys = ['outIds','inIds','outPickIds','inPickIds','cutIds'];
@@ -18,13 +19,13 @@ const atDesk = (run) => !tradeLimitReached(run) && (run.phase==='offseason' || r
 const priceOnly = q => q.teamId && q.reasons.every(s=>s==='对方认为筹码还不够');
 const improvement = (before,after) => Math.abs(before.askDifference)-Math.abs(after.askDifference);
 // 只可建议真实轮换的替补席或合法签，不从库存凭空造筹码。
-function reserves(run,p,side) {
+function reserves(run,p,side,options) {
   if(side==='out') return run.lineup?.bench || [];
-  return officialRoster(run,p.teamId).filter(q=>q.seat>=5).map(q=>q.cardId);
+  return usesOfficialTrade(run)?officialRoster(run,p.teamId).filter(q=>q.seat>=5).map(q=>q.cardId):(options?.opponentBenchIds||[]);
 }
-function items(run,p,side){
-  const teamId=side==='out'?'me':p.teamId, roster=side==='out'?run.roster:officialAssets(run,p.teamId);
-  const bench=new Set(reserves(run,p,side));
+function items(run,p,side,options){
+  const teamId=side==='out'?'me':p.teamId, roster=side==='out'?run.roster:usesOfficialTrade(run)?officialAssets(run,p.teamId):run.league.aiRosters[p.teamId]||[];
+  const bench=new Set(reserves(run,p,side,options));
   return [...ownedPicks(run,teamId).map(p=>({kind:'pick',id:p.id})),
     ...roster.filter(p=>bench.has(p.id)&&!p.locked).map(p=>({kind:'player',id:p.id}))];
 }
@@ -34,16 +35,16 @@ function checkedCandidate(run,p,side,kind,id,before){
   return q.ok && q.accepted && improvement(before,after)>0.005 ? {proposal,after} : null;
 }
 /** 小额补平，至多添加一项。估值、产权、人数、帽额、裁员与 AI 的最终判定均走原评估器。 */
-export function suggestTradeSweetener(run,proposal) {
-  if (!usesOfficialTrade(run) || !proposal?.teamId) return null;
+export function suggestTradeSweetener(run,proposal,options={}) {
+  if (!run || !proposal?.teamId) return null;
   // 市场会懒建名单、修复旧档；询价不可把这些副作用写回玩家的存档。
-  const work=trialOfficialTrade(run); if(!work||!atDesk(work))return null;
+  const work=usesOfficialTrade(run)?trialOfficialTrade(run):structuredClone(run); if(!work||!atDesk(work))return null;
   const q=evaluateTrade(work,proposal), before=tradeBalance(q);
   if(!priceOnly(q) || !before.ask || !before.outValue || !before.inValue || !before.askDifference
     || Math.abs(before.askDifference)>Math.min(1.5,before.ask*.25)) return null;
   const side=q.accepted?'in':'out';
   let best=null;
-  for(const {kind,id} of items(work,proposal,side)) {
+  for(const {kind,id} of items(work,proposal,side,options)) {
     const choice=checkedCandidate(work,proposal,side,kind,id,before);
     if(choice && (!best || Math.abs(choice.after.askDifference)<Math.abs(best.after.askDifference))){
       best={teamId:proposal.teamId,side,kind,id,before,after:choice.after,stamp:signature(run,proposal)};
@@ -51,19 +52,37 @@ export function suggestTradeSweetener(run,proposal) {
   }
   return best;
 }
-export function applyTradeSweetener(run,proposal,s) {
+export function applyTradeSweetener(run,proposal,s,options={}) {
   if(!s || !run || !proposal || s.teamId!==proposal.teamId || s.stamp!==signature(run,proposal))return null;
   if (s.kind==='pick' && Array.isArray(run.league?.picks)) {
     const asset=run.league.picks.find(p=>p.id===s.id);
     if(!asset || asset.owner!==(s.side==='out'?'me':s.teamId) || isPickExpired(run,asset))return null;
   }
-  const current=suggestTradeSweetener(run,proposal);
+  const current=suggestTradeSweetener(run,proposal,options);
   if(!current || current.id!==s.id || current.kind!==s.kind || current.side!==s.side)return null;
   return withAsset(proposal,s.side,s.kind,s.id);
 }
 
+const cards = new Map(ALL_PLAYERS.map(p=>[p.id,p]));
+function legacyAsset(run,id) {
+  const mine=run.roster?.find(p=>p.id===id);
+  // 新秀归属以 person 权利为准，但只能指向该条权利实际的 card id。
+  const rights=Object.values(run.league?.rookieRights || {});
+  const right=rights.find(r=>r.player?.id===id);
+  if(right && right.owner!=='draft')return {p:right.player,loc:right.owner};
+  const base=cards.get(id);
+  if((run.retiredIds || []).includes(id))return {p:base,loc:'retired'};
+  if(mine)return {p:mine,loc:'me'};
+  if(right || (base && run.league?.rookieRights?.[personIdOf(base)]))return {p:base,loc:null};
+  for(const [owner,list] of Object.entries(run.league?.aiRosters || {})){
+    const p=Array.isArray(list) && list.find(p=>p.id===id);if(p)return {p,loc:owner};
+  }
+  const fa=run.offseason?.fa?.find(p=>p.id===id);
+  return {p:fa||base,loc:fa?'fa':null};
+}
 function exactAsset(run,id) {
-  if(!usesOfficialTrade(run)||!officialPayroll(run,seasonTeams(run)[0]?.id))return {p:null,loc:null};
+  if(!usesOfficialTrade(run))return legacyAsset(run,id);
+  if(!officialPayroll(run,seasonTeams(run)[0]?.id))return {p:null,loc:null};
   const mine=run.roster.find(p=>p.id===id);if(mine)return {p:mine,loc:'me'};
   for(const t of Object.values(run.league.contractLedger.teams)){
     const row=t.rows.find(q=>q.cardId===id);if(row)return {p:row.player,loc:t.id};
