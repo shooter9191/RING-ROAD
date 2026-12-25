@@ -145,13 +145,28 @@ for(const kind of ['fa','rookie']){
   while(g.roster.length<8)assert.ok(signPlayer(g,makeWalkOn(g,'SF')).ok);
   startNextSeason(g);assert.equal(g.seasonNo,2);assert.deepEqual(g.trades.history,[]);
   assert.ok(g.league.aiRosters[executed].some(p=>p.id===card.id));
-  g.phase='result';const ambiguous=structuredClone(g);ambiguous.seasonNo=7;
+  g.phase='result';
+  const proven=structuredClone(g);proven.seasonNo=7;
+  assert.ok(proven.tradeJournal?.some(tx=>tx.out?.some(a=>a.id===card.id)),kind+' real durable receipt missing');
+  const withReceipt=installRosterLedger(proven,{boundary:'offseason',backup});
+  assert.ok(withReceipt.ok,JSON.stringify(withReceipt));const ending=proven.league.contractLedger.ending.find(q=>q.cardId===card.id);
+  assert.ok(ending,kind+' proven expired contract must not enter active eight');
+  assert.equal(ending.end,2+term-1);assert.equal(ending.salary10,salary10);
+  const ambiguous=structuredClone(g);ambiguous.seasonNo=7;
+  // Legacy saves before durable transaction receipts cannot infer missing dates.
+  delete ambiguous.tradeJournal;
   let text=JSON.stringify(ambiguous),denied=installRosterLedger(ambiguous,{boundary:'offseason',backup});
   assert.ok(!denied.ok);assert.equal(denied.cardId,card.id);assert.equal(JSON.stringify(ambiguous),text);
+  const beforeReceipts=structuredClone(g);delete beforeReceipts.tradeJournal;
+  const oldMigrated=installRosterLedger(beforeReceipts,{boundary:'offseason',backup});assert.ok(oldMigrated.ok,JSON.stringify(oldMigrated));
+  const oldKept=officialRoster(beforeReceipts,executed).find(q=>q.cardId===card.id);
+  assert.ok(oldKept,kind+' old signed instance lost');assert.equal(oldKept.salary10,salary10);assert.equal(oldKept.term,term);
+  assert.equal(oldKept.start,2);assert.equal(oldKept.end,2+term-1);
   const migrated=installRosterLedger(g,{boundary:'offseason',backup});assert.ok(migrated.ok,JSON.stringify(migrated));
   const kept=officialRoster(g,executed).find(q=>q.cardId===card.id);
   assert.ok(kept,kind+' signed instance lost');assert.equal(kept.salary10,salary10);assert.equal(kept.term,term);
-  assert.equal(kept.start,2);assert.equal(kept.end,2+term-1);
+  // A trade receipt proves the remaining term/date, not that the signing began on the transfer date.
+  assert.equal(kept.start,null);assert.equal(kept.end,2+term-1);
   assert.ok(!publicFreeAgents(g).some(p=>p.id===card.id));
 }
 const repeated=fresh(42);assert.ok(install(repeated).ok);
@@ -161,4 +176,4 @@ const pair=[...groups.values()].find(a=>a.length>1);assert.ok(pair);assert.equal
 pair[0].player.realRookie=true;
 (repeated.league.rookieRights||={})[pair[0].personId]={owner:pair[0].teamId,player:structuredClone(pair[0].player)};
 const snap=JSON.stringify(repeated);assert.ok(!install(repeated).ok);assert.equal(JSON.stringify(repeated),snap);
-console.log('✓ Generated FA + player-drafted virtual rookie survive actual traded cross-season loss of tx log; unknown dates fail atomically; drafted person never coexists with historical edition.');
+console.log('✓ Generated FA + player-drafted virtual rookie survive actual traded cross-season loss of tx log; durable receipt proves expiry (including stale expired contract), unknown dates without proof fail atomically; drafted person never coexists with historical edition.');
