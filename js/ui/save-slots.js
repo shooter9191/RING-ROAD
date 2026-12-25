@@ -1,5 +1,5 @@
 import {rosterOriginals,loadRosterOriginal,restoreRosterOriginal} from '../state.js';
-import { inExperimentSpace, inRescueSpace, inOfflineSpace, spaceName } from '../save-space.js';
+import { inExperimentSpace, inRescueSpace, inOfflineSpace, spaceName, spaceURL } from '../save-space.js';
 // 多存档槽：查看、切换、删除；满槽开新局时也在这里选要覆盖的旧档。
 import { isRescueScenario, isExpandedSeason } from '../sim/season-format.js';
 import { el, modal, closeModal, toast } from './dom.js';
@@ -69,7 +69,7 @@ function emptyCard(id, index) {
       el('span.slot-empty-tag', { text: '空存档' }),
     ]),
     el('div.slot-empty-mark', { 'aria-hidden': 'true', text: '+' }),
-    el('p.slot-empty-text', { text: `槽位 ${index + 1} 空闲，下一局新游戏会自动存到这里。` }),
+    el('p.slot-empty-text', { text: inExperimentSpace() ? `槽位 ${index + 1} 空闲，可从旧实验备份恢复。` : `槽位 ${index + 1} 空闲，下一局新游戏会自动存到这里。` }),
   );
   card.dataset.slotId = id;
   return card;
@@ -87,7 +87,7 @@ export function openSaveSlots(opts = {}) {
   const askDelete = (info) => {
     const remaining = listSaveSlots().filter((e) => e.id !== info.id).length;
     const note = info.active
-      ? (remaining ? `这是当前存档。删除后会自动切到最近保存的另一档（还剩 ${remaining} 个）。` : '这是当前唯一的存档。删除后需要从标题页重新开一局。')
+      ? (remaining ? `这是当前存档。删除后会自动切到最近保存的另一档（还剩 ${remaining} 个）。` : (inExperimentSpace() ? '这是当前唯一的实验存档。删除后可从旧备份恢复，或返回标准模式。' : '这是当前唯一的存档。删除后需要从标题页重新开一局。'))
       : '删除后不能恢复。其他槽位不受影响。';
     modal({
       title: '删除这个存档？',
@@ -116,7 +116,7 @@ export function openSaveSlots(opts = {}) {
     const name = `ring-road-${data.seasonFormat === 'rescue15' ? 'rescue-manager' : data.seasonFormat === 'expanded15' ? '15-game-experiment' : 'saves'}-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`;
     download(data,name);
     if (data.incompleteShelf) { toast('完好存档已导出，链上陈列柜未能完整读取。请保留原设备数据。', 'bad'); return; }
-    toast(data.seasonFormat === 'rescue15' ? '已导出救火挑战备份，请在救火经理挑战中恢复。' : data.seasonFormat === 'expanded15' ? '已导出实验备份，仅支持在 15 场实验版中恢复。' : `已导出 ${occupied} 个存档和 ${data.kits.length} 条球衣收藏${data.chain ? '，含链上陈列柜' : ''}`);
+    toast(data.seasonFormat === 'rescue15' ? '已导出救火挑战备份，请在救火经理挑战中恢复。' : data.seasonFormat === 'expanded15' ? '已导出实验备份，仅支持在历史实验档案中恢复。' : `已导出 ${occupied} 个存档和 ${data.kits.length} 条球衣收藏${data.chain ? '，含链上陈列柜' : ''}`);
   };
 
   const askImport = (parsed) => {
@@ -177,6 +177,12 @@ export function openSaveSlots(opts = {}) {
     }
     return group;
   };
+  const experimentArchiveLink = () => {
+    if (replaceMode || inOfflineSpace()) return null;
+    const link = el('button.slot-btn.saves-transfer-btn', { type:'button', text:'历史实验档案', title:'继续或恢复旧实验存档；不新建、不上正式榜' });
+    link.onclick = () => location.assign(spaceURL(true));
+    return el('div.saves-transfer',{},[link]);
+  };
   const paint = () => {
     let entries;
     try { entries = listSaveSlots({ strict: true }); }
@@ -188,6 +194,7 @@ export function openSaveSlots(opts = {}) {
         if(info.healthy.length){const keep=el('button.slot-btn.saves-transfer-btn',{text:'导出完好槽（不含坏档）',type:'button'});keep.onclick=()=>{try{download(exportHealthySlots(),'ring-road-healthy-only.json');}catch{toast('读取已变化，请刷新存档窗口','bad');}};box.append(keep);}
         body.append(box,originalDownloads());
       }
+      const historyLink=experimentArchiveLink();if(historyLink)body.append(historyLink);
       return;
     }
     const byId = new Map(entries.map((e) => [e.id, e]));
@@ -196,7 +203,7 @@ export function openSaveSlots(opts = {}) {
     summary.append(
       el('p.saves-lead', { text: replaceMode
         ? '六个存档位都满了。选一档让给这局新游戏；没被选中的存档原样保留。'
-        : inRescueSpace() ? '这六格专属于救火经理挑战，不占主游戏或15场实验存档。' : inExperimentSpace() ? '这六格专属于 15 场实验王朝。新开、删除和导入只影响实验存档，正式存档不变。' : '标准局、娱乐局、挑战链、每日/每周挑战各有自己的进度。每一档都能随时回来继续，不会互相覆盖。' }),
+        : inRescueSpace() ? '这六格专属于救火经理挑战，不占主游戏或15场实验存档。' : inExperimentSpace() ? '这六格保留历史实验存档。可继续、删除或从备份恢复；不再新建实验，正式存档不变。' : '标准局、娱乐局、挑战链、每日/每周挑战各有自己的进度。每一档都能随时回来继续，不会互相覆盖。' }),
       el('span.saves-count', { text: `${entries.length} / ${SAVE_SLOT_LIMIT} 已使用` }),
     );
     body.append(summary);
@@ -259,6 +266,7 @@ export function openSaveSlots(opts = {}) {
       const importBtn = el('button', { type: 'button', class: 'slot-btn saves-transfer-btn', text: '导入存档' });
       importBtn.onclick = pickImportFile;
       body.append(el('div.saves-transfer', {}, [exportBtn, importBtn]),originalDownloads());
+      const historyLink=experimentArchiveLink();if(historyLink)body.append(historyLink);
       for(const fork of legacySaveBranches()){
         body.append(el('p.saves-footnote',{text:'旧标签也更新了槽位 '+fork.id.slice(1)+' 的「'+(fork.run.team?.name||'球队')+'」。两份进度都留着，不会自动覆盖。'}));
         const recover=el('button.slot-btn.saves-transfer-btn',{type:'button',text:'另存旧进度到空槽',disabled:entries.length>=SAVE_SLOT_LIMIT});
@@ -269,13 +277,13 @@ export function openSaveSlots(opts = {}) {
           download(exportUnsavedRun(latest.run),'ring-road-old-'+fork.id+'.json');};
         body.append(el('div.saves-transfer',{},[recover,keep]));
       }
-      body.append(el('p.saves-footnote', { text: inRescueSpace() ? '仅备份救火挑战的六个槽，不包含其他区域或全局收藏。换设备前先导出。' : '每次行动都会自动保存。当前存档左上角标有金印。导出会打包全部 6 个槽、球衣设计、历史款星标和特别版解锁记录；正式备份还包含链上陈列柜。换手机或清缓存前先导出备份。' }));
+      body.append(el('p.saves-footnote', { text: inRescueSpace() ? '仅备份救火挑战的六个槽，不包含其他区域或全局收藏。换设备前先导出。' : inExperimentSpace() ? '仅备份历史实验的六个槽，不包含正式存档或全局收藏。换设备前先导出。' : '每次行动都会自动保存。当前存档左上角标有金印。导出会打包全部 6 个槽、球衣设计、历史款星标和特别版解锁记录；正式备份还包含链上陈列柜。换手机或清缓存前先导出备份。' }));
     }
   };
 
   paint();
   const dialog = modal({
-    title: replaceMode ? '选择要覆盖的存档' : (inRescueSpace() ? '我的救火挑战存档' : inExperimentSpace() ? '我的实验存档' : '我的存档'),
+    title: replaceMode ? '选择要覆盖的存档' : (inRescueSpace() ? '我的救火挑战存档' : inExperimentSpace() ? '历史实验档案' : '我的存档'),
     body, wide: true,
     actions: [{ label: replaceMode ? '取消' : '回到标题' }],
     onClose: () => opts.onClose?.(),

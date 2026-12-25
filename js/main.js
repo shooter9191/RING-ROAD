@@ -154,9 +154,8 @@ export const App = {
 };
 
 function startRun(mode = 'blind', challengeId = 'standard', opts = {}) {
-  if (inRescueSpace()) return false;
-  if (inExperimentSpace() && (mode !== 'blind' || challengeId !== 'standard')) return false;
-  if (!inExperimentSpace() && opts.seasonFormat === 'expanded15') return false;
+  // Historical experiment saves are an archive, never a new-game route.
+  if (inOfflineSpace() || opts.seasonFormat === 'expanded15') return false;
   const ch = challengeId === 'daily'
     ? dailyChallenge()
     : challengeId === 'weekly'
@@ -168,9 +167,9 @@ function startRun(mode = 'blind', challengeId = 'standard', opts = {}) {
     return false;
   }
   const run = newRun({ mode, seed: opts.seed != null ? opts.seed : ch.seed,
-    seasonFormat: inExperimentSpace() ? 'expanded15' : 'unified15' });
+    seasonFormat: 'unified15' });
   applyChallenge(run, ch);
-  if(!inExperimentSpace()&&challengeId==='standard'&&mode==='blind'&&!requestOfficialRoster(run))return false;
+  if(challengeId==='standard'&&mode==='blind'&&!requestOfficialRoster(run))return false;
   if (opts.code) run.chainCode = opts.code;
   if (opts.gauntletIndex != null) run.chainGauntlet = { index: opts.gauntletIndex };
   run.phase = 'team';
@@ -572,9 +571,8 @@ function wireTitle() {
       confirmNewRun((o = {}) => startRun('blind', 'standard', { replaceSlot: o.replaceSlot }));
     }
     else if (act === 'mode-expanded15') {
-      if (!inExperimentSpace()) { location.assign(spaceURL(true)); return; }
-      Sfx.unlock(); Sfx.tick();
-      confirmNewRun((o = {}) => startRun('blind', 'standard', { replaceSlot: o.replaceSlot, seasonFormat: 'expanded15' }));
+      if (!inOfflineSpace()) location.assign(spaceURL(true));
+      return;
     }
     else if (act === 'mode-challenge') { Sfx.unlock(); Sfx.tick(); modeModal('challenge'); }
     else if (act === 'mode-period') { Sfx.unlock(); Sfx.tick(); modeModal('period'); }
@@ -646,24 +644,23 @@ function boot() {
     const isRescue=inRescueSpace();
     const migration=migrateOldRescueSlots();
     const title = $('#screen-title');
-    for (const act of ['mode-standard',isRescue?'mode-expanded15':'mode-challenge','mode-period','mode-casual','rank','chain-room','records','onboard']) {
+    for (const act of ['mode-standard','mode-expanded15',...(!isRescue?['mode-challenge']:[]),'mode-period','mode-casual','rank','chain-room','records','onboard']) {
       title.querySelector('[data-act="'+act+'"]')?.remove();
     }
-    title.querySelector('.cover-lead').textContent = isRescue ? '救火经理挑战 · 独立六个存档位，仅本机保存，不上榜。' : '15 场实验王朝 · 独立六个存档位。继续或新开，只在本机保存，不上正式榜。';
-    const button=title.querySelector(isRescue?'[data-act="mode-challenge"]':'[data-act="mode-expanded15"]');
-    if(!isRescue)button.querySelector('b').textContent='新开 15 场实验王朝';
-    button.classList.add('mode-entry-primary');
+    title.querySelector('.cover-lead').textContent = isRescue ? '救火经理挑战 · 独立六个存档位，仅本机保存，不上榜。' : '历史实验档案 · 仅继续或管理已有实验存档，不上正式榜。新王朝请从标准模式开始。';
     if (isRescue) {
+      const button=title.querySelector('[data-act="mode-challenge"]');
+      button.classList.add('mode-entry-primary');
       button.dataset.act='rescue-start';
       button.querySelector('b').textContent='新开救火经理挑战';
       button.querySelector('.mode-entry-note').textContent='接手 2 胜 5 负的阵容，打完剩余八场';
       const kicker=button.querySelector('.mode-entry-kicker');if(kicker)kicker.textContent='独立挑战';
       button.title='从固定残局接手球队';
     }
-    button.after(el('button.mode-entry',{type:'button','data-act':'return-standard',text:isRescue?'返回主游戏':'返回正式王朝'}));
+    title.querySelector('.cover-modes').append(el('button.mode-entry',{type:'button','data-act':'return-standard',text:isRescue?'返回主游戏':'返回正式王朝'}));
     if(migration.warning || migration.moved) title.querySelector('.cover-lead').after(el('p',{role:'status',text:migration.warning || '已将 '+migration.moved+' 份旧救火进度移到主游戏 → 挑战模式 → 救火经理挑战。'}));
-    title.querySelector('#saveSlotsBtn span').textContent=isRescue?'救火挑战存档':'实验存档';
-    title.querySelector('.cover-resume b').textContent=isRescue?'继续救火挑战':'继续上次实验';
+    title.querySelector('#saveSlotsBtn span').textContent=isRescue?'救火挑战存档':'历史实验档案';
+    title.querySelector('.cover-resume b').textContent=isRescue?'继续救火挑战':'继续旧实验档';
   } else {
     collectKits(listSaveSlots().map(slot => slot.run), loadRecords(), loadUnlocked());
   }

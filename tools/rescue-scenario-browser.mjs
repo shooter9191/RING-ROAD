@@ -1,4 +1,4 @@
-// 真 Chromium + 本地静态响应，拦截所有外部网络；完整走首页 → 实验区 → 接手 → 交易桌 → 第8场 → 读档。
+// 真 Chromium + 本地静态响应，拦截所有外部网络；完整走首页 → 历史实验档案 → 接手 → 交易桌 → 第8场 → 读档。
 import assert from 'node:assert/strict';
 import opening from '../js/data/rescue-opening.js';
 const guard=opening.roster.find(p=>p.pos==='PG'&&p.injury>0),expire=opening.roster.filter(p=>p.contract===1).length;
@@ -21,7 +21,7 @@ try{for(const [w,h] of [[320,700],[390,844],[1440,1000]]){
   const S=await import('/js/state.js'),{saveNick}=await import('/js/ui/player.js');
   saveNick('救火测试');const r=S.newRun({seed:8735});r.phase='team';S.reserveSaveSlot(r);S.saveState(r);return JSON.stringify(S.listSaveSlots());
  });
- assert(!loads.includes('js/data/rescue-opening.js'));await p.locator('[data-act="mode-expanded15"]').click();await p.waitForURL('**/?experiment=15');await p.waitForFunction(()=>!!window.APP);
+ assert(!loads.includes('js/data/rescue-opening.js'));await p.locator('#saveSlotsBtn').click();await btn('历史实验档案').click();await p.waitForURL('**/?experiment=15');await p.waitForFunction(()=>!!window.APP);
  assert.equal(await p.locator('[data-act=rescue-entry],[data-act=rescue-start]').count(),0);
  const exp=await p.evaluate(async()=>{const S=await import('/js/state.js');const r=S.newRun({seed:283,seasonFormat:'expanded15'});r.phase='team';S.reserveSaveSlot(r);S.saveState(r);return JSON.stringify(S.listSaveSlots());});
  await p.locator('[data-act=return-standard]').click();await p.waitForURL('**/');await p.waitForFunction(()=>!!window.APP);await p.locator('[data-act=mode-challenge]').click();await p.locator('[data-act=rescue-entry]').click();await p.waitForURL('**/?challenge=rescue');
@@ -46,7 +46,7 @@ try{for(const [w,h] of [[320,700],[390,844],[1440,1000]]){
  // Retain the restored game, then simulate an old v0.34.0 save beside an ordinary experiment.
  await p.evaluate(()=>{const old={...JSON.parse(localStorage.getItem('r2r.rescue.saves')).slots[0].run,slotId:'s2',seasonFormat:'expanded15',saveInstanceId:'legacy-origin',saveRevision:'legacy-G8'};const key='r2r.expanded15.saves',entry=JSON.parse(localStorage.getItem(key));entry.slots.push({id:'s2',updatedAt:421,run:old});localStorage.setItem(key,JSON.stringify(entry));});
  await p.reload();await p.waitForFunction(()=>!!window.APP);assert(await p.getByText(/已将 1 份旧救火进度/).isVisible());const old=await p.evaluate(async()=>{const S=await import('/js/state.js');return S.listSaveSlots().map(e=>[e.id,e.run.season.idx,e.run.saveRevision,e.run.seasonFormat]);});assert.equal(old.length,2);assert.deepEqual(old[1],['s2',8,'legacy-G8','rescue15']);
- await p.locator('[data-act=return-standard]').click();await p.waitForURL('**/');await p.waitForFunction(()=>!!window.APP);await p.locator('[data-act=mode-expanded15]').click();await p.waitForURL('**/?experiment=15');await p.waitForFunction(()=>!!window.APP);
+ await p.locator('[data-act=return-standard]').click();await p.waitForURL('**/');await p.waitForFunction(()=>!!window.APP);await p.locator('#saveSlotsBtn').click();await btn('历史实验档案').click();await p.waitForURL('**/?experiment=15');await p.waitForFunction(()=>!!window.APP);
  assert.equal(await p.evaluate(async()=>JSON.stringify((await import('/js/state.js')).listSaveSlots())),exp);
  await p.locator('[data-act=return-standard]').click();await p.waitForFunction(()=>!!window.APP);
  assert.equal(await p.evaluate(async()=>JSON.stringify((await import('/js/state.js')).listSaveSlots())),formal);

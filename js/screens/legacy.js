@@ -129,10 +129,10 @@ function paint(host, app) {
 
   // 结尾
   const bar = el('div.lg-bar');
-  const again = el('button.btn.btn-outline', { text: run.officialDynasty && !allowsOnlineForFormat(run) ? '再开正式十五场王朝' : isRescueScenario(run) ? '回救火挑战首页' : isExpandedSeason(run) ? '再开 15 场实验王朝' : '再开一段王朝' });
+  const again = el('button.btn.btn-outline', { text: run.officialDynasty && !allowsOnlineForFormat(run) ? '再开正式十五场王朝' : isRescueScenario(run) ? '回救火挑战首页' : isExpandedSeason(run) ? '返回历史实验档案' : '再开一段王朝' });
   again.onclick = () => confirmNewRun((o = {}) => {
     if (!archive(run)) return false;
-    const next = newRun({ mode: run.mode || 'blind', seasonFormat: isExpandedSeason(run) ? run.seasonFormat : 'unified15' });
+    const next = newRun({ mode: run.mode || 'blind', seasonFormat: 'unified15' });
     applyChallenge(next, CHALLENGE_BY_ID.standard);
     if(next.mode==='blind'&&next.seasonFormat==='unified15'&&!requestOfficialRoster(next))return false;
     next.phase = 'team';
@@ -142,7 +142,7 @@ function paint(host, app) {
     app.go('team');
     return true;
   });
-  if (isRescueScenario(run)) again.onclick=()=>{if(archive(run)){app.state=null;app.go('title');}};
+  if (isExpandedSeason(run)) again.onclick=()=>{if(archive(run)){app.state=null;app.go('title');}};
   const hall = el('button.btn.btn-outline', { text: '挑战别人的王朝' });
   hall.hidden=isRescueScenario(run);
   hall.onclick = () => { if (!isRescueScenario(run) && archive(run)) app.go('challenge'); };

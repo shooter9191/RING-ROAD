@@ -13,3 +13,5 @@ for (const [act, title] of [['codex', '球员图鉴'], ['chain-room', '链上陈
   assert.match(html, new RegExp(`<button data-act="${act}">[\\s\\S]*?<b>${title}</b>`), `标题页缺少 ${title}`);
 }
 console.log('  ✓ 标题页资料入口在矮屏与横屏样式下保持可见');
+
+assert.doesNotMatch(html, /data-act="mode-expanded15"/, "历史实验档案不再是首页可新建模式");

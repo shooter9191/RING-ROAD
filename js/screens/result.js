@@ -362,8 +362,14 @@ export function render(host, app) {
     }));
   }
 
-  const again = el('button.btn.btn-outline', { text: rescue ? '回首页重开救火挑战' : isExpandedSeason(run) ? '重开 15 场实验王朝' : '重开一局' });
+  const again = el('button.btn.btn-outline', { text: rescue ? '回首页重开救火挑战' : isExpandedSeason(run) ? '返回历史实验档案' : '重开一局' });
   again.onclick = () => {
+    if (isExpandedSeason(run) && !rescue) {
+      if (!archive(run, champion)) return;
+      app.state = null;
+      app.go('title');
+      return;
+    }
     // 每日 / 每周 / 挑战赛的种子是固定的，回标题重新入口，别用随机种子顶掉
     if (fixedChallenge) {
       if (!archive(run, champion)) return;
@@ -373,7 +379,7 @@ export function render(host, app) {
     }
     confirmNewRun((o = {}) => {
       if (!archive(run, champion)) return false;
-      const next = newRun({ mode: run.mode || 'blind', seasonFormat: isExpandedSeason(run) ? run.seasonFormat : 'unified15' });
+      const next = newRun({ mode: run.mode || 'blind', seasonFormat: 'unified15' });
       applyChallenge(next, CHALLENGE_BY_ID.standard);
       if(next.mode==='blind'&&next.seasonFormat==='unified15'&&!requestOfficialRoster(next))return false;
       next.phase = 'team';
