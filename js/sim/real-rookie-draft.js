@@ -144,6 +144,13 @@ function syncMedicalCopy(run, right) {
 }
 export function recoverOpponentRookies(run, opponentId) {
   if (!opponentId) return;
+  // In the signed-roster mode an ordinary card can also leave our team while
+  // injured. Tick the actual current contract, not the frozen tipoff snapshot.
+  // Real rookies remain owned by the rights ledger and are synchronized below.
+  if(usesOfficialCourt(run))for(const row of run.league?.contractLedger?.teams?.[opponentId]?.rows||[]){
+    const p=row.player;if(!p||p.realRookie||!(p.injury>0))continue;
+    p.injury=Math.max(0,p.injury-1);p.playHurt=false;
+  }
   for (const right of Object.values(run.league?.rookieRights || {})) {
     const p=right.player;
     if (right.owner!==opponentId || !p?.realRookie || !(p.injury>0)) continue;

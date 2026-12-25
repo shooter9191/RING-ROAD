@@ -121,7 +121,7 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   if (hurt) fixture.injuryNote = `${hurt.cn} 伤停 ${hurt.injury} 场`;
   recordMatchup(run, fixture.oppId, fixture.oppName, won);
   fixture.result = { us, them, win: won, quarters: game.quarters };
-  if (Object.values(run.league?.rookieRights || {}).some(right => right.player?.injury > 0)) {
+  if (usesOfficialCourt(run) || Object.values(run.league?.rookieRights || {}).some(right => right.player?.injury > 0)) {
     const played = new Set([fixture.oppId]);
     const fixtures = isLongSeason(run) ? season.games : null;
     for (const { round, roundGames } of settledLeagueRounds(seasonTeams(run), season.idx + 1, fixtures)) {

@@ -112,7 +112,11 @@ export function beginOfficialMarketYear(r){
   if(l.marketOpened===season)return {ok:true,existing:true};
   if(l.year!==season&&l.year!==season-1)return fail('正式合同年份不连续');
   if(Object.values(l.pending).some(q=>q.expiresBeforeSeason<season))return fail('有往年未处理的新秀权利');
+  // A completed offseason clears old ordinary AI injury flags just as the
+  // tracked rookie recovery does; do this before an expired contract is released.
+  const healOrdinary=p=>{if(p&&!p.realRookie&&(p.injury||p.playHurt)){p.injury=0;p.playHurt=false;}};
   for(const team of Object.values(l.teams)){
+    for(const q of team.rows)healOrdinary(q.player);
     const remove=team.rows.filter(q=>q.end<season);
     team.rows=team.rows.filter(q=>q.end>=season);team.limit10=cap10(season);
     for(const q of team.rows)q.player.contract=q.end-season+1;
@@ -122,6 +126,7 @@ export function beginOfficialMarketYear(r){
     }
   }
   for(const q of l.ending){
+    healOrdinary(q.player);
     const p={...q.player,contract:0,fa:true};l.released[q.cardId]=p;setRookieRights(r,p,'fa');
     append(r,{season,kind:'expire',...who(p,q.teamId),from:q.teamId,to:'fa',salary10:q.salary10,start:q.start,end:q.end,term:q.term});
   }
