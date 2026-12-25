@@ -50,7 +50,7 @@ try {
    for(let i=0;r.phase==='playoffs'&&i<20;i++){const info=bracket.currentSeries(r);if(!info)throw Error('series');const g=bracket.quickPlayoffGame(r,findTeam(info.oppId),info,teamProfile(r));if(!bracket.settlePlayoffFinal(r,g,info))throw Error('playoff settle');}
    if(r.phase!=='result'||!S.saveState(r))throw Error('result fixture');APP.go('result');
   });
-  const report=p.locator('.report-info');await report.locator('summary').click();
+  const report=p.locator('details.report-info').filter({has:p.getByText('本局信息',{exact:true})});await report.locator('summary').click();
   assert.match(await report.innerText(),/历史实验档仅可继续或归档，不再新开/);
   await btn('返回历史实验档案').click();await p.waitForFunction(()=>APP.screen==='title');
   assert.equal(await count(),1);assert.equal(await p.evaluate(async()=>(await import('/js/state.js')).loadState().phase),'result');
