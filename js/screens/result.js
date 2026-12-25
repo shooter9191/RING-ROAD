@@ -238,7 +238,7 @@ export function render(host, app) {
   const modeWord = run.mode === 'free' ? '自选' : run.period?.type === 'daily' ? '每日' : run.period?.type === 'weekly' ? '每周' : '盲选';
   const details = el('details.report-info');
   details.append(el('summary', { text: '本局信息' }), el('p.res-seed', {
-    text: `种子 #${run.seed} · ${modeWord}模式 · ${fixedChallenge ? '重开请从标题重新进入同一挑战' : '重开一局会换新种子'}`,
+    text: `种子 #${run.seed} · ${modeWord}模式 · ${isExpandedSeason(run) && !rescue ? '历史实验档仅可继续或归档，不再新开' : fixedChallenge ? '重开请从标题重新进入同一挑战' : '重开一局会换新种子'}`,
   }));
   if (run.lastOppPlan && PLAN_BY_ID[run.lastOppPlan]) {
     wrap.append(el('p.res-seed', { text: `对手本场隐藏计划：${PLAN_BY_ID[run.lastOppPlan].name}` }));
