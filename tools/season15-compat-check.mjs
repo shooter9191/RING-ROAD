@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import * as S from '../js/state.js';
+import { currentSpace, spaceURL } from '../js/save-space.js';
 import { CHALLENGE_BY_ID, applyChallenge, isRankedRun, runLabel } from '../js/data/challenges.js';
 import { checkAchievements, loadUnlocked } from '../js/data/achievements.js';
 import { collectKits, kitArchive } from '../js/data/kit-collection.js';
@@ -35,7 +36,7 @@ const make = (seed=2) => {
 };
 const experiment = (seed=3) => ({...make(seed), seasonFormat:'expanded15'});
 
-test('无标记老档不迁移；仅请求新建15场盲选分支才写明确标记', () => {
+test('无标记老档保持原样；历史实验档仍可识别独立赛制标记', () => {
   store.clear();
   const r = make();
   assert.ok(!Object.hasOwn(r,'seasonFormat'));
@@ -141,13 +142,31 @@ test('实验收藏和成就在自己的存档；不会刷新正式图鉴/全局�
   assert.ok(kitArchive().has('crown'));
 });
 
-test('首页有直接可发现的明确实验入口且旧4种入口全部保留', () => {
+test('统一15场标准模式；首页保留4种正式入口，历史实验只能从存档管理进入并恢复旧档', () => {
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
-  for(const mode of ['standard','challenge','casual','period','expanded15']) {
+  const saves=readFileSync(new URL('../js/ui/save-slots.js',import.meta.url),'utf8');
+  const main=readFileSync(new URL('../js/main.js',import.meta.url),'utf8');
+  for(const mode of ['standard','challenge','casual','period']) {
     assert.match(html,new RegExp('data-act="mode-'+mode+'"'));
   }
-  assert.match(html,/15 场实验王朝/);
-  assert.match(html,/不上正式榜/);
+  assert.match(html,/每季 15 场常规赛/);
+  assert.doesNotMatch(html,/data-act="mode-expanded15"|15 场实验王朝/);
+  assert.match(saves,/历史实验档案/);assert.match(saves,/location\.assign\(spaceURL\(true\)\)/);
+  assert.match(saves,/不新建、不上正式榜/);
+  assert.match(main,/历史实验档案 · 仅继续或管理已有实验存档，不上正式榜/);
+  assert.doesNotMatch(main,/新开 15 场实验王朝/);
+  assert.match(main,/if \(inOfflineSpace\(\) \|\| opts\.seasonFormat === 'expanded15'\) return false/);
+
+  store.clear();route(false);const formal=make(110);formal.phase='team';assert.ok(S.saveState(formal));
+  assert.equal(currentSpace(),'main');assert.equal(new URL(spaceURL(true)).search,'?experiment=15');
+  route(true);assert.equal(currentSpace(),'experiment');assert.equal(new URL(spaceURL(false)).search,'');
+  assert.equal(S.loadState(),null);
+  // 旧存档 fixture 而非新开 UI：保持原实验档身份、备份格式和命名空间。
+  const old=experiment(220);old.phase='team';assert.ok(S.saveState(old));
+  const backup=S.exportSaveData();assert.equal(backup.seasonFormat,'expanded15');S.clearSave();
+  const parsed=S.parseSaveExport(JSON.stringify(backup));assert.ok(parsed.ok);assert.ok(S.importSaveData(parsed.payload).ok);
+  assert.equal(S.loadState().seed,220);assert.equal(S.loadState().seasonFormat,'expanded15');
+  route(false);assert.equal(S.loadState().seed,110);assert.equal(S.listSaveSlots().length,1);
 });
 test('六槽已满不抢旧档、两种档都可另存；损坏救援的实验备份不降级', async () => {
   store.clear();
