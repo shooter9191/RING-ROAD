@@ -1,3 +1,4 @@
+import {rankFormat,rankTag} from './rank-format.js';
 // 表演赛结束弹窗：只有实际收到服务器回执，才显示已上传。
 import { allowsOnlineForFormat } from '../sim/season-format.js';
 import { el, modal } from './dom.js';
@@ -34,6 +35,7 @@ export function showExhibitionResult(c, won) {
     let res;
     try {
       res = await submitRecord({
+        ...rankTag(c.run),
         teamId: c.exhibition.id,
         teamName: c.exhibition.name,
         by: teamLabel(c.run),
@@ -57,7 +59,7 @@ export function showExhibitionResult(c, won) {
     }
   };
   retry.addEventListener('click', submit);
-  const eligible = won && allowsOnlineForFormat(c.run);
+  const eligible = won && allowsOnlineForFormat(c.run) && rankFormat(c.run)===(c.exhibition.competitionFormat||'legacy10');
   if (eligible) body.append(status, retry);
   else if (won) body.append(el('p', { text: '实验表演赛，仅本机显示，不上传战绩。' }));
   const dialog = modal({

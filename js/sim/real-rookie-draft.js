@@ -1,3 +1,5 @@
+import {usesOfficialMarket,syncOfficialRookieGrowth} from './official-market.js';
+import { usesOfficialCourt } from './official-court.js';
 // 王朝选秀只引入第一次登场的真人新秀时期，不改原卡或虚拟生成器。
 import { ALL_PLAYERS, ALL_BY_ID, BASE_CARDS_BY_ID, personIdOf } from '../data/player-editions.js';
 import { EDITION_HISTORY } from '../data/edition-history.js';
@@ -27,7 +29,11 @@ export function addRealRookies(run, virtualClass, year, lastSeason, reservedPers
     debut.set(id, Math.min(debut.get(id) ?? Infinity, run.league.debut[p.id] ?? 1));
   }
   const ineligible = new Set([...(run.roster || []).map(personIdOf), ...Object.keys(run.league.rookieRights || {}), ...reservedPersons]);
-  for (const roster of Object.values(run.league.aiRosters || {})) {
+  if(usesOfficialMarket(run)){
+    for(const t of Object.values(run.league.contractLedger.teams))for(const q of t.rows)ineligible.add(q.personId);
+    for(const q of Object.values(run.league.contractLedger.pending))ineligible.add(q.personId);
+  }
+  for (const roster of Object.values(usesOfficialMarket(run)?{}:run.league.aiRosters || {})) {
     for (const p of roster || []) ineligible.add(personIdOf(p));
   }
   for (const id of [...(run.seenIds || []), ...(run.retiredIds || [])]) {
@@ -127,6 +133,12 @@ export function developRealRookie(p, nextAge, r) {
 
 // AI 真人以选秀权属档为准；市场名单是视图副本，不要给原队/同名时期卡重复扣伤停。
 function syncMedicalCopy(run, right) {
+  // Only the active owner's exact signed real card mirrors recovery; old tipoff/box/receipt objects are detached.
+  if(usesOfficialCourt(run)){
+    const contract=run.league?.contractLedger?.teams?.[right.owner]?.rows?.find(q=>q.teamId===right.owner&&
+      q.cardId===right.player.id&&q.personId===personIdOf(right.player)&&q.player?.realRookie);
+    if(contract)Object.assign(contract.player,{injury:right.player.injury||0,playHurt:false});
+  }
   const row = run.league?.aiRosters?.[right.owner]?.find(p => p.id === right.player.id);
   if (row) Object.assign(row, { injury:right.player.injury || 0, playHurt:false });
 }
@@ -154,14 +166,17 @@ export function developTrackedRookies(run, shouldRetire) {
     p.r = developRealRookie(p, p.age, r);
     p.overall = Math.round(overallOf(p.r) * 10) / 10;
     p.peakOvr = Math.max(p.overall, p.peakOvr || 0);
-    if (right.owner === 'fa') p.contract = 0;
+    const official=usesOfficialMarket(run);
+    if (official) { /* wage and term remain those of the signed official contract */ }
+    else if (right.owner === 'fa') p.contract = 0;
     else if ((p.contract || 1) > 1) p.contract -= 1;
     else {
       // 历史 AI 名单没有完整续约系统，这批真人到期先按公开能力用市场价续两年。
       p.contract = 2;
       p.price = Math.round(salaryOf(p) * 2) / 2;
     }
-    if (shouldRetire(p, r)) {
+    const retired=shouldRetire(p,r);if(official)syncOfficialRookieGrowth(run,right,retired);
+    if (retired) {
       right.owner = 'retired';
       run.retiredIds ||= [];
       if (!run.retiredIds.includes(p.id)) run.retiredIds.push(p.id);

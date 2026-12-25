@@ -69,25 +69,33 @@ export function* settledLeagueRounds(teams, rounds, playerGames = null) {
 }
 
 /** 没有 playerGames：保留原 15 支 AI + 轮空；有：16 队同一赛程，只结算玩家真正打过的轮次。 */
-export function simulateLeague(teams, strength, seed, rounds, seasonNo = 1, playerGames = null) {
+export function simulateLeague(teams, strength, seed, rounds, seasonNo = 1, playerGames = null, lockedRounds = null) {
   const ids = teams.map(t => t.id);
   const allIds = playerGames ? [...ids, 'me'] : ids;
   const rec = Object.fromEntries(allIds.map(id => [id, { w: 0, l: 0 }]));
   const streak = Object.fromEntries(allIds.map(id => [id, 0]));
   const last5 = Object.fromEntries(allIds.map(id => [id, []]));
+  let lastMatches;
   for (const { round, roundGames, playerWin } of settledLeagueRounds(teams, rounds, playerGames)) {
     const rr = rng((seed ^ Math.imul(round + 1, 2654435761) ^ Math.imul(seasonNo, 40503)) >>> 0);
     // 同轮所有比赛先定状态再结算，避免某支队的状态受别的场次顺序影响
+    const locked=lockedRounds?.[round];
+    if(lockedRounds&&(!locked?.strength||teams.some(t=>!Number.isFinite(locked.strength[t.id]))||
+      (locked.matches&&locked.matches.length!==roundGames.length)))throw Error('正式阵容：联盟轮次凭据损坏');
+    if(lockedRounds)lastMatches=[];
     const skill = {};
     for (const t of teams) {
-      skill[t.id] = (strength[t.id] || 70) + formDelta(seed, seasonNo, round, t.id) + streak[t.id] * 0.35;
+      skill[t.id] = ((locked?.strength||strength)[t.id] || 70) + formDelta(seed, seasonNo, round, t.id) + streak[t.id] * 0.35;
     }
     for (const [a, b] of roundGames) {
       // 玩家不掷骰、不生成虚构比分；同轮另外 7 场才由原有实力/近况模型产生赢家。
-      const aWin = a === 'me' ? playerWin : b === 'me' ? !playerWin
+      const receipt=locked?.matches?.[lastMatches?.length];
+      if(locked?.matches&&(!receipt||receipt.a!==a||receipt.b!==b||![a,b].includes(receipt.winner) || (a==='me'||b==='me') && (receipt.winner==='me')!==playerWin))throw Error('正式阵容：联盟胜负凭据损坏');
+      const aWin = receipt ? receipt.winner===a : a === 'me' ? playerWin : b === 'me' ? !playerWin
         : rr() < 1 / (1 + Math.exp(-(skill[a] - skill[b]) / 5.5));
       const win = aWin ? a : b;
       const lose = aWin ? b : a;
+      if(lockedRounds)lastMatches.push({a,b,winner:win});
       rec[win].w++; rec[lose].l++;
       streak[win] = streak[win] > 0 ? streak[win] + 1 : 1;
       streak[lose] = streak[lose] < 0 ? streak[lose] - 1 : -1;
@@ -98,7 +106,7 @@ export function simulateLeague(teams, strength, seed, rounds, seasonNo = 1, play
   }
   const formOf = {};
   for (const id of allIds) formOf[id] = formSummary(last5[id], streak[id]);
-  return { rec, formOf };
+  return { rec, formOf, ...(lockedRounds&&{lastMatches}) };
 }
 
 /** 联盟动态：只从当前排名里挑新闻，不额外保存状态。 */

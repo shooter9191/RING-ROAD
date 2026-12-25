@@ -62,6 +62,7 @@ for(let n=1;n<=count;n++){
     }
     r=persist(r);const off=D.runOffseason(r);report.seasons++;const finish=r.career.w+r.career.l;assert.equal(finish,year*len);
     assert.equal(D.runOffseason(r),off);assert.equal(r.career.w+r.career.l,finish);
+    if(year===D.DYNASTY_MAX_SEASONS){assert.equal(off.draft,undefined);break;} // 收官只记事实，没有第16季的市场。
     for(const id of off.expiring.slice()){const p=r.roster.find(x=>x.id===id);if(p&&(p.overall<74||!D.resign(r,id).ok))D.release(r,id);}
     while(userDraftSlot(off)?.owner==='me'){if(!off.rookies.slice(0,8).some(p=>D.signPlayer(r,p,{rookie:true,replace:r.roster.length>=8}).ok))break;report.draftPicks++;}
     fillRoster(r);assert.equal(new Set(r.roster.map(p=>p.id)).size,r.roster.length);

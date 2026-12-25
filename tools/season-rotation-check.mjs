@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { POOL } from '../js/data/players.js';
 import { rng, shuffle } from '../js/ui/dom.js';
 import { buildSchedule, loadState, newRun, saveState } from '../js/state.js';
 import { startNextSeason } from '../js/dynasty.js';
@@ -22,7 +23,12 @@ for (let seed = 1; seed <= 32; seed++) {
   assert.deepEqual(opps(run), oldDraw(run), '第一季延续原种子赛程');
   for (let season = 2; season <= 15; season++) {
     const previous = opps(run);
+    if (season === 15) {
+      run.roster = POOL.slice(-8).map(p => ({ ...p, price: p.salary, contract: 2 }));
+      run.phase = 'offseason'; run.offseason = { seasonNo: 14, expiring: [] };
+    }
     startNextSeason(run);
+    assert.equal(run.seasonNo, season);
     checkCalendar(run);
     assert.equal(new Set([...previous, ...opps(run)]).size, 15, `种子 ${seed} 第 ${season} 季漏了上季没打的队`);
   }

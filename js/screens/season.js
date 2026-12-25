@@ -1,3 +1,8 @@
+import {hasLeagueDesk,openingPreview} from '../ui/league-news-data.js';
+import {subsidyBuffText} from '../sim/trade-subsidy.js';
+import {renderTradeCorrection} from '../ui/official-roster-correction.js';
+import {officialTradeRosterIssue} from '../sim/official-trade.js';
+import {usesOfficialCourt,previewOfficialOpponent,lockOfficialOpponent} from '../sim/official-court.js';
 import { medicalRotationPanel } from '../ui/medical-rotation.js';
 import { recordBook, raceBook } from '../ui/franchise-books.js';
 import { duelControl } from '../ui/dynasty-duel.js';
@@ -34,7 +39,7 @@ import { playerName } from '../data/player-editions.js';
 import { showHighlights } from '../ui/highlight.js';
 import { replayFinalShot } from '../ui/final-shot.js';
 import { STORY_GAMES, seasonStory, resolveStory } from '../sim/season-stories.js';
-import { isRescueScenario, isExpandedSeason as expandedBatch } from '../sim/season-format.js';
+import { isRescueScenario, isLongSeason as expandedBatch } from '../sim/season-format.js';
 import { playerFace } from '../ui/photo.js';
 import { latestGameNews, gameNews } from '../sim/news.js';
 import { tradesLeft, tradeLimitReached, regularTradeWindow } from '../sim/market.js';
@@ -46,6 +51,7 @@ export function render(host, app) {
   if (run.phase === 'lineup' || run.phase === 'draft') { app.go(run.phase); return; }
   if (!run.season.games.length && !(expandedBatch(run) && run.season.idx > 0)) buildSchedule(run);
   if (run.regularBreak) { renderBreakReturn(host, app); return; }
+  if(renderTradeCorrection(host,app,()=>render(host,app)))return;
   paint(host, app);
   if (!hasSeasonDesk(run)) maybeNewsFlash(run);
 }
@@ -158,6 +164,17 @@ function paint(host, app) {
       if (goal && !requiredGoal) left.append(goal);
       if (formStrip) left.append(formStrip);
     } else left.append(match);
+    if(idx===0 && hasLeagueDesk(run)) {
+      const first=run.seasonNo===1, closed=run.league.officialSummers?.[run.seasonNo];
+      if(first || Number.isInteger(closed?.endSequence)){
+        const lead=first ? openingPreview(run)?.top[0] : null;
+        const link=el('section.next-game',{'aria-label':'联盟画报'});
+        link.append(el('p.ng-note',{text:lead?'开季实力榜头名：'+lead.name+'。'+lead.star.cn+'领衔，球队实力 '+Number(lead.strength.toFixed(2))+'。':'联盟画报已出刊：这个夏天，哪些球队换了人？'}),
+          el('button.btn.btn-outline',{text:first?'看联盟实力前瞻':'看上个夏窗的联盟变动',
+            onclick:()=>app.go('social',{tab:'league-news',onBack:()=>app.go('season'),backLabel:'‹ 回到下一场'})}));
+        left.append(link);
+      }
+    }
     const socialHint = seasonSocialHint(run, app);
     if (socialHint) left.append(socialHint);
   } else {
@@ -299,16 +316,18 @@ function nextCard(run, profile, game, host, app, idx) {
   vs.append(el('span', { text: 'VS' }));
   vs.append(el('em', { text: game.home ? '主场' : '客场' }));
 
+  const officialPreview=usesOfficialCourt(run)?previewOfficialOpponent(run,team):null;
+  const shownTeam=officialPreview||team;
   const them = el('div.ng-team.right');
   them.append(badge(team.abbr, team.color));
   them.append(el('b', { text: team.name }));
-  them.append(el('span', { text: `纸面 ${Math.round((team.off + team.def) / 2)}` }));
+  them.append(el('span', { text: `纸面 ${Math.round((shownTeam.off + shownTeam.def) / 2)}` }));
 
   body.append(us, vs, them);
   card.append(body);
 
-  const opp = makeOpponent(team, activePool(run, team.id), oppSeed(run, idx));
-  const report = scoutReport(team, opp.players, profile);
+  const opp = officialPreview || makeOpponent(team, activePool(run, team.id), oppSeed(run, idx));
+  const report = scoutReport(shownTeam, opp.players, profile);
   const note = el('p.ng-note', { text: team.blurb });
   const star = report.stars[0]?.p;
   if (star) note.append(el('em', { text: ` 本场重点盯防：${playerName(star)}（${attackRoleOf(star).name}）` }));
@@ -402,7 +421,7 @@ function nextCard(run, profile, game, host, app, idx) {
       done();
     }
   };
-  if (regularRosterMissing(run)) { play.disabled = true; sim.disabled = true; }
+  if (regularRosterMissing(run)||officialTradeRosterIssue(run)) { play.disabled = true; sim.disabled = true; }
   actions.append(play, sim);
   card.append(actions);
 
@@ -611,13 +630,15 @@ function tradeBanner(run, app) {
 }
 
 function quickSim(run, team, game) {
+  const issue=officialTradeRosterIssue(run);if(issue)return {g:null,text:issue};
   if (run.regularBreak) return { g:null, text:'先回到已保存的节间' };
   if (regularRosterMissing(run)) return { g: null, text: '先去自由市场补齐 8 人' };
   const idx = run.season.idx;
   if (game.result || game !== run.season.games[idx]) return { g: null, text: '请按赛程顺序进行比赛' };
+  const officialOpp=usesOfficialCourt(run)?lockOfficialOpponent(run,team,{regularIndex:idx}):null;
   prepareGameLineup(run);
   const useProfile = teamProfile(run);
-  const opp = makeOpponent(team, activePool(run, team.id), oppSeed(run, idx));
+  const opp = officialOpp||makeOpponent(team, activePool(run, team.id), oppSeed(run, idx));
   const plan = PLAN_BY_ID[game.plan] || null;
   const g = createGame({ run, profile: useProfile, opponent: opp, home: game.home, seed: regularGameSeed(run, idx), plan, fatigue: game.b2b ? 0.12 : 0 });
   simulateFull(g);
@@ -650,7 +671,7 @@ function* batchSteps(run, start) {
   if (!season || run.phase !== 'season' || !isRankedRun(run)) return result;
   if (!start || season.games[season.idx] !== start || start.result) return { ...result, stop: 'stale' };
   if (run.regularBreak) return { ...result, stop:'checkpoint' };
-  if (regularRosterMissing(run)) return { ...result, stop: 'roster' };
+  if (regularRosterMissing(run)||officialTradeRosterIssue(run)) return { ...result, stop: 'roster' };
   if (!goalProgress(season)) return { ...result, stop: 'goal' };
   if (batchNeedsDecision(run)) return { ...result, stop: 'story' };
   if ((run.roster || []).some(p => p.injury > 0)) return { ...result, stop: 'injury' };
@@ -667,7 +688,7 @@ function* batchSteps(run, start) {
         || !fixture || fixture !== expected || fixture.result) return { ...result, stop: 'stale' };
     if (batchNeedsDecision(run)) return { ...result, stop: 'story' };
     if ((run.roster || []).some(p => p.injury > 0)) return { ...result, stop: 'injury' };
-    if (regularRosterMissing(run)) return { ...result, stop: 'roster' };
+    if (regularRosterMissing(run)||officialTradeRosterIssue(run)) return { ...result, stop: 'roster' };
     const opponent = findTeam(fixture.oppId);
     if (!opponent) return result;
     const { g } = quickSim(run, opponent, fixture);
@@ -786,7 +807,7 @@ function marketCard(run, app) {
   const b = social.buffs;
   if (b.team) buffTxt.push(`${b.team.text}（赛前喊话）`);
   if (b.chem) buffTxt.push(`全队默契 ${b.chem.chem}（${b.chem.games} 场）`);
-  if (b.trade) buffTxt.push(`本季交易 -${Math.round(b.trade.discount * 100)}% 薪资（流言回应）`);
+  if (b.trade) buffTxt.push(subsidyBuffText(run,`本季交易 -${Math.round(b.trade.discount * 100)}% 薪资（流言回应）`));
   for (const [id, v] of Object.entries(b.players)) {
     const p = (run.roster || []).find((x) => x.id === id);
     if (p) buffTxt.push(`${playerName(p)} ${v.form > 0 ? '手感 +' : '手感 '}${v.form}（${v.games} 场）`);

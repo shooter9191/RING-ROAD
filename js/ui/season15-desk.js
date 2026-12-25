@@ -1,10 +1,10 @@
 // 夜场负责决定，画报只读事实；所有入口均由显式实验档开启。
 import { el } from './dom.js';
-import { isExpandedSeason, regularSeasonLength, seasonPhase, tradeWindowAfter } from '../sim/season-format.js';
+import { isLongSeason, regularSeasonLength, seasonPhase, tradeWindowAfter } from '../sim/season-format.js';
 import { season15Story } from '../sim/season15-story.js';
 import { midpointReport } from '../sim/season15-midpoint.js';
 
-export const hasSeasonDesk = r => isExpandedSeason(r) && r.season?.games?.length === regularSeasonLength(r);
+export const hasSeasonDesk = r => isLongSeason(r) && r.season?.games?.length === regularSeasonLength(r);
 const stages = run => [1,6,11].map(n => seasonPhase(run,n));
 const choices = new WeakMap();
 export function stageRail(run) {

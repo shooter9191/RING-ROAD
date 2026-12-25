@@ -1,3 +1,4 @@
+import {requestOfficialRoster,officialHealth} from './sim/official-activation.js';
 import { inExperimentSpace, inRescueSpace, inOfflineSpace, spaceURL } from './save-space.js';
 // 入口：界面切换、全局状态、标题页。
 import { readingRouter } from './ui/reading-router.js';
@@ -167,8 +168,9 @@ function startRun(mode = 'blind', challengeId = 'standard', opts = {}) {
     return false;
   }
   const run = newRun({ mode, seed: opts.seed != null ? opts.seed : ch.seed,
-    seasonFormat: inExperimentSpace() ? 'expanded15' : undefined });
+    seasonFormat: inExperimentSpace() ? 'expanded15' : 'unified15' });
   applyChallenge(run, ch);
+  if(!inExperimentSpace()&&challengeId==='standard'&&mode==='blind'&&!requestOfficialRoster(run))return false;
   if (opts.code) run.chainCode = opts.code;
   if (opts.gauntletIndex != null) run.chainGauntlet = { index: opts.gauntletIndex };
   run.phase = 'team';
@@ -259,7 +261,7 @@ function modeModal(kind, changedPeriod = false) {
   } else if (kind === 'period') {
     title = '每日 / 每周挑战';
     const today = dailyChallenge();
-    const daily = dailyStatus(today.dailyKey);
+    const daily = dailyStatus(today.dailyKey,'unified15');
     const resumable=listSaveSlots().filter(e=>e.run.period?.type==='daily' && e.run.period.key===today.dailyKey && !['result','legacy'].includes(e.run.phase));
     const week = weeklyChallenge();
     body.append(el('p.mode-lead', { text: changedPeriod
@@ -372,11 +374,11 @@ function rankModal() {
 }
 
 /** 每日 / 每周种子榜 */
-function seedBoard(period, key, title) {
+function seedBoard(period, key, title, format='unified15') {
   const body = el('div.seed-board.lb-wrap');
   body.append(el('p.ch-note', { text: '正在拉取…' }));
   modal({ title, body, actions: [{ label: '关闭' }], wide: true });
-  fetchDaily(period, key).then(({ online, top, msg }) => {
+  fetchDaily(period, key, format).then(({ online, top, msg }) => {
     body.innerHTML = '';
     const daily = period === 'daily';
     const me = deviceId();
@@ -384,9 +386,12 @@ function seedBoard(period, key, title) {
     const head = el('div.lb-head');
     head.append(el('b', { text: key }), el('span', { text: daily ? '每日 3 次 · 取最高分 · 前 50 名' : '每周冲刺 · 前 50 名' }));
     body.append(head);
+    const filters=el('div.mode-section-head');
+    for(const f of ['unified15','legacy10'])filters.append(el('button.btn.btn-outline.btn-sm',{text:f==='unified15'?'十五场正式榜':'十场历史榜',disabled:format===f,onclick:()=>seedBoard(period,key,title,f)}));
+    body.append(filters);
     const summary = () => {
       if (!daily) return;
-      const local = dailyStatus(key);
+      const local = dailyStatus(key,format);
       const score = Math.max(local.best ?? -1, top[rank]?.score ?? -1);
       const place = !online ? '排名待联网' : rank >= 0 ? `第 ${rank + 1} 名` : '暂未上榜';
       const personal = local.best > (top[rank]?.score ?? 0) ? '本机最高' : '最高';
@@ -397,7 +402,7 @@ function seedBoard(period, key, title) {
     };
     if (!online) {
       body.append(el('p.ch-empty', { text: `种子榜没拉到（${msg || '未联网'}），稍后再试。` }));
-      body.append(el('button.btn.btn-outline', { text: '重新连接', onclick: () => seedBoard(period, key, title) }));
+      body.append(el('button.btn.btn-outline', { text: '重新连接', onclick: () => seedBoard(period, key, title,format) }));
       summary();
       return;
     }
@@ -499,7 +504,7 @@ function helpModal() {
     body: `<p style="margin-bottom:8px"><b style="color:#e9e7e1">1 · 建队</b>　先起城市、队名、配色。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">2 · 选体系</b>　七套体系各有核心位置（比如「双塔内线」的核心是大前/中锋），核心位置的签位会开出更强的牌。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">3 · 按位置选秀</b>　$${loadState()?.baseCap || CAP}M 工资帽，依次选 1 号位到 5 号位，再补三个替补（内线/锋线/后卫）。前两签是核心、中间是绿叶、最后三签是板凳。签满后统一揭晓。</p>
-           <p style="margin-bottom:8px"><b style="color:#e9e7e1">4 · 常规赛</b>　正式王朝 10 场，第 5 场后开交易窗口；独立实验 15 场，第 7 场后开窗，不上正式榜。</p>
+           <p style="margin-bottom:8px"><b style="color:#e9e7e1">4 · 常规赛</b>　正式王朝 15 场，第 7 场后开交易窗口。老档当前十场照常完成，下季自动升级；实验、救火档仍独立。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">5 · 季后赛</b>　8 强 → 半决赛 → 总决赛（七战四胜，主场 2-2-1-1-1）。第四节最后三分钟内分差不超过 9 分，可指定关键战术和出手人。</p>
            <p style="margin-bottom:8px"><b style="color:#e9e7e1">6 · 休赛期（王朝）</b>　球员每年老一岁，30 岁后开始掉、33 岁往后随时退役；合同到期要续约；选秀补新人；还能做一笔交易。名单和年龄会一路带进下一季。</p>
            <p><b style="color:#e9e7e1">7 · 王朝结算</b>　标准局（盲选）一个王朝最多 15 季，每年休赛期都可以提前收尾，穹顶总分上王朝排行榜。每日 1 季、每周 5 季是盲选短赛程，上种子榜。挑战（条件链，只能盲选）和娱乐局（自选：自由组队 / 紧箍咒 / 年代 / 无超巨）都是单赛季，夺冠才算通关并点亮徽章。挑战链每过一关会掉一枚链环，还送称号、球队皮肤、篮球皮肤和冠军特刊——全是收藏和外观，不加任何数值。</p>
@@ -519,6 +524,7 @@ function resumeRun(slotId = null, expectedRevision) {
   if (!s) { toast(slotId ? (expectedRevision?'存档已变化，请重新选择。':'这个存档暂时打不开') : '还没有存档', slotId ? 'bad' : ''); return; }
   // 只校验结构：刚开局（第一签之前）名单本来就是空的，那是合法存档
   if (!s.team || !Array.isArray(s.roster)) { toast('存档损坏', 'bad'); return; }
+  const damaged=officialHealth(s);if(damaged){toast(damaged,'bad');return;}
   requireNick(() => {
     App.state = s;
     if (repairPlayoffElimination(s)) saveState(s);
@@ -533,6 +539,7 @@ function resumeRun(slotId = null, expectedRevision) {
 }
 
 function wireTitle() {
+  if(inOfflineSpace())document.querySelector('[data-act=mode-official]')?.remove();
   const menu = document.querySelector('.cover-more');
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && menu.open) {
@@ -554,6 +561,11 @@ function wireTitle() {
     if (inRescueSpace() && ['mode-expanded15','challenge'].includes(act)) return;
     if (act === 'return-standard') { location.assign(spaceURL(false)); return; }
     if (inOfflineSpace() && ['mode-standard','mode-challenge','mode-period','mode-casual','mode-run','daily','weekly','rank','daily-board','weekly-board','resume-daily','chain-room'].includes(act)) return;
+    if(act==='mode-official'&&!inOfflineSpace()){
+      Sfx.unlock();Sfx.tick();
+      confirmNewRun((o={})=>startRun('blind','standard',{replaceSlot:o.replaceSlot,officialRoster:true}));
+      return;
+    }
     if (act === 'mode-standard') {
       Sfx.unlock();
       Sfx.tick();

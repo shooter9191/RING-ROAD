@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { POOL } from '../js/data/players.js';
 import { draftIntel } from '../js/sim/draft-intel.js';
 import { makeFreeAgents } from '../js/data/rookies.js';
 import { newRun, simulateStandings } from '../js/state.js';
@@ -40,7 +41,15 @@ const next = startNextSeason(restored);
 assert.deepEqual(Object.keys(next.draftClasses), ['10', '11']);
 assert.deepEqual(next.draftClasses[10], locked[10], '跨季不改第二届，仅补一届');
 let last = next;
-while (last.seasonNo < DYNASTY_MAX_SEASONS) last = startNextSeason(last);
+for (let year = last.seasonNo + 1; year <= DYNASTY_MAX_SEASONS; year++) {
+  if (year === DYNASTY_MAX_SEASONS) {
+    // The calendar-only fixture previously entered S15 with zero signed players.
+    last.roster = POOL.slice(-8).map(p => ({ ...p, price: p.salary, contract: 2 }));
+    last.phase = 'offseason'; last.offseason = { seasonNo: year - 1, expiring: [] };
+  }
+  last = startNextSeason(last);
+  assert.equal(last.seasonNo, year);
+}
 assert.deepEqual(last.draftClasses, {});
 assert.deepEqual(draftIntel(last), []);
 

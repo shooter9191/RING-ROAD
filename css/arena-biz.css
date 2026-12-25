@@ -1445,3 +1445,43 @@
 #screen-offseason .dra-wish-row > button:last-child { justify-self:start; }
 #screen-offseason .dra-wishes .btn { min-height:44px; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
 #screen-offseason .dra-draft-prep > summary { min-height:44px; padding-block:10px; cursor:pointer; }
+
+/* 交易名单分组只改变浏览方式；报价栏在两档布局都能直接剔除筹码。 */
+.tr-market-list,.tr-market-rows{display:grid;min-width:0;gap:5px}
+.tr-market-rows[hidden]{display:none}
+.tr-market-tools{display:flex;align-items:end;flex-wrap:wrap;gap:5px 10px}
+.tr-market-field{display:inline-grid;gap:3px;max-width:100%;width:fit-content;color:var(--rb-muted);font:600 11px/1.4 var(--rb-sans)}
+.tr-market-field select,.tr-market-group,.tr-quote-chip{min-height:44px;color:var(--rb-ivory);background:var(--rb-panel2);border:1px solid var(--rb-line2);border-radius:3px;font:600 12px/1.35 var(--rb-sans);padding:4px 8px}
+.tr-market-group{width:100%;text-align:left;color:var(--rb-gold-hi);cursor:pointer}
+.tr-market-note{color:var(--rb-muted);font:500 11px/1.5 var(--rb-sans)}
+.tr-quote-chips{order:3;flex:1 0 100%;min-width:0;display:grid;gap:2px}
+.tr-quote-tray{min-width:0;display:flex;align-items:center;gap:4px;overflow-x:auto}
+.tr-quote-tray>b{flex:none;font-size:11px}
+.tr-quote-chip{flex:none;max-width:min(11em,60vw);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+:is(#screen-trade,#screen-offseason) .tr-quote-bar.is-official{flex-wrap:wrap}
+:is(#screen-trade,#screen-offseason) .tr-quote-bar.is-official .tr-quote-report{min-width:0;flex:1}
+#screen-offseason .offseason:has(.tr-official-desk){padding-bottom:195px}
+.tr-official-desk :is(button,select){scroll-margin-block-end:190px}
+@media(min-width:761px){
+  #screen-trade .tr-quote-bar.is-official,#screen-offseason .off-trade-dock .tr-quote-bar.is-official{
+    position:sticky;bottom:0;z-index:4;display:flex;align-items:center;gap:3px 10px;padding:8px 10px;
+    color:var(--rb-ivory);background:var(--rb-night2);border-top:1px solid var(--rb-gold);
+  }
+  #screen-offseason .off-trade-dock:has(.is-official){display:block;flex:2 1 390px;min-width:0}
+  .tr-quote-bar.is-official .tr-quote-report{display:grid;gap:3px;font:600 12px/1.4 var(--rb-sans)}
+}
+/* 交易工具共用夜场交易桌；星标是独立按钮，不会误选筹码。 */
+.tr-starred-row{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:4px}
+.tr-starred-row .tr-watch-star{min-width:44px;min-height:44px;padding:0;font-size:19px}
+.tr-watch-star[aria-pressed=true],.tr-signed-balance{color:var(--rb-gold-hi)}
+.tr-book-list,.tr-book-info{display:grid;gap:4px;min-width:0}
+.tr-book-row,.tr-receipt,.tr-sweetener{padding:8px;border:1px solid var(--rb-line);border-radius:3px;background:var(--rb-panel);color:var(--rb-ivory)}
+.tr-book-row,.tr-sweetener{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tr-book-info{flex:1 1 9em}.tr-book-info b,.tr-receipt p{overflow-wrap:anywhere}
+.tr-book-info small{color:var(--rb-muted)}.tr-sweetener span{flex:1 1 220px}
+.tr-receipt summary{cursor:pointer;min-height:44px;align-content:center}.tr-receipt p,.tr-sweetener,.tr-signed-balance{font:600 12px/1.55 var(--rb-sans)}
+.tr-desk-books button,.tr-sweetener button,.tr-sweet-undo{min-height:44px}
+#screen-offseason .offseason:has(.tr-desk-books){padding-bottom:210px}
+
+.tr-opponent-finance{display:grid;gap:3px;padding:8px;border-left:2px solid var(--rb-line2);font:600 12px/1.5 var(--rb-sans)}
+.tr-opponent-finance small{color:var(--rb-muted)}.tr-opponent-finance .neg{color:var(--rb-bad,var(--rb-ivory))}

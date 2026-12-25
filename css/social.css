@@ -210,3 +210,19 @@
 #screen-social .soc-recap-card .soc-assist-flow summary { grid-template-columns:minmax(0,1fr) auto; }
 #screen-social .soc-recap-card .soc-assist-flow:not([open]) > summary::after,
 #screen-social .soc-recap-card .soc-assist-passer:not([open]) > summary::after { content:"+"; }
+
+/* 联盟新闻，同一份社媒画报：名单用折页，合同动态只在展开后印出。 */
+#screen-social .ln-paper{max-width:850px;color:var(--p-ink);background:var(--p-paper-hi);overflow-wrap:anywhere}
+.ln-nav,.ln-select,.ln-team summary,.ln-lineup li,.ln-comparison li{display:flex;align-items:center;gap:10px}
+.ln-nav{justify-content:space-between;border-bottom:3px double var(--p-rule2);padding-bottom:10px;font-size:12px}
+.ln-nav button,.ln-select select{min-height:44px;color:var(--p-ink);border:1px solid var(--p-rule2);background:var(--p-paper-card);padding:6px 12px;border-radius:3px}
+.ln-section{margin:16px 0 20px}.ln-section p{margin:.5em 0;line-height:1.55}
+.ln-section h2,.ln-section h3,.ln-section h4{font-family:var(--rb-serif),serif;line-height:1.25;margin:.65em 0 .35em}
+.ln-section h2{font-size:clamp(24px,4vw,38px)}.ln-kicker,.ln-category,.ln-number{color:var(--p-red-deep);font-weight:700}
+.ln-kicker,.ln-category,.ln-select{font-size:12px}.ln-select{justify-content:flex-end}.ln-category{margin-right:8px}
+.ln-more,.ln-team-wrap{border-top:1px solid var(--p-rule);padding:.2em 0}.ln-more>summary,.ln-team>summary{cursor:pointer;min-height:44px;padding:.55em 0;color:var(--p-ink);font-weight:700}.ln-more>summary{display:list-item}
+.ln-team summary::after{content:'＋';color:var(--p-red-deep)}.ln-team[open] summary::after{content:'－'}.ln-strength{margin-left:auto;white-space:nowrap}
+.ln-key{font-size:13px;color:var(--p-muted)}.ln-lineup{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ln-lineup ul,.ln-comparison{list-style:none;margin:0;padding:0}.ln-lineup li,.ln-comparison li{justify-content:space-between;padding:4px 0;border-bottom:1px dotted var(--p-rule);font-variant-numeric:tabular-nums}
+.ln-deck{font-size:clamp(19px,3vw,28px);font-weight:750}.ln-notice{border-left:3px solid var(--p-red);padding-left:10px}.ln-events{padding-left:1.6em;margin:.5em 0}.ln-events li{padding:.55em 0;line-height:1.5}.ln-events small{display:block;color:var(--p-muted)}
+@media(max-width:520px){.ln-nav{gap:6px}.ln-lineup{grid-template-columns:1fr}.ln-select{justify-content:flex-start}.ln-comparison li{flex-wrap:wrap}.ln-events{padding-left:1.35em}}

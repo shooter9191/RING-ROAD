@@ -1,6 +1,6 @@
 // 15场实验的赛季手记只读现成赛果：不发帖、不派奖、不参与排阵、比赛种子或结算。
 // 一季的主问题只取上季封存结果；战报只接受同季、同场、同对手、同比分的档案。
-import { isExpandedSeason, regularSeasonLength, seasonPhase } from './season-format.js';
+import { isLongSeason, regularSeasonLength, seasonPhase } from './season-format.js';
 import { lastPlayableSeason } from '../data/challenges.js';
 import { findTeam } from '../data/teams.js';
 
@@ -218,7 +218,7 @@ function nextYear(run,year,facts) {
 /** 赛季页 / 社媒 / 收官页使用同一份只读资料，standings 可传刚显示的排名；缺排名不预测。 */
 export function season15Story(run,{standings}={}) {
   const games=run?.season?.games,idx=run?.season?.idx,year=run?.seasonNo;
-  if (!isExpandedSeason(run) || !['season','playoffs','bracket','result','offseason','legacy'].includes(run.phase) || !Array.isArray(games) || games.length!==regularSeasonLength(run)
+  if (!isLongSeason(run) || !['season','playoffs','bracket','result','offseason','legacy'].includes(run.phase) || !Array.isArray(games) || games.length!==regularSeasonLength(run)
       || !Number.isInteger(year) || year<1 || !Number.isInteger(idx) || idx<0 || idx>games.length) return null;
   const stage=seasonPhase(run, Math.min(idx+1,games.length));
   const facts=fixtureFacts(run,year,idx), picks=sentRookiePicks(run,year), oldSeries=priorSeries(run,year);

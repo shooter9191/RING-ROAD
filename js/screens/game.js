@@ -1,4 +1,6 @@
 import { themeSelect } from '../ui/theme-picker.js';
+import {officialTradeRosterIssue} from '../sim/official-trade.js';
+import {usesOfficialCourt,lockOfficialOpponent} from '../sim/official-court.js';
 // 比赛界面：分节推进 + 节间决策 + 最后三分钟的临场选择。
 import { pastSeasonEntry, separateOpponentIds } from '../sim/dynasty-duel.js';
 import { hashStr } from '../ui/hash.js';
@@ -112,6 +114,11 @@ function startAmbience() {
   Sfx.setAmbience(0.3);
 }
 
+export function opponentAtLiveTipoff(run,team,payload,gIdx,poInfo){
+  return usesOfficialCourt(run) ? lockOfficialOpponent(run,team,payload.playoff?poInfo:{regularIndex:gIdx}) : payload.playoff
+    ? playoffOpponent(run, team)
+    : makeOpponent(team, activePool(run, team.id), oppSeed(run, gIdx));
+}
 export function render(host, app, payload = {}) {
   const run = app.state;
   if (!run) { app.go('title'); return; }
@@ -122,6 +129,7 @@ export function render(host, app, payload = {}) {
     return past ? startExhibition(host, app, run, past, true) : app.go('season');
   }
   if (payload.exhibition) return startExhibition(host, app, run, payload.exhibition);
+  if (officialTradeRosterIssue(run)) { app.go(payload.playoff?'bracket':'season'); return; }
   if (!payload.playoff && regularRosterMissing(run)) { app.go('season'); return; }
 
   const gIdx = payload.gameIndex ?? run.season.idx;
@@ -144,11 +152,10 @@ export function render(host, app, payload = {}) {
   // 伤病倒计时 + 伤员自动换下（没人替只能带伤上）——必须先跑，纸面要按换完的阵容算
   const restored = payload.playoff ? null : resumeRegularBreak(run);
   if (!payload.playoff && run.regularBreak && !restored) { app.go('season'); return; }
+  const officialOpp=!restored&&usesOfficialCourt(run)?opponentAtLiveTipoff(run,team,payload,gIdx,poInfo):null;
   const injuryInfo = payload.playoff || restored ? null : prepareGameLineup(run);
   const profile = teamProfile(run);
-  const opp = restored ? null : payload.playoff
-    ? playoffOpponent(run, team)
-    : makeOpponent(team, activePool(run, team.id), oppSeed(run, gIdx));
+  const opp = restored ? null : officialOpp||opponentAtLiveTipoff(run,team,payload,gIdx,poInfo);
   const plan = payload.playoff
     ? (Object.hasOwn(PLAN_BY_ID, payload.seriesPlanId) ? PLAN_BY_ID[payload.seriesPlanId] : null)
     : (PLAN_BY_ID[run.season.games[gIdx]?.plan] || null);

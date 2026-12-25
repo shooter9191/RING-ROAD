@@ -1,4 +1,5 @@
 import { themeSelect } from '../ui/theme-picker.js';
+import {usesOfficialCourt,previewOfficialOpponent,lockOfficialOpponent} from '../sim/official-court.js';
 import { recordBook } from '../ui/franchise-books.js';
 import { seasonDigest } from '../ui/season15-desk.js';
 // 季后赛：8 强单败淘汰，三轮。我们打的那一轮是逐场临场指挥，其余系列赛自动出结果。
@@ -28,6 +29,7 @@ const ROUNDS = [
 
 // 固定系列赛对手名单。逐场的比赛种子和主客场仍独立于名单。
 export function playoffOpponent(run, team) {
+  if(usesOfficialCourt(run))return previewOfficialOpponent(run,team);
   return makeOpponent(team, activePool(run, team.id), oppSeed(run, 0, true));
 }
 
@@ -45,7 +47,7 @@ export function playoffGameSeed(run, info) {
 }
 
 export function quickPlayoffGame(run, team, info, profile, openingPlanId = null) {
-  const opponent = playoffOpponent(run, team);
+  const opponent = usesOfficialCourt(run)?lockOfficialOpponent(run,team,info):playoffOpponent(run, team);
   const plan = playoffOpeningPlan(openingPlanId);
   const game = createGame({ run, profile, opponent, home: info.home, plan, seed: playoffGameSeed(run, { ...info, oppId: info.oppId || team.id }) });
   simulateFull(game);
@@ -177,8 +179,11 @@ function simOthers(run) {
     if (s.done) continue;
     if (s.a === 'me' || s.b === 'me') continue;
     const needs = Math.ceil(round.bestOf / 2);
-    const strengthA = strengthOf(s.a);
-    const strengthB = strengthOf(s.b);
+    const rating=id=>{const o=previewOfficialOpponent(run,findTeam(id));return (o.off+o.def)/2;};
+    const frozen=usesOfficialCourt(run)?s.officialStrength||{a:rating(s.a),b:rating(s.b)}:null;
+    if(frozen)s.officialStrength=frozen;
+    const strengthA = frozen?.a??strengthOf(s.a);
+    const strengthB = frozen?.b??strengthOf(s.b);
     const pA = 1 / (1 + Math.exp(-(strengthA - strengthB) / 4));
     while (s.w.a < needs && s.w.b < needs) {
       if (r() < pA) s.w.a++; else s.w.b++;

@@ -1,3 +1,7 @@
+import {rankFormat,rankTag} from '../ui/rank-format.js';
+import {mayMigrate,enterOfficialSummer,requestOfficialRoster} from '../sim/official-activation.js';
+import {markedOfficial} from '../sim/official-mode.js';
+import {preserveRosterOriginal} from '../state.js';
 import { sealSeasonControl } from '../ui/dynasty-duel.js';
 import { inOfflineSpace } from '../save-space.js';
 import { seasonDigest } from '../ui/season15-desk.js';
@@ -315,10 +319,19 @@ export function render(host, app) {
   const actions = el('div.res-actions');
   // 王朝主线：打完这一季进休赛期，名单和年龄带过去。单赛季玩法 / 每日 1 季 / 每周 5 季到点就结束
   if (canContinueDynasty(run)) {
-    const offseasonBtn = el('button.btn.btn-primary.btn-xl', { text: '进入休赛期' });
+    const official=markedOfficial(run);
+    const offseasonBtn = el('button.btn.btn-primary.btn-xl', { text: official && run.seasonNo===15?'结算第 15 季，结束王朝':'进入休赛期' });
+    const commitOfficial=migrate=>{
+      if(app.state!==run||run.phase!=='result')return;
+      const res=enterOfficialSummer(run,{migrate,backup:preserveRosterOriginal});
+      if(!res.ok){toast(res.reason+(migrate?'；也可以按旧制进入休赛期。':''),'bad');return;}
+      if(!saveState(res.run,{activate:false,notify:false})){toast('休赛期未写入，请回标题载入最新存档或释放空间。','bad');return;}
+      app.state=res.run;app.go(res.run.phase==='legacy'?'legacy':'offseason');
+    };
     const proceed = () => {
       if (!archive(run, champion)) return;
-      runOffseason(run);
+      if(official){commitOfficial(false);return;}
+      if(!runOffseason(run)){toast('休赛期未能结算','bad');return;}
       saveState(run);
       app.go('offseason');
     };
@@ -335,6 +348,12 @@ export function render(host, app) {
       });
     };
     next.append(offseasonBtn);
+    if(mayMigrate(run)){
+      const adopt=el('button.btn.btn-outline',{text:'备份旧档，改用正式阵容'});
+      adopt.onclick=()=>modal({title:'从下季启用正式阵容？',body:'本季比赛、战报和原有合同保留。只在这个休赛期开始前建账；原档可在「我的存档」恢复。未领的本季特训会结束。',trapFocus:true,
+        actions:[{label:'暂不迁移'},{label:'备份并启用',kind:'btn-primary',onClick:()=>commitOfficial(true)}]});
+      next.append(adopt);
+    }
   } else {
     actions.append(el('p.res-endnote', {
       text: single
@@ -354,8 +373,9 @@ export function render(host, app) {
     }
     confirmNewRun((o = {}) => {
       if (!archive(run, champion)) return false;
-      const next = newRun({ mode: run.mode || 'blind', seasonFormat: run.seasonFormat });
+      const next = newRun({ mode: run.mode || 'blind', seasonFormat: isExpandedSeason(run) ? run.seasonFormat : 'unified15' });
       applyChallenge(next, CHALLENGE_BY_ID.standard);
+      if(next.mode==='blind'&&next.seasonFormat==='unified15'&&!requestOfficialRoster(next))return false;
       next.phase = 'team';
       if (!reserveSaveSlot(next, { replaceSlot: o.replaceSlot })) { toast('6 个存档位都满了，请先选一档覆盖', 'bad'); return false; }
       if (!saveState(next)) { toast('无法保存新局，请检查浏览器存储', 'bad'); return false; }
@@ -424,24 +444,27 @@ export function maybeSubmitPeriod(run, champion, app = null) {
 
   const rec = run.season.record || { w: 0, l: 0 };
   const weekly = p.type === 'weekly';
+  const format=rankFormat(run);if(!format)return;
+  const games=format==='unified15'?15:10;
   // run.career 是在休赛期才累加的：第 5 季结算时它只含前 4 季，得把当前这季补上
   const wins = weekly ? (run.career?.w || 0) + rec.w : rec.w;
   const losses = weekly ? (run.career?.l || 0) + rec.l : rec.l;
   const titles = weekly ? (run.career?.titles || 0) + (champion ? 1 : 0) : (champion ? 1 : 0);
   const score = weekly
-    ? Math.round(wins * 40 + titles * 300 + Math.max(0, 25 - losses) * 4)
-    : Math.round(wins * 100 + (champion ? 1000 : 0) + Math.max(0, 10 - losses) * 10);
+    ? Math.round(wins * 40 + titles * 300 + Math.max(0, Math.floor(games*5/2) - losses) * 4)
+    : Math.round(wins * 100 + (champion ? 1000 : 0) + Math.max(0, games - losses) * 10);
   // 先截断姓名和队名，再按发送值签名。
   const base = run.legacyName || `${run.team.city}${run.team.name}`;
   const nick = loadNick();
   const name = (nick ? `${nick}的${base}` : base).slice(0, 24);
   const team = String(run.team.abbr || '').slice(0, 12);
   const seasons = weekly ? 5 : 1;
-  if (!weekly) recordDaily(p.key, score);
+  if (!weekly) recordDaily(p.key, score, format);
 
   run.periodPosted = run.periodPosted || {};
   posting.add(run);
   return submitDaily({
+    ...rankTag(run),
     period: p.type,
     key: p.key,
     manager: weekly ? undefined : loadNick() || '匿名经理',
@@ -475,13 +498,14 @@ export function maybeSubmitPeriod(run, champion, app = null) {
 }
 
 function archive(run, champion) {
-  if (isExpandedSeason(run)) {
+  if (!allowsOnlineForFormat(run)) {
     if (run.experimentArchivedSeason === run.seasonNo) return !pendingSaveFailure(run);
     run.experimentArchivedSeason = run.seasonNo;
     return saveState(run, { activate: false });
   }
   if (run.__archived) return !pendingSaveFailure(run);
   const recorded = pushRecord({
+    ...rankTag(run),
     archiveKey: run.saveInstanceId ? `${run.saveInstanceId}|season|${run.seasonNo || 1}` : undefined,
     title: `${run.team.city}${run.team.name}`,
     result: champion ? '总冠军' : `常规赛 ${run.season.record.w}-${run.season.record.l}`,

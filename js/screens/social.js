@@ -1,3 +1,6 @@
+import {hasLeagueDesk} from '../ui/league-news-data.js';
+import {renderLeagueNews} from '../ui/league-news.js';
+import {subsidyBuffText} from '../sim/trade-subsidy.js';
 // 球队社媒：涨粉、发帖、回应流言，把球队经营成大球市。
 import { el, toast } from '../ui/dom.js';
 import { playerFace } from '../ui/photo.js';
@@ -199,6 +202,7 @@ export function render(host, app, { hype, tab, year, recapId, seriesId, onBack, 
   const run = app.state;
   if (!run) { app.go('title'); return; }
   const route = { year, recapId, seriesId, onBack, backLabel, recapOpen };
+  if(tab==='league-news'&&hasLeagueDesk(run)){ activePickerCleanup?.();activePickerCleanup=null;renderLeagueNews(host,app,route);return; }
   const restoring = Number.isFinite(restoreScroll);
   const direct = restoring || ['draft-intel', 'game-recaps', 'draft-followups'].includes(tab);
   paint(host, app, direct ? tab : '动态', selected, route);
@@ -317,10 +321,10 @@ function paint(host, app, tab = '动态', selected, route = {}) {
   }));
   wrap.append(negoStrip);
   const tabs = el('nav.media-tabs', { 'aria-label': '社媒栏目' });
-  for (const [key, label] of [['动态', '动态'], ['交易流言', '交易流言'], ['球市', '球市'], ['谈判', '降薪谈判'], ['draft-intel', '选秀风向'], ['draft-followups', '选秀后续'], ['game-recaps', '比赛战报']]) {
+  for (const [key, label] of [['动态', '动态'], ...(hasLeagueDesk(run)?[['league-news','联盟画报']]:[]), ['交易流言', '交易流言'], ['球市', '球市'], ['谈判', '降薪谈判'], ['draft-intel', '选秀风向'], ['draft-followups', '选秀后续'], ['game-recaps', '比赛战报']]) {
     const btn = el('button', {
       type: 'button', 'aria-pressed': String(tab === key),
-      onclick: () => paint(host, app, key, selectedId, route),
+      onclick: () => key==='league-news' ? renderLeagueNews(host,app,{backLabel:'‹ 球队社媒',onBack:()=>paint(host,app,tab,selectedId,route)}) : paint(host, app, key, selectedId, route),
     });
     btn.append(el('span.media-tab-label', { text: label }));
     if (key === '谈判') {
@@ -377,7 +381,7 @@ function paint(host, app, tab = '动态', selected, route = {}) {
   guide.append(el('summary', { text: '怎么用社媒影响比赛和交易？' }));
   const guideList = el('div.soc-guide-list');
   guideList.append(el('p', { text: '赛前喊话：涨粉 + 下一场随机抽「进攻 / 防守 / 节奏 / 默契」一种全队加成；占 1 次发帖额度（每季共 4 次），不花别的资源。' }));
-  guideList.append(el('p', { text: '回应流言：涨粉 + 本季交易对方承担 8% 薪资（新援按 92% 占帽），占用 1 次发帖额度。' }));
+  guideList.append(el('p', { text: subsidyBuffText(run,'回应流言：涨粉 + 本季交易对方承担 8% 薪资（新援按 92% 占帽），占用 1 次发帖额度。') }));
   guideList.append(el('p', { text: '力挺：目标球员 2 场手感 +0.25，稳定安全。点名批评：涨粉更高；受激将的性格接下来 3 场手感 +0.3；刚输球时普通性格也会得到 2 场 +0.1，但更衣室默契 -1；其余情况 2 场手感 -0.2、全队默契 -1。' }));
   guideList.append(el('p', { text: '赛季总结：一季一次、不占 4 次发帖额度，涨粉固定高于普通帖（冠军最多）。降薪谈判：休赛期按社媒档位开放名额和上限。' }));
   guide.append(guideList);
@@ -514,7 +518,7 @@ function buffStrip(run, social) {
   const b = social.buffs;
   const items = [];
   if (b.team) items.push(`${b.team.text}（赛前喊话，还剩 ${b.team.games} 场）`);
-  if (b.trade) items.push(`本季交易 -${Math.round(b.trade.discount * 100)}% 薪资（流言回应）`);
+  if (b.trade) items.push(subsidyBuffText(run,`本季交易 -${Math.round(b.trade.discount * 100)}% 薪资（流言回应）`));
   if (b.chem) items.push(`全队默契 ${b.chem.chem > 0 ? '+' : ''}${b.chem.chem}（还剩 ${b.chem.games} 场）`);
   for (const [id, v] of Object.entries(b.players || {})) {
     const p = (run.roster || []).find((x) => x.id === id);
@@ -665,7 +669,7 @@ export function renderRumorList(host, run, offers, onChange) {
   const gains = postGains(run);
   const postButton = postControls(run, social, onChange);
   host.append(quotaNotice(social.postsLeft, '每次回应消耗 1 次，和赛前喊话、球员点评、赛季总结共用。'));
-  host.append(el('p.soc-rumor-note', { text: '回应后本季交易：对方承担 8% 薪资（新援按 92% 计入工资帽）。' }));
+  host.append(el('p.soc-rumor-note', { text: subsidyBuffText(run,'回应后本季交易：对方承担 8% 薪资（新援按 92% 计入工资帽）。') }));
   for (const r of rumors) {
     const card = el('article.soc-rumor' + (r.trust === '高' ? '.is-hot' : ''));
     const top = el('div.soc-rumor-top');
@@ -681,7 +685,7 @@ export function renderRumorList(host, run, offers, onChange) {
     if (r.replied) {
       meta.append(el('em.soc-replied', { text: `已回应 · +${fmtFans(r.replied.gain)}` }));
     } else {
-      meta.append(postButton('公开回应', gains.rumor[r.trust], () => respondRumor(run, r), 'btn-outline.btn-sm', '本季交易 -8% 薪资'));
+      meta.append(postButton('公开回应', gains.rumor[r.trust], () => respondRumor(run, r), 'btn-outline.btn-sm', subsidyBuffText(run,'本季交易 -8% 薪资')));
     }
     card.append(meta);
     host.append(card);

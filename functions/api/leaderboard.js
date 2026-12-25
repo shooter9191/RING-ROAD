@@ -1,3 +1,4 @@
+import {readFormat,queryFormat,boardName,signedFields,formatTag} from './_competition.js';
 // 王朝排行榜 API（Cloudflare Pages Functions + KV）
 // GET  /api/leaderboard       → 前 50 名
 // POST /api/leaderboard       → 提交一条成绩（必须带设备签名）
@@ -47,12 +48,13 @@ function dedupe(list) {
   return [...seen.values()];
 }
 
-export async function onRequestGet({ env }) {
+export async function onRequestGet({ request, env }) {
   if (!kvReady(env)) return bad('kv not bound', 500);
-  const raw = await readRows(env, KEY);
+  const format=queryFormat(request);if(!format)return bad('invalid competition format');
+  const raw = await readRows(env, boardName(KEY,format));
   if (!raw) return bad('榜单暂时读不到，请稍后重试', 503);
   const clean = dedupe(raw).sort((a, b) => b.score - a.score || a.ts - b.ts);
-  return json({ ok: true, top: clean.slice(0, MAX_ROWS) });
+  return json({ ok: true, ...formatTag(format), top: clean.slice(0, MAX_ROWS) });
 }
 
 export async function onRequestPost({ request, env }) {
@@ -65,11 +67,12 @@ export async function onRequestPost({ request, env }) {
   }
 
   // 1) 先按客户端原样发来的值验签（字段顺序必须和 js/ui/online.js 的 submitScore 一致）
+  const format=readFormat(body?.competitionFormat);if(!format)return bad('invalid competition format');
   const FIELDS = ['name', 'score', 'seasons', 'titles', 'jerseys', 'best'];
   for (const f of FIELDS) {
     if (body[f] === undefined || body[f] === null) return bad(`missing ${f}`);
   }
-  const v = await verify(body, FIELDS.map((f) => body[f]));
+  const v = await verify(body, signedFields(FIELDS.map((f) => body[f]),format));
   if (!v.ok) return bad(v.msg);
 
   // 2) 数值必须本身就在合法范围内——不替客户端偷偷 clamp，clamp 只会把真成绩变成 bad sig
@@ -98,6 +101,7 @@ export async function onRequestPost({ request, env }) {
   if (score > seasons * 700 + 2000) return bad('score inconsistent with seasons');
 
   const row = {
+    ...formatTag(format),
     id: crypto.randomUUID().slice(0, 8),
     key: clampStr(body.key, 64), // 同一个存档只进榜一次
     name,
@@ -110,7 +114,7 @@ export async function onRequestPost({ request, env }) {
     ts: Date.now(),
   };
 
-  const top = await readRows(env, KEY);
+  const top = await readRows(env, boardName(KEY,format));
   if (!top) return bad('榜单暂时读不到，请稍后重试', 503);
   const sorted = () => top.slice().sort((a, b) => b.score - a.score || a.ts - b.ts);
   // 有 key 的存档按 key 判断。仅旧无 key 数据在同设备且全部成绩一致时兜底；
@@ -121,7 +125,7 @@ export async function onRequestPost({ request, env }) {
   if (dup) {
     // 重复提交不消耗每日配额：玩家反复打开结算页不该把额度烧光
     const rank = sorted().findIndex((r) => r.id === dup.id) + 1;
-    return json({ ok: true, dup: true, id: dup.id, rank: rank || null, top: sorted().slice(0, MAX_ROWS) });
+    return json({ ok: true, ...formatTag(format), dup: true, id: dup.id, rank: rank || null, top: sorted().slice(0, MAX_ROWS) });
   }
 
   // 4) 设备每日配额
@@ -131,13 +135,13 @@ export async function onRequestPost({ request, env }) {
   top.push(row);
   const next = sorted().slice(0, MAX_ROWS);
   try {
-    await env.LB.put(KEY, JSON.stringify(next));
+    await env.LB.put(boardName(KEY,format), JSON.stringify(next));
   } catch (e) {
     return bad('store failed', 500);
   }
 
   const rank = next.findIndex((r) => r.id === row.id) + 1;
-  return json({ ok: true, id: row.id, rank: rank || null, top: next });
+  return json({ ok: true, ...formatTag(format), id: row.id, rank: rank || null, top: next });
 }
 
 export async function onRequestOptions() {

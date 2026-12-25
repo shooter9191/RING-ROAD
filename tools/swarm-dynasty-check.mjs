@@ -9,7 +9,7 @@ import { winner } from '../js/sim/engine.js';
 import { newRun, dealHand, pickCard, autoLineup, buildSchedule,
   reserveSaveSlot, saveState, loadState } from '../js/state.js';
 import { seedContracts, runOffseason, resign, release, signPlayer,
-  startNextSeason, canStartSeason, leagueStarBoard } from '../js/dynasty.js';
+  startNextSeason, canStartSeason, leagueStarBoard, DYNASTY_MAX_SEASONS } from '../js/dynasty.js';
 import { quickSim } from '../js/screens/season.js';
 import { currentSeries, quickPlayoffGame, settleQuickPlayoffGame, simOthers,
   advanceRound, applyReward } from '../js/screens/bracket.js';
@@ -158,6 +158,9 @@ for (let i = 0; i < seeds; i++) {
     }
     ownedPicks(run,'me');
     consumed(run);
+    if (year===DYNASTY_MAX_SEASONS) {
+      assert.equal(off.draft,undefined);ownership(run);assert.equal(run.career.seasons,year);break;
+    }
     for (const id of off.expiring.slice()) {
       const p=run.roster.find(x=>x.id===id);
       if (p && (p.overall < 74 || !resign(run,id).ok)) release(run,id);

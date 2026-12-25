@@ -1,3 +1,4 @@
+import {usesOfficialCourt,prepareOfficialRound,matchesOfficialGame} from './official-court.js';
 import { captureMidpoint } from './season15-midpoint.js';
 import { accumulateBox, accumulateTeam, finalizeRegular, simulateStandings } from '../state.js';
 import { recordMatchup, rollInjury, tickInjuries, freezeRegularAwards } from '../dynasty.js';
@@ -9,7 +10,7 @@ import { consumeGameBuffs } from './social.js';
 import { deficitEvidence } from './score-evidence.js';
 import { recoverOpponentRookies } from './real-rookie-draft.js';
 import { seasonTeams } from '../data/teams.js';
-import { isExpandedSeason } from './season-format.js';
+import { isLongSeason } from './season-format.js';
 import { settledLeagueRounds } from './league-life.js';
 import { tacticLedgerOf } from './tactic-ledger.js';
 import { gameMilestones } from './game-milestones.js';
@@ -75,6 +76,8 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   // 同一赛季同一轮同一场已入账，不能再次消耗增益、记分或掷伤病。
   const playoffId = playoff ? playoffRecapId(run, playoffInfo) : null;
   if (playoffId && gameRecapOf(run, playoffId)) return null;
+  if(playoff&&usesOfficialCourt(run)&&!matchesOfficialGame(run,game,fixture.oppId,playoffInfo))throw Error('季后赛名单与开球凭据不符');
+  const frozenRound=!playoff&&usesOfficialCourt(run)?prepareOfficialRound(run,fixture,game):null;
   // 老档已打完常规赛时也先尝试补齐奖项，防止战报被后续长系列赛淘汰。
   if (playoff) freezeRegularAwards(run);
   // 打完一场：消耗掉「下一场」类社媒效果（赛前喊话的进攻加成、力挺/批评的手感）
@@ -115,7 +118,7 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   fixture.result = { us, them, win: won, quarters: game.quarters };
   if (Object.values(run.league?.rookieRights || {}).some(right => right.player?.injury > 0)) {
     const played = new Set([fixture.oppId]);
-    const fixtures = isExpandedSeason(run) ? season.games : null;
+    const fixtures = isLongSeason(run) ? season.games : null;
     for (const { round, roundGames } of settledLeagueRounds(seasonTeams(run), season.idx + 1, fixtures)) {
       if (round === season.idx) for (const [a, b] of roundGames) { played.add(a); played.add(b); }
     }
@@ -125,6 +128,7 @@ export function settleGame(run, game, fixture, { playoffInfo } = {}) {
   const entry = recordAlmanacGame(run, game, fixture, { won, oppName: fixture.oppName });
   summary.recapId = recordGameRecap(run, `s${run.seasonNo || 1}-r${season.idx + 1}`, { ...entry, streak: run.almanac?.streak }, game, evidence)?.id || null;
   season.record[won ? 'w' : 'l']++;
+  if(frozenRound) run.league.officialCourtSeasons[frozenRound.season].rounds.push(frozenRound);
   season.idx++;
   captureMidpoint(run, simulateStandings);
   if (season.idx >= season.games.length) {
